@@ -265,9 +265,7 @@ describe("DriftWatchView — alert policy display", () => {
     mockFetch([ALERT_INPUT], []);
     render(createElement(DriftWatchView), { wrapper });
     await waitFor(() => expect(screen.getByTestId("input-oos")).toBeInTheDocument());
-    expect(screen.getByTestId("input-oos")).toHaveTextContent(
-      "2 of 3 episodes in 13 weeks (budget 3)",
-    );
+    expect(screen.getByTestId("input-oos")).toHaveTextContent("2 episodes in 13 weeks (budget 3)");
     expect(screen.getByTestId("input-calibration-far")).toHaveTextContent("(calibration)");
   });
 

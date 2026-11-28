@@ -46,7 +46,7 @@ export function DriftInputRow({ input }: { readonly input: DriftWatchInput }) {
     input.detection_rate != null ? `${(input.detection_rate * 100).toFixed(0)}% detection` : null;
   const oos =
     input.oos_count != null && input.budget != null
-      ? `${input.oos_count} of ${input.budget} episodes in 13 weeks (budget ${input.budget})`
+      ? `${input.oos_count} ${input.oos_count === 1 ? "episode" : "episodes"} in 13 weeks (budget ${input.budget})`
       : null;
 
   return (
