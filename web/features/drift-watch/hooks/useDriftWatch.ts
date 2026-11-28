@@ -4,9 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   type DriftSeries,
+  type DriftWatchClearInput,
   type DriftWatchEpisode,
   type DriftWatchFeedbackInput,
   type DriftWatchInput,
+  deleteDriftWatchFeedback,
   fetchDriftWatchEpisodes,
   fetchDriftWatchInputs,
   fetchDriftWatchSeries,
@@ -55,6 +57,18 @@ export function useDriftWatchFeedback() {
   const queryClient = useQueryClient();
   return useMutation<void, Error, DriftWatchFeedbackInput>({
     mutationFn: postDriftWatchFeedback,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["drift-watch"] }),
+  });
+}
+
+/**
+ * Clear an episode label. The ["drift-watch"] prefix covers episodes, inputs
+ * (the server re-evaluates the alert gate after a label change) and series.
+ */
+export function useDriftWatchClearLabel() {
+  const queryClient = useQueryClient();
+  return useMutation<void, Error, DriftWatchClearInput>({
+    mutationFn: deleteDriftWatchFeedback,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["drift-watch"] }),
   });
 }

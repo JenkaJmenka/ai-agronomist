@@ -107,6 +107,25 @@ export async function postDriftWatchFeedback(body: DriftWatchFeedbackInput): Pro
   }
 }
 
+export type DriftWatchClearInput = Omit<DriftWatchFeedbackInput, "label" | "note" | "created_by">;
+
+/** Remove an episode label. 404 means it is already gone, which is the state we wanted. */
+export async function deleteDriftWatchFeedback(key: DriftWatchClearInput): Promise<void> {
+  const params = new URLSearchParams({
+    tenant_id: key.tenant_id,
+    greenhouse_id: key.greenhouse_id,
+    input_id: key.input_id,
+    direction: key.direction,
+    first_detected_ts: key.first_detected_ts,
+  });
+  const res = await fetch(`/api/bff/drift-watch/feedback?${params.toString()}`, {
+    method: "DELETE",
+  });
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Drift watch clear label request failed (${res.status})`);
+  }
+}
+
 export const driftSeriesPointSchema = z
   .object({
     ts: z.string(),

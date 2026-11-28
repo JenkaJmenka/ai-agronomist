@@ -1877,7 +1877,17 @@ export interface paths {
          *     exists in the caller's tenant.
          */
         post: operations["post_drift_watch_feedback_api_drift_watch_feedback_post"];
-        delete?: never;
+        /**
+         * Delete Drift Watch Feedback
+         * @description Clear the operator label on a drift episode.
+         *
+         *     The label is addressed by the same natural key as ``POST /feedback``,
+         *     passed as query parameters (a DELETE body is dropped by some proxies;
+         *     encode ``direction=+`` as ``%2B``). Only the matching label row is
+         *     deleted; the episode is untouched and counts as unlabelled again in the
+         *     ADR-013 gate. 204 on delete, 404 when no label exists for the key.
+         */
+        delete: operations["delete_drift_watch_feedback_api_drift_watch_feedback_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7511,6 +7521,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DriftWatchFeedbackResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_drift_watch_feedback_api_drift_watch_feedback_delete: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id: string;
+                input_id: string;
+                direction: "+" | "-";
+                first_detected_ts: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
