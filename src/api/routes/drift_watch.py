@@ -18,10 +18,10 @@ import json
 import logging
 import math
 from datetime import datetime, timedelta, timezone
-from typing import Any, List, Optional
+from typing import Annotated, Any, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auth import (
@@ -55,6 +55,7 @@ from src.models.drift_watch import (
 from src.db.session import get_db
 from src.api.schemas.drift_watch import (
     DriftWatchEpisodeResponse,
+    DriftWatchFeedbackKey,
     DriftWatchFeedbackRequest,
     DriftWatchFeedbackResponse,
     DriftWatchInputResponse,
@@ -361,6 +362,38 @@ async def post_drift_watch_feedback(
     await db.commit()
     await db.refresh(row)
     return DriftWatchFeedbackResponse.model_validate(row)
+
+
+@router.delete("/feedback", status_code=204)
+async def delete_drift_watch_feedback(
+    key: Annotated[DriftWatchFeedbackKey, Query()],
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Response:
+    """Clear the operator label on a drift episode.
+
+    The label is addressed by the same natural key as ``POST /feedback``,
+    passed as query parameters (a DELETE body is dropped by some proxies;
+    encode ``direction=+`` as ``%2B``). Only the matching label row is
+    deleted; the episode is untouched and counts as unlabelled again in the
+    ADR-013 gate. 204 on delete, 404 when no label exists for the key.
+    """
+    enforce_tenant_access(auth_tenant, key.tenant_id)
+    first_ts = _aware(key.first_detected_ts).astimezone(timezone.utc)
+    result = await db.execute(
+        delete(DriftWatchFeedback).where(
+            DriftWatchFeedback.tenant_id == key.tenant_id,
+            DriftWatchFeedback.greenhouse_id == key.greenhouse_id,
+            DriftWatchFeedback.input_id == key.input_id,
+            DriftWatchFeedback.direction == key.direction,
+            DriftWatchFeedback.first_detected_ts == first_ts,
+        )
+    )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise HTTPException(status_code=404, detail="Drift label not found")
+    await db.commit()
+    return Response(status_code=204)
 
 
 async def _set_alert_state(

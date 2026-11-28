@@ -105,3 +105,49 @@ def test_inputs_expose_alert_fields(client: TestClient) -> None:
     assert x["alert_state"] == "off"
     assert x["budget"] == DRIFT_WATCH_ALERT_ENABLE_MAX_COUNT
     assert x["oos_count"] is None and x["raw_count"] is None
+
+
+def _key(**kw):
+    k = _body(**kw)
+    k.pop("label")
+    return k
+
+
+def test_delete_feedback_clears_label_and_gate_counts_unlabelled(
+    client: TestClient, db_session: AsyncSession,
+) -> None:
+    import asyncio
+
+    from sqlalchemy import func, select
+
+    from src.api.services.drift_watch_alerts import load_labels
+
+    client.post(URL, json=_body(label="confirmed_drift"), headers=KEY_A)
+    assert len(asyncio.get_event_loop().run_until_complete(
+        load_labels(db_session, "tenant_a", "gh_1", "inp_a"))) == 1
+    r = client.delete(URL, params=_key(), headers=KEY_A)
+    assert r.status_code == 204 and r.content == b""
+    eps = client.get("/api/drift-watch/episodes", params={"tenant_id": "tenant_a"}, headers=KEY_A).json()
+    assert [e["label"] for e in eps] == [None]
+    assert asyncio.get_event_loop().run_until_complete(
+        db_session.scalar(select(func.count()).select_from(DriftWatchFeedback))) == 0
+    # The gate reads labels per call: a cleared label is simply absent, which
+    # count_oos_false_alarms counts as a false alarm (anything not confirmed).
+    assert asyncio.get_event_loop().run_until_complete(
+        load_labels(db_session, "tenant_a", "gh_1", "inp_a")) == {}
+    assert client.delete(URL, params=_key(), headers=KEY_A).status_code == 404
+
+
+def test_delete_feedback_unknown_label_404_and_leaves_others(client: TestClient) -> None:
+    client.post(URL, json=_body(), headers=KEY_A)
+    assert client.delete(URL, params=_key(direction="-"), headers=KEY_A).status_code == 404
+    eps = client.get("/api/drift-watch/episodes", params={"tenant_id": "tenant_a"}, headers=KEY_A).json()
+    assert [e["label"] for e in eps] == ["false_alarm"]
+
+
+def test_delete_feedback_other_tenant_forbidden(client: TestClient) -> None:
+    client.post(URL, json=_body(), headers=KEY_A)
+    assert client.delete(URL, params=_key(tenant_id="tenant_b"), headers=KEY_A).status_code == 403
+    assert client.delete(URL, params=_key()).status_code == 401
+    eps = client.get("/api/drift-watch/episodes", params={"tenant_id": "tenant_a"}, headers=KEY_A).json()
+    assert [e["label"] for e in eps] == ["false_alarm"]
