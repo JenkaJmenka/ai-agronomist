@@ -358,18 +358,20 @@ class TestA2TrackerCacheDict:
     async def test_tracker_cache_populated_by_load(
         self, pipeline, db_session, patch_physics_neutral
     ):
-        """After a pipeline.run(), _tracker_cache has an entry for the tenant.
+        """After a pipeline.run(), _tracker_cache has an entry for (tenant, gh).
 
-        Physics is patched neutral: suppression short-circuits before the
-        tracker load, and the nocturnal-light rule is wall-clock-dependent.
+        ADR-014 B3: the cache is keyed per greenhouse; run() defaults the
+        greenhouse to "default". Physics is patched neutral: suppression
+        short-circuits before the tracker load, and the nocturnal-light rule
+        is wall-clock-dependent.
         """
         await pipeline.run(
             customer_id="a2_load",
             sequence=_sample_sequence(),
             db=db_session,
         )
-        assert "a2_load" in pipeline._tracker_cache
-        ewma, pot = pipeline._tracker_cache["a2_load"]
+        assert ("a2_load", "default") in pipeline._tracker_cache
+        ewma, pot = pipeline._tracker_cache[("a2_load", "default")]
         assert isinstance(ewma, EWMATracker)
         assert isinstance(pot, POTThresholdFitter)
 
@@ -377,8 +379,9 @@ class TestA2TrackerCacheDict:
     async def test_tracker_cache_hit_skips_db(
         self, pipeline, db_session, patch_physics_neutral
     ):
-        """Second call for same tenant uses cached trackers (no extra DB execute)."""
+        """Second call for same (tenant, gh) uses cached trackers (no extra DB execute)."""
         customer_id = "a2_cache_hit"
+        cache_key = (customer_id, "default")
 
         await pipeline.run(
             customer_id=customer_id,
@@ -386,18 +389,18 @@ class TestA2TrackerCacheDict:
             db=db_session,
         )
         # First call populates cache
-        assert customer_id in pipeline._tracker_cache
+        assert cache_key in pipeline._tracker_cache
 
         # Second call should hit cache; we verify by clearing DB and expecting no error
         # The cache returns the existing trackers without a DB query.
-        cached_before = pipeline._tracker_cache[customer_id]
+        cached_before = pipeline._tracker_cache[cache_key]
         await pipeline.run(
             customer_id=customer_id,
             sequence=_sample_sequence(2),
             db=db_session,
         )
         # Cache was written again (save_trackers updates cache) but same types
-        ewma, pot = pipeline._tracker_cache[customer_id]
+        ewma, pot = pipeline._tracker_cache[cache_key]
         assert isinstance(ewma, EWMATracker)
         assert isinstance(pot, POTThresholdFitter)
 
@@ -965,14 +968,14 @@ class TestLoadTrackersDBException:
 
         await pipeline._load_trackers("fallback_cached", "default", mock_db)
 
-        assert "fallback_cached" in pipeline._tracker_cache
+        assert ("fallback_cached", "default") in pipeline._tracker_cache
 
     @pytest.mark.asyncio
     async def test_cache_hit_skips_db_entirely(self, pipeline, db_session):
-        """Cached tenant → _load_trackers never calls db.execute."""
+        """Cached (tenant, gh) → _load_trackers never calls db.execute."""
         ewma = EWMATracker(alpha=0.1, k=3.0)
         pot = POTThresholdFitter()
-        pipeline._tracker_cache["cached_tenant"] = (ewma, pot)
+        pipeline._tracker_cache[("cached_tenant", "default")] = (ewma, pot)
 
         mock_db = AsyncMock(spec=AsyncSession)
         result = await pipeline._load_trackers("cached_tenant", "default", mock_db)
@@ -984,7 +987,7 @@ class TestLoadTrackersDBException:
     async def test_load_from_db_row_restores_tracker_state(
         self, pipeline, db_session
     ):
-        """When LearningState row has tracker data, it's deserialized correctly."""
+        """Tracker data under by_greenhouse.<gh> is deserialized correctly."""
         ewma_src = EWMATracker(alpha=0.1, k=3.0)
         for _ in range(EWMATracker._MIN_OBS + 5):
             ewma_src.update(0.3)
@@ -996,7 +999,7 @@ class TestLoadTrackersDBException:
         }
         row = LearningState(
             customer_id="db_row_tenant",
-            state_json={"ewma_pot_trackers": tracker_payload},
+            state_json={"by_greenhouse": {"default": {"ewma_pot_trackers": tracker_payload}}},
         )
         db_session.add(row)
         await db_session.commit()
@@ -1056,12 +1059,12 @@ class TestSaveTrackersDBException:
 
         await pipeline._save_trackers("cache_on_fail", "default", ewma, pot, mock_db)
 
-        assert "cache_on_fail" in pipeline._tracker_cache
-        assert pipeline._tracker_cache["cache_on_fail"] == (ewma, pot)
+        assert ("cache_on_fail", "default") in pipeline._tracker_cache
+        assert pipeline._tracker_cache[("cache_on_fail", "default")] == (ewma, pot)
 
     @pytest.mark.asyncio
     async def test_save_persists_to_db_on_success(self, pipeline, db_session):
-        """_save_trackers creates a LearningState row when DB is available."""
+        """_save_trackers writes trackers under by_greenhouse.<gh> when DB is available."""
         from sqlalchemy import select
 
         ewma = EWMATracker(alpha=0.1, k=3.0)
@@ -1076,7 +1079,7 @@ class TestSaveTrackersDBException:
         )
         row = result.scalar_one_or_none()
         assert row is not None
-        assert "ewma_pot_trackers" in row.state_json
+        assert "ewma_pot_trackers" in row.state_json["by_greenhouse"]["default"]
 
 
 # ---------------------------------------------------------------------------

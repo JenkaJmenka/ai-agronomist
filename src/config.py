@@ -2459,13 +2459,16 @@ LEGACY_DRIFT_WATCH_HOOK: Dict[str, bool] = {
     "api": False,
 }
 
-# §1 row 25, converges in B3. The pipeline's EWMA/POT tracker cache and
-# its LearningState row are keyed by tenant only (comprehensive_pipeline
-# _load_trackers), so greenhouses of one tenant share an adaptive threshold
-# and the last greenhouse to save wins. Live reaches the same code through
-# its per-episode pipeline. Upload has no EWMA/POT.
+# §1 row 25, converged in B3 (2026-11-28). Before B3 the pipeline's EWMA/POT
+# tracker cache and its LearningState row were keyed by tenant only
+# (comprehensive_pipeline _load_trackers), so greenhouses of one tenant
+# shared an adaptive threshold and CUSUM/EMA state, and the last greenhouse
+# to save won. Now every path keys that state by (tenant, greenhouse); a
+# greenhouse with no saved entry starts cold, and the legacy tenant-level
+# blob is kept for rollback (set True to restore it). Live reaches the same
+# code through its per-scope pipeline. Upload has no EWMA/POT.
 LEGACY_TRACKER_KEY_TENANT_ONLY: Dict[str, bool] = {
     "batch": False,
-    "stream": True,
-    "api": True,
+    "stream": False,
+    "api": False,
 }
