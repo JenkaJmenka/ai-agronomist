@@ -151,6 +151,17 @@ def _check_pipeline_profile(profile: ScoringProfile) -> ScoringProfile:
     return profile
 
 
+# Key of the persisted per-greenhouse learning state inside
+# ``LearningState.state_json`` (ADR-014 row 25, step B3). One row per tenant
+# stays; each greenhouse gets its own sub-dict, so no schema migration.
+_BY_GREENHOUSE_KEY = "by_greenhouse"
+
+
+def _tracker_key_tenant(key: Any) -> str:
+    """Tenant of a tracker-cache key: a tenant string or a (tenant, gh) pair."""
+    return key[0] if isinstance(key, tuple) else key
+
+
 def _json_safe(value: Any) -> Any:
     """Recursively replace non-finite floats with None for a JSON column.
 
@@ -478,9 +489,9 @@ class ComprehensiveInferencePipeline:
         self._ensemble: Optional[EnsembleAnomalyDetector] = None
         self._tracker_cache = LRUDict(
             max_size=100,
-            on_evict=lambda customer_id, _: (
-                self._evict_cusum_ema_caches(customer_id),
-                self._evict_diurnal_cache(customer_id),
+            on_evict=lambda key, _: (
+                self._evict_cusum_ema_caches(_tracker_key_tenant(key)),
+                self._evict_diurnal_cache(_tracker_key_tenant(key)),
             ),
         )
         # Polling dropout detector (shared across tenants — stateless).
@@ -1822,6 +1833,28 @@ class ComprehensiveInferencePipeline:
 
     # ── EWMA / POT tracker persistence ────────────────────────────────────────
 
+    def _tracker_key(self, customer_id: str, greenhouse_id: str) -> Any:
+        """Tracker-cache key: tenant only under the legacy flag, else (tenant, gh)."""
+        if self._profile.legacy_tracker_key_tenant_only:
+            return customer_id
+        return (customer_id, greenhouse_id)
+
+    def _scoped_state(
+        self, state: Dict[str, Any], greenhouse_id: str
+    ) -> Dict[str, Any]:
+        """The saved learning state this pipeline may read for one greenhouse.
+
+        Legacy flag: the tenant-level blob, as before. Otherwise the
+        greenhouse's own sub-dict. A greenhouse with no sub-dict starts cold:
+        the tenant-level blob is the last greenhouse's to save, so copying it
+        to another greenhouse would seed it with a foreign threshold.
+        """
+        if self._profile.legacy_tracker_key_tenant_only:
+            return state
+        by_gh = state.get(_BY_GREENHOUSE_KEY)
+        scoped = by_gh.get(str(greenhouse_id)) if isinstance(by_gh, dict) else None
+        return scoped if isinstance(scoped, dict) else {}
+
     def _install_saved_cusum_ema(
         self,
         customer_id: str,
@@ -1834,10 +1867,9 @@ class ComprehensiveInferencePipeline:
         this tenant/greenhouse, including an update that has not been saved
         yet.  Replacing it with the row just read would drop that update.
 
-        LearningState is keyed at tenant level (one row per tenant), so the
-        same persisted blob is restored into whichever (tenant, greenhouse)
-        key requests it first.  In-memory state is keyed per-(tenant,
-        greenhouse) for isolation; persistence stays per-tenant.
+        ``state`` is what ``_scoped_state`` returned: under the legacy flag
+        the tenant-level blob, which is restored into whichever (tenant,
+        greenhouse) key requests it first; otherwise that greenhouse's own.
 
         Legacy EMA payloads (written when the pipeline fed normalised
         values to the EMA, before ``EMABaselineEstimator.for_physical_series``
@@ -1892,7 +1924,11 @@ class ComprehensiveInferencePipeline:
             row: Optional[LearningState] = result.scalar_one_or_none()
             if row is None:
                 return
-            self._install_saved_cusum_ema(customer_id, greenhouse_id, row.state_json or {})
+            self._install_saved_cusum_ema(
+                customer_id,
+                greenhouse_id,
+                self._scoped_state(row.state_json or {}, greenhouse_id),
+            )
         except Exception:
             logger.warning(
                 "CUSUM/EMA state load failed for tenant %s (non-critical)",
@@ -1907,7 +1943,8 @@ class ComprehensiveInferencePipeline:
         db: AsyncSession,
     ) -> tuple[EWMATracker, POTThresholdFitter]:
         """Load EWMA and POT trackers for a tenant from DB, falling back to cache then fresh."""
-        cached = self._tracker_cache.get(customer_id)
+        _tkey = self._tracker_key(customer_id, greenhouse_id)
+        cached = self._tracker_cache.get(_tkey)
         if cached is not None:
             return cached
 
@@ -1917,7 +1954,7 @@ class ComprehensiveInferencePipeline:
             )
             row: Optional[LearningState] = result.scalar_one_or_none()
             if row is not None:
-                state = row.state_json or {}
+                state = self._scoped_state(row.state_json or {}, greenhouse_id)
                 tracker_data = state.get("ewma_pot_trackers")
                 if tracker_data is not None:
                     ewma = EWMATracker.from_dict(tracker_data["ewma"])
@@ -1931,14 +1968,14 @@ class ComprehensiveInferencePipeline:
                     # greenhouse the profiles were built for. Skip restore here;
                     # _ensure_diurnal_profiles will auto-build per greenhouse on
                     # first access, which is both correct and cached.
-                    self._tracker_cache[customer_id] = (ewma, pot)
+                    self._tracker_cache[_tkey] = (ewma, pot)
                     return ewma, pot
         except Exception:
             logger.warning("EWMA/POT DB load failed, using fresh trackers", exc_info=True)
 
         ewma = EWMATracker(alpha=EWMA_ALPHA, k=EWMA_K)
         pot = POTThresholdFitter(q=POT_Q, fpr=POT_FPR, buffer_size=POT_BUFFER_SIZE)
-        self._tracker_cache[customer_id] = (ewma, pot)
+        self._tracker_cache[_tkey] = (ewma, pot)
         return ewma, pot
 
     async def _save_trackers(
@@ -1951,14 +1988,14 @@ class ComprehensiveInferencePipeline:
     ) -> None:
         """Persist EWMA, POT, and CUSUM trackers for a tenant into LearningState.state_json.
 
-        CUSUM/EMA in-memory caches are keyed by (tenant, greenhouse_id).
-        LearningState persistence is per-tenant (one row per tenant), so the
-        last greenhouse to call _save_trackers wins in the DB for cusum/ema
-        state.  In-memory isolation is fully per-greenhouse; the DB is a
-        cold-start warm-up only.
+        One LearningState row per tenant. Under the legacy flag the trackers
+        and CUSUM/EMA sit at its top level, so the last greenhouse to save
+        wins. Otherwise each greenhouse writes its own sub-dict under
+        ``by_greenhouse`` and the top-level blob is left untouched.
         """
-        self._tracker_cache[customer_id] = (ewma, pot)
+        self._tracker_cache[self._tracker_key(customer_id, greenhouse_id)] = (ewma, pot)
         _gh_key = (customer_id, greenhouse_id)
+        _per_gh = not self._profile.legacy_tracker_key_tenant_only
         tracker_payload = _json_safe({"ewma": ewma.to_dict(), "pot": pot.to_dict()})
         _cusum = self._cusum_cache.get(_gh_key)
         _ema_bl = self._ema_cache.get(_gh_key)
@@ -1969,24 +2006,17 @@ class ComprehensiveInferencePipeline:
                 )
                 row: Optional[LearningState] = result.scalar_one_or_none()
                 if row is None:
-                    initial_state: dict[str, Any] = {
-                        "ewma_pot_trackers": tracker_payload
-                    }
-                    if _cusum is not None:
-                        initial_state["cusum_state"] = _json_safe(_cusum.to_dict())
-                    if _ema_bl is not None:
-                        initial_state["ema_baseline_state"] = _json_safe(_ema_bl.to_dict())
+                    initial_state: dict[str, Any] = {}
+                    target = self._save_target(initial_state, greenhouse_id, _per_gh)
+                    self._fill_state(target, tracker_payload, _cusum, _ema_bl)
                     db.add(LearningState(
                         customer_id=customer_id,
                         state_json=initial_state,
                     ))
                 else:
                     current = dict(row.state_json or {})
-                    current["ewma_pot_trackers"] = tracker_payload
-                    if _cusum is not None:
-                        current["cusum_state"] = _json_safe(_cusum.to_dict())
-                    if _ema_bl is not None:
-                        current["ema_baseline_state"] = _json_safe(_ema_bl.to_dict())
+                    target = self._save_target(current, greenhouse_id, _per_gh)
+                    self._fill_state(target, tracker_payload, _cusum, _ema_bl)
                     row.state_json = current
             # savepoint auto-commits on clean __aexit__
         except Exception:
@@ -1994,6 +2024,32 @@ class ComprehensiveInferencePipeline:
             # that substring-match this message continue to pass.
             logger.warning("EWMA/POT DB save failed (non-critical)", exc_info=True)
             # savepoint auto-rolls back; outer transaction untouched
+
+    @staticmethod
+    def _save_target(
+        state: Dict[str, Any], greenhouse_id: str, per_greenhouse: bool
+    ) -> Dict[str, Any]:
+        """The dict inside ``state`` to write into (copied, so the JSON column dirties)."""
+        if not per_greenhouse:
+            return state
+        by_gh = dict(state.get(_BY_GREENHOUSE_KEY) or {})
+        scoped = dict(by_gh.get(str(greenhouse_id)) or {})
+        by_gh[str(greenhouse_id)] = scoped
+        state[_BY_GREENHOUSE_KEY] = by_gh
+        return scoped
+
+    @staticmethod
+    def _fill_state(
+        target: Dict[str, Any],
+        tracker_payload: Any,
+        cusum: Optional[CUSUMDriftDetector],
+        ema: Optional[EMABaselineEstimator],
+    ) -> None:
+        target["ewma_pot_trackers"] = tracker_payload
+        if cusum is not None:
+            target["cusum_state"] = _json_safe(cusum.to_dict())
+        if ema is not None:
+            target["ema_baseline_state"] = _json_safe(ema.to_dict())
 
     def _learning_progress(
         self, customer_id: str
