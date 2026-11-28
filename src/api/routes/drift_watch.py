@@ -36,6 +36,7 @@ from src.api.services.drift_watch_alerts import (
     set_alert_state_manually,
     build_drift_alert_message,
     oos_counts_for_input,
+    refresh_alert_state,
 )
 from src.api.services.drift_watch_service import _spec_columns, load_hourly_frame
 from src.config import (
@@ -302,6 +303,55 @@ async def list_drift_watch_episodes(
     ]
 
 
+async def _refresh_gate_after_label(
+    db: AsyncSession,
+    tenant_id: str,
+    greenhouse_id: str,
+    input_id: str,
+) -> None:
+    """Re-evaluate the ADR-013 gate for one input after a label change.
+
+    Gate only (``write_alerts=False``): a label click never writes alerts.
+    ``as_of_ts`` is the input's ``state_json['last_processed_ts']``, the same
+    value ``backfill_drift_watch`` passes. A missing input row, a missing
+    ``state_json`` or an unparseable spec skips the refresh; the label change
+    has already been committed and still succeeds. ``refresh_alert_state``
+    never raises.
+    """
+    row = (
+        await db.execute(
+            select(DriftWatchInput).where(
+                DriftWatchInput.tenant_id == tenant_id,
+                DriftWatchInput.greenhouse_id == greenhouse_id,
+                DriftWatchInput.input_id == input_id,
+            )
+        )
+    ).scalars().first()
+    if row is None or row.state_json is None:
+        return
+    try:
+        sd = json.loads(row.spec_json)
+        spec = DriftInputSpec(
+            input_id=sd["input_id"],
+            kind=InputKind(sd["kind"]),
+            target_channel=sd["target_channel"],
+            channels=list(sd["channels"]),
+            min_shift=float(sd["min_shift"]),
+        )
+        last_ts = json.loads(row.state_json).get("last_processed_ts")
+    except (KeyError, ValueError, TypeError):
+        logger.warning(
+            "drift-watch gate refresh skipped for %s/%s/%s: unreadable spec/state",
+            tenant_id, greenhouse_id, input_id,
+        )
+        return
+    await refresh_alert_state(
+        db, tenant_id, greenhouse_id, spec, row,
+        as_of_ts=last_ts, write_alerts=False,
+    )
+    await db.commit()
+
+
 @router.post("/feedback", response_model=DriftWatchFeedbackResponse)
 async def post_drift_watch_feedback(
     body: DriftWatchFeedbackRequest,
@@ -361,7 +411,11 @@ async def post_drift_watch_feedback(
         row.created_by = body.created_by
     await db.commit()
     await db.refresh(row)
-    return DriftWatchFeedbackResponse.model_validate(row)
+    response = DriftWatchFeedbackResponse.model_validate(row)
+    await _refresh_gate_after_label(
+        db, body.tenant_id, body.greenhouse_id, body.input_id,
+    )
+    return response
 
 
 @router.delete("/feedback", status_code=204)
@@ -393,6 +447,9 @@ async def delete_drift_watch_feedback(
         await db.rollback()
         raise HTTPException(status_code=404, detail="Drift label not found")
     await db.commit()
+    await _refresh_gate_after_label(
+        db, key.tenant_id, key.greenhouse_id, key.input_id,
+    )
     return Response(status_code=204)
 
 
