@@ -182,6 +182,7 @@ async def batch_inference(
             ],
             db=db,
             greenhouse_id=request.greenhouse_id,
+            timestamps=request.timestamps,
         )
         results = [_to_response(r) for r in raw_results]
 
