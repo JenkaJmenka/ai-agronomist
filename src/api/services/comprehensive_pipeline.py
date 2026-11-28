@@ -5,12 +5,22 @@ Wires Detection -> Attribution -> Pattern -> Confidence -> Root Cause ->
 Recommendations -> Incident Store -> Learning progress -> Metrics.
 """
 
+import asyncio
 import copy
 import logging
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Mapping, Optional, TypedDict
+from typing import (
+    Any,
+    Awaitable,
+    Dict,
+    Generator,
+    List,
+    Mapping,
+    Optional,
+    TypedDict,
+)
 
 import numpy as np
 from sqlalchemy import func, or_, select
@@ -420,6 +430,88 @@ def _observe_online_learner(
     )
 
 
+@dataclass
+class _RuleStage:
+    """What ``ComprehensiveInferencePipeline._rule_stage`` hands back.
+
+    ``gate_result`` is set when the dropout or out-of-bounds gate fired; the
+    other fields are then unset. Otherwise they carry the final rule votes and
+    the values the rest of the run reads.
+    """
+
+    gate_result: Optional["PipelineResult"] = None
+    seq_ts: Optional[datetime] = None
+    rule_votes: Optional[dict[str, list[str]]] = None
+    band_findings: Optional[list[dict[str, Any]]] = None
+    scada_anomalies: Optional[list[dict[str, Any]]] = None
+    window_state: Any = None
+    season_key: Optional[str] = None
+    denormed: Optional[np.ndarray] = None
+    overrides_configured: bool = False
+    bias_ema_flag: bool = False
+
+
+_RuleStageGen = Generator[Awaitable[Any], Any, _RuleStage]
+
+
+async def _drive_on_loop(gen: _RuleStageGen) -> _RuleStage:
+    """Run the stage on the event loop, awaiting each lookup in place."""
+    try:
+        request = next(gen)
+        while True:
+            try:
+                value = await request
+            except BaseException as exc:  # forward into the generator
+                request = gen.throw(exc)
+            else:
+                request = gen.send(value)
+    except StopIteration as done:
+        return done.value
+
+
+def _drive_stage_in_worker(
+    gen: _RuleStageGen, loop: asyncio.AbstractEventLoop
+) -> _RuleStage:
+    """Worker-thread side: run the stage, send each lookup to the loop."""
+    try:
+        request = next(gen)
+        while True:
+            try:
+                value = asyncio.run_coroutine_threadsafe(request, loop).result()
+            except BaseException as exc:  # forward into the generator
+                request = gen.throw(exc)
+            else:
+                request = gen.send(value)
+    except StopIteration as done:
+        return done.value
+
+
+async def _drive_in_thread(gen: _RuleStageGen) -> _RuleStage:
+    """Run the CPU-bound stage in one worker thread (one hop per call).
+
+    The DB lookups the stage yields are awaited on the event loop, so
+    sessions are only ever used from the loop. A thread cannot be
+    interrupted: on cancellation this waits for it to finish before
+    re-raising, so the caller's scope lock and DB session are not released
+    under a thread that still reads the pipeline.
+    """
+    loop = asyncio.get_running_loop()
+    work = asyncio.ensure_future(
+        asyncio.to_thread(_drive_stage_in_worker, gen, loop)
+    )
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        while not work.done():
+            try:
+                await asyncio.wait({work})
+            except asyncio.CancelledError:
+                continue
+        if not work.cancelled():
+            work.exception()  # mark retrieved; the cancel is what propagates
+        raise
+
+
 class PipelineResult(TypedDict):
     """All keys returned by _run_with_components and _suppressed_result."""
 
@@ -715,37 +807,31 @@ class ComprehensiveInferencePipeline:
             results.append(result)
         return results
 
-    async def _run_with_components(
+    def _rule_stage(
         self,
         customer_id: str,
         seq_array: np.ndarray,
         sequence_raw: List[List[float]],
-        db: AsyncSession,
         greenhouse_id: str,
-        baseline: Optional[np.ndarray],
-        attributor: Optional[AnomalyAttributor],
-        pattern_detector: Optional[PatternDetector],
-        sensor_pairs: Optional[List[Dict[str, Any]]] = None,
-        sequence_timestamp: Optional[str] = None,
-        climate_context: Optional[Dict[str, Any]] = None,
-        noise_clean_windows: Any = None,
-        rules_only: bool = False,
-    ) -> "PipelineResult":
-        """Core pipeline logic shared by ``run()``, ``run_batch()`` and ``run_rules()``.
+        db: AsyncSession,
+        sensor_pairs: Optional[List[Dict[str, Any]]],
+        sequence_timestamp: Optional[str],
+        climate_context: Optional[Dict[str, Any]],
+        noise_clean_windows: Any,
+        now: datetime,
+    ) -> Generator[Awaitable[Any], Any, "_RuleStage"]:
+        """Dropout gate, every rule vote and precedence, as a generator.
 
-        ``rules_only`` (ADR-014 B4) returns the rule decision straight after
-        the votes: the dropout and out-of-bounds gates return their result
-        without an ``Incident``, and the physics check, sensor-trust gate and
-        band promotion apply. ``baseline``, ``attributor`` and
-        ``pattern_detector`` are then unused and may be ``None``.
+        This is the part of ``_run_with_components`` that runs before the
+        LSTM: all CPU work (detectors, numpy) plus up to three DB lookups.
+        The generator ``yield``s each lookup coroutine and receives its result,
+        so the caller decides where each one runs. The live rules-only tick
+        drives it in a worker thread and awaits the lookups on the event loop
+        (``_drive_in_thread``); every other caller drives it on the loop
+        (``_drive_on_loop``). The code and its order are the code that was
+        inline in ``_run_with_components``. A dropout or out-of-bounds gate
+        returns ``_RuleStage(gate_result=...)``; the caller persists it or not.
         """
-        # ADR-014 B1 (rows 12, 16, 26). Live enrichment and the accuracy gate
-        # always pass sequence_timestamp, and then no decision reads the wall
-        # clock (``now`` only stamps the result). The wall-clock anchor stays
-        # for the callers that cannot supply one: POST /comprehensive
-        # when its optional sequence_timestamp is omitted, and run_batch
-        # when /api/inference/batch carries no timestamps.
-        now = datetime.now(timezone.utc)
         seq_ts = now
         history_before: Optional[datetime] = None
         if sequence_timestamp:
@@ -775,15 +861,8 @@ class ComprehensiveInferencePipeline:
                 customer_id,
                 _dropout_reason,
             )
-            if rules_only:
-                return self._dropout_result(reason=_dropout_reason)
-            return await self._persist_gate_result(
-                self._dropout_result(reason=_dropout_reason),
-                customer_id=customer_id,
-                greenhouse_id=greenhouse_id,
-                seq_array=seq_array,
-                sequence_raw=sequence_raw,
-                db=db,
+            return _RuleStage(
+                gate_result=self._dropout_result(reason=_dropout_reason)
             )
 
         # Rule-detector votes (fusion, plan P2). Fired rules no longer
@@ -875,7 +954,7 @@ class ComprehensiveInferencePipeline:
             )
 
         # Seasonal σ scaler — factor 1.0 when baselines are sparse / absent.
-        await _history.load_seasonal_scaler(db, _season_key)
+        yield _history.load_seasonal_scaler(db, _season_key)
         _window_state = window_state(_vote_context)
 
         # 0a. Noise / precision degradation (SCADA spec 1.4): window-level
@@ -901,16 +980,7 @@ class ComprehensiveInferencePipeline:
                 customer_id,
                 oob_alarmed,
             )
-            if rules_only:
-                return self._build_oob_result(oob_alarmed)
-            return await self._persist_gate_result(
-                self._build_oob_result(oob_alarmed),
-                customer_id=customer_id,
-                greenhouse_id=greenhouse_id,
-                seq_array=seq_array,
-                sequence_raw=sequence_raw,
-                db=db,
-            )
+            return _RuleStage(gate_result=self._build_oob_result(oob_alarmed))
 
         # 0c. Spike (MAD): exactly one timestep votes (t - lag, confirmed by
         # a revert within the lag; lag 0 votes the last step unconfirmed).
@@ -969,7 +1039,7 @@ class ComprehensiveInferencePipeline:
         # 0f. Diurnal profile check — hourly Z-score against historical stats.
         # Profiles auto-build from the tenant's stored history on first use.
         # Light is excluded (diurnal ramp and night zeros are natural signal).
-        await _history.load_diurnal_profiles(db, seq_ts)
+        yield _history.load_diurnal_profiles(db, seq_ts)
         _window_state = window_state(_vote_context)
         _diurnal = diurnal_vote(
             _denormed_for_noise, _vote_context, _profile, _window_state
@@ -994,7 +1064,7 @@ class ComprehensiveInferencePipeline:
         # table.  Controlled by _MAHALANOBIS_HISTORY_VOTE_ENABLED (False by default).
         # When disabled, neither the DB query nor the covariance fit runs.
         if _MAHALANOBIS_HISTORY_VOTE_ENABLED:
-            history = await self._load_mahalanobis_history(
+            history = yield self._load_mahalanobis_history(
                 customer_id,
                 greenhouse_id,
                 db,
@@ -1035,6 +1105,86 @@ class ComprehensiveInferencePipeline:
             rule_votes["change_point"] = list(_change_point.votes["change_point"])
 
         rule_votes = order_rule_votes(rule_votes)
+        return _RuleStage(
+            seq_ts=seq_ts,
+            rule_votes=rule_votes,
+            band_findings=band_findings,
+            scada_anomalies=scada_anomalies,
+            window_state=_window_state,
+            season_key=_season_key,
+            denormed=_denormed_for_noise,
+            overrides_configured=_band_overrides_configured,
+            bias_ema_flag=bias_ema_flag,
+        )
+
+    async def _run_with_components(
+        self,
+        customer_id: str,
+        seq_array: np.ndarray,
+        sequence_raw: List[List[float]],
+        db: AsyncSession,
+        greenhouse_id: str,
+        baseline: Optional[np.ndarray],
+        attributor: Optional[AnomalyAttributor],
+        pattern_detector: Optional[PatternDetector],
+        sensor_pairs: Optional[List[Dict[str, Any]]] = None,
+        sequence_timestamp: Optional[str] = None,
+        climate_context: Optional[Dict[str, Any]] = None,
+        noise_clean_windows: Any = None,
+        rules_only: bool = False,
+    ) -> "PipelineResult":
+        """Core pipeline logic shared by ``run()``, ``run_batch()`` and ``run_rules()``.
+
+        ``rules_only`` (ADR-014 B4) returns the rule decision straight after
+        the votes: the dropout and out-of-bounds gates return their result
+        without an ``Incident``, and the physics check, sensor-trust gate and
+        band promotion apply. ``baseline``, ``attributor`` and
+        ``pattern_detector`` are then unused and may be ``None``.
+        """
+        # ADR-014 B1 (rows 12, 16, 26). Live enrichment and the accuracy gate
+        # always pass sequence_timestamp, and then no decision reads the wall
+        # clock (``now`` only stamps the result). The wall-clock anchor stays
+        # for the callers that cannot supply one: POST /comprehensive
+        # when its optional sequence_timestamp is omitted, and run_batch
+        # when /api/inference/batch carries no timestamps.
+        now = datetime.now(timezone.utc)
+        _stage = await (
+            _drive_in_thread if rules_only else _drive_on_loop
+        )(
+            self._rule_stage(
+                customer_id,
+                seq_array,
+                sequence_raw,
+                greenhouse_id,
+                db,
+                sensor_pairs,
+                sequence_timestamp,
+                climate_context,
+                noise_clean_windows,
+                now,
+            )
+        )
+        if _stage.gate_result is not None:
+            if rules_only:
+                return _stage.gate_result
+            return await self._persist_gate_result(
+                _stage.gate_result,
+                customer_id=customer_id,
+                greenhouse_id=greenhouse_id,
+                seq_array=seq_array,
+                sequence_raw=sequence_raw,
+                db=db,
+            )
+        seq_ts = _stage.seq_ts
+        rule_votes = _stage.rule_votes
+        band_findings = _stage.band_findings
+        scada_anomalies = _stage.scada_anomalies
+        _window_state = _stage.window_state
+        _season_key = _stage.season_key
+        _denormed_for_noise = _stage.denormed
+        _band_overrides_configured = _stage.overrides_configured
+        bias_ema_flag = _stage.bias_ema_flag
+        _profile = self._profile
 
         if rules_only:
             return self._rules_only_result(
