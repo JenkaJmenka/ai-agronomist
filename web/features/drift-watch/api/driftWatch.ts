@@ -162,24 +162,44 @@ export const DRIFT_WINDOW_WEEKS = [13, 26, 52] as const;
 export type DriftWindowWeeks = (typeof DRIFT_WINDOW_WEEKS)[number];
 
 const MS_PER_WEEK = 7 * 24 * 3600 * 1000;
-const MS_PER_HOUR = 3600 * 1000;
 
-/** Replayed series for one input over the last `weeks` weeks (end floored to the hour). */
+/** Weeks the backend returns when no start/end is sent (`_SERIES_DEFAULT_WEEKS`). */
+const SERVER_DEFAULT_WEEKS = 13;
+
+async function getSeries(path: string, query?: URLSearchParams): Promise<DriftSeries> {
+  const url = `/api/bff/drift-watch/inputs/${path}/series${query ? `?${query}` : ""}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Drift watch series request failed (${res.status})`);
+  }
+  return driftSeriesSchema.parse(await res.json());
+}
+
+/**
+ * Replayed series for one input over the last `weeks` weeks of its data.
+ *
+ * The window is anchored on the input's last processed timestamp, which the
+ * server owns. It must never be anchored on the browser clock: data that ends
+ * before or after "now" (replayed or backfilled uploads) would be plotted
+ * against a window that does not contain it. The default window is therefore
+ * requested without start/end; longer windows read the anchor from that
+ * response's `window_end` and then ask for the explicit range.
+ */
 export async function fetchDriftWatchSeries(params: {
   tenant: string;
   gh: string;
   inputId: string;
   weeks: number;
 }): Promise<DriftSeries> {
-  const endMs = Math.floor(Date.now() / MS_PER_HOUR) * MS_PER_HOUR;
-  const query = new URLSearchParams({
-    start: new Date(endMs - params.weeks * MS_PER_WEEK).toISOString(),
-    end: new Date(endMs).toISOString(),
-  });
   const path = [params.tenant, params.gh, params.inputId].map(encodeURIComponent).join("/");
-  const res = await fetch(`/api/bff/drift-watch/inputs/${path}/series?${query}`);
-  if (!res.ok) {
-    throw new Error(`Drift watch series request failed (${res.status})`);
-  }
-  return driftSeriesSchema.parse(await res.json());
+  const anchored = await getSeries(path);
+  if (params.weeks === SERVER_DEFAULT_WEEKS || anchored.reason) return anchored;
+  const endMs = Date.parse(anchored.window_end);
+  return getSeries(
+    path,
+    new URLSearchParams({
+      start: new Date(endMs - params.weeks * MS_PER_WEEK).toISOString(),
+      end: new Date(endMs).toISOString(),
+    }),
+  );
 }

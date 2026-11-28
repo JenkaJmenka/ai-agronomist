@@ -109,7 +109,66 @@ describe("DriftInputChartPanel", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     await open();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/inputs/tenant_1/gh_A/in1/series?");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "/api/bff/drift-watch/inputs/tenant_1/gh_A/in1/series",
+    );
+  });
+
+  it("anchors longer windows on the server's window_end, not the browser clock", async () => {
+    mount(series({ window_start: "2026-10-01T23:00:00Z", window_end: "2026-12-31T23:00:00Z" }));
+    const { fetchDriftWatchSeries } = await import("@/features/drift-watch/api/driftWatch");
+    await fetchDriftWatchSeries({ tenant: "tenant_1", gh: "gh_A", inputId: "in1", weeks: 26 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const url = new URL(String(fetchMock.mock.calls[1]?.[0]), "http://x");
+    expect(url.searchParams.get("end")).toBe("2026-12-31T23:00:00.000Z");
+    expect(url.searchParams.get("start")).toBe("2026-07-02T23:00:00.000Z");
+  });
+
+  it("plots the real response window: x data and bands share Date.parse(ts)/1000", async () => {
+    const hourly = Array.from({ length: 2184 + 1 }, (_, i) => {
+      const ms = Date.parse("2026-10-01T23:00:00Z") + i * 3600_000;
+      return {
+        ts: new Date(ms).toISOString(),
+        target: 20,
+        reference: 19,
+        dev: 0,
+        s_pos: 0,
+        s_neg: 0,
+      };
+    });
+    const first = "2026-10-01T23:00:00Z";
+    const last = "2026-12-31T23:00:00Z";
+    mount(
+      series({
+        window_start: first,
+        window_end: last,
+        points: hourly,
+        episodes: [
+          {
+            first_detected_ts: "2026-12-25T11:00:00Z",
+            last_confirmed_ts: "2026-12-25T11:00:00Z",
+            direction: "+",
+            label: null,
+          },
+        ],
+      }),
+    );
+    await open();
+    await screen.findByTestId("chart-residual");
+    const residual = charts.slice(-3)[0];
+    const x = residual?.data[0] as number[];
+    expect(x[0]).toBe(Date.parse(first) / 1000);
+    expect(x[x.length - 1]).toBe(Date.parse(last) / 1000);
+    const [min, max] = [x[0] as number, x[x.length - 1] as number];
+    expect(residual?.options.scales?.x?.range).toBeTypeOf("function");
+    const range = residual?.options.scales?.x?.range as () => [number, number];
+    expect(range()).toEqual([min, max]);
+
+    const band = screen.getByTestId("episode-band");
+    const episodeX = Date.parse("2026-12-25T11:00:00Z") / 1000;
+    const left = Number.parseFloat(band.style.left) / 100;
+    expect(min + left * (max - min)).toBeCloseTo(episodeX, 0);
+    expect(x).toContain(episodeX);
   });
 
   it("renders one band per episode with a label-based class and suppressed outline", async () => {
