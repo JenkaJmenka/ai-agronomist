@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 from typing import Optional, Sequence, Set
 
 import numpy as np
@@ -67,8 +68,15 @@ class EnrichmentRunner:
         window_array: np.ndarray,
         anomaly_seq: str,
         noise_clean_windows: Optional[Sequence[np.ndarray]] = None,
+        *,
+        sequence_timestamp: datetime,
     ) -> None:
         """Launch a supervised enrichment task for a new episode.
+
+        ``sequence_timestamp`` is the last reading's timestamp in
+        ``window_array`` (ADR-014 B1). It is required: the pipeline
+        anchors its time-of-day rules, diurnal profile and history
+        queries on it, never on the wall clock.
 
         ``noise_clean_windows`` are recent physical windows the scorer
         did not flag. Empty keeps the fixed noise baseline. Do not
@@ -76,7 +84,10 @@ class EnrichmentRunner:
         """
         history = _copy_physical_windows(noise_clean_windows)
         task = asyncio.create_task(
-            self._run_enrichment(window_array.copy(), anomaly_seq, history),
+            self._run_enrichment(
+                window_array.copy(), anomaly_seq, history,
+                sequence_timestamp=sequence_timestamp,
+            ),
         )
         self._tasks.add(task)
         task.add_done_callback(self._on_enrichment_done)
@@ -102,6 +113,8 @@ class EnrichmentRunner:
         window_array: np.ndarray,
         anomaly_seq: str,
         noise_clean_windows: Optional[Sequence[np.ndarray]] = None,
+        *,
+        sequence_timestamp: datetime,
     ) -> None:
         """Run ``ComprehensiveInferencePipeline``, persist ``Incident``, publish detail.
 
@@ -123,8 +136,7 @@ class EnrichmentRunner:
 
             async with AsyncSessionLocal() as session:
                 # Phase B (not fixed here): B2 - a pipeline is built per
-                # episode, so its CUSUM/EWMA state restarts every time; B1 -
-                # no sequence_timestamp is passed.
+                # episode, so its CUSUM/EWMA state restarts every time.
                 # Explicit, not the constructor default: today live runs the
                 # pipeline default (adaptive EWMA/POT decision, ring-calibrated
                 # noise). STREAM_PROFILE is not usable here: the pipeline
@@ -139,6 +151,7 @@ class EnrichmentRunner:
                     sequence=normalized.tolist(),
                     db=session,
                     greenhouse_id=self._greenhouse_id,
+                    sequence_timestamp=sequence_timestamp.isoformat(),
                     noise_clean_windows=noise_clean_windows or None,
                 )
 

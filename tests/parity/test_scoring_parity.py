@@ -75,16 +75,9 @@ _ROW8_UPLOAD = "ADR-014 §1 row 8 (noise vote: absent on upload)"
 _ROW8_13 = "ADR-014 §1 rows 8 and 13 (noise / BOCPD window rules: absent on upload)"
 _ROW8_13_LIVE = "ADR-014 §1 rows 8 and 13 behind the LSTM on live (§1 summary item 1)"
 _ROW9_LIVE = "ADR-014 §1 row 9 behind the LSTM on live (§1 summary item 1: live gates every rule on the LSTM)"
-_ROW16_CLOCK = (
-    "ADR-014 §1 row 16 (physics nocturnal-light rule reads wall clock on live: no sequence_timestamp)"
-)
 _ROW16_UPLOAD = "ADR-014 §1 row 16 (upload has no PhysicsValidator nocturnal-light rule)"
 _ROW20 = "ADR-014 §1 rows 20 and 21 (two precedence models: upload anomaly_rank_key picks spike_mad over out_of_bounds)"
 _ROW21 = "ADR-014 §1 row 21 (/api/inference carries no fault_type; live/comprehensive label from physics)"
-_ROW_CLOCK = (
-    "ADR-014 §1 rows 12, 16, 26 (live enrichment calls pipeline.run without sequence_timestamp)"
-)
-_ROW26 = "ADR-014 §1 row 26 (/api/inference high_anomalies[].timestamp = now())"
 
 # comparison id -> {case id -> xfail reason}. Absent case = must agree today.
 EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
@@ -96,7 +89,6 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
         "spike": _ROW9_LIVE,
         "noise": _ROW8,
         "level_shift": _ROW8_13_LIVE,
-        "night_light": _ROW16_CLOCK,
     },
     "verdict:upload=comprehensive": {
         "noise": _ROW8_UPLOAD,
@@ -130,9 +122,11 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
 _LIVE_ENRICHED: tuple[str, ...] = ("clean_night", "oob", "stuck", "night_light", "heat_excursion")
 # /api/inference emits high_anomalies only above ANOMALY_THRESHOLD.
 _INFERENCE_FLAGGED: tuple[str, ...] = ("heat_excursion",)
-CLOCK_DIVERGENCE: dict[str, dict[str, str]] = {
-    "clock:live_enrichment_gets_sequence_timestamp": {c: _ROW_CLOCK for c in _LIVE_ENRICHED},
-    "clock:inference_timestamp_is_sequence_time": {c: _ROW26 for c in _INFERENCE_FLAGGED},
+# ADR-014 B1 fixed rows 12, 16 and 26 for these callers, so the clock
+# comparisons are plain assertions now (no xfail).
+CLOCK_CASES: dict[str, tuple[str, ...]] = {
+    "clock:live_enrichment_gets_sequence_timestamp": _LIVE_ENRICHED,
+    "clock:inference_timestamp_is_sequence_time": _INFERENCE_FLAGGED,
 }
 
 
@@ -144,10 +138,9 @@ def _params() -> list[Any]:
             if case in divergent:
                 marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=divergent[case])]
             params.append(pytest.param(case, comparison, marks=marks, id=f"{case}-{comparison}"))
-    for comparison, divergent in CLOCK_DIVERGENCE.items():
-        for case, reason in divergent.items():
-            marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)]
-            params.append(pytest.param(case, comparison, marks=marks, id=f"{case}-{comparison}"))
+    for comparison, cases in CLOCK_CASES.items():
+        for case in cases:
+            params.append(pytest.param(case, comparison, id=f"{case}-{comparison}"))
     return params
 
 
@@ -243,6 +236,9 @@ def test_pairwise_parity(harness: dict[str, Any], case_id: str, comparison: str)
     elif comparison == "clock:live_enrichment_gets_sequence_timestamp":
         assert paths["live"]["enrichment"]["ran"], context
         assert paths["live"]["enrichment_got_timestamp"] is True, context
+        assert paths["live"]["enrichment_sequence_timestamp"] == harness["cases"][case_id][
+            "window_end"
+        ], context
     elif comparison == "clock:inference_timestamp_is_sequence_time":
         ts = paths["inference"]["high_anomaly_timestamp"]
         assert ts is not None, context
@@ -269,16 +265,18 @@ def test_snapshot_reproduced_exactly(harness: dict[str, Any]) -> None:
 def test_wall_clock_is_frozen_and_sequence_time_fixed(harness: dict[str, Any]) -> None:
     """The frozen clock reached the code; sequence timestamps are the data's own."""
     assert harness["frozen_now"] == FROZEN_NOW.isoformat()
-    # /api/inference stamps the only flagged window with the frozen wall clock.
-    ts = harness["cases"]["heat_excursion"]["paths"]["inference"]["high_anomaly_timestamp"]
-    assert ts.replace("Z", "+00:00") == FROZEN_NOW.isoformat()
-    # The same night window with light on: /comprehensive (timestamp 02:00)
-    # confirms nocturnal light; live enrichment (frozen noon) does not.
+    # /api/inference stamps the flagged window with its own end, not the clock.
+    heat = harness["cases"]["heat_excursion"]
+    ts = heat["paths"]["inference"]["high_anomaly_timestamp"]
+    assert ts.replace("Z", "+00:00") == heat["window_end"] != FROZEN_NOW.isoformat()
+    # The same night window with light on: live enrichment now gets the window
+    # end (02:00), so it confirms nocturnal light like /comprehensive, with the
+    # clock frozen at noon (ADR-014 B1, rows 12, 16, 26).
     night = harness["cases"]["night_light"]["paths"]
     assert harness["cases"]["night_light"]["window_end"].startswith("2026-07-03T02:00")
     assert night["comprehensive"]["physics"] == "nocturnal_light"
     assert night["live"]["enrichment"]["ran"] is True
-    assert night["live"]["enrichment"]["physics"] is None
+    assert night["live"]["enrichment"]["physics"] == "nocturnal_light"
 
 
 @pytest.mark.xfail(

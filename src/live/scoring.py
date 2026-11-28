@@ -174,8 +174,8 @@ class LiveScorer:
             return event  # window not full
 
         # Phase B (not fixed here): B4 - the rule detectors run only in
-        # enrichment, behind this LSTM gate; B1 - no row timestamp reaches
-        # the pipeline (sequence_timestamp missing).
+        # enrichment, behind this LSTM gate. (B1 is done: enrichment gets
+        # the window's last reading timestamp as sequence_timestamp.)
         detector = await self._resolver.resolve()
         if detector is None:
             return event
@@ -333,6 +333,7 @@ class LiveScorer:
                 window_array,
                 self._episode_id,
                 noise_clean_windows=clean_history,
+                sequence_timestamp=event.timestamp,
             )
 
         elif is_anomalous and self._in_episode:

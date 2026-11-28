@@ -242,6 +242,8 @@ class _NoEnrichment:
         window_array: Any,
         anomaly_seq: str,
         noise_clean_windows: Any = None,
+        *,
+        sequence_timestamp: Any = None,
     ) -> None:
         return None
 
