@@ -903,7 +903,8 @@ class DriftWatchFeedback(Base):
 
     Keyed on the episode's natural key, NOT ``episode_id`` or a foreign key to
     ``drift_watch_episodes``: ``backfill_drift_watch`` deletes and recreates
-    episode rows, and a label must survive that. Nothing deletes this table.
+    episode rows, and a label must survive that. Backfill never deletes this table; only the
+    operator ``DELETE /api/drift-watch/feedback`` route removes a single label.
 
     Migration: 031_drift_alert_policy.py
     """

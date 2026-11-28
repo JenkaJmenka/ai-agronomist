@@ -152,14 +152,19 @@ class DriftWatchEpisodeResponse(BaseModel):
     """ADR-013 §4 operator wording. Paired probes never name one probe."""
 
 
-class DriftWatchFeedbackRequest(BaseModel):
-    """Operator label on a drift episode, addressed by its natural key."""
+class DriftWatchFeedbackKey(BaseModel):
+    """Natural key of a drift episode (ADR-013 §4); addresses one label."""
 
     tenant_id: str = Field(min_length=1)
     greenhouse_id: str = Field(min_length=1)
     input_id: str = Field(min_length=1)
     direction: Literal["+", "-"]
     first_detected_ts: datetime
+
+
+class DriftWatchFeedbackRequest(DriftWatchFeedbackKey):
+    """Operator label on a drift episode, addressed by its natural key."""
+
     label: Literal["confirmed_drift", "false_alarm"]
     note: Optional[str] = Field(default=None, max_length=2000)
     created_by: Optional[str] = Field(default=None, max_length=255)

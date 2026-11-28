@@ -7411,6 +7411,116 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "drift-watch"
+        ],
+        "summary": "Delete Drift Watch Feedback",
+        "description": "Clear the operator label on a drift episode.\n\nThe label is addressed by the same natural key as ``POST /feedback``,\npassed as query parameters (a DELETE body is dropped by some proxies;\nencode ``direction=+`` as ``%2B``). Only the matching label row is\ndeleted; the episode is untouched and counts as unlabelled again in the\nADR-013 gate. 204 on delete, 404 when no label exists for the key.",
+        "operationId": "delete_drift_watch_feedback_api_drift_watch_feedback_delete",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "input_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Input Id"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "+",
+                "-"
+              ],
+              "type": "string",
+              "title": "Direction"
+            }
+          },
+          {
+            "name": "first_detected_ts",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "First Detected Ts"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/drift-watch/inputs/{tenant_id}/{greenhouse_id}/{input_id}/alerts/enable": {

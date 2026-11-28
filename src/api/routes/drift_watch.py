@@ -18,10 +18,10 @@ import json
 import logging
 import math
 from datetime import datetime, timedelta, timezone
-from typing import Any, List, Optional
+from typing import Annotated, Any, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auth import (
@@ -36,6 +36,7 @@ from src.api.services.drift_watch_alerts import (
     set_alert_state_manually,
     build_drift_alert_message,
     oos_counts_for_input,
+    refresh_alert_state,
 )
 from src.api.services.drift_watch_service import _spec_columns, load_hourly_frame
 from src.config import (
@@ -55,6 +56,7 @@ from src.models.drift_watch import (
 from src.db.session import get_db
 from src.api.schemas.drift_watch import (
     DriftWatchEpisodeResponse,
+    DriftWatchFeedbackKey,
     DriftWatchFeedbackRequest,
     DriftWatchFeedbackResponse,
     DriftWatchInputResponse,
@@ -301,6 +303,55 @@ async def list_drift_watch_episodes(
     ]
 
 
+async def _refresh_gate_after_label(
+    db: AsyncSession,
+    tenant_id: str,
+    greenhouse_id: str,
+    input_id: str,
+) -> None:
+    """Re-evaluate the ADR-013 gate for one input after a label change.
+
+    Gate only (``write_alerts=False``): a label click never writes alerts.
+    ``as_of_ts`` is the input's ``state_json['last_processed_ts']``, the same
+    value ``backfill_drift_watch`` passes. A missing input row, a missing
+    ``state_json`` or an unparseable spec skips the refresh; the label change
+    has already been committed and still succeeds. ``refresh_alert_state``
+    never raises.
+    """
+    row = (
+        await db.execute(
+            select(DriftWatchInput).where(
+                DriftWatchInput.tenant_id == tenant_id,
+                DriftWatchInput.greenhouse_id == greenhouse_id,
+                DriftWatchInput.input_id == input_id,
+            )
+        )
+    ).scalars().first()
+    if row is None or row.state_json is None:
+        return
+    try:
+        sd = json.loads(row.spec_json)
+        spec = DriftInputSpec(
+            input_id=sd["input_id"],
+            kind=InputKind(sd["kind"]),
+            target_channel=sd["target_channel"],
+            channels=list(sd["channels"]),
+            min_shift=float(sd["min_shift"]),
+        )
+        last_ts = json.loads(row.state_json).get("last_processed_ts")
+    except (KeyError, ValueError, TypeError):
+        logger.warning(
+            "drift-watch gate refresh skipped for %s/%s/%s: unreadable spec/state",
+            tenant_id, greenhouse_id, input_id,
+        )
+        return
+    await refresh_alert_state(
+        db, tenant_id, greenhouse_id, spec, row,
+        as_of_ts=last_ts, write_alerts=False,
+    )
+    await db.commit()
+
+
 @router.post("/feedback", response_model=DriftWatchFeedbackResponse)
 async def post_drift_watch_feedback(
     body: DriftWatchFeedbackRequest,
@@ -360,7 +411,46 @@ async def post_drift_watch_feedback(
         row.created_by = body.created_by
     await db.commit()
     await db.refresh(row)
-    return DriftWatchFeedbackResponse.model_validate(row)
+    response = DriftWatchFeedbackResponse.model_validate(row)
+    await _refresh_gate_after_label(
+        db, body.tenant_id, body.greenhouse_id, body.input_id,
+    )
+    return response
+
+
+@router.delete("/feedback", status_code=204)
+async def delete_drift_watch_feedback(
+    key: Annotated[DriftWatchFeedbackKey, Query()],
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Response:
+    """Clear the operator label on a drift episode.
+
+    The label is addressed by the same natural key as ``POST /feedback``,
+    passed as query parameters (a DELETE body is dropped by some proxies;
+    encode ``direction=+`` as ``%2B``). Only the matching label row is
+    deleted; the episode is untouched and counts as unlabelled again in the
+    ADR-013 gate. 204 on delete, 404 when no label exists for the key.
+    """
+    enforce_tenant_access(auth_tenant, key.tenant_id)
+    first_ts = _aware(key.first_detected_ts).astimezone(timezone.utc)
+    result = await db.execute(
+        delete(DriftWatchFeedback).where(
+            DriftWatchFeedback.tenant_id == key.tenant_id,
+            DriftWatchFeedback.greenhouse_id == key.greenhouse_id,
+            DriftWatchFeedback.input_id == key.input_id,
+            DriftWatchFeedback.direction == key.direction,
+            DriftWatchFeedback.first_detected_ts == first_ts,
+        )
+    )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise HTTPException(status_code=404, detail="Drift label not found")
+    await db.commit()
+    await _refresh_gate_after_label(
+        db, key.tenant_id, key.greenhouse_id, key.input_id,
+    )
+    return Response(status_code=204)
 
 
 async def _set_alert_state(
