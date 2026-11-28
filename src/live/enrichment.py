@@ -134,19 +134,23 @@ class EnrichmentRunner:
             )
             from src.db.session import AsyncSessionLocal
 
-            async with AsyncSessionLocal() as session:
-                # Phase B (not fixed here): B2 - a pipeline is built per
-                # episode, so its CUSUM/EWMA state restarts every time.
-                # Explicit, not the constructor default: today live runs the
-                # pipeline default (adaptive EWMA/POT decision, ring-calibrated
-                # noise). STREAM_PROFILE is not usable here: the pipeline
-                # rejects its look-ahead/fixed fields (_check_pipeline_profile).
-                pipeline = ComprehensiveInferencePipeline(
-                    detector=detector, profile=LIVE_ENRICHMENT_PROFILE,
-                )
+            from src.live.scope_pipelines import get_scope_pipeline_state
+
+            # ADR-014 B2: one pipeline per scope for the life of the scope,
+            # so diurnal/Mahalanobis caches and CUSUM/EMA persist across
+            # episodes. Explicit profile, not the constructor default.
+            # STREAM_PROFILE is not usable here: the pipeline rejects its
+            # look-ahead/fixed fields (_check_pipeline_profile).
+            state = get_scope_pipeline_state(
+                self._tenant_id, self._greenhouse_id, detector,
+                lambda det: ComprehensiveInferencePipeline(
+                    detector=det, profile=LIVE_ENRICHMENT_PROFILE,
+                ),
+            )
+            async with state.lock, AsyncSessionLocal() as session:
                 # Empty history is omitted so the pipeline keeps the fixed
                 # noise map. A non-empty tuple is physical, not normalized.
-                result = await pipeline.run(
+                result = await state.pipeline.run(
                     customer_id=self._tenant_id,
                     sequence=normalized.tolist(),
                     db=session,

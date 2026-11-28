@@ -35,6 +35,10 @@ def suppress_live_scope(tenant_id: str, greenhouse_id: str) -> None:
     """Mute live publish + DB persistence for a scope until resumed."""
     key = (tenant_id, greenhouse_id)
     _suppressed_scopes.add(key)
+    # ADR-014 B2: a stopped / wiped scope must not keep scorer state.
+    from src.live.scope_pipelines import evict_scope_pipeline
+
+    evict_scope_pipeline(tenant_id, greenhouse_id)
     logger.info("Live scope suppressed: %s/%s", tenant_id, greenhouse_id)
 
 

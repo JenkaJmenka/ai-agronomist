@@ -162,6 +162,11 @@ class LiveRuntime:
                 except Exception as exc:
                     logger.warning("Scorer close failed for %s/%s: %s", scope.tenant_id, scope.greenhouse_id, exc)
 
+        from src.live.scope_pipelines import evict_scope_pipeline
+
+        for scope in self._scopes:
+            evict_scope_pipeline(scope.tenant_id, scope.greenhouse_id)
+
         if self._batcher is not None:
             await self._batcher.close()
 
@@ -244,6 +249,10 @@ class LiveRuntime:
         """Cancel a scope's tasks. Caller must hold ``self._lock``."""
         key = (tenant_id, greenhouse_id)
         self.suppress_persistence(tenant_id, greenhouse_id)
+        # ADR-014 B2: scorer state lives for the life of the scope only.
+        from src.live.scope_pipelines import evict_scope_pipeline
+
+        evict_scope_pipeline(tenant_id, greenhouse_id)
 
         tasks = self._scope_tasks.pop(key, None)
         if not tasks:
