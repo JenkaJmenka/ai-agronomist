@@ -53,7 +53,27 @@ Never a subset: `tests/api tests/models tests/dashboard tests/unit` silently exc
 `tests/workers/`, where a real failing assertion once hid for four commits while three
 separate reports called the branch green.
 
-### Current baseline — 4203 passed, 48 skipped, 3 xfailed, 0 failed
+### Current baseline — 4293 passed, 48 skipped, 40 xfailed, 0 failed
+
+Measured 2026-11-28 by the orchestrator on `main` at `f7928bf` — the merge of
+#168 (ADR-014 B1b) — full suite, detached with an exit marker and waited on in
+the foreground, 1968.12s: `./venv/bin/python -m pytest tests/ -q`. Slower than
+usual because a B2 agent ran its own full suite on the same machine at the time.
+
+**The xfailed count moved 3 → 40, and that is expected.** #148 added the ADR-014
+scoring parity harness (`tests/parity/`): every known divergence between upload,
+live and the inference API is a *strict* xfail citing its ADR-014 row, +44. B1
+(#166) fixed the clock rows and converted exactly 7 of them to assertions, −7.
+3 + 44 − 7 = 40. A strict xfail that starts passing fails the suite on purpose:
+each Phase B step converts the ones it fixes and regenerates
+`tests/fixtures/scoring_parity_snapshot.json` with `PARITY_SNAPSHOT_UPDATE=1`.
+
+The passed count moved 4203 → 4293 (+90) across #146–#168: +38 parity cases
+and +7 converted from #148/#166, the rest from the drift-alert, feed, chart and
+scoring-core PRs, each of which recorded its own full-suite figure in its PR
+body. Not reconciled PR by PR; measured on `main` after the last of them.
+
+### Previous baseline — 4203 passed, 48 skipped, 3 xfailed, 0 failed
 
 Measured 2026-11-24 by the orchestrator on `main` at `5aecf54` — the merge of
 #143 (CSV optional-column gap fill) — full suite, detached with an exit marker
