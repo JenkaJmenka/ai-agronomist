@@ -624,6 +624,51 @@ class ComprehensiveInferencePipeline:
             noise_clean_windows=noise_clean_windows,
         )
 
+    async def run_rules(
+        self,
+        customer_id: str,
+        sequence: List[List[float]],
+        db: AsyncSession,
+        greenhouse_id: str = "default",
+        *,
+        sequence_timestamp: str,
+        climate_context: Optional[Dict[str, Any]] = None,
+        noise_clean_windows: Any = None,
+    ) -> Dict[str, Any]:
+        """Rule decision for one window, without the LSTM or the explain stage.
+
+        ADR-014 B4: the live tick runs every rule on every reading and
+        publishes the LSTM score as a score only. This runs the same votes,
+        physics check, sensor-trust gate and band promotion as ``run`` and
+        returns the decision (``is_anomaly``, ``fault_type``,
+        ``affected_sensors``, ``detector_scores``, ``scada_anomalies``,
+        ``reasoning``). It runs no LSTM, ensemble, attribution, EWMA/POT,
+        CUSUM, root-cause or recommendation step, stores no ``Incident`` and
+        writes no tracker row: those belong to the explain run, which the
+        caller starts once per episode with ``run``.
+        """
+        await _load_operational_overrides_if_uncached(customer_id, greenhouse_id, db)
+        seq_array = np.asarray(sequence, dtype=np.float32)
+        if seq_array.shape != (SEQ_LEN, INPUT_DIM):
+            raise ValueError(
+                f"sequence shape must be ({SEQ_LEN}, {INPUT_DIM}), "
+                f"got {seq_array.shape}"
+            )
+        return await self._run_with_components(
+            customer_id=customer_id,
+            seq_array=seq_array,
+            sequence_raw=sequence,
+            db=db,
+            greenhouse_id=greenhouse_id,
+            baseline=None,
+            attributor=None,
+            pattern_detector=None,
+            sequence_timestamp=sequence_timestamp,
+            climate_context=climate_context,
+            noise_clean_windows=noise_clean_windows,
+            rules_only=True,
+        )
+
     async def run_batch(
         self,
         customer_id: str,
@@ -677,15 +722,23 @@ class ComprehensiveInferencePipeline:
         sequence_raw: List[List[float]],
         db: AsyncSession,
         greenhouse_id: str,
-        baseline: np.ndarray,
-        attributor: AnomalyAttributor,
-        pattern_detector: PatternDetector,
+        baseline: Optional[np.ndarray],
+        attributor: Optional[AnomalyAttributor],
+        pattern_detector: Optional[PatternDetector],
         sensor_pairs: Optional[List[Dict[str, Any]]] = None,
         sequence_timestamp: Optional[str] = None,
         climate_context: Optional[Dict[str, Any]] = None,
         noise_clean_windows: Any = None,
+        rules_only: bool = False,
     ) -> "PipelineResult":
-        """Core pipeline logic shared by ``run()`` and ``run_batch()``."""
+        """Core pipeline logic shared by ``run()``, ``run_batch()`` and ``run_rules()``.
+
+        ``rules_only`` (ADR-014 B4) returns the rule decision straight after
+        the votes: the dropout and out-of-bounds gates return their result
+        without an ``Incident``, and the physics check, sensor-trust gate and
+        band promotion apply. ``baseline``, ``attributor`` and
+        ``pattern_detector`` are then unused and may be ``None``.
+        """
         # ADR-014 B1 (rows 12, 16, 26). Live enrichment and the accuracy gate
         # always pass sequence_timestamp, and then no decision reads the wall
         # clock (``now`` only stamps the result). The wall-clock anchor stays
@@ -722,6 +775,8 @@ class ComprehensiveInferencePipeline:
                 customer_id,
                 _dropout_reason,
             )
+            if rules_only:
+                return self._dropout_result(reason=_dropout_reason)
             return await self._persist_gate_result(
                 self._dropout_result(reason=_dropout_reason),
                 customer_id=customer_id,
@@ -846,6 +901,8 @@ class ComprehensiveInferencePipeline:
                 customer_id,
                 oob_alarmed,
             )
+            if rules_only:
+                return self._build_oob_result(oob_alarmed)
             return await self._persist_gate_result(
                 self._build_oob_result(oob_alarmed),
                 customer_id=customer_id,
@@ -978,6 +1035,18 @@ class ComprehensiveInferencePipeline:
             rule_votes["change_point"] = list(_change_point.votes["change_point"])
 
         rule_votes = order_rule_votes(rule_votes)
+
+        if rules_only:
+            return self._rules_only_result(
+                customer_id=customer_id,
+                seq_array=seq_array,
+                seq_ts=seq_ts,
+                climate_context=climate_context,
+                rule_votes=rule_votes,
+                band_findings=band_findings,
+                scada_anomalies=scada_anomalies,
+                overrides_configured=_band_overrides_configured,
+            )
 
         # 1. LSTM-VAE forward pass.
         _raw_score, anomaly_score, embedding, uncertainty = self._run_lstm_vae(seq_array)
@@ -1130,32 +1199,13 @@ class ComprehensiveInferencePipeline:
         # sensor-fault detector flagged is untrustworthy — discard the finding.
         # Runs here because rule_votes is now final (all sensor-fault detectors
         # voted during the detection loop; steps 5a/5b set is_anomaly but do
-        # not add to rule_votes).
-        _fault_sensors: set[str] = {
-            s for sensors in rule_votes.values() for s in sensors
-        }
-        if band_findings and _fault_sensors:
-            _trusted_band: list[dict[str, Any]] = []
-            _dropped_ids: set[int] = set()
-            for _bf in band_findings:
-                _bf_sensors = set(_bf.get("affected_sensors") or [])
-                if _bf_sensors & _fault_sensors:
-                    logger.info(
-                        "Band finding %s dropped for tenant %s: sensors %s "
-                        "overlap fault-sensor set %s",
-                        _bf.get("anomaly_type"),
-                        customer_id,
-                        sorted(_bf_sensors),
-                        sorted(_fault_sensors),
-                    )
-                    _dropped_ids.add(id(_bf))
-                else:
-                    _trusted_band.append(_bf)
-            if _dropped_ids:
-                scada_anomalies[:] = [
-                    f for f in scada_anomalies if id(f) not in _dropped_ids
-                ]
-            band_findings = _trusted_band
+        # not add to rule_votes). Shared with the rules-only live tick.
+        band_findings = self._trusted_band_findings(
+            customer_id=customer_id,
+            rule_votes=rule_votes,
+            band_findings=band_findings,
+            scada_anomalies=scada_anomalies,
+        )
 
         # 5c-last. Band-breach last resort: a configured-band breach is a
         # categorical anomaly per product spec, but only after all higher-
@@ -1406,6 +1456,143 @@ class ComprehensiveInferencePipeline:
             pipeline_version=PIPELINE_VERSION,
             scada_anomalies=[],
         )
+
+    def _rules_only_result(
+        self,
+        *,
+        customer_id: str,
+        seq_array: np.ndarray,
+        seq_ts: datetime,
+        climate_context: Optional[Dict[str, Any]],
+        rule_votes: dict[str, list[str]],
+        band_findings: list[dict[str, Any]],
+        scada_anomalies: list[dict[str, Any]],
+        overrides_configured: bool,
+    ) -> "PipelineResult":
+        """The rule decision of one window (ADR-014 B4); no LSTM, no persistence.
+
+        Same order as the full run: physics check (a suppression with no rule
+        vote is a quiet window), then precedence, the sensor-trust gate and
+        band promotion. The model fields of the result are neutral.
+        """
+        physics_result = self._run_physics_check(
+            seq_array, _as_utc(seq_ts), climate_context
+        )
+        if physics_result.suppressed and not rule_votes:
+            return self._suppressed_result(
+                anomaly_score=0.0, reason=physics_result.reason
+            )
+        physics_fault: Optional[str] = (
+            _PHYSICS_REASON_TO_FAULT.get(physics_result.reason, "spike_fault")
+            if physics_result.confirmed
+            else None
+        )
+        _rule_decision = apply_rule_votes(
+            rule_votes,
+            is_anomaly=physics_result.confirmed,
+            fault_type=physics_fault,
+            physics_confirmed=physics_result.confirmed,
+        )
+        is_anomaly = _rule_decision.is_anomaly
+        fault_type = _rule_decision.fault_type
+        rule_profile: Optional[Mapping[str, str]] = _rule_decision.profile
+        band_findings = self._trusted_band_findings(
+            customer_id=customer_id,
+            rule_votes=rule_votes,
+            band_findings=band_findings,
+            scada_anomalies=scada_anomalies,
+        )
+        _band_profile = band_promotion(
+            band_findings,
+            overrides_configured=overrides_configured,
+            physics_suppressed=physics_result.suppressed,
+            rule_votes=rule_votes,
+            is_anomaly=is_anomaly,
+        )
+        if _band_profile:
+            is_anomaly = True
+            fault_type = _band_profile["fault_type"]
+            rule_profile = _band_profile
+        if not is_anomaly:
+            fault_type = None
+        detector_scores: dict[str, float] = {}
+        affected: list[str] = []
+        for rule_name, rule_sensors in rule_votes.items():
+            detector_scores[rule_name] = 1.0
+            affected.extend(s for s in rule_sensors if s not in affected)
+        reasoning = ""
+        if is_anomaly:
+            if rule_votes:
+                reasoning = rule_reasoning(rule_votes)
+                if scada_anomalies and primary_rule_is_setpoint(rule_votes):
+                    reasoning = str(scada_anomalies[0].get("reasoning", reasoning))
+            elif rule_profile is not None and band_findings:
+                # Band last resort: the first trusted finding was promoted.
+                affected.extend(
+                    s for s in band_findings[0].get("affected_sensors") or []
+                    if s not in affected
+                )
+                reasoning = str(band_findings[0].get("reasoning", ""))
+            elif physics_result.confirmed:
+                reasoning = f"Physics validator: {physics_result.reason}"
+        result = self._suppressed_result(anomaly_score=0.0, reason="rules_only")
+        result.update(
+            {
+                "is_anomaly": is_anomaly,
+                "fault_type": fault_type,
+                "affected_sensors": affected,
+                "detector_scores": detector_scores,
+                "physics_validation": physics_result.reason,
+                "scada_anomalies": scada_anomalies,
+                "reasoning": reasoning,
+                "root_cause": (
+                    rule_profile["root_cause"] if rule_profile is not None else "normal"
+                ),
+            }
+        )
+        return result
+
+    @staticmethod
+    def _trusted_band_findings(
+        *,
+        customer_id: str,
+        rule_votes: dict[str, list[str]],
+        band_findings: list[dict[str, Any]],
+        scada_anomalies: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Step 5c-gate: drop band findings whose sensors a rule voted faulty.
+
+        A band value measured by a sensor that a sensor-fault detector flagged
+        is untrustworthy. Extracted unchanged from ``_run_with_components`` so
+        the rules-only live tick applies the same gate. ``scada_anomalies`` is
+        edited in place (a dropped finding leaves it), as before.
+        """
+        _fault_sensors: set[str] = {
+            s for sensors in rule_votes.values() for s in sensors
+        }
+        if not (band_findings and _fault_sensors):
+            return band_findings
+        _trusted_band: list[dict[str, Any]] = []
+        _dropped_ids: set[int] = set()
+        for _bf in band_findings:
+            _bf_sensors = set(_bf.get("affected_sensors") or [])
+            if _bf_sensors & _fault_sensors:
+                logger.info(
+                    "Band finding %s dropped for tenant %s: sensors %s "
+                    "overlap fault-sensor set %s",
+                    _bf.get("anomaly_type"),
+                    customer_id,
+                    sorted(_bf_sensors),
+                    sorted(_fault_sensors),
+                )
+                _dropped_ids.add(id(_bf))
+            else:
+                _trusted_band.append(_bf)
+        if _dropped_ids:
+            scada_anomalies[:] = [
+                f for f in scada_anomalies if id(f) not in _dropped_ids
+            ]
+        return _trusted_band
 
     @staticmethod
     def _dropout_result(reason: str) -> "PipelineResult":

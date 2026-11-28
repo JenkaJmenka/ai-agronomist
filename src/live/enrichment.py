@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional, Sequence, Set
 
@@ -21,6 +22,7 @@ import numpy as np
 from src.live.detector_resolver import DetectorResolver
 from src.live.events import AnomalyDetailEvent
 from src.live.hub import LiveHub
+from src.live.scope_pipelines import ScopePipelineState
 from src.models.data_utils import SENSOR_RANGES, normalize_data
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,22 @@ def _copy_physical_windows(
     return tuple(
         np.array(window, dtype=np.float32, copy=True) for window in windows
     )
+
+
+@dataclass(frozen=True)
+class RuleDecision:
+    """The rule verdict for one live tick (ADR-014 B4).
+
+    ``fault_type`` and ``affected_sensors`` come from the same precedence the
+    full pipeline applies; ``detectors`` are the rule votes that fired
+    (``detector_scores`` keys), ``reasoning`` is the operator-facing text.
+    """
+
+    is_anomaly: bool
+    fault_type: Optional[str]
+    affected_sensors: tuple[str, ...]
+    detectors: tuple[str, ...]
+    reasoning: str
 
 
 class EnrichmentRunner:
@@ -92,6 +110,63 @@ class EnrichmentRunner:
         self._tasks.add(task)
         task.add_done_callback(self._on_enrichment_done)
 
+    async def evaluate_rules(
+        self,
+        window_array: np.ndarray,
+        *,
+        sequence_timestamp: datetime,
+        noise_clean_windows: Optional[Sequence[np.ndarray]] = None,
+    ) -> Optional[RuleDecision]:
+        """Run every rule on the window (ADR-014 B4); no LSTM, no persistence.
+
+        Uses the scope's long-lived pipeline (B2) and its lock, so a tick and
+        an explain run never interleave. Returns ``None`` when the scope has
+        no detector. Exceptions propagate: the scorer logs them and skips
+        the tick, so a rule failure never stops scoring.
+        """
+        detector = await self._resolver.resolve()
+        if detector is None:
+            return None
+        normalized = normalize_data(window_array, SENSOR_RANGES)
+        state = self._scope_state(detector)
+        from src.db.session import AsyncSessionLocal
+
+        async with state.lock, AsyncSessionLocal() as session:
+            result = await state.pipeline.run_rules(
+                customer_id=self._tenant_id,
+                sequence=normalized.tolist(),
+                db=session,
+                greenhouse_id=self._greenhouse_id,
+                sequence_timestamp=sequence_timestamp.isoformat(),
+                noise_clean_windows=noise_clean_windows or None,
+            )
+        fault = result.get("fault_type")
+        return RuleDecision(
+            is_anomaly=bool(result["is_anomaly"]),
+            fault_type=None if fault is None else str(fault),
+            affected_sensors=tuple(result.get("affected_sensors") or ()),
+            detectors=tuple((result.get("detector_scores") or {}).keys()),
+            reasoning=str(result.get("reasoning") or ""),
+        )
+
+    def _scope_state(self, detector: object) -> "ScopePipelineState":
+        """The scope's long-lived pipeline state (ADR-014 B2), created on first use."""
+        from src.api.services.comprehensive_pipeline import (
+            PIPELINE_PROFILE as LIVE_ENRICHMENT_PROFILE,
+            ComprehensiveInferencePipeline,
+        )
+        from src.live.scope_pipelines import get_scope_pipeline_state
+
+        # Explicit profile, not the constructor default. STREAM_PROFILE is
+        # not usable here: the pipeline rejects its look-ahead/fixed fields
+        # (_check_pipeline_profile).
+        return get_scope_pipeline_state(
+            self._tenant_id, self._greenhouse_id, detector,
+            lambda det: ComprehensiveInferencePipeline(
+                detector=det, profile=LIVE_ENRICHMENT_PROFILE,
+            ),
+        )
+
     async def close(self) -> None:
         """Cancel and await all in-flight enrichment tasks."""
         for task in self._tasks:
@@ -128,25 +203,12 @@ class EnrichmentRunner:
 
             normalized = normalize_data(window_array, SENSOR_RANGES)
 
-            from src.api.services.comprehensive_pipeline import (
-                PIPELINE_PROFILE as LIVE_ENRICHMENT_PROFILE,
-                ComprehensiveInferencePipeline,
-            )
             from src.db.session import AsyncSessionLocal
-
-            from src.live.scope_pipelines import get_scope_pipeline_state
 
             # ADR-014 B2: one pipeline per scope for the life of the scope,
             # so diurnal/Mahalanobis caches and CUSUM/EMA persist across
-            # episodes. Explicit profile, not the constructor default.
-            # STREAM_PROFILE is not usable here: the pipeline rejects its
-            # look-ahead/fixed fields (_check_pipeline_profile).
-            state = get_scope_pipeline_state(
-                self._tenant_id, self._greenhouse_id, detector,
-                lambda det: ComprehensiveInferencePipeline(
-                    detector=det, profile=LIVE_ENRICHMENT_PROFILE,
-                ),
-            )
+            # episodes.
+            state = self._scope_state(detector)
             async with state.lock, AsyncSessionLocal() as session:
                 # Empty history is omitted so the pipeline keeps the fixed
                 # noise map. A non-empty tuple is physical, not normalized.
