@@ -2280,6 +2280,11 @@ export interface components {
              * @description List of sensor sequences.  JSON null is accepted for any sensor value and treated as a missing sample (NaN) before the pipeline.
              */
             sequences: (number | null)[][][];
+            /**
+             * Timestamps
+             * @description Optional ISO-8601 end time of each sequence, one per sequence (same format as POST /api/inference timestamps). When present, each window is scored at its own event time; when absent, the pipeline falls back to the wall clock (ADR-014 B1).
+             */
+            timestamps?: string[] | null;
         };
         /**
          * BatchInferenceResponse

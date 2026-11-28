@@ -619,8 +619,12 @@ class ComprehensiveInferencePipeline:
         sequences: List[np.ndarray],
         db: AsyncSession,
         greenhouse_id: Optional[str] = None,
+        timestamps: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """Execute the full pipeline for multiple sequences.
+
+        ``timestamps`` holds one window end per sequence and is passed on as
+        ``sequence_timestamp``. Omit it to keep the wall-clock fallback.
 
         Creates or retrieves cached ``AnomalyAttributor`` and ``PatternDetector``,
         calls ``set_baseline`` once, then reuses them across all sequences
@@ -630,7 +634,12 @@ class ComprehensiveInferencePipeline:
         baseline, attributor, pattern_detector = self._get_cached_components(baseline)
 
         results: List[Dict[str, Any]] = []
-        for seq_array in sequences:
+        if timestamps is not None and len(timestamps) != len(sequences):
+            raise ValueError(
+                f"timestamps has {len(timestamps)} entries but sequences "
+                f"has {len(sequences)}"
+            )
+        for idx, seq_array in enumerate(sequences):
             if seq_array.shape != (SEQ_LEN, INPUT_DIM):
                 raise ValueError(
                     f"sequence shape must be ({SEQ_LEN}, {INPUT_DIM}), "
@@ -645,6 +654,7 @@ class ComprehensiveInferencePipeline:
                 baseline=baseline,
                 attributor=attributor,
                 pattern_detector=pattern_detector,
+                sequence_timestamp=timestamps[idx] if timestamps is not None else None,
             )
             results.append(result)
         return results
@@ -668,9 +678,9 @@ class ComprehensiveInferencePipeline:
         # ADR-014 B1 (rows 12, 16, 26). Live enrichment and the accuracy gate
         # always pass sequence_timestamp, and then no decision reads the wall
         # clock (``now`` only stamps the result). The wall-clock anchor stays
-        # for the two callers that cannot supply one: POST /comprehensive
+        # for the callers that cannot supply one: POST /comprehensive
         # when its optional sequence_timestamp is omitted, and run_batch
-        # (/api/inference/batch has no per-sequence timestamps in its schema).
+        # when /api/inference/batch carries no timestamps.
         now = datetime.now(timezone.utc)
         seq_ts = now
         history_before: Optional[datetime] = None

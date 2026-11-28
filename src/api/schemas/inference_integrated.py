@@ -4,7 +4,7 @@ Pydantic v2 schemas for the integrated comprehensive inference pipeline.
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.config import INPUT_DIM, SEQ_LEN
 
@@ -131,6 +131,25 @@ class BatchInferenceRequest(BaseModel):
             "and treated as a missing sample (NaN) before the pipeline."
         ),
     )
+    timestamps: Optional[List[str]] = Field(
+        None,
+        description=(
+            "Optional ISO-8601 end time of each sequence, one per sequence "
+            "(same format as POST /api/inference timestamps). When present, "
+            "each window is scored at its own event time; when absent, the "
+            "pipeline falls back to the wall clock (ADR-014 B1)."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def timestamps_match_sequences(self) -> "BatchInferenceRequest":
+        """Reject a timestamps list whose length differs from sequences."""
+        if self.timestamps is not None and len(self.timestamps) != len(self.sequences):
+            raise ValueError(
+                f"timestamps has {len(self.timestamps)} entries but sequences "
+                f"has {len(self.sequences)}; supply one timestamp per sequence"
+            )
+        return self
 
     @field_validator("sequences")
     @classmethod
