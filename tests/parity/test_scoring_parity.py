@@ -66,30 +66,30 @@ _ROW1_16 = (
     "threshold; upload has no PhysicsValidator temperature rule)"
 )
 _ROW2_GATE = "ADR-014 §1 row 2 (pipeline OOB gate returns early with anomaly_score sentinel 1.0)"
-_ROW5 = "ADR-014 §1 row 5 (LSTM decision: live fixed 0.05, /inference fixed 0.8, /comprehensive max(EWMA,POT))"
 _ROW5_OQ6 = (
     "ADR-014 §1 rows 5 and 21, OQ6 (/api/inference is LSTM-only at fixed 0.8 and returns no fault_type)"
 )
-_ROW8 = "ADR-014 §1 row 8 (noise: upload absent; live gated behind the LSTM, §1 summary item 1)"
 _ROW8_UPLOAD = "ADR-014 §1 row 8 (noise vote: absent on upload)"
 _ROW8_13 = "ADR-014 §1 rows 8 and 13 (noise / BOCPD window rules: absent on upload)"
-_ROW8_13_LIVE = "ADR-014 §1 rows 8 and 13 behind the LSTM on live (§1 summary item 1)"
-_ROW9_LIVE = "ADR-014 §1 row 9 behind the LSTM on live (§1 summary item 1: live gates every rule on the LSTM)"
 _ROW16_UPLOAD = "ADR-014 §1 row 16 (upload has no PhysicsValidator nocturnal-light rule)"
 _ROW20 = "ADR-014 §1 rows 20 and 21 (two precedence models: upload anomaly_rank_key picks spike_mad over out_of_bounds)"
 _ROW21 = "ADR-014 §1 row 21 (/api/inference carries no fault_type; live/comprehensive label from physics)"
 
 # comparison id -> {case id -> xfail reason}. Absent case = must agree today.
+#
+# ADR-014 B4 (§1 rows 2, 6-9, 12-13, 18; §1 summary item 1) converged on
+# 2026-11-28: live runs the rules on every tick and its LSTM score is a field
+# only (LEGACY_RULES_BEHIND_LSTM["stream"] False). Live now agrees with
+# /comprehensive on every case, so the four live=comprehensive xfails (rows
+# 5, 8, 8+13, 9 "behind the LSTM on live") XPASSed and are plain assertions.
+# upload=live now carries exactly upload=comprehensive's rows, and
+# live=inference exactly inference=comprehensive's (OQ6: /api/inference is
+# LSTM-only), because live's verdict is the rule verdict.
 EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
     "score:live=inference": {},
     "score:comprehensive=inference": {"oob": _ROW2_GATE},
     "score:upload=inference": {case: _ROW1 for case in CASE_IDS},
-    "verdict:live=comprehensive": {
-        "clean_night": _ROW5,
-        "spike": _ROW9_LIVE,
-        "noise": _ROW8,
-        "level_shift": _ROW8_13_LIVE,
-    },
+    "verdict:live=comprehensive": {},
     "verdict:upload=comprehensive": {
         "noise": _ROW8_UPLOAD,
         "level_shift": _ROW8_13,
@@ -98,10 +98,10 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
         "heat_excursion": _ROW1_16,
     },
     "verdict:upload=live": {
-        "clean_night": _ROW5,
-        "spike": _ROW9_LIVE,
+        "noise": _ROW8_UPLOAD,
+        "level_shift": _ROW8_13,
         "oob": _ROW20,
-        "night_light": _ROW5,
+        "night_light": _ROW16_UPLOAD,
         "heat_excursion": _ROW1_16,
     },
     "verdict:inference=comprehensive": {
@@ -109,17 +109,20 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
         for case in ("spike", "noise", "level_shift", "oob", "stuck", "night_light", "heat_excursion")
     },
     "verdict:live=inference": {
-        "clean_night": _ROW5,
-        "oob": _ROW5,
-        "stuck": _ROW5,
-        "night_light": _ROW5,
+        **{
+            case: _ROW5_OQ6
+            for case in ("spike", "noise", "level_shift", "oob", "stuck", "night_light")
+        },
         "heat_excursion": _ROW21,
     },
 }
 
 # Clock checks only apply where the path did the clock-reading work.
-# Live enrichment runs only when the tick LSTM score crossed the live threshold.
-_LIVE_ENRICHED: tuple[str, ...] = ("clean_night", "oob", "stuck", "night_light", "heat_excursion")
+# Live enrichment (the explain run) starts with a live episode, which since
+# ADR-014 B4 is the rule verdict: every case but the two clean windows.
+_LIVE_ENRICHED: tuple[str, ...] = (
+    "spike", "noise", "level_shift", "oob", "stuck", "night_light", "heat_excursion",
+)
 # /api/inference emits high_anomalies only above ANOMALY_THRESHOLD.
 _INFERENCE_FLAGGED: tuple[str, ...] = ("heat_excursion",)
 # ADR-014 B1 fixed rows 12, 16 and 26 for these callers, so the clock

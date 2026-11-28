@@ -1901,6 +1901,12 @@ LIVE_ANOMALY_REEMIT_SECONDS: float = float(
     os.environ.get("LIVE_ANOMALY_REEMIT_SECONDS", "60.0")
 )
 
+# ADR-014 B4 (rules on every tick): a live rule episode ends only after this
+# many consecutive ticks without a rule verdict, so a fault whose window
+# rules (noise, change-point) flap for a few ticks stays one event. One
+# window length.
+RULE_EPISODE_QUIET_TICKS: int = SEQ_LEN
+
 # JSON list of external data-source definitions (parsed at startup).
 LIVE_SOURCES_JSON: str = os.environ.get("LIVE_SOURCES_JSON", "")
 
@@ -2342,14 +2348,17 @@ LEGACY_DUPLICATE_LSTM_FORWARD: Dict[str, bool] = {
     "api": False,
 }
 
-# §1 rows 2, 6-9, 12-13, 18 (§1 summary item 1), converges in B4. Live runs
-# the rule detectors only after its LSTM score crosses
-# LIVE_ANOMALY_THRESHOLD; upload (#130) and the API run them regardless of
-# the LSTM. Live therefore never checks a spike, band breach or OOB row that
-# the LSTM scores low.
+# §1 rows 2, 6-9, 12-13, 18 (§1 summary item 1). B4 converged 2026-11-28
+# (user decision "Score only + rules"): every path runs the rule detectors
+# on every window, and live publishes its LSTM score as a field only. True
+# is the legacy live mode, which ran the rules only after the LSTM score
+# crossed LIVE_ANOMALY_THRESHOLD. Reason for the change: live normalises
+# with the fixed SENSOR_RANGES, so the live LSTM flags 40-100% of clean
+# ticks; as a gate it both floods operators and hides faults (a spike, band
+# breach or OOB row the LSTM scores low was never checked).
 LEGACY_RULES_BEHIND_LSTM: Dict[str, bool] = {
     "batch": False,
-    "stream": True,
+    "stream": False,
     "api": False,
 }
 
