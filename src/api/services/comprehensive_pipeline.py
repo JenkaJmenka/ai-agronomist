@@ -665,6 +665,12 @@ class ComprehensiveInferencePipeline:
         noise_clean_windows: Any = None,
     ) -> "PipelineResult":
         """Core pipeline logic shared by ``run()`` and ``run_batch()``."""
+        # ADR-014 B1 (rows 12, 16, 26). Live enrichment and the accuracy gate
+        # always pass sequence_timestamp, and then no decision reads the wall
+        # clock (``now`` only stamps the result). The wall-clock anchor stays
+        # for the two callers that cannot supply one: POST /comprehensive
+        # when its optional sequence_timestamp is omitted, and run_batch
+        # (/api/inference/batch has no per-sequence timestamps in its schema).
         now = datetime.now(timezone.utc)
         seq_ts = now
         history_before: Optional[datetime] = None

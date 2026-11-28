@@ -561,7 +561,7 @@ class TestEnrichment:
 
         # Create enrichment that completes quickly
         async def fast_enrichment(
-            window_array, anomaly_seq, noise_clean_windows=None,
+            window_array, anomaly_seq, noise_clean_windows=None, *, sequence_timestamp=None,
         ):
             await asyncio.sleep(0.01)
 
@@ -634,7 +634,7 @@ class TestEnrichment:
 
         # Create a slow enrichment that will be in-flight
         async def slow_enrichment(
-            window_array, anomaly_seq, noise_clean_windows=None,
+            window_array, anomaly_seq, noise_clean_windows=None, *, sequence_timestamp=None,
         ):
             await asyncio.sleep(999)
 
@@ -842,7 +842,7 @@ class TestEpisodeIdCorrelation:
         # Capture the anomaly_seq passed to enrichment
         episode_ids_passed: list[str] = []
 
-        def capture_spawn(window_array, anomaly_seq, noise_clean_windows=None):
+        def capture_spawn(window_array, anomaly_seq, noise_clean_windows=None, *, sequence_timestamp=None):
             episode_ids_passed.append(anomaly_seq)
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
@@ -984,5 +984,8 @@ async def test_enrichment_passes_explicit_pipeline_profile() -> None:
     with patch("src.db.session.AsyncSessionLocal", return_value=session), \
             patch.object(cp, "ComprehensiveInferencePipeline") as pipeline_cls:
         pipeline_cls.return_value.run = AsyncMock(return_value={})
-        await runner._run_enrichment(np.zeros((SEQ_LEN, 4), dtype=np.float32), "seq")
+        await runner._run_enrichment(
+            np.zeros((SEQ_LEN, 4), dtype=np.float32), "seq",
+            sequence_timestamp=datetime(2026, 7, 2, 12, 0, tzinfo=timezone.utc),
+        )
     assert pipeline_cls.call_args.kwargs["profile"] is cp.PIPELINE_PROFILE

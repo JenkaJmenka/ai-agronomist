@@ -472,6 +472,9 @@ async def _run_live(case: GoldenCase, detector: Any, spy: _PipelineSpy) -> dict[
         "lstm_score": _score(score),
         "enrichment": pipeline,
         "enrichment_got_timestamp": bool(calls and calls[-1]["kwargs"].get("sequence_timestamp")),
+        "enrichment_sequence_timestamp": (
+            calls[-1]["kwargs"].get("sequence_timestamp") if calls else None
+        ),
     }
 
 
@@ -485,6 +488,7 @@ def _run_inference(client: Any, case: GoldenCase) -> dict[str, Any]:
             "tenant_id": f"parity-inference-{case.case_id}",
             "greenhouse_id": "default",
             "sequences": [normalized.tolist()],
+            "timestamps": [case.window_end.isoformat()],
         },
     )
     if resp.status_code != 200:

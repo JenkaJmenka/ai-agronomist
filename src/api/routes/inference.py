@@ -95,8 +95,21 @@ async def run_inference(
         raise HTTPException(status_code=400, detail=f"Inference failed: {str(e)}")
 
     anomalies_detected = int((batch_scores > ANOMALY_THRESHOLD).sum())
+    # ADR-014 B1 (row 26): a flagged window is stamped with its own end
+    # (request.timestamps[i], one per sequence). When the request carries no
+    # usable timestamps (absent, or not one per sequence) there is no data
+    # time, so the response time is the only stamp left. That fallback stays
+    # for such callers; persist_scores already rejects them with HTTP 400.
+    window_ends = request.timestamps
+    if window_ends is not None and len(window_ends) != len(batch_scores):
+        window_ends = None
+    fallback_now = datetime.now(timezone.utc).isoformat() if window_ends is None else None
     high_anomalies = [
-        {"sequence_index": i, "score": float(s), "timestamp": datetime.now(timezone.utc).isoformat()}
+        {
+            "sequence_index": i,
+            "score": float(s),
+            "timestamp": window_ends[i] if window_ends is not None else fallback_now,
+        }
         for i, s in enumerate(batch_scores)
         if s > ANOMALY_THRESHOLD
     ]
