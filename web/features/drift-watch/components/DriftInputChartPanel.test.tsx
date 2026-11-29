@@ -216,3 +216,50 @@ describe("DriftInputChartPanel", () => {
     expect(screen.queryByTestId("chart-residual")).not.toBeInTheDocument();
   });
 });
+
+describe("DriftSeriesCharts — replay onsets", () => {
+  it("episode bands come from stored episodes, not replay_onsets with reason=episode", async () => {
+    mount(
+      series({
+        episodes: [],
+        replay_onsets: [{ ts: "2026-10-01T05:00:00Z", direction: "+", reason: "episode" }],
+      }),
+    );
+    await open();
+    await screen.findByTestId("chart-residual");
+    // No stored episodes → no bands, even though a replay onset with reason=episode exists
+    expect(screen.queryAllByTestId("episode-band")).toHaveLength(0);
+  });
+
+  it("non-episode replay onsets are hidden by default", async () => {
+    mount(
+      series({
+        replay_onsets: [
+          { ts: "2026-10-01T05:00:00Z", direction: "+", reason: "unmatched" },
+          { ts: "2026-10-01T07:00:00Z", direction: "-", reason: "in_sample" },
+        ],
+      }),
+    );
+    await open();
+    await screen.findByTestId("chart-residual");
+    // Toggle exists but ticks are not mounted until toggled on
+    expect(screen.getByTestId("replay-onsets-toggle")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("replay-onset-ticks")).not.toBeInTheDocument();
+  });
+
+  it("clicking the replay-onsets toggle mounts the tick overlay", async () => {
+    mount(
+      series({
+        replay_onsets: [{ ts: "2026-10-01T05:00:00Z", direction: "+", reason: "unmatched" }],
+      }),
+    );
+    await open();
+    await screen.findByTestId("chart-residual");
+    expect(screen.queryByTestId("replay-onset-ticks")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("replay-onsets-toggle"));
+
+    expect(screen.getByTestId("replay-onset-ticks")).toBeInTheDocument();
+    expect(screen.getByTestId("replay-onsets-toggle")).toHaveAttribute("aria-pressed", "true");
+  });
+});

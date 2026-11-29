@@ -5,6 +5,7 @@ import type uPlot from "uplot";
 
 import { chartTokens } from "@/components/charts/chartTheme";
 import { UPlotChart } from "@/components/charts/UPlotChart";
+import type { DriftReplayOnset } from "@/features/drift-watch/api/driftWatch";
 import {
   DriftChartLegend,
   type LegendItem,
@@ -13,6 +14,7 @@ import {
   DriftEpisodeBands,
   type PlotRect,
 } from "@/features/drift-watch/components/DriftEpisodeBands";
+import { DriftReplayOnsetTicks } from "@/features/drift-watch/components/DriftReplayOnsetTicks";
 import type { EpisodeBand } from "@/features/drift-watch/lib/driftSeries";
 
 export type ChartColor = "chart1" | "chart2" | "chart3" | "chart8";
@@ -35,6 +37,13 @@ interface DriftChartProps {
   readonly syncKey: string;
   readonly height?: number;
   readonly bands?: readonly EpisodeBand[];
+  /**
+   * Non-episode replay onsets to overlay as faint dashed ticks. When
+   * undefined or empty, no tick overlay is mounted. Pass only
+   * in_sample/unmatched onsets — episode onsets are already represented by
+   * the episode bands.
+   */
+  readonly replayOnsets?: readonly DriftReplayOnset[];
 }
 
 const DEFAULT_HEIGHT = 200;
@@ -51,6 +60,7 @@ export function DriftChart({
   syncKey,
   height = DEFAULT_HEIGHT,
   bands,
+  replayOnsets,
 }: DriftChartProps) {
   const [rect, setRect] = useState<PlotRect | null>(null);
   const setRectRef = useRef(setRect);
@@ -111,6 +121,9 @@ export function DriftChart({
       <div role="img" aria-label={ariaLabel} className="relative">
         <UPlotChart data={data} options={options} height={height} />
         {bands ? <DriftEpisodeBands bands={bands} rect={rect} /> : null}
+        {replayOnsets && replayOnsets.length > 0 ? (
+          <DriftReplayOnsetTicks onsets={replayOnsets} xMin={xMin} xMax={xMax} rect={rect} />
+        ) : null}
       </div>
       <DriftChartLegend items={legend} />
     </div>
