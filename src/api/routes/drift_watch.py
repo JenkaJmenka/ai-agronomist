@@ -61,6 +61,7 @@ from src.api.schemas.drift_watch import (
     DriftWatchFeedbackResponse,
     DriftWatchInputResponse,
     DriftWatchAlertStateResponse,
+    DriftReplayOnset,
     DriftSeriesEpisode,
     DriftSeriesPoint,
     DriftWatchSeriesResponse,
@@ -696,9 +697,10 @@ async def get_drift_watch_series(
                 )
             if not points:
                 reason = "no scorable hours in the window"
-            onsets = [
+            all_onsets_in_window = [
                 o for o in _replayed_onsets(full) if win_start <= o[0] <= win_end
             ]
+            onsets = all_onsets_in_window
 
     ep_rows = (
         await db.execute(
@@ -743,15 +745,34 @@ async def get_drift_watch_series(
             for ep in episodes
             if cal_end is None or ep.first_detected_ts > cal_end
         ]
-        onsets = [o for o in onsets if cal_end is None or o[0] > cal_end]
+        onsets_oos = [o for o in onsets if cal_end is None or o[0] > cal_end]
         tol = _ONSET_MATCH_TOLERANCE
         mismatch = sum(
             1 for ts, d in stored
-            if not any(d == od and abs(ts - ot) <= tol for ot, od in onsets)
+            if not any(d == od and abs(ts - ot) <= tol for ot, od in onsets_oos)
         ) + sum(
-            1 for ot, od in onsets
+            1 for ot, od in onsets_oos
             if not any(d == od and abs(ts - ot) <= tol for ts, d in stored)
         )
+
+    # Annotate every replayed onset in the window with an episode match reason.
+    # The cold replay diverges from the incremental writer (different rolling-refit
+    # timing, pre-calibration context); many alarm runs in the replay have no
+    # stored episode.  Callers should render only "episode" onsets as alarm markers.
+    replay_onsets_out: List[DriftReplayOnset] = []
+    if onsets:
+        stored_all = [(ep.first_detected_ts, ep.direction) for ep in episodes]
+        tol = _ONSET_MATCH_TOLERANCE
+        for ot, od in onsets:
+            if cal_end is not None and ot <= cal_end:
+                onset_reason: str = "in_sample"
+            elif any(d == od and abs(ts - ot) <= tol for ts, d in stored_all):
+                onset_reason = "episode"
+            else:
+                onset_reason = "unmatched"
+            replay_onsets_out.append(
+                DriftReplayOnset(ts=ot, direction=od, reason=onset_reason)
+            )
 
     return DriftWatchSeriesResponse(
         input_id=row.input_id,
@@ -770,5 +791,6 @@ async def get_drift_watch_series(
         points=points,
         episodes=episodes,
         replay_mismatch=mismatch,
+        replay_onsets=replay_onsets_out,
         reason=reason,
     )

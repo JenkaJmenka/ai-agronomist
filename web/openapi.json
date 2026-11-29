@@ -9333,6 +9333,40 @@
         "type": "object",
         "title": "DayWindow"
       },
+      "DriftReplayOnset": {
+        "properties": {
+          "ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ts"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "+",
+              "-"
+            ],
+            "title": "Direction"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "episode",
+              "in_sample",
+              "unmatched"
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts",
+          "direction",
+          "reason"
+        ],
+        "title": "DriftReplayOnset",
+        "description": "One replayed alarm-run start, annotated with its episode match status.\n\nThe cold replay (``replay_series``) produces ``alarm_dir`` for each\nhour; consecutive alarms within ``DRIFT_WATCH_QUIET_HOURS`` form one\n\"run\", whose first hour is the onset.  ``reason`` explains why the onset\nmay not correspond to a stored episode:\n\n- ``\"episode\"`` -- within ``_ONSET_MATCH_TOLERANCE`` of a stored episode\n  in the chart window; the UI should render it as an alarm marker.\n- ``\"in_sample\"`` -- before ``calibration_window_end``; the incremental\n  writer never scored this period (calibration came first), so no\n  episode was ever written.  The UI should suppress or dim this onset.\n- ``\"unmatched\"`` -- out-of-sample but no stored episode.  Caused by\n  rolling-refit timing divergence between the cold replay and the\n  incremental writer, or by an episode the writer suppressed or dropped.\n  The UI should suppress or dim this onset."
+      },
       "DriftSeriesEpisode": {
         "properties": {
           "first_detected_ts": {
@@ -10148,6 +10182,13 @@
           "replay_mismatch": {
             "type": "integer",
             "title": "Replay Mismatch"
+          },
+          "replay_onsets": {
+            "items": {
+              "$ref": "#/components/schemas/DriftReplayOnset"
+            },
+            "type": "array",
+            "title": "Replay Onsets"
           },
           "reason": {
             "anyOf": [

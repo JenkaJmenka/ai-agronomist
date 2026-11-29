@@ -100,3 +100,39 @@ async def test_default_window_is_13_weeks_ending_at_last_processed(
     assert end.replace(tzinfo=dt.timezone.utc) == DATA_END
     assert 0 < len(body["points"]) <= 13 * 168 + 1
     assert (await seeded.execute(select(func.count()).select_from(DriftWatchInput))).scalar_one() == before
+
+
+def test_replay_onsets_structure(client: TestClient) -> None:
+    """replay_onsets is present in the response with valid structure.
+
+    Uses the default 13-week window (which includes the cold-replay period
+    before the incremental writer started).  Every item must have ts,
+    direction, and reason; every reason must be one of the three valid values.
+    """
+    body = client.get(URL, headers=KEY).json()
+    onsets = body["replay_onsets"]
+    assert isinstance(onsets, list)
+    valid_reasons = {"episode", "in_sample", "unmatched"}
+    for o in onsets:
+        assert "ts" in o and "direction" in o and "reason" in o, f"missing fields: {o}"
+        assert o["direction"] in ("+", "-"), f"bad direction: {o['direction']}"
+        assert o["reason"] in valid_reasons, f"bad reason: {o['reason']}"
+
+
+def test_replay_onsets_episode_matches_stored_episode(client: TestClient) -> None:
+    """When replay_mismatch == 0, every out-of-sample onset has reason 'episode'.
+
+    The window starting 2026-07-15 is known to produce mismatch=0 (existing
+    test).  Out-of-sample onsets in that window must therefore all match stored
+    episodes, and replay_onsets must reflect this with reason 'episode'.
+    There must also be at least one such onset (the +3 C step episode).
+    """
+    body = client.get(URL, params={"start": "2026-07-15T00:00:00Z"}, headers=KEY).json()
+    assert body["replay_mismatch"] == 0
+    onsets = body["replay_onsets"]
+    assert isinstance(onsets, list) and len(onsets) >= 1, "expected at least one replay onset"
+    oos = [o for o in onsets if o["reason"] != "in_sample"]
+    assert oos, "expected at least one out-of-sample onset"
+    assert all(o["reason"] == "episode" for o in oos), (
+        f"some OOS onsets not matched to an episode: {[o for o in oos if o['reason'] != 'episode']}"
+    )
