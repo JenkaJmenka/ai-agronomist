@@ -11,7 +11,10 @@ cutoff from the core; its inline vote copies are gone. Step A4b adds
 rule reasoning and band promotion, which the pipeline switches to next. Step
 A7 adds ``stream_stages``: the upload stream detectors (OOB clamp-and-mark,
 duration stuck, rolling z, batch spike look-ahead) as pure stages with
-explicit carried state; the upload path switches to them in A7's backend half. The package must stay free of
+explicit carried state; the upload path switches to them in A7's backend half. Step
+B7 adds ``window_stages``: the window rules (noise, change point, diurnal,
+band, setpoint) as vectorised upload stages, each behind its own profile
+flag (all off on ``BATCH_PROFILE``). The package must stay free of
 ``src.api`` / ``src.db`` / ``src.live`` imports and of wall-clock reads
 (ADR-014 §2.1, §3 invariant 2).
 """

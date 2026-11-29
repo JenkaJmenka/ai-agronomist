@@ -25,6 +25,11 @@ rolling z, spike). ``tests/models/test_scoring_stream_stages_a7.py`` proves
 outputs and carried state equal to ``score_portion`` portion by portion.
 Until the backend half of A7 switches the caller, the originals stay in
 ``upload_portions``.
+
+B7 adds the five window rules (noise, change point, diurnal, band,
+setpoint) as further stages, in ``window_stages``; ``score_upload_stream``
+runs them last. Each is behind its own ``legacy_<rule>_rule_enabled`` flag,
+all off on ``BATCH_PROFILE``, so the default output is unchanged.
 """
 
 from __future__ import annotations
@@ -49,6 +54,7 @@ from src.models.cold_run_detector import ColdRunStatisticalDetector, RollingAnom
 from src.models.scoring.context import ScoringContext
 from src.models.scoring.profile import OobPolicy, ScoringProfile, SpikeConfirmMode
 from src.models.scoring.votes import spike_mad_rows
+from src.models.scoring.window_stages import DiurnalState, WindowRuleHit, window_rule_stages
 from src.models.stuck_fault_detector import StuckCarry, WallclockStuckDetector
 
 #: Detector / method / severity names the upload schema carries today.
@@ -626,11 +632,15 @@ class UploadStreamState:
 
     ``stuck`` is ``None`` when duration-stuck is not run (``score_portion``
     with no ``stuck_carry``): then no baseline exclusion happens either.
+    ``diurnal`` is the B7 diurnal-stage carry; ``None`` until that stage
+    first runs (it is off on ``BATCH_PROFILE``). The other B7 window stages
+    read ``spike_tail`` and carry nothing of their own.
     """
 
     rolling_z: RollingZState
     spike_tail: SpikeTailState
     stuck: Optional[StuckStageState] = None
+    diurnal: Optional[DiurnalState] = None
 
     @classmethod
     def initial(cls, seq_len: int, skip_channels: Sequence[str] = ()) -> "UploadStreamState":
@@ -642,18 +652,29 @@ class UploadStreamState:
         )
 
     def to_dict(self) -> Dict[str, Any]:
-        """Plain, JSON-safe values (NaN allowed in rolling-z rows)."""
-        return {"rolling_z": self.rolling_z.to_dict(), "spike_tail": self.spike_tail.to_dict(),
-                "stuck": None if self.stuck is None else self.stuck.to_dict()}
+        """Plain, JSON-safe values (NaN allowed in rolling-z rows).
+
+        ``diurnal`` is written only when present, so a state with no B7
+        diurnal carry serialises exactly as before B7.
+        """
+        out: Dict[str, Any] = {
+            "rolling_z": self.rolling_z.to_dict(), "spike_tail": self.spike_tail.to_dict(),
+            "stuck": None if self.stuck is None else self.stuck.to_dict(),
+        }
+        if self.diurnal is not None:
+            out["diurnal"] = self.diurnal.to_dict()
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "UploadStreamState":
         """Inverse of ``to_dict``."""
         stuck = data.get("stuck")
+        diurnal = data.get("diurnal")
         return cls(
             rolling_z=RollingZState.from_dict(data["rolling_z"]),
             spike_tail=SpikeTailState.from_dict(data["spike_tail"]),
             stuck=None if stuck is None else StuckStageState.from_dict(stuck),
+            diurnal=None if diurnal is None else DiurnalState.from_dict(diurnal),
         )
 
 
@@ -668,6 +689,8 @@ class UploadStreamOutput:
         spike_hits: Confirmed look-ahead spikes, tail rows included once.
         scoring_frame: The (clamped) new rows the LSTM sequences are cut
             from, or the input when ``None`` / empty.
+        window_rule_hits: B7 window-rule hits (``window_stages``), by row;
+            empty while every B7 flag is off.
     """
 
     oob_hits: Tuple[RowHit, ...]
@@ -675,6 +698,7 @@ class UploadStreamOutput:
     rolling_z_hits: Tuple[RollingAnomaly, ...]
     spike_hits: Tuple[RowHit, ...]
     scoring_frame: Optional[pd.DataFrame]
+    window_rule_hits: Tuple[WindowRuleHit, ...] = ()
 
 
 def score_upload_stream(
@@ -689,7 +713,9 @@ def score_upload_stream(
     OOB is marked on the new rows and clamped; duration stuck runs FIRST on
     the clamped rows so its fired windows are known before rolling z
     excludes them; the spike look-ahead runs on the tail plus the clamped
-    rows. The LSTM is not here (``ModelScorer`` / ``lstm``).
+    rows. The B7 window-rule stages (each behind its own profile flag, all
+    off on ``BATCH_PROFILE``) run last, on the tail BEFORE this portion plus
+    the clamped rows. The LSTM is not here (``ModelScorer`` / ``lstm``).
 
     Args:
         frame: The portion's adapter-normalised rows (physical units), or
@@ -709,8 +735,14 @@ def score_upload_stream(
         stuck_alerts, stuck = duration_stuck_stage(scoring, stuck, profile)
     z_hits, rolling = rolling_z_stage(clamp_records(raw_rows), state.rolling_z, profile, stuck)
     spikes, tail = spike_lookahead_stage(scoring, state.spike_tail, context, profile)
+    window_hits, diurnal = window_rule_stages(
+        scoring, raw_rows, state.spike_tail.labels, state.spike_tail.values,
+        state.spike_tail.tail_rows, state.diurnal, context, profile,
+    )
     output = UploadStreamOutput(
         oob_hits=tuple(oob), stuck_alerts=tuple(stuck_alerts), rolling_z_hits=tuple(z_hits),
-        spike_hits=tuple(spikes), scoring_frame=scoring,
+        spike_hits=tuple(spikes), scoring_frame=scoring, window_rule_hits=tuple(window_hits),
     )
-    return output, UploadStreamState(rolling_z=rolling, spike_tail=tail, stuck=stuck)
+    return output, UploadStreamState(
+        rolling_z=rolling, spike_tail=tail, stuck=stuck, diurnal=diurnal,
+    )

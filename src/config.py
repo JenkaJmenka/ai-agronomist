@@ -2528,3 +2528,78 @@ LEGACY_IGNORE_CHECKPOINT_RANGES: Dict[str, bool] = {
 # list of [min, max] pairs, one per input channel, in physical units. Not
 # inside ``model_config``: AnomalyDetector passes that dict to LSTMVAE(**...).
 CHECKPOINT_NORMALISATION_RANGES_KEY: str = "normalisation_ranges"
+
+# =============================================================================
+# ADR-014 step B7 -- upload window rules, one measured decision per rule
+# =============================================================================
+# docs/architecture/ADR-014-one-scoring-path.md §1 rows 6, 7, 8, 12, 13 and
+# Phase B row B7. Live and the inference API run five window rules inside
+# the per-window votes (src/models/scoring/votes.py, window_rules.py), gated
+# there by LEGACY_WINDOW_RULES_ENABLED. Upload never ran them. B7 adds each
+# rule as a vectorised upload stream stage
+# (src/models/scoring/window_stages.py), and each stage reads ONLY its own
+# dict below, so each rule can be switched on (or left off) after its own
+# measurement. "stream" and "api" record that the rule runs on that path
+# today (through the window vote); the upload stages read only "batch".
+#
+# "batch" is False for all five: today's upload behaviour, so this block
+# changes no upload output. A rule is switched on for upload only with the
+# measurement that justifies it (accuracy gate, tenant-year clean alerts per
+# week, injected-fault recall), and then the dict is deleted when every path
+# agrees. Not a tuning knob: no env override.
+
+# §1 row 8. Variance-ratio noise vote (high-pass + second-difference
+# variance) on the 20-row window ending at each row.
+LEGACY_NOISE_RULE_ENABLED: Dict[str, bool] = {
+    "batch": False,
+    "stream": True,
+    "api": True,
+}
+
+# §1 row 13. BOCPD change point on >= BOCPD_MIN_SENSORS non-light sensors in
+# the 20-row window ending at each row.
+LEGACY_CHANGE_POINT_RULE_ENABLED: Dict[str, bool] = {
+    "batch": False,
+    "stream": True,
+    "api": True,
+}
+
+# §1 row 12. Hourly z-score of each row against a diurnal profile. On upload
+# the profile is built from the file's own previous complete days (carried
+# across portions), not from the database.
+LEGACY_DIURNAL_RULE_ENABLED: Dict[str, bool] = {
+    "batch": False,
+    "stream": True,
+    "api": True,
+}
+
+# §1 row 7. Operator day/night crop band breach of the last
+# BAND_BREACH_DEBOUNCE_K rows. Findings only: promotion to an anomaly stays
+# precedence (precedence.band_promotion: stored overrides, nothing else
+# fired).
+LEGACY_BAND_RULE_ENABLED: Dict[str, bool] = {
+    "batch": False,
+    "stream": True,
+    "api": True,
+}
+
+# §1 row 6. Setpoint / RH / thermal-divergence / 20-sample flatline rules.
+# On upload the climate extras (setpoint, plant, outdoor, solar, measured HD
+# columns) come from each row's raw record.
+LEGACY_SETPOINT_RULE_ENABLED: Dict[str, bool] = {
+    "batch": False,
+    "stream": True,
+    "api": True,
+}
+
+# B7 upload diurnal stage: the hourly profile builder's two guards, the same
+# values as src/api/services/diurnal_profile_service.py (an hour bin needs
+# this many samples; its std is floored here so a z-score never divides by
+# zero). The core cannot import the api module, so they are restated here.
+UPLOAD_DIURNAL_MIN_SAMPLES_PER_HOUR: int = 5
+UPLOAD_DIURNAL_STD_EPS: float = 1e-6
+
+# B7 upload window stages: windows scored per vectorised block. Memory bound
+# only (a block of BOCPD run-length posteriors is rows x seq_len floats); the
+# result does not depend on it.
+UPLOAD_WINDOW_RULE_BLOCK_ROWS: int = 8192

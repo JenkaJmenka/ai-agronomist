@@ -71,6 +71,11 @@ def _legacy_fields(name: str) -> dict[str, object]:
         "legacy_drift_watch_hook": config.LEGACY_DRIFT_WATCH_HOOK[name],
         "legacy_tracker_key_tenant_only": config.LEGACY_TRACKER_KEY_TENANT_ONLY[name],
         "legacy_ignore_checkpoint_ranges": config.LEGACY_IGNORE_CHECKPOINT_RANGES[name],
+        "legacy_noise_rule_enabled": config.LEGACY_NOISE_RULE_ENABLED[name],
+        "legacy_change_point_rule_enabled": config.LEGACY_CHANGE_POINT_RULE_ENABLED[name],
+        "legacy_diurnal_rule_enabled": config.LEGACY_DIURNAL_RULE_ENABLED[name],
+        "legacy_band_rule_enabled": config.LEGACY_BAND_RULE_ENABLED[name],
+        "legacy_setpoint_rule_enabled": config.LEGACY_SETPOINT_RULE_ENABLED[name],
     }
 
 
