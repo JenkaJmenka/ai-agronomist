@@ -111,3 +111,24 @@ async def test_rule_votes_run_in_one_worker_thread_and_lookups_on_the_loop(sessi
     assert vote_threads and loop_thread not in vote_threads
     assert lookup_threads == {loop_thread}
     assert len(hops) == 1
+
+
+@pytest.mark.asyncio
+async def test_physics_only_verdict_carries_the_channels_physics_found(session_factory) -> None:
+    """A physics-only rules result names the implicated channel, not ``[]``."""
+    from src.api.services.detector_cache import get_cached_detector
+    from tests.parity._golden_corpus import CHECKPOINT, build_corpus
+
+    detector = get_cached_detector(str(CHECKPOINT))
+    expected = {"night_light": ["light"], "heat_excursion": ["temperature"]}
+    async with session_factory() as session:
+        for case in build_corpus():
+            if case.case_id not in expected:
+                continue
+            pipeline = cp.ComprehensiveInferencePipeline(
+                detector=detector, profile=cp.PIPELINE_PROFILE
+            )
+            result = await pipeline.run_rules(**_kwargs(case, f"phys-{case.case_id}", session))
+            assert result["is_anomaly"] and result["fault_type"] == "spike_fault", case.case_id
+            assert result["detector_scores"] == {}, case.case_id  # no rule vote: physics only
+            assert result["affected_sensors"] == expected[case.case_id], case.case_id

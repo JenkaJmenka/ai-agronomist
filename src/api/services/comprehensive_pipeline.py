@@ -208,6 +208,16 @@ _PHYSICS_REASON_TO_FAULT: Dict[str, str] = {
     "temperature_out_of_range": "spike_fault",
 }
 
+# Channels each confirming physics rule looks at. The rules-only result (no
+# LSTM, so no attribution) reports these for a physics-only verdict.
+_PHYSICS_REASON_TO_CHANNELS: Dict[str, tuple[str, ...]] = {
+    "psychrometric_impossibility": ("temperature", "humidity"),
+    "psychrometric_inconsistency": ("temperature", "humidity"),
+    "nocturnal_light": ("light",),
+    "co2_out_of_range": ("co2",),
+    "temperature_out_of_range": ("temperature",),
+}
+
 # Rule-vote precedence, vote profiles and band promotion live in the scoring
 # core (src/models/scoring/precedence.py, ADR-014 A4b). These aliases keep the
 # old private names importable from here.
@@ -1685,6 +1695,10 @@ class ComprehensiveInferencePipeline:
                 reasoning = str(band_findings[0].get("reasoning", ""))
             elif physics_result.confirmed:
                 reasoning = f"Physics validator: {physics_result.reason}"
+                affected.extend(
+                    c for c in _PHYSICS_REASON_TO_CHANNELS.get(physics_result.reason, ())
+                    if c not in affected
+                )
         result = self._suppressed_result(anomaly_score=0.0, reason="rules_only")
         result.update(
             {

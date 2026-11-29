@@ -5,10 +5,12 @@ min-max scheme the batch inference path uses, runs the tenant's active
 LSTM-VAE detector, and publishes anomaly / enrichment events to the hub.
 
 Two modes, chosen by ``profile.legacy_rules_behind_lstm`` (ADR-014 B4):
-True (today) flags a tick when the LSTM score crosses the threshold and runs
-the rule detectors in enrichment after an episode starts; False runs the rule
-pipeline on every tick, drives the episode from its verdict, and publishes the
-LSTM score as a field only (reading ``anomaly_score``, event ``score``).
+True (the legacy mode, no shipped profile uses it) flags a tick when the LSTM
+score crosses the threshold and runs the rule detectors in enrichment after an
+episode starts; False (every shipped profile, ``STREAM_PROFILE`` included)
+runs the rule pipeline on every tick, drives the episode from its verdict, and
+publishes the LSTM score as a field only (reading ``anomaly_score``, event
+``score``).
 
 Detector resolution and enrichment are delegated to :class:`DetectorResolver`
 (:mod:`src.live.detector_resolver`) and :class:`EnrichmentRunner`
@@ -493,8 +495,12 @@ class LiveScorer:
     def _remember_clean_window(self, window_array: np.ndarray) -> None:
         """Keep a non-overlapping physical window the scorer did not flag.
 
-        The copy is owned by the ring. Enrichment snapshots it later and
-        must not see a window whose score was at or above the threshold.
+        "Flagged" depends on the mode. In legacy mode it means the LSTM score
+        was at or above the threshold. In rules mode (the shipped default) it
+        means the rule verdict was not an anomaly and no episode is running or
+        cooling down; the LSTM score plays no part there. The copy is owned
+        by the ring, and enrichment snapshots it later, so it must never see
+        a window the scorer flagged.
         Stride-1 windows overlap by ``SEQ_LEN - 1`` samples; only the first
         eligible window and one window per full slide are stored. A
         fixed-baseline noise hit on a climate channel is refused so that
