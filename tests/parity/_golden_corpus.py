@@ -11,8 +11,12 @@ Entry points (no production hook; each path is called as production does):
   ``build_trigger_data_by_timestamp`` then ``_fault_type_from_detector``.
 * ``live``          -- ``LiveScorer.score`` fed the 20 window rows one tick
   at a time, real ``EnrichmentRunner`` (``AsyncSessionLocal`` points at a
-  scratch SQLite file). The tick verdict is ``score >= threshold``; the
-  label is ``fault_type`` on the ``anomaly-detail`` event.
+  scratch SQLite file). The tick verdict is whether the scorer published an
+  ``anomaly`` event (only the last tick is scored, so this is that tick's
+  verdict). Since ADR-014 B4 converged the rules decide it and the LSTM
+  score is a field; with ``legacy_rules_behind_lstm`` it was
+  ``score >= threshold``. The label is ``fault_type`` on the
+  ``anomaly-detail`` event.
 * ``inference``     -- ``POST /api/inference`` through the test client.
 * ``comprehensive`` -- ``POST /api/inference/comprehensive`` through the
   test client, with ``sequence_timestamp`` set to the window end. The ADR
@@ -429,6 +433,7 @@ async def _run_live(case: GoldenCase, detector: Any, spy: _PipelineSpy) -> dict[
     from src.live.enrichment import EnrichmentRunner
     from src.live.events import LiveReadingEvent
     from src.live.scoring import LiveScorer
+    from src.models.scoring import STREAM_PROFILE
 
     tenant = f"parity-live-{case.case_id}"
     hub = _Hub()
@@ -458,15 +463,18 @@ async def _run_live(case: GoldenCase, detector: Any, spy: _PipelineSpy) -> dict[
     await scorer.close()
 
     score = None if scored is None else scored.anomaly_score
-    flagged = score is not None and score >= LIVE_ANOMALY_THRESHOLD
     details = [e for kind, e in hub.events if kind == "anomaly-detail"]
     anomalies = [e for kind, e in hub.events if kind == "anomaly"]
+    # ADR-014 B4: the verdict is the published event, not the LSTM score.
+    # "lstm" is a detector only on the legacy LSTM-gated path.
+    flagged = bool(anomalies)
+    lstm_decided = flagged and STREAM_PROFILE.legacy_rules_behind_lstm
     calls = spy.take()
     pipeline = _pipeline_record(calls[-1]["result"] if calls else None)
     return {
-        "is_anomaly": bool(flagged),
+        "is_anomaly": flagged,
         "fault_type": details[-1].fault_type if details else None,
-        "detectors": (["lstm"] if flagged else []) + (pipeline.get("detectors") or []),
+        "detectors": (["lstm"] if lstm_decided else []) + (pipeline.get("detectors") or []),
         "affected_sensors": list(anomalies[-1].affected_channels) if anomalies else [],
         "physics": pipeline.get("physics"),
         "lstm_score": _score(score),

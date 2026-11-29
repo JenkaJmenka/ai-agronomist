@@ -3,9 +3,12 @@
 Two tests, both about the wall clock reaching a decision:
 
 1. Live enrichment reads no wall clock while it scores. Every ``datetime.now``
-   in the modules the three paths use is recorded; the only read allowed is
-   the result stamp in ``ComprehensiveInferencePipeline._run_with_components``
-   (output metadata, not a scoring input).
+   in the modules the three paths use is recorded; the only reads allowed are
+   result stamps (output metadata, not scoring inputs): ``now`` in
+   ``ComprehensiveInferencePipeline._run_with_components`` and, since ADR-014
+   B4 runs the rules on every tick, the ``timestamp`` field that
+   ``_suppressed_result`` stamps on the rules-only result (the scorer reads
+   only the decision from it).
 2. ``/api/inference`` stamps each flagged window with its own end, and keeps
    the response-time stamp only for a request without usable timestamps.
 """
@@ -77,8 +80,12 @@ def test_live_enrichment_reads_no_wall_clock_for_scoring(tmp_path: Path) -> None
 
     assert record["enrichment"]["ran"] is True
     assert record["enrichment"]["physics"] == "nocturnal_light"  # 02:00 data time, noon clock
-    stamp = ("_run_with_components", "now = datetime.now(timezone.utc)")
-    assert [s for s in _Recorder.sites if s != stamp] == []
+    stamps = {
+        ("_run_with_components", "now = datetime.now(timezone.utc)"),
+        # ADR-014 B4: run_rules builds its result on _suppressed_result.
+        ("_suppressed_result", "timestamp=datetime.now(timezone.utc).isoformat(),"),
+    }
+    assert [s for s in _Recorder.sites if s not in stamps] == []
 
 
 def test_inference_stamps_each_flagged_window_with_its_own_end() -> None:

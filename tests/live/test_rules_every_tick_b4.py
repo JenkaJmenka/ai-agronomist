@@ -1,8 +1,9 @@
 """ADR-014 B4: live rules run on every tick, the LSTM gives a score only.
 
-``STREAM_PROFILE.legacy_rules_behind_lstm`` is True today (rules only after
-an LSTM episode starts). These tests build the profile both ways with
-``dataclasses.replace`` so the flip in ``src/config.py`` changes no test.
+``STREAM_PROFILE.legacy_rules_behind_lstm`` is False since B4 converged
+(2026-11-28); True is the legacy mode (rules only after an LSTM episode
+starts). These tests build the profile both ways with ``dataclasses.replace``
+so the flip in ``src/config.py`` changed no test.
 The LSTM forward pass is patched to a fixed score; the rule pipeline is the
 real one on real fixture rows (July clear-sky day, December stuck-humidity
 file), with a scratch SQLite database.

@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Optional
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -40,8 +41,19 @@ from src.live.attribution import (
 from src.live.events import LiveAnomalyEvent, LiveReadingEvent
 from src.live.hub import LiveHub
 from src.live.scoring import LiveScorer
+from src.models.scoring import STREAM_PROFILE
 
 from tests.live.conftest import GREENHOUSE, NOW, TENANT, _safe_redis_close, make_reading
+
+
+# ADR-014 B4 converged 2026-11-28: STREAM_PROFILE runs the rules on every
+# tick and the LSTM score is a field only. The episode tests below drive the
+# episode from a mocked LSTM score, i.e. they prove the legacy LSTM-gated
+# state machine, so they pin that path. On the shipped profile the real rule
+# pipeline flags their constant window as sensor_flatline on every tick and
+# the mocked scores decide nothing. The rules-every-tick episode is covered
+# by tests/live/test_rules_every_tick_b4.py.
+LSTM_GATED = replace(STREAM_PROFILE, legacy_rules_behind_lstm=True)
 
 
 # ---------------------------------------------------------------------------
@@ -342,6 +354,7 @@ class TestAnomalyEpisodes:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,  # Very low threshold so any error triggers
+            profile=LSTM_GATED,
         )
 
         detector = MagicMock()
@@ -378,6 +391,7 @@ class TestAnomalyEpisodes:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,  # Low threshold so error triggers
+            profile=LSTM_GATED,
         )
 
         detector = MagicMock()
@@ -413,9 +427,14 @@ class TestAnomalyEpisodes:
         assert anomaly_count >= 2
 
     @pytest.mark.asyncio
-    async def test_episode_ends_below_threshold(self, scorer: LiveScorer) -> None:
+    async def test_episode_ends_below_threshold(self, hub: LiveHub) -> None:
         """When score drops below threshold, episode ends."""
         import torch
+
+        scorer = LiveScorer(
+            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
+            hub=hub, threshold=0.5, profile=LSTM_GATED,
+        )
 
         call_count = [0]
         def model_fn(tensor):
@@ -451,6 +470,7 @@ class TestAnomalyEpisodes:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,
+            profile=LSTM_GATED,
         )
 
         detector = MagicMock()
@@ -521,6 +541,7 @@ class TestEnrichment:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.3,
+            profile=LSTM_GATED,
         )
 
         detector = MagicMock()
@@ -552,6 +573,7 @@ class TestEnrichment:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,
+            profile=LSTM_GATED,
         )
 
         detector = MagicMock()
@@ -586,6 +608,7 @@ class TestEnrichment:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,
+            profile=LSTM_GATED,
         )
 
         detector = MagicMock()
@@ -625,6 +648,7 @@ class TestEnrichment:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,  # Low threshold
+            profile=LSTM_GATED,
         )
 
         detector = MagicMock()
@@ -694,6 +718,7 @@ class TestEpisodeIdCorrelation:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,
+            profile=LSTM_GATED,
         )
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
@@ -782,6 +807,7 @@ class TestEpisodeIdCorrelation:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,
+            profile=LSTM_GATED,
         )
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
@@ -837,6 +863,7 @@ class TestEpisodeIdCorrelation:
         scorer = LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,
+            profile=LSTM_GATED,
         )
 
         # Capture the anomaly_seq passed to enrichment

@@ -34,6 +34,7 @@ from src.config import (
     LIVE_ANOMALY_THRESHOLD,
     LIVE_FORWARD_FILL_MAX_TICKS,
     MOCK_SCADA_INTERVAL_SECONDS,
+    RULE_EPISODE_QUIET_TICKS,
     SEQ_LEN,
 )
 from src.live.attribution import (
@@ -68,11 +69,6 @@ CLEAN_WINDOW_HISTORY: int = 32
 # the first-episode delay imperceptible relative to LIVE_ANOMALY_REEMIT_SECONDS.
 _SEED_WAIT_TIMEOUT_SECONDS: float = 5.0
 _CLIMATE_NOISE_CHANNELS: tuple[str, ...] = ("temperature", "humidity", "co2")
-# ADR-014 B4 (rules on every tick): an episode ends only after this many
-# consecutive ticks without a rule verdict, so a fault whose window rules
-# (noise, change-point) flap for a few ticks stays one event. One window.
-# TODO(ml-engineer): move to src/config.py; it is outside this step's ownership.
-RULE_EPISODE_QUIET_TICKS: int = SEQ_LEN
 
 
 def _fixed_baseline_noise_hit(window_array: np.ndarray) -> bool:
