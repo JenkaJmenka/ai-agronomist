@@ -151,6 +151,16 @@ export const driftSeriesEpisodeSchema = z
   })
   .loose();
 
+export const driftReplayOnsetSchema = z
+  .object({
+    ts: z.string(),
+    direction: z.enum(["+", "-"]),
+    reason: z.enum(["episode", "in_sample", "unmatched"]),
+  })
+  .loose();
+
+export type DriftReplayOnset = z.infer<typeof driftReplayOnsetSchema>;
+
 export const driftSeriesSchema = z
   .object({
     input_id: z.string(),
@@ -170,6 +180,7 @@ export const driftSeriesSchema = z
     episodes: z.array(driftSeriesEpisodeSchema),
     replay_mismatch: z.number(),
     reason: z.string().nullable().optional(),
+    replay_onsets: z.array(driftReplayOnsetSchema).optional(),
   })
   .loose();
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { parseAsStringLiteral, useQueryState } from "nuqs";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { Skeleton } from "@/components/ui/Skeleton";
 import { DRIFT_WINDOW_WEEKS, type DriftSeries } from "@/features/drift-watch/api/driftWatch";
@@ -72,6 +72,8 @@ function WindowControl({
 }
 
 function Charts({ inputId, series }: { readonly inputId: string; readonly series: DriftSeries }) {
+  const [showReplayOnsets, setShowReplayOnsets] = useState(false);
+
   const bands = useMemo(() => episodeBands(inputId, series), [inputId, series]);
   const xRange = useMemo(
     () => [Date.parse(series.window_start) / 1000, Date.parse(series.window_end) / 1000] as const,
@@ -82,6 +84,18 @@ function Charts({ inputId, series }: { readonly inputId: string; readonly series
   const probes = useMemo(() => probeData(series), [series]);
   const syncKey = `drift:${inputId}`;
   const channel = series.target_channel;
+
+  /**
+   * Non-episode replay onsets: in_sample (before calibration window) and
+   * unmatched (refit-timing divergence). Episode onsets are already shown
+   * as coloured bands from series.episodes — do not draw them twice.
+   */
+  const nonEpisodeOnsets = useMemo(
+    () => (series.replay_onsets ?? []).filter((o) => o.reason !== "episode"),
+    [series.replay_onsets],
+  );
+
+  const activeReplayOnsets = showReplayOnsets ? nonEpisodeOnsets : [];
 
   return (
     <div className="space-y-4">
@@ -94,6 +108,7 @@ function Charts({ inputId, series }: { readonly inputId: string; readonly series
         xRange={xRange}
         syncKey={syncKey}
         bands={bands}
+        replayOnsets={activeReplayOnsets}
       />
       <ul
         className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted"
@@ -115,6 +130,23 @@ function Charts({ inputId, series }: { readonly inputId: string; readonly series
           />
           Dashed outline: suppressed (stuck sensor)
         </li>
+        {nonEpisodeOnsets.length > 0 ? (
+          <li className="flex items-center gap-1.5">
+            <span
+              className="inline-block h-3 w-px border-l border-dashed border-text-muted opacity-40"
+              aria-hidden="true"
+            />
+            <button
+              type="button"
+              aria-pressed={showReplayOnsets}
+              data-testid="replay-onsets-toggle"
+              onClick={() => setShowReplayOnsets((v) => !v)}
+              className={`underline-offset-2 hover:underline ${showReplayOnsets ? "text-text" : "text-text-muted"}`}
+            >
+              {showReplayOnsets ? "Hide" : "Show"} replay alarms
+            </button>
+          </li>
+        ) : null}
       </ul>
       <DriftChart
         testId="chart-statistic"
