@@ -41,7 +41,7 @@ from src.models.data_utils import normalize_data, preprocess_sequences
 from src.models.inference import AnomalyDetector
 from src.models.episode_grouper import group_alerts_into_episodes
 from src.models.scoring import BATCH_PROFILE, ScoringContext
-from src.models.scoring.lstm import checkpoint_ranges_of, lstm_input_ranges
+from src.models.scoring.lstm import checkpoint_ranges_of, lstm_alert, lstm_input_ranges
 from src.models.scoring.stream_stages import (
     RowHit,
     UploadStreamState,
@@ -580,6 +580,11 @@ def finalize_scores(
     scores_arr = np.asarray(anomaly_scores, dtype=np.float64)
     threshold_used, threshold_method = _calibrate_upload_threshold(scores_arr)
 
+    # ADR-014 B9 (OQ2, "score only everywhere"): the LSTM never raises an
+    # alert by itself. With BATCH_PROFILE.legacy_lstm_alerts False no LSTM
+    # row is built; anomaly_scores, threshold_used and threshold_method stay
+    # in the response as information. lstm_alert keeps the strict ``>`` the
+    # file-percentile rule always used.
     lstm_high = [
         UploadHighAnomalyDetail(
             sequence_index=seq_idx,
@@ -597,7 +602,7 @@ def finalize_scores(
             detector="lstm",
         )
         for seq_idx, score in enumerate(anomaly_scores)
-        if score > threshold_used
+        if lstm_alert(float(score), threshold_used, BATCH_PROFILE)
     ]
 
     statistical_summary = StatisticalColdRunSummary(

@@ -9,7 +9,9 @@ field and each a copy of what that path computes today:
   False and the checkpoint has them);
 * the score scale (vectorised float32 on upload, Python float on live and
   the comprehensive pipeline);
-* the decision (``lstm_decision``, §1 row 5, pending OQ2 / B9).
+* the threshold (``lstm_decision``, §1 row 5) and, since B9, whether
+  crossing it raises an alert (``legacy_lstm_alerts``; False on the
+  pipeline profile: the LSTM is a score only, OQ2).
 
 OQ4 is kept as it is today: live compares ``raw / ANOMALY_SCALING_FACTOR``
 with ``LIVE_ANOMALY_THRESHOLD`` (``score >= threshold``), although the config
@@ -263,3 +265,24 @@ def lstm_flag(score: float, threshold: float, profile: ScoringProfile) -> bool:
     if profile.lstm_decision.rule is LstmDecisionRule.FIXED:
         return score >= threshold
     return score > threshold
+
+
+def lstm_alert(score: float, threshold: float, profile: ScoringProfile) -> bool:
+    """Whether the LSTM alone makes the window an anomaly (§1 row 5, B9).
+
+    ``lstm_flag`` says whether the score is above the threshold; this says
+    whether that is allowed to raise an alert. With
+    ``profile.legacy_lstm_alerts`` False (OQ2, "score only everywhere") it is
+    never True, and the caller reports the score and threshold as
+    information only.
+
+    Args:
+        score: Scaled LSTM score.
+        threshold: From ``lstm_threshold``.
+        profile: The path's profile.
+
+    Returns:
+        ``True`` only when the profile keeps the legacy LSTM alert and the
+        score flags.
+    """
+    return profile.legacy_lstm_alerts and lstm_flag(score, threshold, profile)

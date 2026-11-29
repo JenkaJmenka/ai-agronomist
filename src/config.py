@@ -2524,6 +2524,33 @@ LEGACY_IGNORE_CHECKPOINT_RANGES: Dict[str, bool] = {
     "api": True,
 }
 
+# §1 row 5, step B9 (OQ2). User decision 2026-11-29, "Score only
+# everywhere": the LSTM gives a score on every path and never raises an alert
+# by itself; only the rules raise alerts. True is the legacy behaviour: an
+# LSTM score above the profile's lstm_decision threshold alone makes the
+# window an anomaly. "api" (the comprehensive pipeline: /comprehensive,
+# /batch, and the live explain run, which uses the same profile) flips to
+# False here; the pipeline still computes the threshold (max(EWMA, POT),
+# fallback ANOMALY_THRESHOLD) and returns it with the score as information,
+# and the EWMA/POT trackers keep learning from every score. "stream" is
+# False since B4: the live tick runs the rules on every reading and the LSTM
+# is a field only. "batch" (upload_portions.finalize_scores: an LSTM high row
+# for every score above the file threshold) flips to False by user decision
+# 2026-11-29 ("score only everywhere"); the scores and the file threshold
+# (threshold_used, threshold_method) stay on the upload response as
+# information. Measured 2026-11-29 with run_cold_run_upload: with the fixture
+# checkpoint the robust gate (COLD_RUN_ROBUST_GATE_Z) lifts the cutoff above
+# every score, so no LSTM row exists and the flip is a no-op; with a tenant
+# cold-start checkpoint the gate does not lift it, P99.9 applies, and the
+# flip removes 2 LSTM-only rows (1 "__lstm__" episode) per tenant clean week
+# and 105 rows (12 episodes) on the tenant year, all persisted as fault_type
+# "unknown". It removes those rows and their episodes and nothing else.
+LEGACY_LSTM_ALERTS: Dict[str, bool] = {
+    "batch": False,
+    "stream": False,
+    "api": False,
+}
+
 # Top-level checkpoint key that holds the training normalisation ranges as a
 # list of [min, max] pairs, one per input channel, in physical units. Not
 # inside ``model_config``: AnomalyDetector passes that dict to LSTMVAE(**...).

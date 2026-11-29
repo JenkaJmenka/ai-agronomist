@@ -11,7 +11,9 @@ is wired in (A3-A8) a path's profile must keep its output byte-identical to
 the parity snapshot (tests/fixtures/scoring_parity_snapshot.json).
 
 Note on ``API_PROFILE.lstm_decision``: it describes ``/comprehensive`` and
-``/batch`` (max(EWMA, POT), fallback ``ANOMALY_THRESHOLD``). ``/api/inference``
+``/batch`` (max(EWMA, POT), fallback ``ANOMALY_THRESHOLD``). Since B9 that
+threshold is information only: ``legacy_lstm_alerts`` is False, so the LSTM
+never raises an alert by itself on that path. ``/api/inference``
 is LSTM-only at a fixed ``ANOMALY_THRESHOLD`` and does not run the rules;
 whether it joins the core is OQ6.
 """
@@ -76,6 +78,7 @@ def _legacy_fields(name: str) -> dict[str, object]:
         "legacy_diurnal_rule_enabled": config.LEGACY_DIURNAL_RULE_ENABLED[name],
         "legacy_band_rule_enabled": config.LEGACY_BAND_RULE_ENABLED[name],
         "legacy_setpoint_rule_enabled": config.LEGACY_SETPOINT_RULE_ENABLED[name],
+        "legacy_lstm_alerts": config.LEGACY_LSTM_ALERTS[name],
     }
 
 

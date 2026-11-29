@@ -18,6 +18,7 @@ from typing import (
     Generator,
     List,
     Mapping,
+    NotRequired,
     Optional,
     TypedDict,
 )
@@ -90,6 +91,7 @@ from src.models.scoring.precedence import (
 from src.models.scoring.lstm import (
     active_checkpoint_ranges,
     checkpoint_ranges_of,
+    lstm_alert,
     lstm_flag,
     lstm_threshold,
     rescale_caller_normalised,
@@ -138,7 +140,8 @@ PIPELINE_VERSION = "2.0"
 # The pipeline's default scoring profile (ADR-014 step A4). The live
 # enrichment (src/live/enrichment.py, which builds a pipeline per episode and
 # passes no profile) and the inference routes run this class identically
-# today: the same votes, and the adaptive max(EWMA, POT) LSTM decision. They
+# today: the same votes, and the adaptive max(EWMA, POT) LSTM threshold
+# (information only since B9: legacy_lstm_alerts is False). They
 # differ only in call arguments (live passes noise_clean_windows and no
 # climate or sensor pairs). So the default is API_PROFILE with the noise
 # baseline calibrated from clean windows when the caller passes them, which
@@ -561,6 +564,21 @@ class PipelineResult(TypedDict):
     timestamp: str
     pipeline_version: str
     scada_anomalies: List[Dict[str, Any]]
+    # ADR-014 B9: LSTM information on the full run only. The LSTM never
+    # raises an alert by itself (legacy_lstm_alerts False); these say where
+    # its score sits against the adaptive threshold. Absent on the
+    # suppressed, rules-only and gate results.
+    lstm_threshold: NotRequired[float]
+    lstm_threshold_method: NotRequired[str]
+    lstm_above_threshold: NotRequired[bool]
+    lstm_ewma_threshold: NotRequired[Optional[float]]
+    lstm_pot_threshold: NotRequired[Optional[float]]
+
+
+def _finite_or_none(value: float) -> Optional[float]:
+    """``value`` as a float, or ``None`` when it is not finite (JSON-safe)."""
+    value = float(value)
+    return value if math.isfinite(value) else None
 
 
 class ComprehensiveInferencePipeline:
@@ -1302,17 +1320,19 @@ class ComprehensiveInferencePipeline:
         # 4. EWMA/POT: load adaptive threshold from DB; update after scoring.
         # The core resolves the cutoff: max(EWMA, POT) when finite, else the
         # profile's fallback (a failed tracker load keeps the fallback).
+        # Since B9 the cutoff is information only on the shipped profile
+        # (legacy_lstm_alerts False): it is returned with the score, and the
+        # LSTM never raises an alert by itself.
         _lstm_cutoff = lstm_threshold(_profile)
         _ewma_tracker = _pot_fitter = None
+        _tracker_values: Optional[tuple[float, float]] = None
         try:
             _ewma_tracker, _pot_fitter = await self._load_trackers(customer_id, greenhouse_id, db)
-            _lstm_cutoff = lstm_threshold(
-                _profile,
-                tracker_thresholds=(
-                    _ewma_tracker.get_threshold(),
-                    _pot_fitter.get_threshold(),
-                ),
+            _tracker_values = (
+                _ewma_tracker.get_threshold(),
+                _pot_fitter.get_threshold(),
             )
+            _lstm_cutoff = lstm_threshold(_profile, tracker_thresholds=_tracker_values)
         except Exception:
             logger.warning("EWMA/POT tracker load skipped (non-critical)", exc_info=True)
         _effective_threshold = _lstm_cutoff.value
@@ -1381,7 +1401,8 @@ class ComprehensiveInferencePipeline:
         # overrides (an empty override dict is the default tomato profile,
         # and a summer afternoon above that profile is not a sensor fault),
         # physics did not suppress, no sensor-fault rule fired, and the
-        # LSTM path did not flag. Ensemble and CUSUM are non-voting and
+        # LSTM path did not flag (it never does since B9 unless the profile
+        # keeps legacy_lstm_alerts). Ensemble and CUSUM are non-voting and
         # do not set is_anomaly.
         # The finding stays on scada_anomalies either way.
         # BAND_TYPE_TO_VOTE provides the fault_type lookup; the profile is set
@@ -1584,6 +1605,15 @@ class ComprehensiveInferencePipeline:
             timestamp=now.isoformat(),
             pipeline_version=PIPELINE_VERSION,
             scada_anomalies=scada_anomalies,
+            lstm_threshold=float(_effective_threshold),
+            lstm_threshold_method=_lstm_cutoff.method,
+            lstm_above_threshold=lstm_flag(anomaly_score, _effective_threshold, _profile),
+            lstm_ewma_threshold=(
+                None if _tracker_values is None else _finite_or_none(_tracker_values[0])
+            ),
+            lstm_pot_threshold=(
+                None if _tracker_values is None else _finite_or_none(_tracker_values[1])
+            ),
         )
 
     @staticmethod
@@ -2051,8 +2081,10 @@ class ComprehensiveInferencePipeline:
         """Run ensemble detection and fault classification.
 
         The ensemble score is computed for the response. It does not vote:
-        ``is_anomaly`` here is the LSTM threshold and/or physics confirmation,
-        and ``fault_type`` comes from physics or ``FaultClassifier``. Stuck
+        ``is_anomaly`` here is physics confirmation, or the LSTM threshold
+        only when the profile keeps ``legacy_lstm_alerts`` (ADR-014 B9: the
+        shipped profile does not, so the LSTM is a score only), and
+        ``fault_type`` comes from physics or ``FaultClassifier``. Stuck
         labels stay with the setpoint flatline rule vote.
 
         Returns:
@@ -2060,7 +2092,7 @@ class ComprehensiveInferencePipeline:
         """
         ensemble = self._get_ensemble()
         ensemble_result = ensemble.detect(seq_array, baseline)
-        is_lstm_anomaly = lstm_flag(anomaly_score, effective_threshold, self._profile)
+        is_lstm_anomaly = lstm_alert(anomaly_score, effective_threshold, self._profile)
         physics_confirmed = physics_result.confirmed
 
         # NON-VOTING (2026-11-16): measured with a real tenant baseline, the

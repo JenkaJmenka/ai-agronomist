@@ -11,6 +11,7 @@ is stochastic even in eval mode — no exact-score assertions against the
 real model.
 """
 
+import dataclasses
 import datetime
 import io
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -23,6 +24,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.api.main import app
+from src.api.services import upload_portions
 from src.api.services.score_transform import canonical as _canonical_score
 from src.config import CANONICAL_ANOMALY_THRESHOLD
 from src.db.models import Base, SensorReading
@@ -281,8 +283,17 @@ class TestCsvUploadErrorPaths:
         assert "no valid data" in response.json()["message"].lower()
 
     def test_high_anomalies_reported_with_mapped_timestamps(
-        self, patch_detector, test_client
+        self, patch_detector, test_client, monkeypatch
     ):
+        # The row under test is an LSTM high row, which exists only under the
+        # legacy batch alert (ADR-014 B9 ships it off), so pin the legacy
+        # profile: what this proves is the row's timestamp/score mapping.
+        monkeypatch.setattr(
+            upload_portions,
+            "BATCH_PROFILE",
+            dataclasses.replace(upload_portions.BATCH_PROFILE, legacy_lstm_alerts=True),
+        )
+
         def _side_effect(seqs):
             n = len(seqs)
             scores = np.full(n, 0.2, dtype=np.float32)

@@ -29,6 +29,7 @@ import numpy as np
 import pytest
 import pytest_asyncio
 from src.utils.lru import LRUDict
+from src.models.scoring.lstm import lstm_flag
 import torch
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -145,8 +146,14 @@ def patch_physics_neutral():
 
 @pytest.fixture
 def patch_anomaly_score():
-    """Force raw_score=2.0 → anomaly_score=1.0, well above ANOMALY_THRESHOLD."""
+    """Force raw_score=2.0 → anomaly_score=1.0, well above ANOMALY_THRESHOLD.
+
+    ADR-014 B9: the shipped profile never alerts on the LSTM alone, so this
+    fixture also pins the legacy LSTM alert (``legacy_lstm_alerts`` True).
+    """
     with patch(
+        "src.api.services.comprehensive_pipeline.lstm_alert", side_effect=lstm_flag
+    ), patch(
         "src.models.inference.AnomalyDetector.predict_batch_enriched",
         side_effect=_make_enriched_side_effect(raw_score=2.0),
     ) as mock_fn:

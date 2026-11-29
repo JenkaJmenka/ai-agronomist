@@ -116,6 +116,30 @@ class ComprehensiveInferenceResponse(BaseModel):
     timestamp: str
     pipeline_version: str = "1.0"
     scada_anomalies: Optional[List[Dict[str, Any]]] = None
+    # ADR-014 B9 ("score only everywhere"): information only. The LSTM never
+    # raises an alert by itself; is_anomaly comes from the rules. Null on a
+    # result that ran no LSTM threshold (physics-suppressed, gate).
+    lstm_threshold: Optional[float] = Field(
+        None,
+        description=(
+            "LSTM threshold the anomaly_score is compared with: max(EWMA, POT) "
+            "when the trackers are available, else the fixed fallback. "
+            "Information only; it does not set is_anomaly."
+        ),
+    )
+    lstm_threshold_method: Optional[str] = Field(
+        None, description="How lstm_threshold was obtained: 'adaptive' or 'fallback'."
+    )
+    lstm_above_threshold: Optional[bool] = Field(
+        None,
+        description="anomaly_score > lstm_threshold. Information only; not an alert.",
+    )
+    lstm_ewma_threshold: Optional[float] = Field(
+        None, description="EWMA tracker threshold before this window's update, if finite."
+    )
+    lstm_pot_threshold: Optional[float] = Field(
+        None, description="POT tracker threshold before this window's update, if finite."
+    )
 
 
 class BatchInferenceRequest(BaseModel):
