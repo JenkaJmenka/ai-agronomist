@@ -494,3 +494,48 @@ class TestAsyncParityFullChunkSizes:
             f"\n[FIXTURE_A chunk_size={chunk_size}] "
             f"sync={len(sync_hits)} async={len(async_hits)}"
         )
+
+
+def _write_oob_carry_fixture(path: Path) -> None:
+    """FIXTURE_B copy: 3 rows at 900 C (OOB) ending at row 497, then +50 C on rows 520-525.
+
+    With 500-row portions the OOB rows are in portion 0's rolling-z carry and
+    the in-bounds excursion is in portion 1, inside the 288-row baseline.
+    """
+    lines = FIXTURE_B.read_text(encoding="utf-8-sig").splitlines()
+    col = next(i for i, h in enumerate(lines[0].split(";")) if "Measured Greenhouse Temp" in h)
+    for row, value, add in [(r, 900.0, False) for r in range(495, 498)] + [
+        (r, 50.0, True) for r in range(520, 526)
+    ]:
+        cells = lines[row + 1].split(";")
+        base = float(cells[col].replace(",", ".")) if add else 0.0
+        cells[col] = f"{base + value:.2f}".replace(".", ",")
+        lines[row + 1] = ";".join(cells)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class TestAsyncCarryIsClamped:
+    """Async rolling-z carry rows are OOB-clamped like the sync path's."""
+
+    @pytest.mark.asyncio
+    async def test_oob_in_carry_does_not_hide_later_hits(self, tmp_path: Path):
+        """An OOB reading in the carry must not inflate async's rolling baseline.
+
+        Before the fix the worker built the rolling-z carry from the message's
+        unclamped raw rows: sync found 3 hits (the OOB streak and two excursion
+        rows), async at 500-row portions only the first.
+        """
+        csv_path = tmp_path / "july_oob_carry.csv"
+        _write_oob_carry_fixture(csv_path)
+        sync_hits = _stat_hit_set(await _run_sync_cached(csv_path, 500))
+        async_result, _ = await _run_async_pipeline(csv_path, 500)
+        async_hits = _stat_hit_set(async_result)
+
+        assert {ts for ts, _, _ in sync_hits} == {
+            "2026-07-02T17:25:00+00:00",
+            "2026-07-02T19:30:00+00:00",
+            "2026-07-02T19:35:00+00:00",
+        }
+        assert async_hits == sync_hits, (
+            f"Only in sync: {sync_hits - async_hits}\nOnly in async: {async_hits - sync_hits}"
+        )

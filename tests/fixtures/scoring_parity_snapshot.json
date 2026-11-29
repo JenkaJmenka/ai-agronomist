@@ -15,7 +15,8 @@
      "is_anomaly": false,
      "lstm_score": 0.026946,
      "physics": null,
-     "response_has_fault_type": false
+     "response_fault_type": null,
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],
@@ -67,7 +68,8 @@
      "is_anomaly": false,
      "lstm_score": 0.171471,
      "physics": null,
-     "response_has_fault_type": false
+     "response_fault_type": null,
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],
@@ -119,7 +121,8 @@
      "is_anomaly": true,
      "lstm_score": 1.0,
      "physics": "temperature_out_of_range",
-     "response_has_fault_type": false
+     "response_fault_type": "spike_fault",
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],
@@ -188,7 +191,8 @@
      "is_anomaly": true,
      "lstm_score": 0.035886,
      "physics": null,
-     "response_has_fault_type": false
+     "response_fault_type": "accuracy_decline",
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],
@@ -257,7 +261,8 @@
      "is_anomaly": true,
      "lstm_score": 0.139919,
      "physics": "nocturnal_light",
-     "response_has_fault_type": false
+     "response_fault_type": "spike_fault",
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],
@@ -324,7 +329,8 @@
      "is_anomaly": true,
      "lstm_score": 0.026404,
      "physics": null,
-     "response_has_fault_type": false
+     "response_fault_type": "accuracy_decline",
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],
@@ -392,7 +398,8 @@
      "is_anomaly": true,
      "lstm_score": 1.0,
      "physics": null,
-     "response_has_fault_type": false
+     "response_fault_type": "out_of_bounds",
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],
@@ -466,7 +473,8 @@
      "is_anomaly": true,
      "lstm_score": 0.031218,
      "physics": null,
-     "response_has_fault_type": false
+     "response_fault_type": "spike_fault",
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],
@@ -545,7 +553,8 @@
      "is_anomaly": true,
      "lstm_score": 0.387392,
      "physics": null,
-     "response_has_fault_type": false
+     "response_fault_type": "stuck_fault",
+     "response_has_fault_type": true
     },
     "inference": {
      "affected_sensors": [],

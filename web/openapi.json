@@ -9033,6 +9033,18 @@
             "type": "string",
             "title": "Pattern Type"
           },
+          "fault_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fault Type",
+            "description": "Fault label from the rule verdict (e.g. spike_fault, out_of_bounds); null when none."
+          },
           "attribution": {
             "additionalProperties": {
               "type": "number"

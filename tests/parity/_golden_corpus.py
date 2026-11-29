@@ -541,6 +541,7 @@ def _run_comprehensive(client: Any, case: GoldenCase, spy: _PipelineSpy) -> dict
         "physics": pipeline.get("physics"),
         "lstm_score": _score(body.get("anomaly_score")),
         "response_has_fault_type": "fault_type" in body,
+        "response_fault_type": body.get("fault_type"),
     }
 
 
