@@ -178,7 +178,7 @@ RULE_VOTE_TABLE: Tuple[RuleVoteRow, ...] = (
     RuleVoteRow(
         "over_heating", _S, "over_heating", "cooling_or_ventilation_shortfall",
         "high", "urgent",
-        "Over-heating: {sensors} above heating setpoint without solar-driven "
+        "Over-heating: {sensors} above ventilation setpoint without solar-driven "
         "outdoor conditions to explain the excess",
     ),
     RuleVoteRow(

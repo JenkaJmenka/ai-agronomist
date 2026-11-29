@@ -10,6 +10,7 @@ import pytest
 from src.config import (
     DEHUMID_HD_CRIT_G_M3,
     FLATLINE_IDENTICAL_STEPS,
+    OVERHEAT_SOLAR_WM2,
     RH_ABSOLUTE_MAX_PERCENT,
     RH_CRIT_PERCENT,
     SETPOINT_TEMP_DELTA_C,
@@ -88,7 +89,7 @@ class TestSetpointTemperatureRules:
         findings = detector.detect(
             _denorm_seq(temp=t_sp + SETPOINT_TEMP_DELTA_C + 3.0),
             context=ClimateContext(
-                t_setpoint=t_sp, t_outdoor=28.0, i_solar=500.0
+                t_vent_setpoint=t_sp, t_outdoor=28.0, i_solar=500.0
             ),
         )
         assert all(f.anomaly_type != OVER_HEATING for f in findings)
@@ -98,9 +99,43 @@ class TestSetpointTemperatureRules:
         t_sp = 22.0
         findings = detector.detect(
             _denorm_seq(temp=t_sp + SETPOINT_TEMP_DELTA_C + 3.0),
-            context=ClimateContext(t_setpoint=t_sp, t_outdoor=15.0, i_solar=50.0),
+            context=ClimateContext(t_vent_setpoint=t_sp, t_outdoor=15.0, i_solar=50.0),
         )
         assert any(f.anomaly_type == OVER_HEATING for f in findings)
+
+    def test_heating_setpoint_alone_never_drives_over_heating(self) -> None:
+        """Air far above the heating setpoint at night is the dead band, not a fault.
+
+        Mirrors a Priva-style export: heating setpoint, outdoor temp and light,
+        no ventilation setpoint. Under-heating still uses the heating setpoint.
+        """
+        detector = SetpointAwareScadaDetector()
+        mapping = {"calculated_heating_temp": 15.0, "outdoor_temp": 18.0, "light": 0.0}
+        ctx = climate_context_from_mapping(mapping)
+        assert ctx.t_vent_setpoint is None
+        warm = detector.detect(_denorm_seq(temp=15.0 + SETPOINT_TEMP_DELTA_C + 5.0), context=ctx)
+        assert all(f.anomaly_type != OVER_HEATING for f in warm)
+        cold = detector.detect(_denorm_seq(temp=15.0 - SETPOINT_TEMP_DELTA_C - 1.0), context=ctx)
+        assert any(f.anomaly_type == UNDER_HEATING for f in cold)
+        vented = climate_context_from_mapping({**mapping, "calculated_ventilation_temp": 17.0})
+        hot = detector.detect(_denorm_seq(temp=17.0 + SETPOINT_TEMP_DELTA_C + 1.0), context=vented)
+        over = next(f for f in hot if f.anomaly_type == OVER_HEATING)
+        assert over.observed_values["T_vent_setpoint"] == 17.0
+        assert "ventilation setpoint" in over.reasoning
+
+    def test_light_channel_feeds_solar_explanation(self) -> None:
+        """Canonical ``light`` (W/m²) explains overshoot when no radiation column exists."""
+        detector = SetpointAwareScadaDetector()
+        base = {"t_vent_setpoint": 22.0, "outdoor_temp": 10.0}
+        sunny = climate_context_from_mapping({**base, "light": OVERHEAT_SOLAR_WM2 + 100.0})
+        assert sunny.i_solar == OVERHEAT_SOLAR_WM2 + 100.0
+        hot = _denorm_seq(temp=22.0 + SETPOINT_TEMP_DELTA_C + 3.0)
+        assert all(f.anomaly_type != OVER_HEATING for f in detector.detect(hot, context=sunny))
+        dark = climate_context_from_mapping({**base, "light": 0.0})
+        assert any(f.anomaly_type == OVER_HEATING for f in detector.detect(hot, context=dark))
+        # A dedicated radiation column wins over the light channel.
+        both = climate_context_from_mapping({**base, "light": 900.0, "solar_radiation": 50.0})
+        assert both.i_solar == 50.0
 
 
 class TestHumidityRules:
