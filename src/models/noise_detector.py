@@ -21,10 +21,19 @@ Spec-faithful (``use_highpass=False``) — the framework spec S5 algorithm:
 Backward-compatible: the original ``detect(series, sensor)`` API still
 works (falls through to the fixed-threshold path when baseline variance
 is unavailable).
+
+Two per-process caches exist for speed only; neither can change a result:
+the Butterworth coefficients (a pure function of cutoff and order), and
+``calibrate_noise_baseline`` results keyed on the content of the clean
+windows (see ``NOISE_CALIBRATION_CACHE_SIZE``).
 """
 from __future__ import annotations
 
-from typing import Dict, List, Mapping, Optional, Sequence
+import hashlib
+import threading
+from collections import OrderedDict
+from functools import lru_cache
+from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy.signal import butter, filtfilt
@@ -33,7 +42,9 @@ try:
     from src.config import (
         NOISE_ALPHA,
         NOISE_BASELINE_VARIANCE,
+        NOISE_BUTTER_CACHE_SIZE,
         NOISE_CALIBRATED_FLOOR_VARIANCE,
+        NOISE_CALIBRATION_CACHE_SIZE,
         NOISE_HYBRID_WINDOW,
         NOISE_RATIO_THRESHOLD,
         SENSOR_NAMES,
@@ -61,12 +72,17 @@ except ImportError:  # pragma: no cover
         "light": 100.0,
     }
     NOISE_RATIO_THRESHOLD: float = 10.0  # type: ignore[no-redef]
+    NOISE_CALIBRATION_CACHE_SIZE: int = 256  # type: ignore[no-redef]
+    NOISE_BUTTER_CACHE_SIZE: int = 8  # type: ignore[no-redef]
     SENSOR_NAMES: list[str] = [  # type: ignore[no-redef]
         "temperature",
         "humidity",
         "co2",
         "light",
     ]
+
+# Order of the high-pass Butterworth filter (spec section 5: 2nd order).
+_HIGHPASS_ORDER: int = 2
 
 # filtfilt with a 2nd-order Butterworth needs > 3 * max(len(a), len(b)) = 9
 # samples, so the high-pass path requires at least this many readings.
@@ -86,9 +102,23 @@ _D2_COEFFICIENTS: np.ndarray = np.array([1, -2, 1])
 _D2_WHITE_NOISE_GAIN: float = float(np.sum(_D2_COEFFICIENTS ** 2))  # 6.0
 
 
+@lru_cache(maxsize=NOISE_BUTTER_CACHE_SIZE)
+def _butter_highpass(cutoff: float, order: int) -> Tuple[np.ndarray, np.ndarray]:
+    """High-pass Butterworth ``(b, a)``, computed once per (cutoff, order).
+
+    The arrays are shared by every caller, so they are made read-only: a
+    caller that tries to write into them gets an error instead of silently
+    changing every later filter.
+    """
+    b, a = butter(N=order, Wn=cutoff, btype="high")
+    b.setflags(write=False)
+    a.setflags(write=False)
+    return b, a
+
+
 def _highpass_filter(series: np.ndarray, cutoff: float) -> np.ndarray:
     """Zero-phase 2nd-order Butterworth high-pass. Shared with calibration."""
-    b, a = butter(N=2, Wn=cutoff, btype="high")
+    b, a = _butter_highpass(float(cutoff), _HIGHPASS_ORDER)
     return filtfilt(b, a, np.asarray(series, dtype=float))
 
 
@@ -310,6 +340,11 @@ def calibrate_noise_baseline(
     ``NOISE_RATIO_THRESHOLD`` stays the cold-start ratio for the fixed
     baselines; the calibrated target is a separate constant because
     raising the cold-start ratio does not replace calibration.
+
+    Results are memoised per process on the windows' CONTENT (not object
+    identity), the names and the cutoff: the live ring changes only when a
+    clean window is admitted, while the rule stage calls this on every tick.
+    Every call returns a new dict, equal to what an uncached run returns.
     """
     names = list(sensor_names or SENSOR_NAMES)
     if not names:
@@ -317,8 +352,25 @@ def calibrate_noise_baseline(
     if not 0.0 < hp_cutoff < 1.0:
         raise ValueError(f"hp_cutoff must be in (0, 1), got {hp_cutoff}")
 
+    window_list = _iter_windows(windows)
+    key = _calibration_key(window_list, names, hp_cutoff)
+    cached = _CALIBRATION_CACHE.get(key)
+    if cached is None:
+        cached = tuple(_calibrate(window_list, names, hp_cutoff).items())
+        _CALIBRATION_CACHE.put(key, cached)
+    # A fresh dict on every call: the cache holds an immutable tuple, so a
+    # caller that mutates the returned map cannot change a later result.
+    return dict(cached)
+
+
+def _calibrate(
+    window_list: List[np.ndarray],
+    names: List[str],
+    hp_cutoff: float,
+) -> Dict[str, float]:
+    """The uncached calibration over validated inputs (see ``calibrate_noise_baseline``)."""
     samples: Dict[str, List[float]] = {name: [] for name in names}
-    for window in _iter_windows(windows):
+    for window in window_list:
         if window.ndim != 2:
             raise ValueError(
                 f"each window must be 2-D (seq_len, sensors), got {window.ndim}D"
@@ -336,6 +388,102 @@ def calibrate_noise_baseline(
         for name, values in samples.items()
         if values
     }
+
+
+class NoiseCalibrationCacheInfo(NamedTuple):
+    """Counters of the calibration cache (for tests and profiling)."""
+
+    hits: int
+    misses: int
+    size: int
+    maxsize: int
+
+
+class _CalibrationCache:
+    """Small thread-safe LRU of calibration results, per process.
+
+    Values are tuples of ``(sensor, variance)`` pairs, so nothing a caller
+    receives aliases the stored value. A lookup computes no result: on a
+    miss the caller calibrates outside the lock and stores the result; two
+    threads that miss together both compute the same value.
+    """
+
+    def __init__(self, maxsize: int) -> None:
+        self._maxsize = max(0, int(maxsize))
+        self._entries: "OrderedDict[Tuple[object, ...], Tuple[Tuple[str, float], ...]]" = OrderedDict()
+        self._lock = threading.Lock()
+        self._hits = 0
+        self._misses = 0
+
+    def get(self, key: Tuple[object, ...]) -> Optional[Tuple[Tuple[str, float], ...]]:
+        """The stored value for ``key`` (marked most recent), or None; counts the outcome."""
+        with self._lock:
+            value = self._entries.get(key)
+            if value is None:
+                self._misses += 1
+                return None
+            self._entries.move_to_end(key)
+            self._hits += 1
+            return value
+
+    def put(self, key: Tuple[object, ...], value: Tuple[Tuple[str, float], ...]) -> None:
+        """Store ``value``; evict the least recently used entry above ``maxsize``."""
+        if self._maxsize == 0:
+            return
+        with self._lock:
+            self._entries[key] = value
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._maxsize:
+                self._entries.popitem(last=False)
+
+    def clear(self) -> None:
+        """Drop every entry and reset the counters."""
+        with self._lock:
+            self._entries.clear()
+            self._hits = 0
+            self._misses = 0
+
+    def info(self) -> NoiseCalibrationCacheInfo:
+        """Current counters and size."""
+        with self._lock:
+            return NoiseCalibrationCacheInfo(
+                self._hits, self._misses, len(self._entries), self._maxsize
+            )
+
+
+_CALIBRATION_CACHE = _CalibrationCache(NOISE_CALIBRATION_CACHE_SIZE)
+
+
+def _calibration_key(
+    window_list: Sequence[np.ndarray],
+    names: Sequence[str],
+    hp_cutoff: float,
+) -> Tuple[object, ...]:
+    """Content key: sensor names, cutoff, and a digest of every window.
+
+    The digest covers each window's shape and its float64 bytes (the
+    values calibration actually reads), in order, so equal bytes mean an
+    identical computation. Values that compare equal but differ in bytes
+    (``-0.0``/``0.0``, NaN payloads) only cost a miss. The 16-byte BLAKE2b
+    digest makes an accidental collision negligible.
+    """
+    digest = hashlib.blake2b(digest_size=16)
+    digest.update(len(window_list).to_bytes(8, "little"))
+    for window in window_list:
+        array = np.ascontiguousarray(window, dtype=np.float64)
+        digest.update(np.asarray(array.shape, dtype=np.int64).tobytes())
+        digest.update(array.tobytes())
+    return (tuple(names), float(hp_cutoff), digest.digest())
+
+
+def noise_calibration_cache_info() -> NoiseCalibrationCacheInfo:
+    """Hits, misses and size of the per-process calibration cache."""
+    return _CALIBRATION_CACHE.info()
+
+
+def clear_noise_calibration_cache() -> None:
+    """Empty the calibration cache and its counters (tests, profiling)."""
+    _CALIBRATION_CACHE.clear()
 
 
 def resolve_noise_baseline(
