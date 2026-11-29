@@ -2658,3 +2658,32 @@ UPLOAD_DIURNAL_STD_EPS: float = 1e-6
 # only (a block of BOCPD run-length posteriors is rows x seq_len floats); the
 # result does not depend on it.
 UPLOAD_WINDOW_RULE_BLOCK_ROWS: int = 8192
+
+# =============================================================================
+# Shadow cold-start retrain (B5 rollout steps 1-2, user approval 2026-11-29)
+# =============================================================================
+# scripts/shadow_retrain_cold_start.py stores a shadow checkpoint under
+# "<SHADOW_ARTIFACT_PREFIX>/<tenant>/<greenhouse>/<run_id>" in model_artifacts
+# and writes NO model_version / model_deployment row, so no selection rule
+# (ModelRegistry.get_active_model: model_deployment.is_current) can reach it.
+# The key is version-scoped and written insert-only (never the upsert
+# put_checkpoint does), so it can never replace the bytes of an existing key
+# (BACKLOG-9: every tenant_1 model_version row points at cold_start/<tenant>).
+SHADOW_ARTIFACT_PREFIX: str = "shadow/cold_start"
+
+# Key prefixes production code writes with the put_checkpoint upsert:
+# cold-start training (src/api/services/cold_start_training.py), the retrain
+# worker (src/workers/retrain_consumer.py) and upload blobs. A shadow key
+# must not start with any of them.
+PRODUCTION_ARTIFACT_PREFIXES: Tuple[str, ...] = ("cold_start/", "retrained/", "uploads/")
+
+# Rows per keyset page when the shadow tools read sensor_readings. Bounded so
+# each statement stays well inside DB_COMMAND_TIMEOUT on Railway.
+SHADOW_READINGS_PAGE_ROWS: int = 20000
+
+# run_id format (UTC) used in the shadow artifact key when none is given.
+SHADOW_RUN_ID_FORMAT: str = "%Y%m%dT%H%M%SZ"
+
+# Key inside a shadow checkpoint dict that carries its provenance (tenant,
+# greenhouse, rows, seed, Pass-1 metrics, artifact key). Loaders ignore it.
+SHADOW_METADATA_KEY: str = "shadow_metadata"

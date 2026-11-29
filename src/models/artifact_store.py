@@ -136,3 +136,68 @@ async def resolve_upload_blob(db: AsyncSession, blob_path: str | None) -> str | 
 async def delete_upload_blob(db: AsyncSession, blob_path: str | None) -> bool:
     """Remove an upload-CSV blob if present. Returns True when a row was deleted."""
     return await delete_artifact(db, blob_path)
+
+
+# ---------------------------------------------------------------------------
+# Insert-only writes for version-scoped keys (shadow retrain, B5 rollout).
+# ``put_checkpoint`` above is an upsert, so it replaces the bytes every
+# model_version row on that key points at (BACKLOG-9). The functions below
+# never update an existing row.
+# ---------------------------------------------------------------------------
+
+
+class ArtifactKeyExistsError(FileExistsError):
+    """An insert-only write found the key already present."""
+
+
+async def get_artifact_digest(db: AsyncSession, key: str) -> tuple[str, int] | None:
+    """Return ``(sha256, size_bytes)`` of the artifact at *key*, or ``None``.
+
+    Reads only the digest columns, never the blob.
+
+    Args:
+        db: An open session.
+        key: The artifact key (no ``db://model_artifacts/`` prefix).
+
+    Returns:
+        The digest pair, or ``None`` when no row has that key.
+    """
+    result = await db.execute(
+        select(ModelArtifact.sha256, ModelArtifact.size_bytes).where(ModelArtifact.key == key)
+    )
+    row = result.first()
+    return None if row is None else (str(row[0]), int(row[1]))
+
+
+async def put_new_checkpoint(db: AsyncSession, key: str, local_path: str) -> str:
+    """Store a local checkpoint under a key that must not exist yet.
+
+    A plain INSERT: an existing key raises instead of being overwritten, both
+    on the pre-check and, for a concurrent writer, on the unique constraint.
+
+    Args:
+        db: An open session. Committed on success, rolled back on conflict.
+        key: The new artifact key.
+        local_path: The checkpoint file to store.
+
+    Returns:
+        The ``db://model_artifacts/<key>`` path.
+
+    Raises:
+        ArtifactKeyExistsError: The key is already present.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    if await get_artifact_digest(db, key) is not None:
+        raise ArtifactKeyExistsError(f"Model artifact {key!r} already exists")
+    with open(local_path, "rb") as fh:
+        blob = fh.read()
+    digest = hashlib.sha256(blob).hexdigest()
+    db.add(ModelArtifact(key=key, data=blob, sha256=digest, size_bytes=len(blob)))
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ArtifactKeyExistsError(f"Model artifact {key!r} already exists") from exc
+    logger.info("Stored new checkpoint artifact %s (%d bytes)", key, len(blob))
+    return f"{DB_SCHEME}{key}"
