@@ -65,6 +65,7 @@ from src.config import (
 from src.db.models import Base, SensorReading
 from src.models.data_utils import SENSOR_RANGES, normalize_data
 from src.models.inference import AnomalyDetector
+from src.models.scoring import votes as votes_module
 from src.vendors.csv_adapter import CSVAdapter
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -112,6 +113,38 @@ class _PinnedDatetime(datetime):
         if tz is not None and pinned.tzinfo is None:
             return pinned.replace(tzinfo=tz)
         return pinned
+
+
+class _CalibrationMemo:
+    """Run ``calibrate_noise_baseline`` once per clean-window object.
+
+    Every window in the gate passes the same ``calibration`` list as
+    ``noise_clean_windows``, and the pipeline hands that list through
+    unchanged to ``votes.noise_detector_for``, which recalibrated it from
+    scratch on every call: ~430 identical Butterworth passes over ~170
+    windows, about 95% of this module's 15-minute runtime.
+
+    Calibration is a pure function of the windows, so the first result is
+    reused only when the *same* list object comes back with no extra
+    arguments; anything else goes to the real function. The cached map is
+    copied on every return so a caller cannot mutate the memo. The
+    detector the pipeline builds from it, and every vote, are unchanged.
+    """
+
+    def __init__(self, real):  # noqa: ANN001
+        self._real = real
+        self._key: object | None = None
+        self._value: dict[str, float] | None = None
+        self.real_calls = 0
+
+    def __call__(self, windows, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
+        if args or kwargs or windows is not self._key or self._value is None:
+            self.real_calls += 1
+            value = self._real(windows, *args, **kwargs)
+            if args or kwargs:
+                return value
+            self._key, self._value = windows, dict(value)
+        return dict(self._value)
 
 
 def _seeded_requested() -> bool:
@@ -332,6 +365,8 @@ async def _measure_pipeline(
     original_datetime = pipeline_module.datetime
     original_diurnal_datetime = diurnal_profile_service.datetime
     pipeline_module.datetime = _PinnedDatetime
+    original_calibrate = votes_module.calibrate_noise_baseline
+    votes_module.calibrate_noise_baseline = _CalibrationMemo(original_calibrate)
     if seeded:
         # Diurnal profiles query wall-clock now, not the sample time. Pin the
         # same stand-in the physics rules already use, or July rows fall
@@ -440,6 +475,7 @@ async def _measure_pipeline(
                         )
                         real_rows[kind].append((flagged, label))
     finally:
+        votes_module.calibrate_noise_baseline = original_calibrate
         pipeline_module.datetime = original_datetime
         diurnal_profile_service.datetime = original_diurnal_datetime
         _PinnedDatetime.pinned = None

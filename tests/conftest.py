@@ -14,6 +14,16 @@ os.environ.setdefault("ENVIRONMENT", "test")
 # Limit OpenMP threads to avoid pytest shutdown deadlock from leaked torch threads.
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
+# ...and keep them limited. The OMP default above only sizes torch's pool at
+# import; src/api/main.py's lifespan calls configure_torch_threads(), which
+# resizes it to TORCH_NUM_THREADS (default os.cpu_count()) on the first
+# TestClient startup, for the rest of the session. Every test after the first
+# app start then ran torch with one thread per core, and with any other
+# process on the box -- an xdist sibling (CI: 4 workers x 4 threads on 4
+# vCPUs), a second pytest -- OpenMP barrier spin-waits made small training
+# tests ~60x slower (test_accuracy_increases: 0.9 s alone, 60-96 s in-suite).
+# Pin the same single thread the line above intends.
+os.environ.setdefault("TORCH_NUM_THREADS", "1")
 
 # Ensure test DB is used globally before any app imports.
 # When pytest-xdist is active, each worker gets its own SQLite file to avoid

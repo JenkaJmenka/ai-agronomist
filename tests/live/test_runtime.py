@@ -252,6 +252,63 @@ class TestBuildFromConfigSourcesJSON:
 
 
 # ---------------------------------------------------------------------------
+# Virtual clock for supervised back-off tests
+# ---------------------------------------------------------------------------
+
+
+class _VirtualClockSelector:
+    """Selector proxy that never blocks on a timer: it advances the clock.
+
+    ``BaseEventLoop._run_once`` asks the selector to wait until the next
+    timer is due. With nothing to read, this proxy polls with a zero
+    timeout and moves the loop's virtual clock forward by the requested
+    wait instead of sleeping, so ``asyncio.sleep(120)`` returns at once
+    while ``loop.time()`` reports that 120 s have passed. A ``None``
+    timeout (no timer pending, waiting on I/O) is passed through.
+    """
+
+    def __init__(self, inner, loop: "_VirtualClockLoop") -> None:  # noqa: ANN001
+        self._inner = inner
+        self._loop = loop
+
+    def select(self, timeout=None):  # noqa: ANN001, ANN201
+        if timeout is None:
+            return self._inner.select(None)
+        events = self._inner.select(0)
+        if not events and timeout > 0:
+            self._loop.virtual_now += timeout
+        return events
+
+    def __getattr__(self, name: str):  # noqa: ANN204
+        return getattr(self._inner, name)
+
+
+class _VirtualClockLoop(asyncio.SelectorEventLoop):
+    """Event loop whose ``time()`` is virtual; timers fire in order, instantly.
+
+    Every ``asyncio.sleep`` / ``call_later`` deadline and every
+    ``loop.time()`` reading in ``supervised`` come from this one clock, so
+    the back-off arithmetic is exact rather than wall-clock-approximate.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.virtual_now = 0.0
+        self._selector = _VirtualClockSelector(self._selector, self)
+
+    def time(self) -> float:  # noqa: D102
+        return self.virtual_now
+
+
+def _run_on_virtual_clock(coro_fn) -> None:  # noqa: ANN001
+    loop = _VirtualClockLoop()
+    try:
+        loop.run_until_complete(coro_fn())
+    finally:
+        loop.close()
+
+
+# ---------------------------------------------------------------------------
 # Supervised restart
 # ---------------------------------------------------------------------------
 
@@ -800,9 +857,18 @@ class TestSupervisedBackoffReset:
     """supervised must reset backoff to 1.0 when the coroutine ran longer
     than _BACKOFF_RESET_THRESHOLD before failing (F14 fix)."""
 
-    @pytest.mark.asyncio
-    async def test_long_run_then_crash_resets_backoff(self) -> None:
-        """A coroutine that runs long then crashes gets backoff reset to 1.0."""
+    def test_long_run_then_crash_resets_backoff(self) -> None:
+        """A coroutine that runs long then crashes gets backoff reset to 1.0.
+
+        Runs on ``_VirtualClockLoop``: the scenario spans ~124 s of loop time
+        (1 s + 2 s back-off plus a run longer than the 120 s reset threshold),
+        which used to be 124 s of real sleeping. The loop clock is the only
+        clock ``supervised`` reads, so the gaps measured below are the same
+        quantities, now exact instead of scheduler-approximate.
+        """
+        _run_on_virtual_clock(self._long_run_then_crash_resets_backoff)
+
+    async def _long_run_then_crash_resets_backoff(self) -> None:
         from src.live.supervision import _BACKOFF_RESET_THRESHOLD
 
         call_timestamps: list[float] = []
