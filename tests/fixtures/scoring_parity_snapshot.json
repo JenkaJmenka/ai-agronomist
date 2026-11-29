@@ -133,7 +133,9 @@
      "physics": null
     },
     "live": {
-     "affected_sensors": [],
+     "affected_sensors": [
+      "temperature"
+     ],
      "detectors": [],
      "enrichment": {
       "affected_sensors": [
@@ -267,7 +269,9 @@
      "physics": null
     },
     "live": {
-     "affected_sensors": [],
+     "affected_sensors": [
+      "light"
+     ],
      "detectors": [],
      "enrichment": {
       "affected_sensors": [
