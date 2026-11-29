@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import torch
 import numpy as np
 from typing import Optional, List, Tuple, Union
+from src.models.checkpoint_ranges import ranges_from_checkpoint
 from src.models.lstm_vae import LSTMVAE
 from src.config import ANOMALY_SCALING_FACTOR, DEVICE, MAX_OBSERVE_BATCH
 
@@ -46,6 +47,10 @@ class AnomalyDetector:
             )
 
         self.checkpoint_path = checkpoint_path
+        #: The ``(min, max)`` per channel the model was trained with (ADR-014
+        #: B5), or ``None`` for a checkpoint saved before B5. Read once here;
+        #: scoring paths pass it to ``src.models.scoring.lstm``.
+        self.normalisation_ranges: Optional[List[Tuple[float, float]]] = None
         self.model = self._load_model()
 
     def _load_model(self) -> LSTMVAE:
@@ -60,6 +65,11 @@ class AnomalyDetector:
             model = LSTMVAE(**model_config)
             model.load_state_dict(checkpoint["model_state_dict"])
             model.eval()
+            # One warning per load for a legacy checkpoint; malformed ranges
+            # fail the load like any other corrupt checkpoint field.
+            self.normalisation_ranges = ranges_from_checkpoint(
+                checkpoint, source=str(self.checkpoint_path)
+            )
             return model
         except Exception as e:
             raise RuntimeError(f"Failed to load model from {self.checkpoint_path}: {e}")

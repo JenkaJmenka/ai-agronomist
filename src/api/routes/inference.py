@@ -24,6 +24,12 @@ from sqlalchemy.future import select
 from src.db.models import SensorReading
 from src.models.artifact_store import put_upload_blob, resolve_checkpoint
 from src.models.inference import AnomalyDetector
+from src.models.scoring import API_PROFILE
+from src.models.scoring.lstm import (
+    active_checkpoint_ranges,
+    checkpoint_ranges_of,
+    rescale_caller_normalised,
+)
 from src.models.model_registry import ModelRegistry
 from src.mq.publisher import publish_json
 from src.mq.schemas import UploadPrepareMessage
@@ -86,6 +92,11 @@ async def run_inference(
     try:
         # Expected shape (batch, seq_len, input_dim) -> (batch, 20, 4)
         np_seqs = [np.array(seq, dtype=np.float32) for seq in seqs]
+        # ADR-014 B5: the caller normalises with SENSOR_RANGES; re-scale to the
+        # checkpoint's training ranges when API_PROFILE uses them.
+        active = active_checkpoint_ranges(API_PROFILE, checkpoint_ranges_of(detector))
+        if active is not None:
+            np_seqs = [rescale_caller_normalised(seq, active) for seq in np_seqs]
         # Single enriched forward pass yields scores + embeddings + uncertainties
         # (fixes the previous duplicated predict_batch call)
         raw_scores, embeddings, uncertainties = detector.predict_batch_enriched(np_seqs)

@@ -48,9 +48,10 @@ from src.live.detector_resolver import DetectorResolver
 from src.live.enrichment import EnrichmentRunner, RuleDecision
 from src.live.events import LiveAnomalyEvent, LiveReadingEvent
 from src.live.hub import LiveHub
-from src.models.data_utils import SENSOR_RANGES, normalize_data
+from src.models.data_utils import normalize_data
 from src.models.noise_detector import NoiseDetector
 from src.models.scoring import STREAM_PROFILE, ScoringProfile
+from src.models.scoring.lstm import checkpoint_ranges_of, lstm_input_ranges
 from src.models.scoring.lstm import lstm_flag
 
 logger = logging.getLogger(__name__)
@@ -197,7 +198,12 @@ class LiveScorer:
             return event
 
         window_array = np.array(list(self._window), dtype=np.float32)
-        normalized = normalize_data(window_array, SENSOR_RANGES)
+        # ADR-014 B5: the checkpoint's training ranges when the profile uses
+        # them and the model has them; SENSOR_RANGES otherwise (legacy).
+        normalized = normalize_data(
+            window_array,
+            lstm_input_ranges(self._profile, checkpoint_ranges_of(detector)),
+        )
 
         scaled_score: Optional[float] = None
         per_channel_errors: Optional[np.ndarray] = None

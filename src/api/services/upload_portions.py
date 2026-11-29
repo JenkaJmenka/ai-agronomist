@@ -41,6 +41,7 @@ from src.models.data_utils import normalize_data, preprocess_sequences
 from src.models.inference import AnomalyDetector
 from src.models.episode_grouper import group_alerts_into_episodes
 from src.models.scoring import BATCH_PROFILE, ScoringContext
+from src.models.scoring.lstm import checkpoint_ranges_of, lstm_input_ranges
 from src.models.scoring.stream_stages import (
     RowHit,
     UploadStreamState,
@@ -487,7 +488,12 @@ def score_portion(
         return result, next_overlap, state_after
 
     raw_data = combined_df[SENSOR_COLS].to_numpy(dtype=np.float32)
-    norm_data = normalize_data(raw_data, adaptive_ranges)
+    # ADR-014 B5: checkpoint training ranges when BATCH_PROFILE uses them and
+    # the model has them; the file-adaptive ranges otherwise (legacy).
+    norm_data = normalize_data(
+        raw_data,
+        lstm_input_ranges(BATCH_PROFILE, checkpoint_ranges_of(detector), adaptive_ranges),
+    )
     sequences = preprocess_sequences(norm_data, seq_len=seq_len)
     raw_scores, chunk_embeddings, chunk_uncertainties = detector.predict_batch_enriched(
         sequences

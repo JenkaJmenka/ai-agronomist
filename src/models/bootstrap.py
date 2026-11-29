@@ -40,6 +40,7 @@ from src.models.data_utils import (
     normalize_data,
     preprocess_sequences,
 )
+from src.models.checkpoint_ranges import ranges_from_checkpoint
 from src.models.lstm_vae import LSTMVAE
 from src.models.mad_scrub import compute_mad_scrub
 from src.models.mad_scrub_report import MadChannelReport
@@ -259,15 +260,13 @@ class Pass2BootstrapDetector:
         window with an old and a new model. It exists so that tooling does not
         reach into ``_model``/``_threshold``.
 
-        **The checkpoint does not carry the training-time sensor ranges.**
-        ``train`` derives adaptive ranges via ``compute_adaptive_sensor_ranges``
-        and keeps them only in memory; ``save_checkpoint`` passes no
-        ``model_config``. So a reloaded detector normalizes with whatever
-        *ranges* is given, defaulting to the static ``SENSOR_RANGES`` — which is
-        also what the live inference path uses, so the default reproduces
-        production rather than the original training. Pass *ranges* explicitly
-        when comparing two models, so both sides normalize alike; a comparison
-        that lets the two differ is measuring the normalization, not the models.
+        **Ranges.** Since ADR-014 B5 ``save_checkpoint`` stores the adaptive
+        training ranges in the checkpoint, and a reload with *ranges* ``None``
+        uses them. A checkpoint saved before B5 has none; it then normalizes
+        with the static ``SENSOR_RANGES`` (one warning per load). Pass *ranges*
+        explicitly when comparing two models, so both sides normalize alike; a
+        comparison that lets the two differ is measuring the normalization, not
+        the models.
 
         The calibration threshold *is* carried, in the checkpoint's ``loss``
         field, which is where ``save_checkpoint`` puts it.
@@ -281,6 +280,10 @@ class Pass2BootstrapDetector:
         detector._threshold = float(checkpoint.get("loss", detector._threshold))
         if ranges is not None:
             detector._ranges = list(ranges)
+        else:
+            stored = ranges_from_checkpoint(checkpoint, source=path)
+            if stored is not None:
+                detector._ranges = stored
         return detector
 
     @property
@@ -294,13 +297,23 @@ class Pass2BootstrapDetector:
         return list(self._ranges)
 
     def save_checkpoint(self, path: str) -> float:
-        """Persist the trained model; returns the calibration threshold."""
+        """Persist the trained model with its training ranges (ADR-014 B5).
+
+        Returns:
+            The calibration threshold.
+        """
         if self._model is None:
             raise ValueError("No trained model to save")
         parent = os.path.dirname(path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        self._model.save_checkpoint(path, epoch=0, loss=self._threshold, accuracy=0.0)
+        self._model.save_checkpoint(
+            path,
+            epoch=0,
+            loss=self._threshold,
+            accuracy=0.0,
+            normalisation_ranges=self._ranges,
+        )
         return self._threshold
 
     def infer(self, full_df: pd.DataFrame) -> list[BootstrapRowResult]:

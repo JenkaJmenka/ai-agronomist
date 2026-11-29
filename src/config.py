@@ -2481,3 +2481,27 @@ LEGACY_TRACKER_KEY_TENANT_ONLY: Dict[str, bool] = {
     "stream": False,
     "api": False,
 }
+
+# §1 row 1, step B5. A checkpoint now records the (min, max) per channel it
+# was trained with (CHECKPOINT_NORMALISATION_RANGES_KEY below), and a path
+# with this flag False normalises the LSTM input with those ranges. True is
+# today's behaviour per path, as LEGACY_NORMALISATION describes it: upload
+# uses the file-adaptive head-sample ranges, live uses the fixed
+# SENSOR_RANGES, the API feeds the caller's SENSOR_RANGES-normalised window
+# to the model as-is. A checkpoint with no stored ranges (every checkpoint
+# saved before B5) keeps that legacy behaviour on its path even when the flag
+# is False, so flipping the flag changes nothing for a model until it is
+# retrained or backfilled. The pipeline's API input contract (a window
+# normalised with SENSOR_RANGES, denormalised for the rules) does not change:
+# with the flag False the pipeline re-scales that window to the checkpoint's
+# ranges for the forward pass only.
+LEGACY_IGNORE_CHECKPOINT_RANGES: Dict[str, bool] = {
+    "batch": True,
+    "stream": True,
+    "api": True,
+}
+
+# Top-level checkpoint key that holds the training normalisation ranges as a
+# list of [min, max] pairs, one per input channel, in physical units. Not
+# inside ``model_config``: AnomalyDetector passes that dict to LSTMVAE(**...).
+CHECKPOINT_NORMALISATION_RANGES_KEY: str = "normalisation_ranges"

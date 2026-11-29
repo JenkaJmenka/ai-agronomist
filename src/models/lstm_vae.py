@@ -4,7 +4,7 @@ Implementation of the LSTM-Variational Autoencoder (LSTM-VAE) for greenhouse ano
 
 import os
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
 import torch.nn as nn
@@ -18,7 +18,9 @@ from src.config import (
     HIDDEN_DIMS,
     DROPOUT_RATE,
     BETA,
+    CHECKPOINT_NORMALISATION_RANGES_KEY,
 )
+from src.models.checkpoint_ranges import ranges_to_checkpoint
 
 
 class LSTMVAE(nn.Module):
@@ -228,6 +230,7 @@ class LSTMVAE(nn.Module):
         accuracy: float,
         timestamp: Optional[datetime] = None,
         model_config: Optional[Dict] = None,
+        normalisation_ranges: Optional[Sequence[Sequence[float]]] = None,
     ) -> None:
         """
         Saves the model state dict along with training metadata to disk.
@@ -240,6 +243,14 @@ class LSTMVAE(nn.Module):
             timestamp: Optional timestamp; defaults to datetime.now().
             model_config: Optional model configuration; defaults to one built
                 from the model's own attributes.
+            normalisation_ranges: The ``(min, max)`` per channel the training
+                data was normalised with (ADR-014 B5). Stored under
+                ``CHECKPOINT_NORMALISATION_RANGES_KEY`` so every scoring path
+                can reproduce it. ``None`` writes no key, which loaders treat
+                as a legacy checkpoint.
+
+        Raises:
+            ValueError: ``normalisation_ranges`` is malformed.
         """
         parent_dir = os.path.dirname(path)
         if parent_dir:
@@ -266,6 +277,10 @@ class LSTMVAE(nn.Module):
             "timestamp": timestamp,
             "model_config": model_config,
         }
+        if normalisation_ranges is not None:
+            checkpoint[CHECKPOINT_NORMALISATION_RANGES_KEY] = ranges_to_checkpoint(
+                normalisation_ranges, int(model_config.get("input_dim", self.input_dim))
+            )
         torch.save(checkpoint, path)
 
     def load_checkpoint(self, path: str) -> Dict:

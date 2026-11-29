@@ -3,7 +3,7 @@
 import os
 import time
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -30,6 +30,9 @@ class VAETrainer:
         checkpoint_dir: Directory where per-epoch checkpoints are saved.
         log_dir: Directory for TensorBoard SummaryWriter output.
         device: Device tensors are moved to during forward/backward passes.
+        normalisation_ranges: The ``(min, max)`` per channel the loaders' data
+            was normalised with, stored in every checkpoint (ADR-014 B5).
+            ``None`` saves a legacy checkpoint without ranges.
     """
 
     def __init__(
@@ -41,8 +44,10 @@ class VAETrainer:
         checkpoint_dir: str,
         log_dir: str,
         device: torch.device,
+        normalisation_ranges: Optional[List[Tuple[float, float]]] = None,
     ) -> None:
         self.model = model.to(device)
+        self.normalisation_ranges = normalisation_ranges
         self.train_loader = train_loader
         self.val_loader = val_loader
         self.config = config
@@ -174,7 +179,14 @@ class VAETrainer:
             )
 
             ckpt_path = os.path.join(self.checkpoint_dir, f"epoch_{epoch:04d}.pt")
-            self.model.save_checkpoint(ckpt_path, epoch, val_loss, accuracy, timestamp=datetime.now())
+            self.model.save_checkpoint(
+                ckpt_path,
+                epoch,
+                val_loss,
+                accuracy,
+                timestamp=datetime.now(),
+                normalisation_ranges=self.normalisation_ranges,
+            )
 
             if val_loss < self.best_val_loss:
                 self.best_val_loss = val_loss
