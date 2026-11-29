@@ -87,7 +87,14 @@ from src.models.scoring.precedence import (
     primary_rule_is_setpoint,
     rule_reasoning,
 )
-from src.models.scoring.lstm import lstm_flag, lstm_threshold, scaled_scores
+from src.models.scoring.lstm import (
+    active_checkpoint_ranges,
+    checkpoint_ranges_of,
+    lstm_flag,
+    lstm_threshold,
+    rescale_caller_normalised,
+    scaled_scores,
+)
 from src.models.scoring.votes import (
     change_point_vote,
     diurnal_vote,
@@ -1940,8 +1947,13 @@ class ComprehensiveInferencePipeline:
         Returns:
             (raw_score, anomaly_score, embedding, uncertainty)
         """
+        # ADR-014 B5: the input is normalised with SENSOR_RANGES (API
+        # contract); re-scale it to the checkpoint's training ranges when the
+        # profile uses them and the model has them.
+        active = active_checkpoint_ranges(self._profile, checkpoint_ranges_of(self.detector))
+        model_input = seq_array if active is None else rescale_caller_normalised(seq_array, active)
         raw_scores, embeddings, uncertainties = (
-            self.detector.predict_batch_enriched([seq_array])
+            self.detector.predict_batch_enriched([model_input])
         )
         # Same forward pass as ``ModelScorer`` (A3 proves them bit-equal);
         # it stays behind ``detector.predict_batch_enriched`` because that is

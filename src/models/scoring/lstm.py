@@ -4,7 +4,9 @@ The forward pass itself is ``src.models.inference.ModelScorer``. This module
 holds the three per-path policies around it, each selected by a profile
 field and each a copy of what that path computes today:
 
-* normalisation (``legacy_normalisation``, §1 row 1, until B5);
+* normalisation (``legacy_normalisation``, §1 row 1; since B5 the
+  checkpoint's training ranges when ``legacy_ignore_checkpoint_ranges`` is
+  False and the checkpoint has them);
 * the score scale (vectorised float32 on upload, Python float on live and
   the comprehensive pipeline);
 * the decision (``lstm_decision``, §1 row 5, pending OQ2 / B9).
@@ -30,28 +32,132 @@ from src.models.inference import ModelScores
 from src.models.scoring.profile import LegacyNormalisation, LstmDecisionRule, ScoringProfile
 
 
+def checkpoint_ranges_of(detector: object) -> Optional[List[Tuple[float, float]]]:
+    """The training ranges an ``AnomalyDetector`` read from its checkpoint.
+
+    Args:
+        detector: A loaded detector, or a test double.
+
+    Returns:
+        The ranges, or ``None`` for a legacy checkpoint or a detector that does
+        not carry the attribute (test doubles, ``MagicMock`` included: only a
+        real list or tuple counts).
+    """
+    ranges = getattr(detector, "normalisation_ranges", None)
+    if isinstance(ranges, (list, tuple)):
+        return [(float(low), float(high)) for low, high in ranges]
+    return None
+
+
+def active_checkpoint_ranges(
+    profile: ScoringProfile,
+    checkpoint_ranges: Optional[Sequence[Tuple[float, float]]],
+) -> Optional[List[Tuple[float, float]]]:
+    """The checkpoint ranges this path normalises with, or ``None`` for legacy.
+
+    Args:
+        profile: The path's profile (``legacy_ignore_checkpoint_ranges``).
+        checkpoint_ranges: ``checkpoint_ranges_of(detector)``.
+
+    Returns:
+        ``None`` when the profile still ignores checkpoint ranges or the
+        checkpoint predates B5; the path then keeps ``legacy_normalisation``.
+    """
+    if profile.legacy_ignore_checkpoint_ranges or checkpoint_ranges is None:
+        return None
+    return list(checkpoint_ranges)
+
+
+def lstm_input_ranges(
+    profile: ScoringProfile,
+    checkpoint_ranges: Optional[Sequence[Tuple[float, float]]],
+    file_ranges: Optional[Sequence[Tuple[float, float]]] = None,
+) -> List[Tuple[float, float]]:
+    """The ranges a physical-unit path normalises its LSTM input with.
+
+    For the paths that receive physical units (upload, score backfill, the
+    live tick). The API's caller-normalised window goes through
+    ``normalise_window`` instead.
+
+    Args:
+        profile: The path's profile.
+        checkpoint_ranges: ``checkpoint_ranges_of(detector)``.
+        file_ranges: The file's (or window's) adaptive ranges. Required when
+            the legacy rule is ``FILE_ADAPTIVE`` and checkpoint ranges are not
+            in use.
+
+    Returns:
+        One ``(min, max)`` per channel.
+
+    Raises:
+        ValueError: ``FILE_ADAPTIVE`` legacy without ``file_ranges``.
+    """
+    active = active_checkpoint_ranges(profile, checkpoint_ranges)
+    if active is not None:
+        return active
+    if profile.legacy_normalisation is LegacyNormalisation.FILE_ADAPTIVE:
+        if file_ranges is None:
+            raise ValueError("file_adaptive normalisation needs the file's ranges")
+        return list(file_ranges)
+    return list(SENSOR_RANGES)
+
+
+def rescale_caller_normalised(
+    window: np.ndarray, ranges: Sequence[Tuple[float, float]]
+) -> np.ndarray:
+    """Re-normalise a ``SENSOR_RANGES``-normalised window to other ranges.
+
+    The API and live-enrichment contract is a window normalised with
+    ``SENSOR_RANGES``; the pipeline denormalises it for the rules. This turns
+    it back into physical units the same way and normalises it with
+    ``ranges`` for the forward pass.
+
+    Args:
+        window: ``(..., input_dim)`` normalised with ``SENSOR_RANGES``.
+        ranges: The checkpoint's training ranges.
+
+    Returns:
+        A float32 array of the same shape.
+    """
+    fixed = np.asarray(SENSOR_RANGES, dtype=np.float32)
+    physical = np.asarray(window, dtype=np.float32) * (fixed[:, 1] - fixed[:, 0]) + fixed[:, 0]
+    return normalize_data(physical, list(ranges))
+
+
 def normalise_window(
     window: np.ndarray,
     profile: ScoringProfile,
     ranges: Optional[Sequence[Tuple[float, float]]] = None,
+    *,
+    checkpoint_ranges: Optional[Sequence[Tuple[float, float]]] = None,
 ) -> np.ndarray:
-    """Turn a path's input window into the model input, as that path does today.
+    """Turn a path's input window into the model input.
 
     Args:
         window: ``(..., input_dim)`` array. Physical units for
             ``FILE_ADAPTIVE`` and ``FIXED_SENSOR_RANGES``; already normalised
-            for ``CALLER_NORMALISED`` (the API contract).
-        profile: Selects the rule through ``legacy_normalisation``.
+            with ``SENSOR_RANGES`` for ``CALLER_NORMALISED`` (the API contract).
+        profile: Selects the rule through ``legacy_normalisation`` and
+            ``legacy_ignore_checkpoint_ranges``.
         ranges: The file's adaptive ``(min, max)`` per channel. Required for
-            ``FILE_ADAPTIVE`` and ignored otherwise.
+            ``FILE_ADAPTIVE`` when checkpoint ranges are not in use.
+        checkpoint_ranges: The model's training ranges
+            (``checkpoint_ranges_of``). Used only when the profile's
+            ``legacy_ignore_checkpoint_ranges`` is False; ``None`` (a legacy
+            checkpoint) keeps the legacy rule.
 
     Returns:
         A float32 array of the same shape.
 
     Raises:
-        ValueError: ``FILE_ADAPTIVE`` without ``ranges``.
+        ValueError: ``FILE_ADAPTIVE`` without ``ranges`` on the legacy rule.
     """
     rule = profile.legacy_normalisation
+    active = active_checkpoint_ranges(profile, checkpoint_ranges)
+    if active is not None:
+        if rule is LegacyNormalisation.CALLER_NORMALISED:
+            return rescale_caller_normalised(window, active)
+        return normalize_data(np.asarray(window, dtype=np.float32), active)
     if rule is LegacyNormalisation.CALLER_NORMALISED:
         # comprehensive_pipeline.run: np.asarray(sequence, dtype=np.float32)
         return np.asarray(window, dtype=np.float32)

@@ -225,6 +225,9 @@ class ScoringProfile:
     legacy_episode_grouping: LegacyEpisodeGrouping  # row 22
     legacy_drift_watch_hook: bool  # row 24 (until B6)
     legacy_tracker_key_tenant_only: bool  # row 25 (until B3)
+    #: B5: True ignores the checkpoint's training ranges and keeps
+    #: ``legacy_normalisation``; False uses them when the checkpoint has them.
+    legacy_ignore_checkpoint_ranges: bool  # row 1 (B5)
 
     def __post_init__(self) -> None:
         """Reject a non-tuple pair table or a duplicate sensor in it."""

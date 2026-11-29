@@ -70,6 +70,7 @@ def _legacy_fields(name: str) -> dict[str, object]:
         "legacy_episode_grouping": LegacyEpisodeGrouping(config.LEGACY_EPISODE_GROUPING[name]),
         "legacy_drift_watch_hook": config.LEGACY_DRIFT_WATCH_HOOK[name],
         "legacy_tracker_key_tenant_only": config.LEGACY_TRACKER_KEY_TENANT_ONLY[name],
+        "legacy_ignore_checkpoint_ranges": config.LEGACY_IGNORE_CHECKPOINT_RANGES[name],
     }
 
 

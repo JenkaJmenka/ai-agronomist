@@ -40,6 +40,8 @@ from src.config import ANOMALY_SCALING_FACTOR, SEQ_LEN
 from src.db.models import SensorReading
 from src.models.cold_run_threshold import calibrate_threshold
 from src.models.data_utils import SENSOR_RANGES, normalize_data, preprocess_sequences
+from src.models.scoring import BATCH_PROFILE
+from src.models.scoring.lstm import checkpoint_ranges_of, lstm_input_ranges
 from src.models.inference import AnomalyDetector
 
 logger = logging.getLogger(__name__)
@@ -198,7 +200,10 @@ def _score_working_set(
         return []
 
     raw_data = _rows_to_array(working_rows)
-    norm_data = normalize_data(raw_data, ranges)
+    # ADR-014 B5: same rule as the upload path (BATCH_PROFILE).
+    norm_data = normalize_data(
+        raw_data, lstm_input_ranges(BATCH_PROFILE, checkpoint_ranges_of(detector), ranges)
+    )
     sequences = preprocess_sequences(norm_data, seq_len=SEQ_LEN)
     # sequences shape: (N, SEQ_LEN, 4) where N = len(working_rows) - SEQ_LEN + 1
 
