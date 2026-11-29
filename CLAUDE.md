@@ -48,10 +48,28 @@ This has already cost two sessions: migration tests were twice written off as
 pass. Before reporting any test failure as pre-existing, re-run it with
 `./venv/bin/python`.
 
-The only acceptable test gate is the **full** suite — `./venv/bin/python -m pytest tests/ -q`.
-Never a subset: `tests/api tests/models tests/dashboard tests/unit` silently excludes
-`tests/workers/`, where a real failing assertion once hid for four commits while three
-separate reports called the branch green.
+The merge gate is the **full** suite, and since 2026-11-29 (user directive) it runs
+in **CI**: the `pytest (unit + integration)` job of `backend-tests.yml` runs
+`pytest tests/` in full on every PR (xdist, `--dist loadfile`), and nothing merges
+until it is green. A PR is never merged on a local subset alone.
+
+Locally, agents run only what their change can affect: the touched test files,
+`tests/parity`, and the accuracy module (default and `ACCURACY_SEEDED=1`) when
+scoring is touched. A local full run is still required when CI cannot exercise
+the change (for example customer-data tests gated on `PASS1_TENANT_CSV`) or when
+the orchestrator asks for one; then run it detached with an exit marker, block in
+the foreground, and never run two full suites on the machine at once — parallel
+suites double the time and make the latency smoke tests flake.
+
+Why the change: on 2026-11-28 local full runs took 17–45 minutes per agent, two
+agents ran them at the same time, and two agents were lost to server restarts
+mid-run, each losing hours. CI runs the same full suite in a clean environment.
+
+What did not change: "a subset is never the gate". `tests/api tests/models
+tests/dashboard tests/unit` silently excludes `tests/workers/`, where a real
+failing assertion once hid for four commits while three separate reports called
+the branch green. A local subset is a fast check, not a verdict; the CI full run
+is the verdict, and its result must be read before merging, not assumed.
 
 ### Current baseline — 4293 passed, 48 skipped, 40 xfailed, 0 failed
 
@@ -398,9 +416,18 @@ Also require, and reproduce yourself before relaying:
   real upload path performs. Verify a harness reproduces the production path
   before trusting a number it produces — see
   `project_imputed_channel_phantom_freeze` in the session memory.
-- **The full suite, never a subset**, run in the FOREGROUND. Agents that
-  background the run and wait for a notification stall silently; three did on
-  Task 3. A long blocking run is correct behaviour.
+- **The CI full suite is the gate** (see "Always run Python through
+  `./venv/bin/python`" above). Locally, agents run the affected tests in the
+  FOREGROUND. When a local full run is required, run it detached with an exit
+  marker and block on the marker in the foreground; agents that background a run
+  and wait for a notification stall silently — three did on Task 3.
+- **Write a progress file.** Every brief tells the agent to append a few lines
+  to `/home/claude/agent-progress/<task>.md` after each step and to commit WIP
+  locally. Server restarts killed two agents on 2026-11-28; the progress file and
+  WIP commits let a replacement continue instead of rediscovering the work.
+- **Check on running agents.** While agents run, the orchestrator schedules a
+  check-in about every 45 minutes. A dead agent sends no notification; on
+  2026-11-28 one was found only after seven hours.
 
 ## Failure handling
 
