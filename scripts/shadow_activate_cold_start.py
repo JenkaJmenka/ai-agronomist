@@ -16,6 +16,18 @@ unless:
   accuracy composite, which needs ``tests/`` (not in the image); pass a local
   report's accuracy with ``--accuracy-report`` when the main report has none.
 
+Gate (b) changed on 2026-11-29 (user decision). It is now the alert recall
+of the shipped detection system: the rule path's recall on the injected
+faults (``rules_flagged``, scored by ``shadow_compare_cold_start.py`` with
+``run_rules``) must not decrease, plus the accuracy composite of gate (c).
+Before, (b) compared LSTM flags on the injected-fault windows. On
+production that number equalled the clean-window base rate for both models
+(no real detection), and since B9 the LSTM raises no alert on any path, so
+it cannot measure alert recall. The LSTM flag-on-fault rates are still
+printed, labelled ``info`` and ``INFO (not gating)``; they never refuse an
+activation. A report written before this change has no ``rules_flagged``
+and is refused: re-run the comparison. Gate (a) is unchanged.
+
 Before switching it writes a rollback record (previous model id, checkpoint
 path, artifact key, sha256, size). After switching it verifies the new
 active model, and that every artifact the tenant's registry rows point at,

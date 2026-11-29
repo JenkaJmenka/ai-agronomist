@@ -97,7 +97,9 @@ def detect_device(device_arg: str) -> torch.device:
 def main() -> None:
     """Generate data, build model, run training, and report results."""
     args = parse_args()
+    from src.models.torch_runtime import configure_torch_threads
 
+    print(f"torch intra-op threads: {configure_torch_threads()}")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
