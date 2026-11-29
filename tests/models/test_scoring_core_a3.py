@@ -25,6 +25,7 @@ and on seeded random windows:
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import math
 from datetime import datetime, timedelta, timezone
@@ -60,6 +61,7 @@ from src.models.scoring.lstm import (
     normalise_window,
     scaled_scores,
 )
+from src.models.scoring import votes
 from src.models.scoring.votes import (
     change_point_vote,
     diurnal_vote,
@@ -403,6 +405,32 @@ def test_votes_honour_profile_gates() -> None:
     bare = ScoringContext(tenant_id=TENANT, greenhouse_id=GREENHOUSE,
                           sequence_timestamp=CORPUS[2].window_end, profile=STREAM_PROFILE)
     assert dict(spike_mad_vote(window, bare, STREAM_PROFILE).votes) == {"spike_mad": ("temperature",)}
+
+
+@pytest.mark.parametrize("profile", [STREAM_PROFILE, API_PROFILE], ids=["stream", "api"])
+def test_spike_floor_ignores_seasonal_scaler_b8(profile: Any) -> None:
+    """ADR-014 B8 (row 9, user decision 2026-11-29): no path scales the spike floor.
+
+    A reverting temperature spike of 1.5 x (c x floor) on a flat window votes
+    whatever the seasonal scaler says. The replaced legacy profile is the
+    control: there the maximum factor doubles the floor and silences it, so
+    the window really does sit between the two floors.
+    """
+    tuning_c, floor = votes._lag_spike_pair("temperature", profile)
+    window = np.array(CORPUS[0].window_array, dtype=float)
+    window[:, 0] = 24.0
+    window[-1 - profile.spike_confirm.steps, 0] += 1.5 * tuning_c * floor
+    legacy = dataclasses.replace(profile, legacy_spike_floor_seasonal_scaling=True)
+    voted: dict[tuple[bool, float], bool] = {}
+    for factor in (config.SEASONAL_SCALE_MIN, 1.0, config.SEASONAL_SCALE_MAX):
+        case = _corpus_case(CORPUS[0], profile.name)
+        case["scaler"] = SeasonalScaler(overrides={"summer": factor, "winter": factor})
+        for prof in (profile, legacy):
+            result = spike_mad_vote(window, _context(case, prof), prof)
+            voted[(prof.legacy_spike_floor_seasonal_scaling, factor)] = result.fired
+    assert not profile.legacy_spike_floor_seasonal_scaling
+    assert all(voted[(False, f)] for f in (config.SEASONAL_SCALE_MIN, 1.0, config.SEASONAL_SCALE_MAX))
+    assert voted[(True, 1.0)] and not voted[(True, config.SEASONAL_SCALE_MAX)]
 
 
 def test_core_package_is_pure_and_reads_no_clock(monkeypatch: pytest.MonkeyPatch) -> None:
