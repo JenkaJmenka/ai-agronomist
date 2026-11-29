@@ -21,7 +21,10 @@ Every vote has the signature ``(window, context, profile, state)``:
 * ``state`` is the ``WindowState`` derived once per window from the context
   (``window_state``); ``None`` derives it on the spot.
 
-No I/O, no wall clock, no module-level caches: detectors are built per call.
+No I/O, no wall clock, no module-level state that can change a result:
+detectors are built per call. The one cache on this path,
+``calibrate_noise_baseline``'s content-keyed memo in ``noise_detector``, is
+pure (same windows in, same baseline out, a fresh dict each call).
 Precedence between votes is NOT here: see ``precedence`` (A4b).
 """
 

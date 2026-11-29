@@ -1498,6 +1498,19 @@ NOISE_RATIO_THRESHOLD: float = float(os.environ.get("NOISE_RATIO_THRESHOLD", "10
 NOISE_CALIBRATED_RATIO_TARGET: float = float(
     os.environ.get("NOISE_CALIBRATED_RATIO_TARGET", "30.0")
 )
+# Per-process LRU of calibrate_noise_baseline results, keyed on the CONTENT
+# of the clean windows (a digest of their float64 bytes and shapes) plus the
+# sensor names and cutoff.  Since ADR-014 B4 the live rule stage runs on every
+# tick per scope and its clean-window ring changes only when a clean window is
+# admitted, so most ticks repeat the previous calibration (~45 ms for a full
+# 32-window ring).  One entry per active live scope is the working set; an
+# entry is a few floats plus a 16-byte key, so the size is about memory-free.
+# A miss only recomputes: the cache cannot change a result.
+NOISE_CALIBRATION_CACHE_SIZE: int = 256
+# lru_cache size for the Butterworth high-pass coefficients (keyed on the
+# cutoff and order).  Production uses a single cutoff; a few spare slots
+# cover detectors built with a non-default hp_cutoff.
+NOISE_BUTTER_CACHE_SIZE: int = 8
 
 # Per-sensor calibrated ratio, chosen from data 2026-11-15. Rule: lowest ratio
 # with zero clean flags on July clearsky's calibration half AND <= 1 % clean

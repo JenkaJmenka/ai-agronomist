@@ -95,3 +95,58 @@ class TestSensorTypes:
         """Clean CO2 signal does not trigger."""
         clean = np.linspace(400.0, 410.0, 100) + rng.normal(0, 0.1, size=100)
         assert detector.detect(clean, "co2") is False
+
+
+class TestCalibrationCache:
+    """``calibrate_noise_baseline`` memo: keyed on content, never aliased."""
+
+    @staticmethod
+    def _ring(rng: np.random.Generator, n: int = 8) -> list[np.ndarray]:
+        scale = np.array([0.1, 0.3, 5.0, 2.0])
+        level = np.array([24.0, 65.0, 420.0, 300.0])
+        return [(rng.normal(size=(20, 4)) * scale + level).astype(np.float32) for _ in range(n)]
+
+    def test_hit_equals_uncached_and_does_not_leak_mutation(
+        self, rng: np.random.Generator
+    ) -> None:
+        """An equal history in a new container hits, equals the uncached
+        result bit for bit, and a caller mutating the result changes nothing."""
+        from src.models import noise_detector as nd
+
+        nd.clear_noise_calibration_cache()
+        ring = self._ring(rng)
+        expected = nd._calibrate(
+            [np.asarray(w, dtype=float) for w in ring], list(nd.SENSOR_NAMES), NoiseDetector.HP_CUTOFF
+        )
+        first = nd.calibrate_noise_baseline(tuple(ring))
+        first["humidity"] = -1.0
+        first["injected"] = 1.0
+        second = nd.calibrate_noise_baseline([w.copy() for w in ring])  # other objects, same bytes
+        info = nd.noise_calibration_cache_info()
+        assert (info.hits, info.misses) == (1, 1)
+        assert second == expected and list(second) == list(expected)
+        assert second is not first
+        b, a = nd._butter_highpass(NoiseDetector.HP_CUTOFF, 2)
+        assert not b.flags.writeable and not a.flags.writeable
+
+    def test_changed_history_recalibrates(self, rng: np.random.Generator) -> None:
+        """A new window, or an in-place edit of the SAME list, is a miss and
+        returns the uncached result for the new content."""
+        from src.models import noise_detector as nd
+
+        nd.clear_noise_calibration_cache()
+        ring = self._ring(rng)
+        before = nd.calibrate_noise_baseline(ring)
+        for window in ring:  # same list and arrays, new bytes (a median needs most to move)
+            window[:, 1] += rng.normal(0.0, 2.0, size=20).astype(np.float32)
+        edited = nd.calibrate_noise_baseline(ring)
+        slid_windows = ring[1:] + self._ring(rng, 1)
+        slid = nd.calibrate_noise_baseline(slid_windows)
+        assert nd.noise_calibration_cache_info().misses == 3
+        assert edited["humidity"] != before["humidity"]
+        for result, windows in ((edited, ring), (slid, slid_windows)):
+            assert result == nd._calibrate(
+                [np.asarray(w, dtype=float) for w in windows],
+                list(nd.SENSOR_NAMES),
+                NoiseDetector.HP_CUTOFF,
+            )
