@@ -222,6 +222,31 @@ class DriftSeriesEpisode(BaseModel):
     suppressed_by: Optional[str] = None
 
 
+class DriftReplayOnset(BaseModel):
+    """One replayed alarm-run start, annotated with its episode match status.
+
+    The cold replay (``replay_series``) produces ``alarm_dir`` for each
+    hour; consecutive alarms within ``DRIFT_WATCH_QUIET_HOURS`` form one
+    "run", whose first hour is the onset.  ``reason`` explains why the onset
+    may not correspond to a stored episode:
+
+    - ``"episode"`` -- within ``_ONSET_MATCH_TOLERANCE`` of a stored episode
+      in the chart window; the UI should render it as an alarm marker.
+    - ``"in_sample"`` -- before ``calibration_window_end``; the incremental
+      writer never scored this period (calibration came first), so no
+      episode was ever written.  The UI should suppress or dim this onset.
+    - ``"unmatched"`` -- out-of-sample but no stored episode.  Caused by
+      rolling-refit timing divergence between the cold replay and the
+      incremental writer, or by an episode the writer suppressed or dropped.
+      The UI should suppress or dim this onset.
+    """
+
+    ts: datetime
+    """UTC timestamp of the first alarm hour in this run."""
+    direction: Literal["+", "-"]
+    reason: Literal["episode", "in_sample", "unmatched"]
+
+
 class DriftWatchSeriesResponse(BaseModel):
     """Read-only drift chart data for one input (cold replay, ADR-013)."""
 
@@ -247,5 +272,16 @@ class DriftWatchSeriesResponse(BaseModel):
     replay_mismatch: int
     """Stored episode starts with no replayed alarm onset within 1 h, plus
     replayed onsets with no stored episode, inside the window."""
+    replay_onsets: list[DriftReplayOnset] = Field(default_factory=list)
+    """Every replayed alarm-run start in the chart window, each annotated
+    with whether it matches a stored episode, is in-sample, or is unmatched.
+
+    Use this list in the UI instead of inferring alarm starts from
+    ``points[].alarm_dir``: the cold replay diverges from the incremental
+    writer (different rolling-refit timing, pre-calibration context) and
+    produces alarm starts that never became stored episodes.  Rendering only
+    ``reason == "episode"`` onsets as alarm markers avoids showing 10-15
+    spurious alarm lines on the drift chart.
+    """
     reason: Optional[str] = None
     """Why ``points`` is empty, when it is."""

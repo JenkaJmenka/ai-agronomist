@@ -2645,6 +2645,42 @@ export interface components {
             end_hour: number;
         };
         /**
+         * DriftReplayOnset
+         * @description One replayed alarm-run start, annotated with its episode match status.
+         *
+         *     The cold replay (``replay_series``) produces ``alarm_dir`` for each
+         *     hour; consecutive alarms within ``DRIFT_WATCH_QUIET_HOURS`` form one
+         *     "run", whose first hour is the onset.  ``reason`` explains why the onset
+         *     may not correspond to a stored episode:
+         *
+         *     - ``"episode"`` -- within ``_ONSET_MATCH_TOLERANCE`` of a stored episode
+         *       in the chart window; the UI should render it as an alarm marker.
+         *     - ``"in_sample"`` -- before ``calibration_window_end``; the incremental
+         *       writer never scored this period (calibration came first), so no
+         *       episode was ever written.  The UI should suppress or dim this onset.
+         *     - ``"unmatched"`` -- out-of-sample but no stored episode.  Caused by
+         *       rolling-refit timing divergence between the cold replay and the
+         *       incremental writer, or by an episode the writer suppressed or dropped.
+         *       The UI should suppress or dim this onset.
+         */
+        DriftReplayOnset: {
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "+" | "-";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "episode" | "in_sample" | "unmatched";
+        };
+        /**
          * DriftSeriesEpisode
          * @description A stored episode inside the series window (the chart's bands).
          */
@@ -2957,6 +2993,8 @@ export interface components {
             episodes: components["schemas"]["DriftSeriesEpisode"][];
             /** Replay Mismatch */
             replay_mismatch: number;
+            /** Replay Onsets */
+            replay_onsets?: components["schemas"]["DriftReplayOnset"][];
             /** Reason */
             reason?: string | null;
         };
