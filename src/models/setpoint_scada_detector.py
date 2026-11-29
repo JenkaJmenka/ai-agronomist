@@ -33,6 +33,7 @@ from src.config import (
     SOLAR_COLUMN_ALIASES,
     THERMAL_DIVERGENCE_CRIT_C,
     THERMAL_DIVERGENCE_SEVERE_C,
+    VENTILATION_SETPOINT_COLUMN_ALIASES,
 )
 from src.models.psychrometric_validator import calculate_humidity_deficit
 
@@ -69,9 +70,15 @@ class ScadaAnomalyRecord:
 
 @dataclass
 class ClimateContext:
-    """Optional climate-computer / microclimate scalars for the latest step."""
+    """Optional climate-computer / microclimate scalars for the latest step.
+
+    ``t_setpoint`` is the heating air setpoint (under-heating reference);
+    ``t_vent_setpoint`` is the ventilation air setpoint (over-heating
+    reference). Air between the two is normal control.
+    """
 
     t_setpoint: Optional[float] = None
+    t_vent_setpoint: Optional[float] = None
     t_plant: Optional[float] = None
     t_outdoor: Optional[float] = None
     i_solar: Optional[float] = None
@@ -101,6 +108,7 @@ def climate_context_from_mapping(mapping: Optional[Mapping[str, Any]]) -> Climat
         return ClimateContext()
     return ClimateContext(
         t_setpoint=_alias_lookup(mapping, SETPOINT_COLUMN_ALIASES),
+        t_vent_setpoint=_alias_lookup(mapping, VENTILATION_SETPOINT_COLUMN_ALIASES),
         t_plant=_alias_lookup(mapping, PLANT_TEMP_COLUMN_ALIASES),
         t_outdoor=_alias_lookup(mapping, OUTDOOR_TEMP_COLUMN_ALIASES),
         i_solar=_alias_lookup(mapping, SOLAR_COLUMN_ALIASES),
@@ -133,6 +141,14 @@ def _is_plausible_rh(rh: Optional[float]) -> bool:
         return False
     low, high = RH_PLAUSIBLE_RANGE_PERCENT
     return low <= value <= high
+
+
+def _finite_or_none(value: Optional[float]) -> Optional[float]:
+    """``value`` as a float when it is a finite number, else ``None``."""
+    if value is None:
+        return None
+    out = float(value)
+    return out if np.isfinite(out) else None
 
 
 def _clamp01(x: float) -> float:
@@ -207,59 +223,68 @@ class SetpointAwareScadaDetector:
     def _temperature_rules(
         self, t_gh: float, ctx: ClimateContext, ts_iso: str
     ) -> List[ScadaAnomalyRecord]:
-        if ctx.t_setpoint is None or not np.isfinite(ctx.t_setpoint):
-            return []
-        sp = float(ctx.t_setpoint)
-        deficit = sp - t_gh
-        excess = t_gh - sp
+        """Under-heating vs the heating setpoint, over-heating vs the ventilation setpoint.
+
+        Each check needs its own reference. With only a heating setpoint the
+        over-heating check does not run: air above the heating setpoint is
+        the normal dead band (heating off, vents not yet open), so using it
+        as the upper reference would flag every warm night and sunny hour.
+        """
         out: List[ScadaAnomalyRecord] = []
-
-        if deficit > SETPOINT_TEMP_DELTA_C:
-            score = _clamp01(deficit / (SETPOINT_TEMP_DELTA_C * 3.0))
-            out.append(
-                ScadaAnomalyRecord(
-                    timestamp=ts_iso,
-                    anomaly_type=UNDER_HEATING,
-                    score=score,
-                    affected_sensors=["temperature"],
-                    observed_values={"T_gh": t_gh, "T_setpoint": sp},
-                    reasoning=(
-                        f"Under-heating: greenhouse air {t_gh:.1f}°C is "
-                        f"{deficit:.1f}°C below heating setpoint {sp:.1f}°C "
-                        f"(margin {SETPOINT_TEMP_DELTA_C:.1f}°C)."
-                    ),
-                )
-            )
-
-        if excess > SETPOINT_TEMP_DELTA_C:
-            # Excess is explained when EITHER solar radiation or outdoor
-            # temperature alone accounts for it.  When both values are
-            # missing neither condition is true and the rule can still fire.
-            solar_driven = (
-                (ctx.i_solar is not None and ctx.i_solar > OVERHEAT_SOLAR_WM2)
-                or (ctx.t_outdoor is not None and ctx.t_outdoor > OVERHEAT_OUTDOOR_TEMP_C)
-            )
-            if not solar_driven:
-                observed: Dict[str, float] = {"T_gh": t_gh, "T_setpoint": sp}
-                if ctx.t_outdoor is not None:
-                    observed["T_outdoor"] = float(ctx.t_outdoor)
-                if ctx.i_solar is not None:
-                    observed["I_solar"] = float(ctx.i_solar)
-                score = _clamp01(excess / (SETPOINT_TEMP_DELTA_C * 3.0))
+        heat_sp = _finite_or_none(ctx.t_setpoint)
+        if heat_sp is not None:
+            deficit = heat_sp - t_gh
+            if deficit > SETPOINT_TEMP_DELTA_C:
                 out.append(
                     ScadaAnomalyRecord(
                         timestamp=ts_iso,
-                        anomaly_type=OVER_HEATING,
-                        score=score,
+                        anomaly_type=UNDER_HEATING,
+                        score=_clamp01(deficit / (SETPOINT_TEMP_DELTA_C * 3.0)),
                         affected_sensors=["temperature"],
-                        observed_values=observed,
+                        observed_values={"T_gh": t_gh, "T_setpoint": heat_sp},
                         reasoning=(
-                            f"Over-heating: greenhouse air {t_gh:.1f}°C is "
-                            f"{excess:.1f}°C above heating setpoint {sp:.1f}°C "
+                            f"Under-heating: greenhouse air {t_gh:.1f}°C is "
+                            f"{deficit:.1f}°C below heating setpoint {heat_sp:.1f}°C "
                             f"(margin {SETPOINT_TEMP_DELTA_C:.1f}°C)."
                         ),
                     )
                 )
+
+        vent_sp = _finite_or_none(ctx.t_vent_setpoint)
+        if vent_sp is None:
+            return out
+        excess = t_gh - vent_sp
+        if excess <= SETPOINT_TEMP_DELTA_C:
+            return out
+        # Excess is explained when EITHER solar radiation or outdoor
+        # temperature alone accounts for it. When both values are missing
+        # neither condition is true and the rule can still fire.
+        solar_driven = (
+            (ctx.i_solar is not None and ctx.i_solar > OVERHEAT_SOLAR_WM2)
+            or (ctx.t_outdoor is not None and ctx.t_outdoor > OVERHEAT_OUTDOOR_TEMP_C)
+        )
+        if solar_driven:
+            return out
+        observed: Dict[str, float] = {"T_gh": t_gh, "T_vent_setpoint": vent_sp}
+        if ctx.t_outdoor is not None:
+            observed["T_outdoor"] = float(ctx.t_outdoor)
+        if ctx.i_solar is not None:
+            observed["I_solar"] = float(ctx.i_solar)
+        out.append(
+            ScadaAnomalyRecord(
+                timestamp=ts_iso,
+                anomaly_type=OVER_HEATING,
+                score=_clamp01(excess / (SETPOINT_TEMP_DELTA_C * 3.0)),
+                affected_sensors=["temperature"],
+                observed_values=observed,
+                reasoning=(
+                    f"Over-heating: greenhouse air {t_gh:.1f}°C is "
+                    f"{excess:.1f}°C above ventilation setpoint {vent_sp:.1f}°C "
+                    f"(margin {SETPOINT_TEMP_DELTA_C:.1f}°C) without solar or "
+                    f"outdoor heat to explain it."
+                ),
+            )
+        )
         return out
 
     def _humidity_rules(

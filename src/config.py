@@ -990,7 +990,9 @@ CADENCE_PIN_MIN_INTERVALS: int = int(
 # =============================================================================
 # Setpoint-aware SCADA rules (dynamic climate-computer detection)
 # =============================================================================
-# Temperature deficit / excess margin relative to heating setpoint (°C).
+# Temperature margin (°C): under-heating fires when air is more than this
+# below the heating setpoint; over-heating when air is more than this above
+# the ventilation setpoint (see the two alias tuples below).
 SETPOINT_TEMP_DELTA_C: float = float(os.environ.get("SETPOINT_TEMP_DELTA_C", "2.0"))
 
 # Solar / outdoor conditions that naturally explain over-heating (no alarm).
@@ -1036,12 +1038,33 @@ FLATLINE_IDENTICAL_STEPS: int = int(os.environ.get("FLATLINE_IDENTICAL_STEPS", "
 FLATLINE_VARIANCE_EPS: float = float(os.environ.get("FLATLINE_VARIANCE_EPS", "1e-4"))
 
 # Column aliases for optional climate-computer / microclimate context.
+#
+# A climate computer keeps two AIR temperature setpoints: the heating
+# setpoint (heat is added below it) and the ventilation setpoint (vents open
+# above it, normally heating setpoint + a dead band). Air between the two is
+# normal control, not a fault. So the heating setpoint is the reference for
+# under-heating only, and over-heating needs the ventilation setpoint.
+#
+# Heating setpoint (lower reference). Priva-style "Calculated Heating Temp"
+# is this value: on the tenant year it spans 14-28 °C and follows the air
+# temperature (r=0.78), not a pipe temperature (30-80 °C, r=0.29).
 SETPOINT_COLUMN_ALIASES: Tuple[str, ...] = (
     "t_setpoint",
     "heating_setpoint",
     "calculated_heating_temp",
     "setpoint_temp",
     "heating_temp",
+)
+# Ventilation setpoint (upper reference). When no column matches, the
+# over-heating rule does not fire: the heating setpoint is never used as the
+# upper reference. Vent POSITION columns (e.g. "measured_leeward_vent_2", %)
+# are an actuator reading, not a setpoint, and must not match.
+VENTILATION_SETPOINT_COLUMN_ALIASES: Tuple[str, ...] = (
+    "t_vent_setpoint",
+    "ventilation_setpoint",
+    "vent_setpoint",
+    "calculated_ventilation_temp",
+    "ventilation_temp",
 )
 PLANT_TEMP_COLUMN_ALIASES: Tuple[str, ...] = (
     "t_plant",
@@ -1055,12 +1078,17 @@ OUTDOOR_TEMP_COLUMN_ALIASES: Tuple[str, ...] = (
     "outside_temp",
     "ambient_outdoor_temp",
 )
+# Solar input that explains over-heating. ``light`` is last: it is the
+# canonical light channel, already W/m² on raw records (LIGHT_CANONICAL_UNIT;
+# parse_raw_rows converts lux / PPFD), so a file with no dedicated radiation
+# column still feeds the solar explanation. A dedicated column wins.
 SOLAR_COLUMN_ALIASES: Tuple[str, ...] = (
     "i_solar",
     "solar_radiation",
     "radiation_wm2",
     "solar",
     "radiation",
+    "light",
 )
 MEASURED_HD_COLUMN_ALIASES: Tuple[str, ...] = (
     "measured_hd",

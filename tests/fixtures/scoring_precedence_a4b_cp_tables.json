@@ -103,7 +103,7 @@
         "root_cause": "cooling_or_ventilation_shortfall",
         "severity": "high",
         "urgency": "urgent",
-        "reasoning": "Over-heating: {sensors} above heating setpoint without solar-driven outdoor conditions to explain the excess"
+        "reasoning": "Over-heating: {sensors} above ventilation setpoint without solar-driven outdoor conditions to explain the excess"
       }
     ],
     [

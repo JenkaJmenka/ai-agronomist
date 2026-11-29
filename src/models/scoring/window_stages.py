@@ -33,8 +33,10 @@ allowance only; none of these rules uses look-ahead):
   operational config's day/night band, by the row's UTC hour). Findings
   only: promotion to an anomaly is ``precedence.band_promotion``.
 * **Setpoint** (row 6): equals ``window_rules.setpoint_votes`` on the window
-  ending at ``t`` with ``climate`` = row ``t``'s raw record (setpoint, plant,
-  outdoor, solar, measured HD columns by their aliases). Upload passes the
+  ending at ``t`` with ``climate`` = row ``t``'s raw record (heating and
+  ventilation setpoint, plant, outdoor, solar, measured HD columns by their
+  aliases). Under-heating reads the heating setpoint, over-heating the
+  ventilation setpoint only. Upload passes the
   climate extras, which is what row 6 marks accidental to have lost.
 
 A row votes only when its full window exists (the file's first
@@ -88,6 +90,7 @@ from src.config import (
     UPLOAD_DIURNAL_MIN_SAMPLES_PER_HOUR,
     UPLOAD_DIURNAL_STD_EPS,
     UPLOAD_WINDOW_RULE_BLOCK_ROWS,
+    VENTILATION_SETPOINT_COLUMN_ALIASES,
 )
 from src.models import bocpd_detector as _bocpd
 from src.models.band_breach_detector import (
@@ -731,7 +734,8 @@ def _climate_columns(
     wins); a value is the first alias whose key exists with a finite float.
     """
     n = len(labels)
-    out = {name: np.full(n, np.nan) for name in ("t_setpoint", "t_plant", "t_outdoor", "i_solar")}
+    out = {name: np.full(n, np.nan)
+           for name in ("t_setpoint", "t_vent_setpoint", "t_plant", "t_outdoor", "i_solar")}
     if not raw_rows or n == 0:
         return out
     raw = pd.DataFrame.from_records(list(raw_rows))
@@ -743,6 +747,7 @@ def _climate_columns(
     aligned = raw.reindex(pd.Index([str(x) for x in labels]))
     for name, aliases in (
         ("t_setpoint", SETPOINT_COLUMN_ALIASES),
+        ("t_vent_setpoint", VENTILATION_SETPOINT_COLUMN_ALIASES),
         ("t_plant", PLANT_TEMP_COLUMN_ALIASES),
         ("t_outdoor", OUTDOOR_TEMP_COLUMN_ALIASES),
         ("i_solar", SOLAR_COLUMN_ALIASES),
@@ -787,15 +792,14 @@ def setpoint_stage(
     t_gh = temp_win[:, -1] if temp_win is not None else nan
     rh = hum_win[:, -1] if hum_win is not None else nan
     climate = {k: v[rw.rows] for k, v in _climate_columns(rw.labels, raw_rows).items()}
-    sp, t_plant = climate["t_setpoint"], climate["t_plant"]
+    sp, vent_sp, t_plant = climate["t_setpoint"], climate["t_vent_setpoint"], climate["t_plant"]
     t_out, solar = climate["t_outdoor"], climate["i_solar"]
     findings: List[List[Tuple[str, Tuple[str, ...]]]] = [[] for _ in range(m)]
     with np.errstate(invalid="ignore"):
-        has_sp = np.isfinite(sp)
-        under = has_sp & (sp - t_gh > SETPOINT_TEMP_DELTA_C)
+        under = np.isfinite(sp) & (sp - t_gh > SETPOINT_TEMP_DELTA_C)
         solar_driven = (np.isfinite(solar) & (solar > OVERHEAT_SOLAR_WM2)) | \
             (np.isfinite(t_out) & (t_out > OVERHEAT_OUTDOOR_TEMP_C))
-        over = has_sp & (t_gh - sp > SETPOINT_TEMP_DELTA_C) & ~solar_driven
+        over = np.isfinite(vent_sp) & (t_gh - vent_sp > SETPOINT_TEMP_DELTA_C) & ~solar_driven
         humid = np.isfinite(rh) & (rh >= RH_CRIT_PERCENT)
         divergent = np.isfinite(t_plant) & (np.abs(t_plant - t_gh) > THERMAL_DIVERGENCE_CRIT_C)
     for i in np.flatnonzero(under):

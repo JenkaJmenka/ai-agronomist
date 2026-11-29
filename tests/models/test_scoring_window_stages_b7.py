@@ -149,3 +149,30 @@ def test_batch_profile_leaves_upload_output_unchanged() -> None:
         assert state.diurnal is None
         assert set(state.to_dict()) == {"rolling_z", "spike_tail", "stuck"}
     assert ws.window_rule_stages(frame, raw, (), {}, SEQ_LEN - 1, None, ctx, BATCH_PROFILE) == ([], None)
+
+
+@pytest.mark.parametrize(
+    ("extra", "fires"),
+    [({}, False), ({"calculated_ventilation_temp": 20.0}, True),
+     ({"calculated_ventilation_temp": 20.0, "light": 900.0}, False)],
+    ids=["heating-setpoint-only", "ventilation-setpoint", "ventilation-setpoint-sunny"],
+)
+def test_setpoint_stage_over_heating_needs_a_ventilation_setpoint(extra: dict, fires: bool) -> None:
+    """Upload stage: air 7 °C above the heating setpoint at night is not over-heating.
+
+    The raw records carry what a Priva-style export gives (heating setpoint,
+    outdoor temp, light). Over-heating needs a ventilation setpoint, and the
+    canonical ``light`` channel explains an overshoot in the sun.
+    """
+    n = SEQ_LEN + 10
+    stamps = pd.date_range("2026-07-10T22:00:00Z", periods=n, freq="5min")
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame({"timestamp": stamps, "temperature": 25.0 + rng.normal(0, 0.05, n),
+                          "humidity": 70.0 + rng.normal(0, 0.5, n), "co2": 420.0, "light": 0.0})
+    raw = [{"timestamp": ts.isoformat(), "calculated_heating_temp": 18.0, "outdoor_temp": 15.0,
+            "light": 0.0, **extra} for ts in stamps]
+    profile = _profile(ws.SETPOINT_RULE)
+    hits, _ = ws.window_rule_stages(frame, raw, (), {}, SEQ_LEN - 1, None, _ctx(profile), profile)
+    over = [h for h in hits if h.vote_key == "over_heating"]
+    assert len(over) == (n - SEQ_LEN + 1 if fires else 0)
+    assert not [h for h in hits if h.vote_key == "under_heating"]
