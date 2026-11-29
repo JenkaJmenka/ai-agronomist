@@ -102,3 +102,41 @@ def test_saved_shadow_checkpoint_carries_normalisation_ranges(tmp_path: Path) ->
     assert loaded.normalisation_ranges == stored
     raw = torch.load(str(path), map_location="cpu", weights_only=False)
     assert raw[SHADOW_METADATA_KEY]["status"] == "shadow"
+
+
+def _gate_report(rules_shadow: int, live_shadow: int, with_rules: bool = True) -> dict:
+    """Minimal comparison report: one week, gates (a) and (c) passing."""
+    def block(rules: int, live: int) -> dict:
+        faults = {}
+        for kind in ("clean", "spike", "noise", "level_shift"):
+            entry = {"n": 40, "live_flagged": live, "upload_flagged": 0}
+            if with_rules:
+                entry["rules_flagged"] = 0 if kind == "clean" else rules
+            faults[kind] = entry
+        return {"w1": {"upload": {"lstm_rows_above_threshold": 2},
+                       "live": {"false_flags": 900}, "faults": faults}}
+
+    return {
+        "weeks": ["w1"],
+        "results": {"active": {"legacy": block(30, 20)}, "shadow": {"legacy": block(rules_shadow, live_shadow)}},
+        "accuracy": {"active__api_legacy": {"composite": 0.997}, "shadow__api_legacy": {"composite": 0.997}},
+    }
+
+
+def test_gate_b_gates_on_rule_recall_and_reports_lstm_flags_as_info() -> None:
+    from src.models.shadow_gates import evaluate_gates, format_gate_table, gates_pass
+
+    # LSTM flags on faults drop (20 -> 19 of 40): informational, still passes.
+    rows = evaluate_gates(_gate_report(rules_shadow=30, live_shadow=19))
+    assert gates_pass(rows)
+    info = [r for r in rows if not r.gating]
+    assert info and all(r.gate == "b" and r.item.startswith("info: ") for r in info)
+    assert any(not r.passed for r in info)  # the drop is visible, not hidden
+    assert "INFO (not gating)" in format_gate_table(rows)
+    gating_b = [r for r in rows if r.gate == "b" and r.gating]
+    assert [r.item for r in gating_b] == [f"{k} rules alert recall" for k in ("spike", "noise", "level_shift")]
+
+    # One fewer rule alert on the injected faults refuses activation.
+    assert not gates_pass(evaluate_gates(_gate_report(rules_shadow=29, live_shadow=40)))
+    # A report from before the rule-path scoring has no rules_flagged: refused.
+    assert not gates_pass(evaluate_gates(_gate_report(30, 20, with_rules=False)))

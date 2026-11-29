@@ -37,12 +37,107 @@ def _select_device() -> str:
 
 DEVICE: str = _select_device()
 
-# Intra-op thread count for CPU PyTorch (LSTM matmuls dominate cold-start
-# training and portion scoring). PyTorch defaults to the physical core count,
-# but inside containers ``os.cpu_count()`` can misreport the cgroup CPU quota,
-# so we make it explicit and env-overridable. Pin TORCH_NUM_THREADS to the
-# deployed vCPU allocation (Railway worker: 8). 0 leaves PyTorch's default.
-TORCH_NUM_THREADS: int = int(os.environ.get("TORCH_NUM_THREADS", str(os.cpu_count() or 4)))
+# CPU PyTorch threading. LSTM matmuls dominate cold-start training and
+# portion scoring, and PyTorch sizes its intra-op pool from the HOST's cores.
+# Inside a container that is wrong: on 2026-11-29 the production API
+# container reported 48 CPUs (os.cpu_count) with a cgroup quota of 8
+# (/sys/fs/cgroup/cpu.max = "800000 100000"); torch ran 48 threads and a
+# cold-start training did not finish in 12 min, while with 2 threads it took
+# 53 s. So the default is the effective CPU allowance (cgroup quota, CPU
+# affinity, cpu_count: the smallest), floored to >= 1 and capped at
+# TORCH_MAX_THREADS_DEFAULT. Env TORCH_NUM_THREADS overrides; 0 leaves
+# PyTorch's own default.
+
+#: Cap on the default intra-op thread count. Measured 2026-11-29 on a 2-CPU
+#: box (tenant_1 scratch DB, 104921 rows; shadow checkpoint), wall seconds
+#: for shadow_retrain_cold_start.py, two runs each: 1 thread 14.7/13.8,
+#: 2 threads 13.1/12.7, 4 threads 16.7/17.3; one live-like batch-1 forward
+#: pass: 0.61 / 0.82 / 3.9 ms. The model is small (hidden 64/32), so a
+#: second thread gains ~8% on training and nothing on ticks, and every
+#: thread past the CPUs available costs far more than it can gain. 4 could
+#: not be measured without oversubscription there, so the cap stays at the
+#: largest count shown to help, which is also the count measured in
+#: production (53 s). It leaves the rest of the quota to the event loop and
+#: the rule stages.
+TORCH_MAX_THREADS_DEFAULT: int = 2
+
+#: Inter-op pool size. The models here run one op graph at a time (no
+#: torch.jit.fork), so a pool sized from the host's cores (48 in production)
+#: only adds idle threads. Env TORCH_NUM_INTEROP_THREADS overrides; 0 leaves
+#: PyTorch's default.
+TORCH_NUM_INTEROP_THREADS: int = int(os.environ.get("TORCH_NUM_INTEROP_THREADS", "1"))
+
+#: cgroup filesystem root read for the CPU quota (v2 ``cpu.max``, v1
+#: ``cpu/cpu.cfs_quota_us`` + ``cpu.cfs_period_us``).
+CGROUP_ROOT: str = "/sys/fs/cgroup"
+
+
+def _read_text(path: str) -> "str | None":
+    """File contents stripped, or None when unreadable."""
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+
+def cgroup_cpu_quota(cgroup_root: str = CGROUP_ROOT) -> "float | None":
+    """CPUs allowed by the cgroup CPU quota, or None when there is no quota.
+
+    cgroup v2: ``<root>/cpu.max`` holds ``"<quota> <period>"`` or
+    ``"max <period>"``. cgroup v1 (fallback): ``cpu.cfs_quota_us`` (``-1`` =
+    no quota) and ``cpu.cfs_period_us`` under ``<root>/cpu``,
+    ``<root>/cpu,cpuacct`` or ``<root>``. Unreadable or malformed files count
+    as no quota.
+    """
+    v2 = _read_text(os.path.join(cgroup_root, "cpu.max"))
+    if v2 is not None:
+        parts = v2.split()
+        try:
+            if len(parts) == 2 and parts[0] != "max" and float(parts[1]) > 0:
+                return float(parts[0]) / float(parts[1])
+        except ValueError:
+            pass
+        return None
+    for sub in ("cpu", "cpu,cpuacct", ""):
+        base = os.path.join(cgroup_root, sub) if sub else cgroup_root
+        quota = _read_text(os.path.join(base, "cpu.cfs_quota_us"))
+        period = _read_text(os.path.join(base, "cpu.cfs_period_us"))
+        if quota is None or period is None:
+            continue
+        try:
+            q, p_ = float(quota), float(period)
+        except ValueError:
+            return None
+        return q / p_ if q > 0 and p_ > 0 else None
+    return None
+
+
+def effective_cpu_count(cgroup_root: str = CGROUP_ROOT) -> int:
+    """CPUs this process may actually use: min of cpu_count, affinity, cgroup quota; >= 1."""
+    counts = [os.cpu_count() or 1]
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            counts.append(len(os.sched_getaffinity(0)))
+        except OSError:
+            pass
+    quota = cgroup_cpu_quota(cgroup_root)
+    if quota is not None:
+        counts.append(int(quota))  # floor: a 1.5-CPU quota cannot keep 2 threads busy
+    return max(1, min(counts))
+
+
+def default_torch_num_threads(cgroup_root: str = CGROUP_ROOT) -> int:
+    """Default intra-op thread count: effective CPUs, capped at TORCH_MAX_THREADS_DEFAULT."""
+    return max(1, min(effective_cpu_count(cgroup_root), TORCH_MAX_THREADS_DEFAULT))
+
+
+#: Where TORCH_NUM_THREADS came from, for the one startup log line.
+_TORCH_NUM_THREADS_ENV: str = os.environ.get("TORCH_NUM_THREADS", "").strip()
+TORCH_NUM_THREADS_SOURCE: str = "env" if _TORCH_NUM_THREADS_ENV else "cpu_quota"
+TORCH_NUM_THREADS: int = (
+    int(_TORCH_NUM_THREADS_ENV) if _TORCH_NUM_THREADS_ENV else default_torch_num_threads()
+)
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -2546,10 +2641,17 @@ LEGACY_TRACKER_KEY_TENANT_ONLY: Dict[str, bool] = {
 # normalised with SENSOR_RANGES, denormalised for the rules) does not change:
 # with the flag False the pipeline re-scales that window to the checkpoint's
 # ranges for the forward pass only.
+#
+# "stream" and "api" flip to False by user decision 2026-11-29, measured on
+# production (tenant_1 shadow model, 3 clean weeks, 1997 live windows each):
+# live LSTM false flags 906/919/1235 with the legacy SENSOR_RANGES fell to
+# 0/75/169 with the checkpoint's ranges. Checkpoints without ranges keep the
+# legacy behaviour on both paths. "batch" stays True: the upload score flip
+# needs its own measurement.
 LEGACY_IGNORE_CHECKPOINT_RANGES: Dict[str, bool] = {
     "batch": True,
-    "stream": True,
-    "api": True,
+    "stream": False,
+    "api": False,
 }
 
 # §1 row 5, step B9 (OQ2). User decision 2026-11-29, "Score only

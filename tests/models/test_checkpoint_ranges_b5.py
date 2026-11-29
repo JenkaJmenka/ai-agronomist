@@ -8,8 +8,9 @@ Four tests by design (user directive: minimal and efficient):
    pipeline forward pass that serves live enrichment and ``/comprehensive``);
 3. a checkpoint saved before B5 keeps each path's legacy normalisation and
    logs one warning per load;
-4. at the default flag (True on every profile) the model input is
-   byte-identical to the legacy input, even for a checkpoint with ranges.
+4. the shipped flags (decision 2026-11-29: stream and api False, batch
+   True): stream, API and the pipeline normalise with a ranged checkpoint's
+   ranges; batch stays byte-identical to the legacy input.
 """
 
 from __future__ import annotations
@@ -135,17 +136,25 @@ def test_legacy_checkpoint_keeps_legacy_normalisation_and_warns_once(
     assert np.array_equal(normalise_window(caller, api, checkpoint_ranges=loaded), caller)
 
 
-def test_default_flag_is_byte_identical_to_legacy_input(ranged_checkpoint: str) -> None:
+def test_shipped_flags_stream_api_use_checkpoint_ranges_batch_stays_legacy(
+    ranged_checkpoint: str,
+) -> None:
     loaded = checkpoint_ranges_of(AnomalyDetector(ranged_checkpoint))
     assert loaded == _RANGES
+    shipped = {name: p.legacy_ignore_checkpoint_ranges for name, p in PROFILES.items()}
+    assert shipped == {"batch": True, "stream": False, "api": False}
+    assert PIPELINE_PROFILE.legacy_ignore_checkpoint_ranges is False
     window = _physical_window()
     caller = normalize_data(window, SENSOR_RANGES)
     for profile in (*PROFILES.values(), PIPELINE_PROFILE):
-        assert profile.legacy_ignore_checkpoint_ranges is True, profile.name
         physical_or_caller = caller if profile.legacy_normalisation.value == "caller_normalised" else window
         file_ranges = _FILE_RANGES if profile.legacy_normalisation.value == "file_adaptive" else None
         with_ckpt = normalise_window(physical_or_caller, profile, file_ranges, checkpoint_ranges=loaded)
         legacy = normalise_window(physical_or_caller, profile, file_ranges)
-        assert with_ckpt.dtype == legacy.dtype and np.array_equal(with_ckpt, legacy), profile.name
-    assert lstm_input_ranges(STREAM_PROFILE, loaded) == list(SENSOR_RANGES)
+        assert with_ckpt.dtype == legacy.dtype, profile.name
+        if profile.legacy_ignore_checkpoint_ranges:
+            assert np.array_equal(with_ckpt, legacy), profile.name
+        else:
+            assert np.allclose(with_ckpt, normalize_data(window, _RANGES), atol=1e-5), profile.name
+    assert lstm_input_ranges(STREAM_PROFILE, loaded) == _RANGES
     assert lstm_input_ranges(BATCH_PROFILE, loaded, _FILE_RANGES) == _FILE_RANGES

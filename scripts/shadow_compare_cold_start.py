@@ -8,11 +8,12 @@ week CSVs (deleted at exit) and the JSON report (``--out``).
 What it measures, for each model (active, shadow) and each normalisation
 mode:
 
-* ``legacy`` -- the ``LEGACY_IGNORE_CHECKPOINT_RANGES`` flags as shipped
-  (True): upload normalises with the file-adaptive head-sample ranges, live
-  with the fixed ``SENSOR_RANGES``. This is what production does today, and
-  what it would do right after activating the shadow model.
-* ``b5`` -- the flag False on that path: the checkpoint's stored ranges. A
+* ``legacy`` -- the ``LEGACY_IGNORE_CHECKPOINT_RANGES`` flag True on every
+  path: upload normalises with the file-adaptive head-sample ranges, live
+  with the fixed ``SENSOR_RANGES``. Production until 2026-11-29; upload
+  (batch) still ships True. Activation gates (a)-(b) read this mode.
+* ``b5`` -- the flag False on that path: the checkpoint's stored ranges.
+  Live (stream) and the API ship False since 2026-11-29. A
   legacy checkpoint (no ranges) falls back to ``legacy`` by design, so the
   active model's ``b5`` column equals its ``legacy`` column.
 
@@ -35,8 +36,13 @@ Paths:
 * **injected faults** -- ``--faults-per-week`` windows spread over each clean
   week, each injected with the accuracy gate's three faults (temperature
   spike, temperature noise, two-channel level shift, magnitudes from
-  ``tests/models/test_detection_accuracy.py``), scored with the live maths
-  and with the upload maths against that week's file threshold.
+  ``tests/models/test_detection_accuracy.py``), scored three ways: the
+  **rules path** (``ComprehensiveInferencePipeline.run_rules`` with the live
+  enrichment profile, the window normalised with ``SENSOR_RANGES`` and the
+  clean ring the live scorer would hold; since B4/B9 the rule decision is the
+  only thing that raises an alert, and it is the input of activation gate
+  (b)), and, informational only, the LSTM flag with the live maths and with
+  the upload maths against that week's file threshold.
 * **accuracy composite** (``--accuracy``, needs ``tests/``: local only, the
   image excludes it) -- the July accuracy gate (``_measure_pipeline``) with
   each checkpoint, API pipeline flag as shipped and flipped.
@@ -278,6 +284,67 @@ def fault_recall(detector: Any, week: pd.DataFrame, mode: str, count: int,
     return result
 
 
+def _rules_ring(windows: np.ndarray, pick: int) -> Optional[List[np.ndarray]]:
+    """The clean ring the live scorer would hold before window *pick*.
+
+    One window per full ``SEQ_LEN`` slide, newest ``CLEAN_WINDOW_HISTORY``,
+    with the live admission rule (no fixed-baseline noise hit).
+    """
+    from src.live.scoring import CLEAN_WINDOW_HISTORY, _fixed_baseline_noise_hit
+
+    ring: List[np.ndarray] = []
+    j = pick - SEQ_LEN
+    while j >= 0 and len(ring) < CLEAN_WINDOW_HISTORY:
+        if not _fixed_baseline_noise_hit(windows[j]):
+            ring.append(windows[j])
+        j -= SEQ_LEN
+    ring.reverse()
+    return ring or None
+
+
+async def rules_fault_recall(detector: Any, week: pd.DataFrame, count: int, tenant: str,
+                             greenhouse: str) -> Dict[str, Dict[str, int]]:
+    """Rule-path alerts on the clean and injected windows (gate (b) input).
+
+    Same picks and injections as :func:`fault_recall`. The live tick's rule
+    call: ``run_rules`` on the scope pipeline's profile, physical window
+    normalised with ``SENSOR_RANGES``, the window's end time as
+    ``sequence_timestamp``. ``is_anomaly`` is the alert. Read only: the
+    session is rolled back and never committed.
+    """
+    from src.api.services.comprehensive_pipeline import (
+        PIPELINE_PROFILE,
+        ComprehensiveInferencePipeline,
+    )
+    from src.db.session import AsyncSessionLocal
+    from src.models.data_utils import SENSOR_RANGES, normalize_data
+
+    windows = _windows(week[list(_channels())].to_numpy(dtype=np.float32))
+    stamps = pd.to_datetime(week["timestamp"], utc=True).tolist()
+    picks = _spread(len(windows), count)
+    pipeline = ComprehensiveInferencePipeline(detector=detector, profile=PIPELINE_PROFILE)
+    result: Dict[str, Dict[str, int]] = {}
+    async with AsyncSessionLocal() as db:
+        try:
+            for kind in ("clean",) + FAULT_KINDS:
+                hits = 0
+                for i in picks:
+                    window = windows[i] if kind == "clean" else inject(kind, windows[i], i)
+                    decision = await pipeline.run_rules(
+                        customer_id=tenant,
+                        sequence=normalize_data(window, SENSOR_RANGES).tolist(),
+                        db=db,
+                        greenhouse_id=greenhouse,
+                        sequence_timestamp=stamps[i + SEQ_LEN - 1].isoformat(),
+                        noise_clean_windows=_rules_ring(windows, i),
+                    )
+                    hits += int(bool(decision["is_anomaly"]))
+                result[kind] = {"n": len(picks), "rules_flagged": hits}
+        finally:
+            await db.rollback()
+    return result
+
+
 def per_week_counts(timestamps: Sequence[str], mask: np.ndarray) -> Dict[str, int]:
     """LSTM rows per ISO week."""
     if not len(timestamps):
@@ -378,6 +445,9 @@ async def run(args: argparse.Namespace) -> int:
             csv_path = os.path.join(work, f"week_{start}.csv")
             write_readings_csv(week, csv_path)
             for model, det in detectors.items():
+                # Rules do not read the normalisation mode: score once per model.
+                rules = await rules_fault_recall(det, week, args.faults_per_week,
+                                                 args.tenant, args.greenhouse)
                 for mode in MODES:
                     up = await upload_run(det, csv_path, args.tenant, args.greenhouse, mode)
                     entry = {
@@ -387,10 +457,12 @@ async def run(args: argparse.Namespace) -> int:
                         "faults": fault_recall(det, week, mode, args.faults_per_week,
                                                up["threshold"], up["file_ranges"]),
                     }
+                    for kind, counts in rules.items():
+                        entry["faults"][kind]["rules_flagged"] = counts["rules_flagged"]
                     report["results"].setdefault(model, {}).setdefault(mode, {})[start] = entry
                     print(f"week {start} {model:6s} {mode:6s} live_ff={entry['live']['false_flags']}"
                           f"/{entry['live']['windows']} upload_lstm={up['summary']['lstm_rows_above_threshold']}"
-                          f" thr={up['threshold']:.4f} faults={ {k: (v['live_flagged'], v['upload_flagged']) for k, v in entry['faults'].items()} }",
+                          f" thr={up['threshold']:.4f} faults(rules,live,upload)={ {k: (v['rules_flagged'], v['live_flagged'], v['upload_flagged']) for k, v in entry['faults'].items()} }",
                           flush=True)
         if not args.no_year_upload:
             csv_path = os.path.join(work, "history.csv")
@@ -436,6 +508,9 @@ async def run(args: argparse.Namespace) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     """Entry point."""
     logging.basicConfig(level=logging.ERROR)
+    from src.models.torch_runtime import configure_torch_threads
+
+    print(f"torch intra-op threads: {configure_torch_threads()}", flush=True)
     return asyncio.run(run(parse_args(argv)))
 
 

@@ -223,6 +223,9 @@ def _write_json(path: str, payload: Dict[str, Any]) -> None:
 def main(argv: Optional[List[str]] = None) -> int:
     """Entry point."""
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    from src.models.torch_runtime import configure_torch_threads
+
+    print(f"torch intra-op threads: {configure_torch_threads()}", flush=True)
     return asyncio.run(run(parse_args(argv)))
 
 

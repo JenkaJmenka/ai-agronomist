@@ -276,6 +276,9 @@ def main(argv: list[str] | None = None) -> int:
         format="%(levelname)s %(name)s %(message)s",
     )
     args = parse_args(argv)
+    from src.models.torch_runtime import configure_torch_threads
+
+    configure_torch_threads()
     workdir = tempfile.mkdtemp(prefix="pass1_shadow_")
     logger.info("Scratch directory: %s", workdir)
     try:
