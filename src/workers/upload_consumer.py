@@ -36,6 +36,7 @@ from src.models.scoring.stream_stages import (
     SpikeTailState,
     StuckStageState,
     UploadStreamState,
+    clamp_records,
 )
 from src.db.jobs import (
     get_job,
@@ -272,13 +273,14 @@ async def handle_upload_portion(
     # so each message carries the exact carry state that precedes this portion —
     # safe to use even when portions arrive out of order or are retried.
     #
-    # Known sync/async difference, kept as is (ADR-014 A7): the rolling-z carry
-    # rows in the message are the producer's raw rows and are NOT clamped to
-    # OOB_LIMITS, whereas the sync path carries clamped rows. Only this
-    # portion's new rows are clamped here.
+    # The rolling-z carry rows in the message are the producer's raw rows,
+    # not clamped to OOB_LIMITS. The sync path carries clamped rows, so clamp
+    # them here: an unclamped OOB reading in the carry inflates the rolling
+    # baseline and hid in-bounds rolling-z hits that sync reports (A7 left
+    # this as a known difference; fixed after ADR-014 B9).
     state_before = UploadStreamState(
         rolling_z=RollingZState.from_parts(
-            rows=msg.stat_carry_rows,
+            rows=clamp_records(msg.stat_carry_rows),
             total_rows=msg.stat_carry_prior_rows,
         ),
         spike_tail=SpikeTailState.from_frame(

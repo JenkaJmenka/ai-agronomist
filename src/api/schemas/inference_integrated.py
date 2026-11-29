@@ -94,6 +94,12 @@ class ComprehensiveInferenceResponse(BaseModel):
     confidence: float
     confidence_level: str
     pattern_type: str
+    # ADR-014 section 1 row 21: the pipeline's label. Null when no rule fired
+    # (or the result was physics-suppressed). Additive and optional.
+    fault_type: Optional[str] = Field(
+        None,
+        description="Fault label from the rule verdict (e.g. spike_fault, out_of_bounds); null when none.",
+    )
     attribution: Dict[str, float]
     affected_sensors: List[str]
     pattern_scores: Dict[str, float]

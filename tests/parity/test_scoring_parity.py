@@ -282,18 +282,13 @@ def test_wall_clock_is_frozen_and_sequence_time_fixed(harness: dict[str, Any]) -
     assert night["live"]["enrichment"]["physics"] == "nocturnal_light"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "NOT IN ADR-014 §1: row 21 says /comprehensive has 'fault_type in response', "
-        "but ComprehensiveInferenceResponse has no fault_type field and _to_response drops it"
-    ),
-)
 def test_comprehensive_response_carries_fault_type(harness: dict[str, Any]) -> None:
-    """ADR row 21 premise: the /comprehensive HTTP response carries fault_type."""
-    flags = {
-        case: harness["cases"][case]["paths"]["comprehensive"]["response_has_fault_type"]
-        for case in CASE_IDS
-    }
-    assert all(flags.values()), flags
+    """ADR-014 row 21: the /comprehensive HTTP response carries the pipeline's fault_type."""
+    paths = {case: harness["cases"][case]["paths"]["comprehensive"] for case in CASE_IDS}
+    assert all(p["response_has_fault_type"] for p in paths.values()), paths
+    assert {c: p["response_fault_type"] for c, p in paths.items()} == {
+        c: p["fault_type"] for c, p in paths.items()
+    }, paths
+    # Not vacuous: the injected cases carry a label, the clean ones none.
+    assert paths["spike"]["response_fault_type"] is not None, paths
+    assert paths["clean_day"]["response_fault_type"] is None, paths

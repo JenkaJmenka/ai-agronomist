@@ -86,6 +86,7 @@ def _to_response(result: dict) -> ComprehensiveInferenceResponse:
         confidence=result["confidence"],
         confidence_level=result["confidence_level"],
         pattern_type=result["pattern_type"],
+        fault_type=result.get("fault_type"),
         attribution=result["attribution"],
         affected_sensors=result["affected_sensors"],
         pattern_scores=result["pattern_scores"],

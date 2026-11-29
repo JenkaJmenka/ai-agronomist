@@ -2533,6 +2533,11 @@ export interface components {
             confidence_level: string;
             /** Pattern Type */
             pattern_type: string;
+            /**
+             * Fault Type
+             * @description Fault label from the rule verdict (e.g. spike_fault, out_of_bounds); null when none.
+             */
+            fault_type?: string | null;
             /** Attribution */
             attribution: {
                 [key: string]: number;
