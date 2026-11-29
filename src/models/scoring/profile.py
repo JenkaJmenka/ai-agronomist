@@ -200,7 +200,9 @@ class ScoringProfile:
     #: unconfirmed upload c and a scaled floor (light excluded); batch skips
     #: a sensor with no floor key.
     spike_unpaired_fallback: bool  # row 9
-    lstm_decision: LstmDecision  # row 5 (policy pending OQ2 / B9)
+    #: How the LSTM threshold is computed. Whether crossing it raises an
+    #: alert is ``legacy_lstm_alerts`` (B9).
+    lstm_decision: LstmDecision  # row 5
     oob_policy: OobPolicy  # row 2: clamp-and-continue is intentional for batch
     explain_policy: ExplainPolicy  # row 23
     noise_baseline: NoiseBaseline  # row 8: calibration source intentional
@@ -235,6 +237,10 @@ class ScoringProfile:
     legacy_diurnal_rule_enabled: bool  # row 12 (B7)
     legacy_band_rule_enabled: bool  # row 7 (B7)
     legacy_setpoint_rule_enabled: bool  # row 6 (B7)
+    #: B9 (OQ2, "score only everywhere"): True lets an LSTM score above the
+    #: ``lstm_decision`` threshold make a window an anomaly by itself; False
+    #: keeps the score and threshold as information and only the rules alert.
+    legacy_lstm_alerts: bool  # row 5 (B9)
 
     def __post_init__(self) -> None:
         """Reject a non-tuple pair table or a duplicate sensor in it."""

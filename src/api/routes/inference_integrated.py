@@ -108,6 +108,11 @@ def _to_response(result: dict) -> ComprehensiveInferenceResponse:
         timestamp=result["timestamp"],
         pipeline_version=result["pipeline_version"],
         scada_anomalies=result.get("scada_anomalies") or [],
+        lstm_threshold=result.get("lstm_threshold"),
+        lstm_threshold_method=result.get("lstm_threshold_method"),
+        lstm_above_threshold=result.get("lstm_above_threshold"),
+        lstm_ewma_threshold=result.get("lstm_ewma_threshold"),
+        lstm_pot_threshold=result.get("lstm_pot_threshold"),
     )
 
 

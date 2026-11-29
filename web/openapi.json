@@ -9190,6 +9190,66 @@
               }
             ],
             "title": "Scada Anomalies"
+          },
+          "lstm_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lstm Threshold",
+            "description": "LSTM threshold the anomaly_score is compared with: max(EWMA, POT) when the trackers are available, else the fixed fallback. Information only; it does not set is_anomaly."
+          },
+          "lstm_threshold_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lstm Threshold Method",
+            "description": "How lstm_threshold was obtained: 'adaptive' or 'fallback'."
+          },
+          "lstm_above_threshold": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lstm Above Threshold",
+            "description": "anomaly_score > lstm_threshold. Information only; not an alert."
+          },
+          "lstm_ewma_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lstm Ewma Threshold",
+            "description": "EWMA tracker threshold before this window's update, if finite."
+          },
+          "lstm_pot_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lstm Pot Threshold",
+            "description": "POT tracker threshold before this window's update, if finite."
           }
         },
         "type": "object",

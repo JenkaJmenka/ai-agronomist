@@ -22,6 +22,7 @@ from src.db.models import Base
 from src.db.session import get_db
 from src.models.inference import AnomalyDetector
 from src.models.lstm_vae import LSTMVAE
+from src.models.scoring.lstm import lstm_flag
 from src.monitoring.anomaly_metrics import reset_anomaly_metrics
 
 
@@ -131,6 +132,9 @@ def patch_anomaly_score():
     ANOMALY_THRESHOLD of 0.8.  This guarantees is_anomaly=True so that
     incident_id is always stored — allowing tests that exercise the
     detect→feedback loop to obtain a valid incident_id.
+
+    ADR-014 B9: the shipped profile never alerts on the LSTM alone, so this
+    fixture also pins the legacy LSTM alert (``legacy_lstm_alerts`` True).
     """
 
     def _enriched_side_effect(seqs: list) -> tuple:
@@ -141,6 +145,8 @@ def patch_anomaly_score():
         return scores, embeddings, uncertainties
 
     with patch(
+        "src.api.services.comprehensive_pipeline.lstm_alert", side_effect=lstm_flag
+    ), patch(
         "src.models.inference.AnomalyDetector.predict_batch_enriched",
         side_effect=_enriched_side_effect,
     ) as mock_fn:

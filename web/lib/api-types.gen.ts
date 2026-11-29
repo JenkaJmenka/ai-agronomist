@@ -2587,6 +2587,31 @@ export interface components {
             scada_anomalies?: {
                 [key: string]: unknown;
             }[] | null;
+            /**
+             * Lstm Threshold
+             * @description LSTM threshold the anomaly_score is compared with: max(EWMA, POT) when the trackers are available, else the fixed fallback. Information only; it does not set is_anomaly.
+             */
+            lstm_threshold?: number | null;
+            /**
+             * Lstm Threshold Method
+             * @description How lstm_threshold was obtained: 'adaptive' or 'fallback'.
+             */
+            lstm_threshold_method?: string | null;
+            /**
+             * Lstm Above Threshold
+             * @description anomaly_score > lstm_threshold. Information only; not an alert.
+             */
+            lstm_above_threshold?: boolean | null;
+            /**
+             * Lstm Ewma Threshold
+             * @description EWMA tracker threshold before this window's update, if finite.
+             */
+            lstm_ewma_threshold?: number | null;
+            /**
+             * Lstm Pot Threshold
+             * @description POT tracker threshold before this window's update, if finite.
+             */
+            lstm_pot_threshold?: number | null;
         };
         /** DHCPCheckRequest */
         DHCPCheckRequest: {
