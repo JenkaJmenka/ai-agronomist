@@ -2385,13 +2385,23 @@ LEGACY_WINDOW_RULES_ENABLED: Dict[str, bool] = {
     "api": True,
 }
 
-# §1 row 9 ("seasonal scaling on one path A"), converges in B8. The
-# pipeline multiplies the MAD spike floor by the seasonal scaler factor; the
-# upload MAD stage uses the configured floor as-is.
+# §1 row 9 ("seasonal scaling on one path A"). B8 converged 2026-11-29
+# (user decision): no path scales the MAD spike floor, so every path uses
+# the configured floor as-is, as upload always did. True is the legacy
+# pipeline mode, which multiplied the floor by the seasonal scaler factor.
+# Reason for the change, measured on one tenant-year: false spike flags
+# (live votes / upload rows) were 1/9 with scaling OFF against 10/17 with
+# it ON (scaler fitted on the production DB window, cap 50k rows) or 5/13
+# (fitted on the full year). ON gained only 0-4 of 60 injected +3 C
+# spikes and nothing at +6 C. The accuracy gate is identical either way
+# (0.99701) because its scaler is identity. The ON factor also depends on
+# which rows are in the DB window (temp winter 0.75 at cap 50k, 1.00 on the
+# full year), so ON results are not stable. The scaler itself stays: the
+# noise target and the CUSUM decision interval still read it.
 LEGACY_SPIKE_FLOOR_SEASONAL_SCALING: Dict[str, bool] = {
     "batch": False,
-    "stream": True,
-    "api": True,
+    "stream": False,
+    "api": False,
 }
 
 # §1 row 11 (verdict ?). Dual-sensor bias / correlation runs only when the

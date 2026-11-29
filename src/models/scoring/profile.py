@@ -214,7 +214,7 @@ class ScoringProfile:
     legacy_duplicate_lstm_forward: bool  # row 4 (MSE copy gone in A6; 2nd pass until B2/B4)
     legacy_rules_behind_lstm: bool  # rows 2, 6-9, 12-13, 18 (B4 converged: False on all three)
     legacy_window_rules_enabled: bool  # rows 6, 7, 8, 12, 13 (B7)
-    legacy_spike_floor_seasonal_scaling: bool  # row 9 (until B8)
+    legacy_spike_floor_seasonal_scaling: bool  # row 9 (B8 converged: False on all three)
     legacy_sensor_pairs_supported: bool  # row 11
     legacy_pipeline_per_episode: bool  # rows 12, 15, 25 (until B2)
     legacy_wallclock: LegacyWallclock  # rows 12, 16, 26 (until B1)
