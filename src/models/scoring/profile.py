@@ -228,6 +228,13 @@ class ScoringProfile:
     #: B5: True ignores the checkpoint's training ranges and keeps
     #: ``legacy_normalisation``; False uses them when the checkpoint has them.
     legacy_ignore_checkpoint_ranges: bool  # row 1 (B5)
+    #: B7: one flag per upload window-rule stage (``window_stages``). The
+    #: window votes on stream / API keep reading ``legacy_window_rules_enabled``.
+    legacy_noise_rule_enabled: bool  # row 8 (B7)
+    legacy_change_point_rule_enabled: bool  # row 13 (B7)
+    legacy_diurnal_rule_enabled: bool  # row 12 (B7)
+    legacy_band_rule_enabled: bool  # row 7 (B7)
+    legacy_setpoint_rule_enabled: bool  # row 6 (B7)
 
     def __post_init__(self) -> None:
         """Reject a non-tuple pair table or a duplicate sensor in it."""
