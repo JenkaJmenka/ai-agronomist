@@ -9,6 +9,16 @@ export function episodeKey(inputId: string, direction: string, firstDetectedTs: 
   return `${inputId}|${direction}|${Date.parse(firstDetectedTs)}`;
 }
 
+/**
+ * Human-readable drift direction word.
+ * "+" → "upward", "-" → "downward".
+ * Used in the episodes table (aria-label) and the drift info card text
+ * so both surfaces agree on the same vocabulary.
+ */
+export function directionWord(direction: string): "upward" | "downward" {
+  return direction === "+" ? "upward" : "downward";
+}
+
 function xs(series: DriftSeries): number[] {
   return series.points.map((p) => toSec(p.ts));
 }

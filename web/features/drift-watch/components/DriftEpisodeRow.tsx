@@ -3,7 +3,7 @@
 import { Chip } from "@/components/ui/Chip";
 import type { DriftWatchEpisode } from "@/features/drift-watch/api/driftWatch";
 import { DriftFeedbackButtons } from "@/features/drift-watch/components/DriftFeedbackButtons";
-import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
+import { directionWord, episodeKey } from "@/features/drift-watch/lib/driftSeries";
 
 /** Format an ISO datetime to "DD/MM/YY HH:MM" in local time. */
 function formatTs(iso: string): string {
@@ -43,6 +43,8 @@ export function DriftEpisodeRow({
   const isShadow = !episode.armed;
   const rowClass = isShadow ? "opacity-60" : "";
   const offsetStr = offsetText(episode);
+  const dWord = directionWord(episode.direction);
+  const arrow = episode.direction === "+" ? "↑" : "↓";
 
   return (
     <>
@@ -61,7 +63,11 @@ export function DriftEpisodeRow({
           {formatTs(episode.first_detected_ts)}
         </td>
         <td className="py-2 pr-4 text-sm font-medium text-text">{episode.target_channel}</td>
-        <td className="py-2 pr-4 text-sm tabular-nums text-text">{episode.direction}</td>
+        <td className="py-2 pr-4 text-sm tabular-nums text-text">
+          <span role="img" aria-label={dWord} title={dWord} data-testid="episode-direction-arrow">
+            {arrow}
+          </span>
+        </td>
         <td className="py-2 pr-4 text-sm tabular-nums text-text">
           {offsetStr ?? <span className="text-text-muted">—</span>}
         </td>
