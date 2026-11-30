@@ -14,6 +14,9 @@ Pins:
      detected_severity rows; statistical hit set identical across sizes.
   e. Async: at 50-row and 500-row portions the async path's statistical
      hit set, stuck alerts, and LSTM counts equal sync's.
+  f. B7 noise alerts (user decision 2026-11-30): on native_july_clearsky.csv
+     the noise hit set is identical across chunk sizes and between sync and
+     async, and a persisted noise trigger carries fault_type accuracy_decline.
 """
 
 from __future__ import annotations
@@ -159,8 +162,13 @@ async def _run_async_pipeline(
     order: list[int] | None = None,
     persist_data: bool = False,
     detector_override: Any = None,
+    inspect_db: Any = None,
 ) -> tuple[dict, list[UploadPortionMessage]]:
-    """Full async pipeline with its own in-memory DB."""
+    """Full async pipeline with its own in-memory DB.
+
+    ``inspect_db``, when given, is awaited with the session after finalize,
+    before the in-memory database is disposed.
+    """
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -218,6 +226,8 @@ async def _run_async_pipeline(
 
         job = await get_job(sess, job_id)
         result = job.result
+        if inspect_db is not None:
+            await inspect_db(sess)
 
     await engine.dispose()
     return result, portion_msgs
@@ -539,3 +549,53 @@ class TestAsyncCarryIsClamped:
         assert async_hits == sync_hits, (
             f"Only in sync: {sync_hits - async_hits}\nOnly in async: {async_hits - sync_hits}"
         )
+
+
+# =========================================================================
+# f. B7 noise alerts on upload (sync == async == chunk-size invariant)
+# =========================================================================
+
+
+def _noise_hit_set(response: Any) -> set[tuple[str, str]]:
+    """Noise alerts as (timestamp, column), from a sync response or job result."""
+    rows = (
+        [h.model_dump() for h in response.high_anomalies]
+        if hasattr(response, "high_anomalies")
+        else response.get("high_anomalies", [])
+    )
+    return {(h["timestamp"], h["column"]) for h in rows if h.get("detector") == "noise"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chunk_size", CHUNK_SIZES, ids=lambda c: f"chunk{c}")
+async def test_noise_alerts_chunk_and_async_invariant(chunk_size: int) -> None:
+    """Noise alerts: sync at every size == sync single == async; persisted label.
+
+    The July clear-sky fixture carries natural noise-rule hits, so no
+    injection is needed. At the async run the persisted rows whose trigger is
+    the noise rule carry the shared label (precedence "noise" row).
+    """
+    single = _noise_hit_set(await _run_sync_cached(FIXTURE_B, 10**7))
+    assert single, "fixture produced no noise alerts: comparison would be vacuous"
+    assert _noise_hit_set(await _run_sync_cached(FIXTURE_B, chunk_size)) == single
+
+    persisted: list[tuple[str | None, str | None]] = []
+
+    async def _rows(sess: AsyncSession) -> None:
+        res = await sess.execute(
+            select(SensorReading.trigger_detector, SensorReading.fault_type).where(
+                SensorReading.trigger_detector == "noise"
+            )
+        )
+        persisted.extend((r[0], r[1]) for r in res.all())
+
+    async_result, _ = await _run_async_pipeline(
+        FIXTURE_B, chunk_size, persist_data=True, inspect_db=_rows
+    )
+    async_hits = _noise_hit_set(async_result)
+    assert async_hits == single, (
+        f"chunk_size={chunk_size}: only sync {single - async_hits}, "
+        f"only async {async_hits - single}"
+    )
+    assert persisted, "no persisted row carries the noise trigger"
+    assert {fault for _det, fault in persisted} == {"accuracy_decline"}

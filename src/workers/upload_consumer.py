@@ -199,6 +199,7 @@ def _portion_result_payload(
         "stuck_hits": [hit.model_dump() for hit in portion.stuck_hits],
         "mad_hits": [hit.model_dump() for hit in portion.mad_hits],
         "oob_hits": [hit.model_dump() for hit in portion.oob_hits],
+        "noise_hits": [hit.model_dump() for hit in portion.noise_hits],
         "rows_processed": portion.rows_processed,
         "stat_columns": None,  # filled below when known
         "sensor_rows": sensor_rows,
@@ -493,6 +494,13 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
             UploadHighAnomalyDetail(**h) for h in stored.get("oob_hits", [])
         ]
 
+        # B7 noise window-rule hits. Absent on results written before upload
+        # noise alerts -- those portions contribute no noise hits (the same
+        # rolling-deploy rule as mad_hits / oob_hits above).
+        noise_hits: list[UploadHighAnomalyDetail] = [
+            UploadHighAnomalyDetail(**h) for h in stored.get("noise_hits", [])
+        ]
+
         portions.append(
             PortionScores(
                 scores=stored.get("scores", []),
@@ -501,6 +509,7 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
                 stuck_hits=stuck_hits,
                 mad_hits=mad_hits,
                 oob_hits=oob_hits,
+                noise_hits=noise_hits,
                 rows_processed=stored.get("rows_processed", 0),
             )
         )

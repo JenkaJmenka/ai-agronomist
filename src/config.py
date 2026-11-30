@@ -2699,16 +2699,19 @@ CHECKPOINT_NORMALISATION_RANGES_KEY: str = "normalisation_ranges"
 # measurement. "stream" and "api" record that the rule runs on that path
 # today (through the window vote); the upload stages read only "batch".
 #
-# "batch" is False for all five: today's upload behaviour, so this block
-# changes no upload output. A rule is switched on for upload only with the
-# measurement that justifies it (accuracy gate, tenant-year clean alerts per
-# week, injected-fault recall), and then the dict is deleted when every path
-# agrees. Not a tuning knob: no env override.
+# "batch" was False for all five when B7 landed (no upload output change);
+# noise is now on (see its dict), the other four stay off. A rule is
+# switched on for upload only with the measurement that justifies it
+# (accuracy gate, tenant-year clean alerts per week, injected-fault recall),
+# and then the dict is deleted when every path agrees. Not a tuning knob: no env override.
 
 # §1 row 8. Variance-ratio noise vote (high-pass + second-difference
 # variance) on the 20-row window ending at each row.
+# "batch" True: user decision 2026-11-30 to include noise in upload alerts,
+# accepting B7's tenant-year rate of median 0 / p90 5.8 / max 11 upload
+# episodes per clean week (mostly July-August), over the alert budget.
 LEGACY_NOISE_RULE_ENABLED: Dict[str, bool] = {
-    "batch": False,
+    "batch": True,
     "stream": True,
     "api": True,
 }

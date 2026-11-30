@@ -162,11 +162,15 @@
      "physics": "temperature_out_of_range"
     },
     "upload": {
-     "affected_sensors": [],
-     "detectors": [],
-     "fault_type": null,
-     "hit_count_whole_frame": 0,
-     "is_anomaly": false,
+     "affected_sensors": [
+      "temperature"
+     ],
+     "detectors": [
+      "noise"
+     ],
+     "fault_type": "accuracy_decline",
+     "hit_count_whole_frame": 19,
+     "is_anomaly": true,
      "lstm_score": 0.04567,
      "lstm_threshold": 0.184172,
      "physics": null
@@ -234,11 +238,15 @@
      "physics": null
     },
     "upload": {
-     "affected_sensors": [],
-     "detectors": [],
-     "fault_type": null,
-     "hit_count_whole_frame": 0,
-     "is_anomaly": false,
+     "affected_sensors": [
+      "temperature"
+     ],
+     "detectors": [
+      "noise"
+     ],
+     "fault_type": "accuracy_decline",
+     "hit_count_whole_frame": 12,
+     "is_anomaly": true,
      "lstm_score": 0.044651,
      "lstm_threshold": 0.224812,
      "physics": null
@@ -372,11 +380,15 @@
      "physics": null
     },
     "upload": {
-     "affected_sensors": [],
-     "detectors": [],
-     "fault_type": null,
-     "hit_count_whole_frame": 0,
-     "is_anomaly": false,
+     "affected_sensors": [
+      "temperature"
+     ],
+     "detectors": [
+      "noise"
+     ],
+     "fault_type": "accuracy_decline",
+     "hit_count_whole_frame": 18,
+     "is_anomaly": true,
      "lstm_score": 0.037399,
      "lstm_threshold": 0.187134,
      "physics": null
@@ -442,11 +454,12 @@
       "temperature"
      ],
      "detectors": [
+      "noise",
       "out_of_bounds",
       "spike_mad"
      ],
      "fault_type": "spike_fault",
-     "hit_count_whole_frame": 2,
+     "hit_count_whole_frame": 4,
      "is_anomaly": true,
      "lstm_score": 0.055132,
      "lstm_threshold": 0.190151,
@@ -522,10 +535,11 @@
       "temperature"
      ],
      "detectors": [
+      "noise",
       "spike_mad"
      ],
      "fault_type": "spike_fault",
-     "hit_count_whole_frame": 1,
+     "hit_count_whole_frame": 3,
      "is_anomaly": true,
      "lstm_score": 0.034348,
      "lstm_threshold": 0.210264,

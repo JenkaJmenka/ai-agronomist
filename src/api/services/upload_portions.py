@@ -14,7 +14,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 import pandas as pd
@@ -43,12 +43,14 @@ from src.models.episode_grouper import group_alerts_into_episodes
 from src.models.scoring import BATCH_PROFILE, ScoringContext
 from src.models.scoring.lstm import checkpoint_ranges_of, lstm_alert, lstm_input_ranges
 from src.models.scoring.stream_stages import (
+    ROW_HIT_SEVERITY,
     RowHit,
     UploadStreamState,
     clamp_frame,
     flush_duration_stuck,
     score_upload_stream,
 )
+from src.models.scoring.window_stages import NOISE_RULE, WindowRuleHit
 from src.models.stuck_fault_detector import StuckCarry
 
 # ---------------------------------------------------------------------------
@@ -101,6 +103,16 @@ def _lstm_score_to_canonical(score: float, threshold_used: float) -> float:
 
 SENSOR_COLS = ["temperature", "humidity", "co2", "light"]
 
+# Upload alert vocabulary for the B7 noise window rule (ADR-014 §1 row 8).
+# ``trigger_detector`` is the rule's own name, so the persisted fault_type comes
+# from the shared label map (labels.LEGACY_UPLOAD_DETECTOR_FAULT_TYPES "noise",
+# which is precedence.RULE_VOTE_TABLE's "noise" row: accuracy_decline), the
+# label live and the inference API give the same vote.
+NOISE_DETECTOR: str = NOISE_RULE
+NOISE_METHOD: str = "variance_ratio"
+# A rule hit has no native scalar: canonical 1.0 like the OOB and spike rows.
+_RULE_HIT_SCORE: float = 1.0
+
 # The batch stream stages read no tenant, clock or history (ADR-014 A7), so the
 # upload path passes one fixed context rather than building one per portion.
 _UPLOAD_CONTEXT = ScoringContext(
@@ -139,6 +151,9 @@ class PortionScores:
     stuck_hits: list[UploadHighAnomalyDetail] = field(default_factory=list)
     mad_hits: list[UploadHighAnomalyDetail] = field(default_factory=list)
     oob_hits: list[UploadHighAnomalyDetail] = field(default_factory=list)
+    # B7 noise window-rule hits (one per row and sensor); empty while
+    # LEGACY_NOISE_RULE_ENABLED["batch"] is False.
+    noise_hits: list[UploadHighAnomalyDetail] = field(default_factory=list)
     rows_processed: int = 0
 
 
@@ -314,11 +329,17 @@ def _parse_iso_utc(ts: str) -> datetime:
     return dt.astimezone(_tz.utc)
 
 
+_HitT = TypeVar("_HitT", StatisticalAnomalyDetail, UploadHighAnomalyDetail)
+
+
 def _suppress_fault_window_hits(
-    stat_details: list[StatisticalAnomalyDetail],
+    stat_details: list[_HitT],
     stuck_carry: StuckCarry | None,
-) -> list[StatisticalAnomalyDetail]:
+) -> list[_HitT]:
     """Suppress statistical hits on faulted channels within suppression windows.
+
+    Reads only ``timestamp`` and ``column``, so it serves the rolling-z hits
+    and the B7 noise hits alike.
 
     Two rules, side by side:
 
@@ -374,7 +395,7 @@ def _suppress_fault_window_hits(
     if not windows:
         return stat_details
 
-    result: list[StatisticalAnomalyDetail] = []
+    result: list[_HitT] = []
     for hit in stat_details:
         # Parse hit timestamp (stat rows carry naive ISO strings)
         try:
@@ -413,6 +434,34 @@ def _row_hit_detail(hit: RowHit) -> UploadHighAnomalyDetail:
         method=hit.method,
         value=hit.value,
     )
+
+
+def _noise_hit_details(hit: WindowRuleHit) -> list[UploadHighAnomalyDetail]:
+    """One B7 noise window-rule hit as upload alerts, one per fired sensor.
+
+    Per sensor so episodes group per channel (``episode_grouper`` keys on
+    ``(column, detector)``) as for the spike and OOB rows. ``value`` stays
+    ``None``: the vote is a window variance ratio, not one reading.
+
+    Precedence is the upload model (``anomaly_rank_key``, ADR-014 §1 row 20):
+    stuck_fault (``urgent``) and a rolling-z ``critical`` / ``warning`` hit
+    outrank noise on severity; at the shared ``high`` severity, OOB and MAD
+    spike outrank noise on detector tier, as ``precedence.RULE_VOTE_TABLE``
+    ranks spike before noise and OOB short-circuits the rules on live / API.
+    Noise on a frozen channel inside the stuck window is suppressed in
+    ``finalize_scores`` exactly as rolling-z hits are.
+    """
+    return [
+        UploadHighAnomalyDetail(
+            score=_RULE_HIT_SCORE,
+            timestamp=hit.timestamp,
+            detector=NOISE_DETECTOR,
+            column=sensor,
+            severity=ROW_HIT_SEVERITY,
+            method=NOISE_METHOD,
+        )
+        for sensor in hit.sensors
+    ]
 
 
 def _rolling_hit_detail(hit: RollingAnomaly) -> StatisticalAnomalyDetail:
@@ -459,6 +508,12 @@ def score_portion(
     result.stuck_hits = [_stuck_dict_to_high_detail(a.as_dict()) for a in output.stuck_alerts]
     result.stat_hits = [_rolling_hit_detail(h) for h in output.rolling_z_hits]
     result.mad_hits = [_row_hit_detail(h) for h in output.spike_hits]
+    result.noise_hits = [
+        detail
+        for h in output.window_rule_hits
+        if h.rule == NOISE_RULE
+        for detail in _noise_hit_details(h)
+    ]
 
     # The clamped new rows every later stage scored (the input when no OOB hit).
     normalized_df = output.scoring_frame
@@ -543,6 +598,7 @@ def finalize_scores(
     stuck_details: list[UploadHighAnomalyDetail] = []
     mad_details: list[UploadHighAnomalyDetail] = []
     oob_details: list[UploadHighAnomalyDetail] = []
+    noise_details: list[UploadHighAnomalyDetail] = []
     for portion in portions_in_order:
         anomaly_scores.extend(portion.scores)
         sequence_timestamps.extend(portion.sequence_timestamps)
@@ -550,6 +606,7 @@ def finalize_scores(
         stuck_details.extend(portion.stuck_hits)
         mad_details.extend(portion.mad_hits)
         oob_details.extend(portion.oob_hits)
+        noise_details.extend(portion.noise_hits)
         if include_embeddings:
             embeddings.extend(portion.embeddings)
             uncertainties.extend(portion.uncertainties)
@@ -560,6 +617,10 @@ def finalize_scores(
     # a paired temperature hit from being cancelled.
     stat_details = _suppress_fault_window_hits(
         stat_details, state.stuck.to_carry() if state.stuck is not None else None
+    )
+    # The B7 noise hits are statistical alerts too: same channel window.
+    noise_details = _suppress_fault_window_hits(
+        noise_details, state.stuck.to_carry() if state.stuck is not None else None
     )
 
     # Psychrometric suppression: suppress paired air-temperature +
@@ -640,7 +701,9 @@ def finalize_scores(
         high_anomalies.extend(mad_details)
     if oob_details:
         high_anomalies.extend(oob_details)
-    if stuck_details or mad_details or oob_details:
+    if noise_details:
+        high_anomalies.extend(noise_details)
+    if stuck_details or mad_details or oob_details or noise_details:
         high_anomalies.sort(key=lambda h: h.timestamp)
 
     # Task 5: group contiguous per-channel alerts into episodes.
