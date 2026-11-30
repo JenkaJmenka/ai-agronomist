@@ -11,6 +11,7 @@ import {
   DriftAlertCard,
   isDriftWatchEpisode,
 } from "@/features/anomalies/components/DriftAlertCard";
+import { DriftInfoSection } from "@/features/anomalies/components/DriftInfoSection";
 import { EpisodeSampleRow } from "@/features/anomalies/components/EpisodeSampleRow";
 import { EpisodeSummary } from "@/features/anomalies/components/EpisodeSummary";
 import { useAnomalyEpisodes } from "@/features/anomalies/hooks/useAnomalyEpisodes";
@@ -96,6 +97,10 @@ function buildExportRows(episodes: readonly AnomalyEpisode[]): unknown[][] {
  *
  * A continuous event is one row here instead of N five-minute samples;
  * expanding it reveals the raw samples the server merged.
+ *
+ * Below the episode list, a separate collapsible section shows any
+ * drift_info_items returned by the same endpoint. Those items are NOT
+ * alerts and do not affect any counter or badge on this page.
  */
 export function EpisodeTable({
   windowStart,
@@ -143,9 +148,12 @@ export function EpisodeTable({
 
   if (state.episodes.length === 0) {
     return (
-      <p className="py-8 text-center text-sm text-text-muted">
-        No anomaly episodes in this window.
-      </p>
+      <div className="space-y-3">
+        <p className="py-8 text-center text-sm text-text-muted">
+          No anomaly episodes in this window.
+        </p>
+        <DriftInfoSection items={state.driftInfoItems} />
+      </div>
     );
   }
 
@@ -238,6 +246,10 @@ export function EpisodeTable({
           label="episodes"
         />
       </RefetchingBlock>
+
+      {/* Drift info items are NOT alerts. Rendered in a separate collapsible
+          section below episodes so alert scanning is uninterrupted. */}
+      <DriftInfoSection items={state.driftInfoItems} />
     </div>
   );
 }

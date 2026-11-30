@@ -12,7 +12,7 @@ from src.api.auth import enforce_tenant_access, require_api_key
 from src.api.query_params import parse_iso_param
 from src.api.schemas.anomaly_episodes import AnomalyEpisodesResponse
 from src.api.services import readings_service
-from src.api.services.anomaly_episode_service import fetch_anomaly_episodes
+from src.api.services.anomaly_episode_service import fetch_anomaly_episodes, fetch_drift_info_items
 from src.api.services.anomaly_group_service import (
     _build_sorted_incidents,
     _enrich_samples_fast,
@@ -178,12 +178,21 @@ async def get_anomaly_episodes(
         incidents=incidents,
     )
 
+    # ADR-013: informational drift items for inputs whose alerts are off.
+    # Must NOT be counted in anomaly_count or episode_count.
+    drift_info_items = await fetch_drift_info_items(
+        db,
+        **scope,
+        **window,
+    )
+
     return {
         "episodes": episodes,
         "episode_count": len(episodes),
         "anomaly_count": anomaly_count,
         "threshold": effective_threshold,
         "score_scale_version": 2,
+        "drift_info_items": drift_info_items,
     }
 
 

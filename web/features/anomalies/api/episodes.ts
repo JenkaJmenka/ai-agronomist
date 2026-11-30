@@ -117,11 +117,46 @@ const episodeSchema = z.object({
 export type AnomalyEpisode = z.infer<typeof episodeSchema>;
 export type AnomalyEpisodeSample = z.infer<typeof episodeSampleSchema>;
 
+/**
+ * A drift-information item from the /anomalies/episodes response (ADR-013 §6).
+ *
+ * These are NOT alerts: they are informational records of drift detected on
+ * inputs whose alert gate is off, in shadow mode, or otherwise ineligible.
+ * They must never be counted in anomaly_count / episode_count or affect any
+ * alert badge.
+ */
+const driftInfoItemSchema = z
+  .object({
+    kind: z.literal("drift_info"),
+    input_id: z.string(),
+    input_name: z.string(),
+    target_channel: z.string(),
+    direction: z.enum(["+", "-"]),
+    first_detected_ts: z.string(),
+    last_confirmed_ts: z.string(),
+    ongoing: z.boolean(),
+    offset_robust: z.number().nullable(),
+    input_status: z.enum(["armed", "shadow"]),
+    alert_state: z.enum(["off", "eligible", "suspended"]),
+    alert_state_reason: z.string().nullable(),
+    label: z.enum(["confirmed_drift", "false_alarm"]).nullable(),
+    drift_watch_link: z.string(),
+  })
+  .loose();
+
+export type DriftInfoItem = z.infer<typeof driftInfoItemSchema>;
+
 const episodesResponseSchema = z
   .object({
     episodes: z.array(episodeSchema),
     episode_count: z.number(),
     anomaly_count: z.number(),
+    /**
+     * Drift info items whose alert gate is off. Optional with an empty-array
+     * default so the field is absent on responses from API versions that
+     * predate commit 5567274.
+     */
+    drift_info_items: z.array(driftInfoItemSchema).optional().default([]),
   })
   .loose();
 
@@ -130,6 +165,8 @@ export interface AnomalyEpisodesResult {
   readonly episodeCount: number;
   /** Full-window flagged row count — the samples these episodes merge. */
   readonly anomalyCount: number;
+  /** Drift info items — informational only, never counted in anomalyCount. */
+  readonly driftInfoItems: DriftInfoItem[];
 }
 
 export async function fetchAnomalyEpisodes(
@@ -147,5 +184,6 @@ export async function fetchAnomalyEpisodes(
     episodes: body.episodes,
     episodeCount: body.episode_count,
     anomalyCount: body.anomaly_count,
+    driftInfoItems: body.drift_info_items,
   };
 }
