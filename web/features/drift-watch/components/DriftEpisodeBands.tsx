@@ -53,7 +53,8 @@ export function DriftEpisodeBands({
             data-testid="episode-band"
             data-label={kind}
             data-suppressed={String(band.suppressed)}
-            className={`absolute inset-y-0 border-x ${band.suppressed ? "border-dashed text-text" : ""} ${BAND_CLASSES[kind]}`}
+            data-highlighted={String(band.highlighted)}
+            className={`absolute inset-y-0 border-x ${band.suppressed ? "border-dashed text-text" : ""} ${BAND_CLASSES[kind]} data-[highlighted=true]:z-10 data-[highlighted=true]:ring-2 data-[highlighted=true]:ring-accent`}
             style={{
               left: `${band.left * 100}%`,
               width: `${band.width * 100}%`,

@@ -51,6 +51,8 @@ export interface EpisodeBand {
   readonly label: string;
   readonly direction: string;
   readonly suppressed: boolean;
+  /** The deep-linked episode (`?episode=`), drawn with a focus ring. */
+  readonly highlighted: boolean;
   /** Fractions of the window, 0..1. */
   readonly left: number;
   readonly width: number;
@@ -71,7 +73,11 @@ export const BAND_CLASSES: Record<ReturnType<typeof bandLabel>, string> = {
   false_alarm: "bg-[color-mix(in_srgb,var(--text-muted)_24%,transparent)] border-text-muted",
 };
 
-export function episodeBands(inputId: string, series: DriftSeries): EpisodeBand[] {
+export function episodeBands(
+  inputId: string,
+  series: DriftSeries,
+  highlightKey: string | null = null,
+): EpisodeBand[] {
   const start = toSec(series.window_start);
   const span = toSec(series.window_end) - start;
   if (!(span > 0)) return [];
@@ -83,11 +89,13 @@ export function episodeBands(inputId: string, series: DriftSeries): EpisodeBand[
     const l = Math.max(0, (Math.min(from, to) - start) / span);
     const r = Math.min(1, (Math.max(from, to) - start) / span);
     if (r < 0 || l > 1) continue;
+    const key = episodeKey(inputId, ep.direction, ep.first_detected_ts);
     bands.push({
-      key: episodeKey(inputId, ep.direction, ep.first_detected_ts),
+      key,
       label: bandLabel(ep.label),
       direction: ep.direction,
       suppressed: Boolean(ep.suppressed_by),
+      highlighted: key === highlightKey,
       left: l,
       width: Math.max(MIN_BAND_FRACTION, r - l),
     });

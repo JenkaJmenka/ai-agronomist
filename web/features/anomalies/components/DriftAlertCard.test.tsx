@@ -54,7 +54,7 @@ vi.mock("@/features/anomalies/hooks/useAnomalyEpisodes", () => ({
   }),
 }));
 vi.mock("@/features/anomalies/hooks/useDriftWatchHref", () => ({
-  useDriftWatchHref: () => "/drift-watch?tenant=t1&gh=gh_A",
+  useDriftWatchHref: () => () => "/drift-watch?tenant=t1&gh=gh_A",
 }));
 
 afterEach(cleanup);

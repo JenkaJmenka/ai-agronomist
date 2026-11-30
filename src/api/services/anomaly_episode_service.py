@@ -76,6 +76,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlencode
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -103,6 +104,7 @@ from src.config import (
 from src.api.services.drift_watch_alerts import (
     ALERT_DETECTOR as _DRIFT_WATCH_DETECTOR,
     build_drift_alert_message,
+    describe_alert_state,
 )
 from src.db.models import (
     DriftWatchFeedback,
@@ -692,12 +694,39 @@ def _drift_info_input_name(kind: str, target_channel: str) -> str:
     return f"{target_channel.replace('_', ' ')} ({kind_label})"
 
 
+def build_drift_watch_link(
+    tenant_id: str,
+    greenhouse_id: str,
+    *,
+    input_id: str | None = None,
+    episode: str | None = None,
+    direction: str | None = None,
+) -> str:
+    """Deep link into the Drift Watch page for one input / episode.
+
+    Mirrors ``web/features/drift-watch/lib/driftWatchLink.ts`` -- keep the
+    two in step. ``tenant``/``gh`` are the app-wide scope params (the page
+    and the greenhouse selector read those, not ``tenant_id``); ``episode``
+    is the episode's ``first_detected_ts`` (ISO) and ``direction`` its
+    ``+``/``-``. Values are URL-encoded, so a ``+`` survives.
+    """
+    params: dict[str, str] = {"tenant": tenant_id, "gh": greenhouse_id}
+    if input_id:
+        params["input_id"] = input_id
+    if episode:
+        params["episode"] = episode
+    if direction:
+        params["direction"] = direction
+    return f"/drift-watch?{urlencode(params)}"
+
+
 def _drift_info_dict(
     dw_ep: DriftWatchEpisode,
     dw_input: DriftWatchInput,
     label: str | None,
     tenant_id: str,
     greenhouse_id: str,
+    reason: str,
 ) -> dict[str, Any]:
     """Build a DriftInfoItem payload dict (read-only composition)."""
     spec: dict[str, Any] = {}
@@ -714,10 +743,10 @@ def _drift_info_dict(
     delta_hours = abs((upd - last).total_seconds()) / 3600.0
     ongoing = delta_hours <= DRIFT_WATCH_QUIET_HOURS
 
-    drift_watch_link = (
-        f"/drift-watch?tenant_id={tenant_id}"
-        f"&greenhouse_id={greenhouse_id}"
-        f"&input_id={dw_ep.input_id}"
+    first_iso = _iso(_as_utc(dw_ep.first_detected_ts))
+    drift_watch_link = build_drift_watch_link(
+        tenant_id, greenhouse_id,
+        input_id=dw_ep.input_id, episode=first_iso, direction=dw_ep.direction,
     )
 
     return {
@@ -726,13 +755,13 @@ def _drift_info_dict(
         "input_name": _drift_info_input_name(kind, target_channel),
         "target_channel": target_channel,
         "direction": dw_ep.direction,
-        "first_detected_ts": _iso(_as_utc(dw_ep.first_detected_ts)),
+        "first_detected_ts": first_iso,
         "last_confirmed_ts": _iso(last),
         "ongoing": ongoing,
         "offset_robust": dw_ep.offset_robust,
         "input_status": dw_input.status,
         "alert_state": dw_input.alert_state,
-        "alert_state_reason": dw_input.alert_state_reason,
+        "alert_state_reason": reason,
         "label": label,
         "drift_watch_link": drift_watch_link,
     }
@@ -804,6 +833,9 @@ async def fetch_drift_info_items(
     }
 
     out: list[dict[str, Any]] = []
+    # One reason per input: several episodes of one input share it, and
+    # deriving it costs two queries (describe_alert_state).
+    reasons: dict[str, str] = {}
     for dw_ep, dw_input in rows:
         # Exclude in-sample episodes (same rule as the drift page and alert writer).
         if dw_input.calibration_json:
@@ -824,8 +856,13 @@ async def fetch_drift_info_items(
         label = labels.get(
             (dw_ep.input_id, dw_ep.direction, _as_utc(dw_ep.first_detected_ts))
         )
+        if dw_input.input_id not in reasons:
+            reasons[dw_input.input_id] = await describe_alert_state(db, dw_input)
         out.append(
-            _drift_info_dict(dw_ep, dw_input, label, tenant_id, greenhouse_id)
+            _drift_info_dict(
+                dw_ep, dw_input, label, tenant_id, greenhouse_id,
+                reasons[dw_input.input_id],
+            )
         )
 
     return out

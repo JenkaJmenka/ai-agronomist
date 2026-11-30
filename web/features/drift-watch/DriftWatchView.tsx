@@ -7,10 +7,13 @@ import { Chip } from "@/components/ui/Chip";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { DriftEpisodeRow } from "@/features/drift-watch/components/DriftEpisodeRow";
 import { DriftInputRow } from "@/features/drift-watch/components/DriftInputRow";
+import { DriftLinkNote } from "@/features/drift-watch/components/DriftLinkNote";
+import { useDriftDeepLink } from "@/features/drift-watch/hooks/useDriftDeepLink";
 import {
   useDriftWatchEpisodes,
   useDriftWatchInputs,
 } from "@/features/drift-watch/hooks/useDriftWatch";
+import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
 import { useScope } from "@/lib/useScope";
 
 // ---------------------------------------------------------------------------
@@ -32,6 +35,9 @@ function DriftWatchBody() {
     error: episodesErr,
   } = useDriftWatchEpisodes(tenant, gh);
 
+  const deepLink = useDriftDeepLink(tenant, gh);
+  const focus = deepLink.focus;
+
   const isLoading = inputsLoading || episodesLoading;
 
   return (
@@ -47,6 +53,8 @@ function DriftWatchBody() {
           <span className="font-medium">shadow</span> are tracked but not yet trusted to alert.
         </p>
       </div>
+
+      <DriftLinkNote status={deepLink.status} />
 
       {/* Inputs section */}
       <Card title="Inputs">
@@ -64,7 +72,11 @@ function DriftWatchBody() {
         ) : (
           <div data-testid="inputs-list">
             {inputs.map((input) => (
-              <DriftInputRow key={input.input_id} input={input} />
+              <DriftInputRow
+                key={input.input_id}
+                input={input}
+                focus={focus?.inputId === input.input_id ? focus : null}
+              />
             ))}
           </div>
         )}
@@ -118,7 +130,15 @@ function DriftWatchBody() {
               </thead>
               <tbody>
                 {episodes.map((ep) => (
-                  <DriftEpisodeRow key={ep.episode_id} episode={ep} />
+                  <DriftEpisodeRow
+                    key={ep.episode_id}
+                    episode={ep}
+                    linked={
+                      focus?.episodeKey != null &&
+                      episodeKey(ep.input_id, ep.direction, ep.first_detected_ts) ===
+                        focus.episodeKey
+                    }
+                  />
                 ))}
               </tbody>
             </table>

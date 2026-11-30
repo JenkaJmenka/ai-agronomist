@@ -3,6 +3,7 @@
 import { Chip } from "@/components/ui/Chip";
 import type { DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
 import { DriftInputChartPanel } from "@/features/drift-watch/components/DriftInputChartPanel";
+import type { DriftFocus } from "@/features/drift-watch/hooks/useDriftDeepLink";
 import type { Severity } from "@/lib/severity";
 
 const KIND_LABELS: Record<string, string> = {
@@ -37,7 +38,14 @@ function alertStateSeverity(state: string): Severity {
   return ALERT_STATE_SEVERITY[state] ?? "unclassified";
 }
 
-export function DriftInputRow({ input }: { readonly input: DriftWatchInput }) {
+export function DriftInputRow({
+  input,
+  focus = null,
+}: {
+  readonly input: DriftWatchInput;
+  /** Set when the page was deep-linked to this input (or one of its episodes). */
+  readonly focus?: DriftFocus | null;
+}) {
   const far =
     input.false_alarm_rate != null
       ? `${input.false_alarm_rate.toFixed(2)}/mo false alarms (calibration)`
@@ -89,7 +97,7 @@ export function DriftInputRow({ input }: { readonly input: DriftWatchInput }) {
           {dr ? <div>{dr}</div> : null}
         </div>
       ) : null}
-      <DriftInputChartPanel inputId={input.input_id} />
+      <DriftInputChartPanel inputId={input.input_id} focus={focus} />
     </div>
   );
 }

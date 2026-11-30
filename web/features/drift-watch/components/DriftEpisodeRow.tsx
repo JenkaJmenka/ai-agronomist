@@ -32,7 +32,14 @@ function offsetText(episode: DriftWatchEpisode): string | null {
   return null;
 }
 
-export function DriftEpisodeRow({ episode }: { readonly episode: DriftWatchEpisode }) {
+export function DriftEpisodeRow({
+  episode,
+  linked = false,
+}: {
+  readonly episode: DriftWatchEpisode;
+  /** The deep-linked episode (`?episode=`): persistently highlighted. */
+  readonly linked?: boolean;
+}) {
   const isShadow = !episode.armed;
   const rowClass = isShadow ? "opacity-60" : "";
   const offsetStr = offsetText(episode);
@@ -42,12 +49,13 @@ export function DriftEpisodeRow({ episode }: { readonly episode: DriftWatchEpiso
       <tr
         data-testid="drift-episode-row"
         data-armed={String(episode.armed)}
+        data-linked={linked ? "true" : undefined}
         data-episode-key={episodeKey(
           episode.input_id,
           episode.direction,
           episode.first_detected_ts,
         )}
-        className={`border-b border-border last:border-0 data-[highlighted=true]:bg-accent-soft ${rowClass}`}
+        className={`border-b border-border last:border-0 data-[highlighted=true]:bg-accent-soft data-[linked=true]:bg-accent-soft data-[linked=true]:shadow-[inset_3px_0_0_var(--accent)] ${rowClass}`}
       >
         <td className="py-2 pr-4 text-sm tabular-nums text-text-muted">
           {formatTs(episode.first_detected_ts)}

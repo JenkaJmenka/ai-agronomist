@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { DRIFT_WINDOW_WEEKS, type DriftSeries } from "@/features/drift-watch/api/driftWatch";
 import { DriftChart, type DriftLineSpec } from "@/features/drift-watch/components/DriftChart";
+import type { DriftFocus } from "@/features/drift-watch/hooks/useDriftDeepLink";
 import { useDriftWatchSeries } from "@/features/drift-watch/hooks/useDriftWatch";
 import {
   BAND_CLASSES,
@@ -71,10 +72,21 @@ function WindowControl({
   );
 }
 
-function Charts({ inputId, series }: { readonly inputId: string; readonly series: DriftSeries }) {
+function Charts({
+  inputId,
+  series,
+  highlightKey,
+}: {
+  readonly inputId: string;
+  readonly series: DriftSeries;
+  readonly highlightKey: string | null;
+}) {
   const [showReplayOnsets, setShowReplayOnsets] = useState(false);
 
-  const bands = useMemo(() => episodeBands(inputId, series), [inputId, series]);
+  const bands = useMemo(
+    () => episodeBands(inputId, series, highlightKey),
+    [inputId, series, highlightKey],
+  );
   const xRange = useMemo(
     () => [Date.parse(series.window_start) / 1000, Date.parse(series.window_end) / 1000] as const,
     [series.window_start, series.window_end],
@@ -173,14 +185,31 @@ function Charts({ inputId, series }: { readonly inputId: string; readonly series
   );
 }
 
-/** Fetches and renders the drift charts for one input. Mounted only while the panel is open. */
-export function DriftSeriesCharts({ inputId }: { readonly inputId: string }) {
+/**
+ * Fetches and renders the drift charts for one input. Mounted only while the
+ * panel is open. With a deep-linked episode (`focus`), the window is centred
+ * on it when it falls outside the selected one and its band is highlighted.
+ */
+export function DriftSeriesCharts({
+  inputId,
+  focus = null,
+}: {
+  readonly inputId: string;
+  readonly focus?: Pick<DriftFocus, "episodeKey" | "episodeTs"> | null;
+}) {
   const { tenant, gh } = useScope();
   const [weeks, setWeeks] = useQueryState(
     "driftWeeks",
     parseAsStringLiteral(WEEK_VALUES).withDefault("13"),
   );
-  const query = useDriftWatchSeries(tenant, gh, inputId, Number(weeks), true);
+  const query = useDriftWatchSeries(
+    tenant,
+    gh,
+    inputId,
+    Number(weeks),
+    true,
+    focus?.episodeTs ?? null,
+  );
   const series = query.data;
 
   return (
@@ -207,7 +236,7 @@ export function DriftSeriesCharts({ inputId }: { readonly inputId: string }) {
               {MISMATCH_NOTE(series.replay_mismatch)}
             </p>
           ) : null}
-          <Charts inputId={inputId} series={series} />
+          <Charts inputId={inputId} series={series} highlightKey={focus?.episodeKey ?? null} />
         </>
       )}
     </div>
