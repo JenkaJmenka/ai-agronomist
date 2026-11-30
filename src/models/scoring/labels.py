@@ -28,6 +28,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping, Optional
 
+from src.models.scoring.precedence import RULE_VOTE_PROFILES
 from src.models.scoring.profile import LegacyLabelling, ScoringProfile
 
 __all__ = [
@@ -53,6 +54,9 @@ LEGACY_UPLOAD_DETECTOR_FAULT_TYPES: Mapping[str, str] = MappingProxyType({
     "lstm": UNKNOWN_FAULT_TYPE,
     "statistical": UNKNOWN_FAULT_TYPE,
     "lstm+statistical": UNKNOWN_FAULT_TYPE,
+    # B7 noise window rule on upload (user decision 2026-11-30): the label
+    # precedence.RULE_VOTE_TABLE gives the "noise" vote on live and the API.
+    "noise": RULE_VOTE_PROFILES["noise"]["fault_type"],
 })
 
 

@@ -8,8 +8,8 @@ setpoint rules read, and enough days for a diurnal profile):
   portions (tail rebuilt from the overlap rows, every carry through JSON);
   for the four rules that have a window vote, every hit also equals that
   vote on the window ending at the row;
-* with ``BATCH_PROFILE`` (every B7 flag off) the upload stream output and its
-  carried state are exactly what they were before B7.
+* with ``BATCH_PROFILE`` only the noise stage runs (user decision
+  2026-11-30) and the carried state serialises exactly as before B7.
 """
 
 from __future__ import annotations
@@ -138,17 +138,22 @@ def test_stage_is_chunk_and_async_invariant(rule: str) -> None:
         assert by_label.get(label, []) == expected, (rule, label)
 
 
-def test_batch_profile_leaves_upload_output_unchanged() -> None:
-    """Every B7 flag is off on BATCH_PROFILE: no hits, no new carry, same JSON."""
-    assert not ws.any_window_rule_enabled(BATCH_PROFILE)
+def test_batch_profile_runs_only_the_noise_stage() -> None:
+    """BATCH_PROFILE runs only the noise stage (user decision 2026-11-30).
+
+    The other four B7 flags stay off: only noise hits, no diurnal carry, the
+    stream state serialises exactly as before B7.
+    """
+    assert BATCH_PROFILE.legacy_noise_rule_enabled
+    assert not any(getattr(BATCH_PROFILE, f"legacy_{rule}_rule_enabled")
+                   for rule in ws.RULE_ORDER if rule != ws.NOISE_RULE)
     state = UploadStreamState.initial(SEQ_LEN)
     ctx = _ctx(BATCH_PROFILE)
     for frame, raw in _portions(DEC_CSV, ASYNC_SIZE):
         out, state = score_upload_stream(frame, raw, state, ctx, BATCH_PROFILE)
-        assert out.window_rule_hits == ()
+        assert {hit.rule for hit in out.window_rule_hits} <= {ws.NOISE_RULE}
         assert state.diurnal is None
         assert set(state.to_dict()) == {"rolling_z", "spike_tail", "stuck"}
-    assert ws.window_rule_stages(frame, raw, (), {}, SEQ_LEN - 1, None, ctx, BATCH_PROFILE) == ([], None)
 
 
 @pytest.mark.parametrize(

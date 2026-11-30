@@ -69,8 +69,6 @@ _ROW2_GATE = "ADR-014 §1 row 2 (pipeline OOB gate returns early with anomaly_sc
 _ROW5_OQ6 = (
     "ADR-014 §1 rows 5 and 21, OQ6 (/api/inference is LSTM-only at fixed 0.8 and returns no fault_type)"
 )
-_ROW8_UPLOAD = "ADR-014 §1 row 8 (noise vote: absent on upload)"
-_ROW8_13 = "ADR-014 §1 rows 8 and 13 (noise / BOCPD window rules: absent on upload)"
 _ROW16_UPLOAD = "ADR-014 §1 row 16 (upload has no PhysicsValidator nocturnal-light rule)"
 _ROW20 = "ADR-014 §1 rows 20 and 21 (two precedence models: upload anomaly_rank_key picks spike_mad over out_of_bounds)"
 _ROW21 = "ADR-014 §1 row 21 (/api/inference carries no fault_type; live/comprehensive label from physics)"
@@ -85,21 +83,24 @@ _ROW21 = "ADR-014 §1 row 21 (/api/inference carries no fault_type; live/compreh
 # upload=live now carries exactly upload=comprehensive's rows, and
 # live=inference exactly inference=comprehensive's (OQ6: /api/inference is
 # LSTM-only), because live's verdict is the rule verdict.
+#
+# Upload noise alerts (user decision 2026-11-30, LEGACY_NOISE_RULE_ENABLED
+# "batch" True) fixed row 8 on upload: the noise case (row 8) and the
+# level_shift case (rows 8 and 13; live labels it accuracy_decline, the noise
+# vote, not change_point) XPASSed on upload=comprehensive and upload=live and
+# are plain assertions. heat_excursion still diverges (upload now flags it as
+# noise, live/comprehensive as spike_fault from physics).
 EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
     "score:live=inference": {},
     "score:comprehensive=inference": {"oob": _ROW2_GATE},
     "score:upload=inference": {case: _ROW1 for case in CASE_IDS},
     "verdict:live=comprehensive": {},
     "verdict:upload=comprehensive": {
-        "noise": _ROW8_UPLOAD,
-        "level_shift": _ROW8_13,
         "oob": _ROW20,
         "night_light": _ROW16_UPLOAD,
         "heat_excursion": _ROW1_16,
     },
     "verdict:upload=live": {
-        "noise": _ROW8_UPLOAD,
-        "level_shift": _ROW8_13,
         "oob": _ROW20,
         "night_light": _ROW16_UPLOAD,
         "heat_excursion": _ROW1_16,

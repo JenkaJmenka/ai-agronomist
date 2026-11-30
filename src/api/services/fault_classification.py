@@ -16,6 +16,7 @@ from src.config import (
     TEMP_RANGE,
 )
 from src.models.band_breach_detector import BAND_TYPE_TO_VOTE
+from src.models.scoring.precedence import RULE_VOTE_PROFILES
 from src.models.setpoint_scada_detector import (
     DEHUMIDIFICATION_FAILURE,
     HUMIDITY_SATURATION_RISK,
@@ -135,6 +136,7 @@ _ANOMALY_TYPE_TO_FAULT_TYPE: dict[str, str | None] = {
 #   spike_mad      → spike_fault   (MAD spike on a physical-unit channel)
 #   out_of_bounds  → out_of_bounds (value outside OOB_LIMITS)
 #   stuck_fault    → stuck_fault   (wallclock freeze confirmed by WallclockStuckDetector)
+#   noise          → accuracy_decline (B7 upload noise window rule)
 #
 # Detectors that have NO rule-level fault evidence resolve to "unknown" so the
 # caller does NOT fall through to _infer_fault_type_from_values, which checks
@@ -155,6 +157,9 @@ _DETECTOR_TO_FAULT_TYPE: dict[str, str] = {
     "lstm":             _UNKNOWN_KEY,
     "statistical":      _UNKNOWN_KEY,
     "lstm+statistical": _UNKNOWN_KEY,
+    # B7 noise window rule on upload: rule evidence, labelled as the shared
+    # precedence table labels the "noise" vote (accuracy_decline).
+    "noise":            RULE_VOTE_PROFILES["noise"]["fault_type"],
 }
 
 

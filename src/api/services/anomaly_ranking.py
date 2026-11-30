@@ -23,6 +23,11 @@ _STUCK_FAULT_TIER = 3
 _STATISTICAL_TIER = 2
 _LSTM_TIER = 1
 _UNKNOWN_TIER = 0
+# B7 upload noise window rule. Below the unknown tier, where out_of_bounds and
+# spike_mad sit (all three share severity "high"), so OOB and a spike win the
+# row over noise: precedence.RULE_VOTE_TABLE ranks spike_mad before noise, and
+# OOB short-circuits the rule votes on live / API.
+_NOISE_TIER = -1
 
 # Backend severity vocabulary: stuck_fault emits "urgent" only; statistical
 # and the compound "lstm+statistical" emit "critical"/"warning"; solo lstm
@@ -52,6 +57,8 @@ def _detector_tier(detector: str | None) -> int:
         return _STATISTICAL_TIER
     if "lstm" in members:
         return _LSTM_TIER
+    if "noise" in members:
+        return _NOISE_TIER
     return _UNKNOWN_TIER
 
 
@@ -78,8 +85,9 @@ def anomaly_rank_key(hit: Any) -> tuple[int, int, float, float, str, str]:
 
     1. Severity — urgent > critical > warning > None.
     2. Detector tier — stuck_fault > statistical (includes the compound
-       "lstm+statistical") > lstm.  Matched by membership in the
-       (possibly ``"+"``-joined) detector label, never exact equality.
+       "lstm+statistical") > lstm > other (out_of_bounds, spike_mad) >
+       noise.  Matched by membership in the (possibly ``"+"``-joined)
+       detector label, never exact equality.
     3. ``|z_score|`` — current-shape stuck_fault hits carry no z_score at
        all (they use ``frozen_hours_at_detection`` instead) and solo lstm
        hits have no native z either, so both are 0.0 here and this normally
