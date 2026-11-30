@@ -69,12 +69,17 @@ export async function fetchDriftWatchEpisodes(params: {
   tenant: string;
   gh: string;
   limit?: number;
+  /** Inclusive bounds on `first_detected_ts` (ISO-8601). */
+  since?: string;
+  until?: string;
 }): Promise<DriftWatchEpisode[]> {
   const query = new URLSearchParams({
     tenant_id: params.tenant,
     greenhouse_id: params.gh,
     limit: String(params.limit ?? 50),
   });
+  if (params.since) query.set("since", params.since);
+  if (params.until) query.set("until", params.until);
   const res = await fetch(`/api/bff/drift-watch/episodes?${query}`);
   if (!res.ok) {
     throw new Error(`Drift watch episodes request failed (${res.status})`);
@@ -206,13 +211,39 @@ async function getSeries(path: string, query?: URLSearchParams): Promise<DriftSe
 }
 
 /**
+ * Explicit window for a series request, or `null` for the server default.
+ *
+ * The window is the last `weeks` weeks up to `anchorEndMs`. When `focusMs`
+ * (a deep-linked episode) falls outside it, the window is centred on the
+ * focus instead, clamped so it never runs past the anchor.
+ */
+export function seriesWindow(
+  anchorEndMs: number,
+  weeks: number,
+  focusMs?: number | null,
+): { readonly startMs: number; readonly endMs: number } | null {
+  const span = weeks * MS_PER_WEEK;
+  let endMs = anchorEndMs;
+  let startMs = endMs - span;
+  const focus = focusMs ?? Number.NaN;
+  const shifted = Number.isFinite(focus) && (focus < startMs || focus > endMs);
+  if (shifted) {
+    endMs = Math.min(anchorEndMs, focus + span / 2);
+    startMs = endMs - span;
+  }
+  if (!shifted && weeks === SERVER_DEFAULT_WEEKS) return null;
+  return { startMs, endMs };
+}
+
+/**
  * Replayed series for one input over the last `weeks` weeks of its data.
  *
  * The window is anchored on the input's last processed timestamp, which the
  * server owns. It must never be anchored on the browser clock: data that ends
  * before or after "now" (replayed or backfilled uploads) would be plotted
  * against a window that does not contain it. The default window is therefore
- * requested without start/end; longer windows read the anchor from that
+ * requested without start/end; longer windows (or a window centred on a
+ * deep-linked `focusTs`, see `seriesWindow`) read the anchor from that
  * response's `window_end` and then ask for the explicit range.
  */
 export async function fetchDriftWatchSeries(params: {
@@ -220,16 +251,19 @@ export async function fetchDriftWatchSeries(params: {
   gh: string;
   inputId: string;
   weeks: number;
+  focusTs?: string | null;
 }): Promise<DriftSeries> {
   const path = [params.tenant, params.gh, params.inputId].map(encodeURIComponent).join("/");
   const anchored = await getSeries(path);
-  if (params.weeks === SERVER_DEFAULT_WEEKS || anchored.reason) return anchored;
-  const endMs = Date.parse(anchored.window_end);
+  if (anchored.reason) return anchored;
+  const focusMs = params.focusTs ? Date.parse(params.focusTs) : null;
+  const win = seriesWindow(Date.parse(anchored.window_end), params.weeks, focusMs);
+  if (!win) return anchored;
   return getSeries(
     path,
     new URLSearchParams({
-      start: new Date(endMs - params.weeks * MS_PER_WEEK).toISOString(),
-      end: new Date(endMs).toISOString(),
+      start: new Date(win.startMs).toISOString(),
+      end: new Date(win.endMs).toISOString(),
     }),
   );
 }

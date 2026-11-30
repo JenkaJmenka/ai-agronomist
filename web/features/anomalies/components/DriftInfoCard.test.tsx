@@ -68,7 +68,7 @@ vi.mock("@/features/anomalies/hooks/useAnomalyEpisodes", () => ({
   }),
 }));
 vi.mock("@/features/anomalies/hooks/useDriftWatchHref", () => ({
-  useDriftWatchHref: () => "/drift-watch?tenant=t1&gh=gh_A",
+  useDriftWatchHref: () => () => "/drift-watch?tenant=t1&gh=gh_A",
 }));
 
 describe("DriftInfoCard", () => {
@@ -98,7 +98,7 @@ describe("DriftInfoCard", () => {
     expect(link.getAttribute("href")).toBe("/drift-watch?tenant=t1&gh=gh_A");
   });
 
-  it("shadow input shows 'Test mode (shadow)' reason and label text when labelled", () => {
+  it("shadow input with no reason (older API) shows 'test mode (shadow)' and label text when labelled", () => {
     const shadowItem: DriftInfoItem = {
       ...baseItem,
       input_status: "shadow",
@@ -106,7 +106,9 @@ describe("DriftInfoCard", () => {
       label: "false_alarm",
     };
     render(<DriftInfoCard item={shadowItem} />);
-    expect(screen.getByTestId("drift-info-reason").textContent).toBe("Test mode (shadow)");
+    expect(screen.getByTestId("drift-info-reason").textContent).toBe(
+      "Alerts off — test mode (shadow)",
+    );
     expect(screen.getByTestId("drift-info-label").textContent).toContain("False alarm");
   });
 

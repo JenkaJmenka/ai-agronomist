@@ -178,15 +178,20 @@ class DriftInfoItem(BaseModel):
 
     alert_state_reason: Optional[str] = None
     """Human-readable explanation of why alerts are off for this input,
-    e.g. ``"6 OOS episodes in 13 weeks exceeds budget of 3"``."""
+    e.g. ``"6 out-of-sample episodes in 13 weeks; alerts need ≤ 3"``.
+    Always set by the server since 2026-11-30: the stored reason, or one
+    derived from the ADR-013 gate (``describe_alert_state``). Optional only
+    so older responses still validate."""
 
     label: Optional[str] = None
     """Operator label: ``"confirmed_drift"`` or ``"false_alarm"``; None when
     no label has been set."""
 
     drift_watch_link: str
-    """Relative URL that navigates to this input on the Drift Watch page,
-    e.g. ``"/drift-watch?tenant_id=t1&greenhouse_id=default&input_id=hd_physics"``."""
+    """Relative URL that opens this episode on the Drift Watch page, e.g.
+    ``"/drift-watch?tenant=t1&gh=default&input_id=hd_physics"
+    "&episode=2026-06-01T12%3A00%3A00%2B00%3A00&direction=-"``
+    (``build_drift_watch_link``)."""
 
 
 class AnomalyEpisodesResponse(BaseModel):

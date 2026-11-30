@@ -9,10 +9,14 @@ const LABEL_TEXT: Readonly<Record<NonNullable<DriftInfoItem["label"]>, string>> 
   false_alarm: "False alarm",
 };
 
-/** Reason line for why no alert fired — always present, varies by input state. */
+/**
+ * Reason line for why no alert fired. The server always sends a reason
+ * (stored, or derived from the ADR-013 gate); the fallbacks only cover an
+ * older API response without one.
+ */
 function alertStateReason(item: DriftInfoItem): string {
-  if (item.input_status === "shadow") return "Test mode (shadow)";
   if (item.alert_state_reason) return `Alerts off — ${item.alert_state_reason}`;
+  if (item.input_status === "shadow") return "Alerts off — test mode (shadow)";
   if (item.alert_state === "suspended") return "Alerts suspended";
   return "Alerts off";
 }

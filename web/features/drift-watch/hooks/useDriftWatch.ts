@@ -84,10 +84,11 @@ export function useDriftWatchSeries(
   inputId: string,
   weeks: number,
   enabled: boolean,
+  focusTs: string | null = null,
 ) {
   return useQuery<DriftSeries, Error>({
-    queryKey: ["drift-watch", "series", tenant, gh, inputId, weeks],
-    queryFn: () => fetchDriftWatchSeries({ tenant, gh, inputId, weeks }),
+    queryKey: ["drift-watch", "series", tenant, gh, inputId, weeks, focusTs],
+    queryFn: () => fetchDriftWatchSeries({ tenant, gh, inputId, weeks, focusTs }),
     staleTime: STALE_TIME_MS.anomaliesInWindow,
     enabled,
   });

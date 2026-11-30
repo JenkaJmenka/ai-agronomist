@@ -215,7 +215,13 @@ export function EpisodeTable({
               }
             />
             {isDriftWatchEpisode(episode) ? (
-              <DriftAlertCard episode={episode} href={driftWatchHref} />
+              <DriftAlertCard
+                episode={episode}
+                href={driftWatchHref({
+                  inputId: episode.drift_input_id,
+                  episode: episode.drift_first_detected_ts ?? episode.start_ts,
+                })}
+              />
             ) : null}
             {episode.samples.length > 0 ? (
               <ul className="divide-y divide-border border-t border-border">

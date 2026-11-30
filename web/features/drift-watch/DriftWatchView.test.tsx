@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +13,8 @@ import { DriftWatchView } from "@/features/drift-watch/DriftWatchView";
 vi.mock("@/lib/useScope", () => ({
   useScope: vi.fn(() => ({ tenant: "tenant_1", gh: "gh_A" })),
 }));
+
+vi.mock("@/components/charts/UPlotChart", () => ({ UPlotChart: () => null }));
 
 vi.mock("next/navigation", () => ({
   usePathname: vi.fn(() => "/drift-watch"),
@@ -73,9 +76,14 @@ const SHADOW_EPISODE = {
 // ---------------------------------------------------------------------------
 
 let queryClient: QueryClient;
+let searchParams = "";
 
 function wrapper({ children }: { children: ReactNode }) {
-  return createElement(QueryClientProvider, { client: queryClient }, children);
+  return (
+    <NuqsTestingAdapter searchParams={searchParams}>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </NuqsTestingAdapter>
+  );
 }
 
 function mockFetch(inputs: unknown[], episodes: unknown[]) {
@@ -92,6 +100,7 @@ function mockFetch(inputs: unknown[], episodes: unknown[]) {
 }
 
 beforeEach(() => {
+  searchParams = "";
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -382,5 +391,111 @@ describe("DriftWatchView — feedback", () => {
     await waitFor(() => expect(screen.getByTestId("feedback-error")).toBeInTheDocument());
     expect(screen.getByTestId("feedback-error")).toHaveTextContent("500");
     expect(screen.getByTestId("feedback-confirmed")).not.toBeDisabled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Deep link (?input_id=&episode=&direction=, built by buildDriftWatchHref)
+// ---------------------------------------------------------------------------
+
+describe("DriftWatchView — deep link to an episode", () => {
+  /** An episode months before the input's last processed hour (outside 13 weeks). */
+  const OLD_EPISODE = {
+    ...ARMED_EPISODE,
+    episode_id: "ep-old",
+    first_detected_ts: "2026-03-01T08:00:00Z",
+    last_confirmed_ts: "2026-03-02T08:00:00Z",
+  };
+  const ANCHOR_END = "2026-10-15T00:00:00Z";
+
+  function seriesPayload(windowStart: string, windowEnd: string) {
+    return {
+      input_id: "input-001",
+      kind: "paired_probes",
+      target_channel: "temperature",
+      unit: "°C",
+      status: "armed",
+      alert_state: "off",
+      min_shift: 0.3,
+      alert_floor: 0.5,
+      h: 4,
+      window_start: windowStart,
+      window_end: windowEnd,
+      points: [{ ts: "2026-03-01T09:00:00Z", dev: 0.1, s_pos: 1, s_neg: 0 }],
+      episodes: [
+        {
+          first_detected_ts: OLD_EPISODE.first_detected_ts,
+          last_confirmed_ts: OLD_EPISODE.last_confirmed_ts,
+          direction: "+",
+          label: null,
+        },
+      ],
+      replay_mismatch: 0,
+    };
+  }
+
+  function mockDeepLinkFetch(episodes: unknown[]) {
+    const fetchMock = vi.fn((url: string) => {
+      const u = new URL(String(url), "http://x");
+      let payload: unknown = episodes;
+      if (u.pathname.endsWith("/series")) {
+        const start = u.searchParams.get("start");
+        const end = u.searchParams.get("end");
+        payload =
+          start && end
+            ? seriesPayload(start, end)
+            : seriesPayload("2026-07-16T00:00:00Z", ANCHOR_END);
+      } else if (u.pathname.endsWith("/inputs")) {
+        payload = [ARMED_INPUT, SHADOW_INPUT];
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(payload) });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("opens the input's chart centred on the episode and highlights its band and row", async () => {
+    searchParams = `?input_id=input-001&episode=${encodeURIComponent("2026-03-01T08:00:00+00:00")}&direction=${encodeURIComponent("+")}`;
+    const fetchMock = mockDeepLinkFetch([ARMED_EPISODE, OLD_EPISODE, SHADOW_EPISODE]);
+
+    render(createElement(DriftWatchView), { wrapper });
+
+    const band = await screen.findByTestId("episode-band");
+    expect(band.getAttribute("data-highlighted")).toBe("true");
+
+    const toggles = screen.getAllByTestId("chart-toggle");
+    expect(toggles.map((t) => t.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+
+    const linked = screen
+      .getAllByTestId("drift-episode-row")
+      .filter((r) => r.getAttribute("data-linked") === "true");
+    expect(linked).toHaveLength(1);
+    expect(linked[0].getAttribute("data-episode-key")).toContain("|+|");
+    expect(linked[0].textContent).toContain("+0.420");
+
+    // The episode is outside the default 13 weeks: the window is centred on it.
+    const explicit = fetchMock.mock.calls
+      .map(([url]) => new URL(String(url), "http://x"))
+      .find((u) => u.pathname.endsWith("/series") && u.searchParams.has("start"));
+    expect(explicit).toBeDefined();
+    const start = Date.parse(explicit?.searchParams.get("start") ?? "");
+    const end = Date.parse(explicit?.searchParams.get("end") ?? "");
+    const ep = Date.parse(OLD_EPISODE.first_detected_ts);
+    expect(start < ep && ep < end).toBe(true);
+    expect(Math.abs((start + end) / 2 - ep)).toBeLessThan(1000);
+    expect(screen.queryByTestId("drift-link-note")).toBeNull();
+  });
+
+  it("shows a short note and the normal page when the linked episode no longer exists", async () => {
+    searchParams = "?input_id=input-001&episode=2025-01-01T00:00:00Z&direction=-";
+    mockDeepLinkFetch([ARMED_EPISODE, SHADOW_EPISODE]);
+
+    render(createElement(DriftWatchView), { wrapper });
+
+    const note = await screen.findByTestId("drift-link-note");
+    expect(note.textContent).toContain("not found");
+    expect(screen.getAllByTestId("drift-input-row")).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(2));
+    expect(document.querySelector('[data-linked="true"]')).toBeNull();
   });
 });

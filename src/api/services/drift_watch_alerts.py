@@ -450,3 +450,65 @@ async def oos_counts_for_input(
             exc_info=True,
         )
         return None, None
+
+
+def _oos_count_text(count: int) -> str:
+    """``"6 out-of-sample episodes in 13 weeks; alerts need ≤ 3"``.
+
+    Same count and budget the Drift Watch inputs listing shows as
+    ``oos_count`` / ``budget`` (``oos_counts_for_input``,
+    ``DRIFT_WATCH_ALERT_ENABLE_MAX_COUNT``).
+    """
+    noun = "episode" if count == 1 else "episodes"
+    return (
+        f"{count} out-of-sample {noun} in "
+        f"{config.DRIFT_WATCH_ALERT_RATE_WINDOW_WEEKS} weeks; "
+        f"alerts need ≤ {config.DRIFT_WATCH_ALERT_ENABLE_MAX_COUNT}"
+    )
+
+
+async def describe_alert_state(
+    db: AsyncSession, input_row: DriftWatchInput,
+) -> str:
+    """Operator-facing reason why an input's drift alerts are not on.
+
+    The stored ``alert_state_reason`` wins when present. It is only written
+    on a state *transition* (``_refresh``), so an input that has stayed
+    ``off`` since it was created has none; this derives one from the same
+    ADR-013 gate inputs instead of leaving the card with no reason:
+
+    - shadow input: ``"test mode (shadow): input not armed"``;
+    - ``eligible``: ``"eligible — waiting for an admin to enable"``;
+    - count over the enable budget: ``"N out-of-sample episodes in 13
+      weeks; alerts need ≤ 3"`` (``oos_counts_for_input``, the count the
+      Drift Watch page shows);
+    - otherwise the global flag, or "not scored yet".
+
+    ``suspended`` is prefixed ``"alerts suspended: "``. Never raises.
+    """
+    stored = (input_row.alert_state_reason or "").strip()
+    if stored:
+        return stored
+    state = input_row.alert_state
+    if input_row.status == "shadow":
+        core = "test mode (shadow): input not armed"
+    elif input_row.status != "armed":
+        core = f"input is {input_row.status}, not armed"
+    elif state == AlertState.ELIGIBLE.value:
+        return "eligible — waiting for an admin to enable"
+    else:
+        count, _raw = await oos_counts_for_input(db, input_row)
+        if count is not None and count > config.DRIFT_WATCH_ALERT_ENABLE_MAX_COUNT:
+            core = _oos_count_text(count)
+        elif not config.DRIFT_WATCH_ALERTS_ENABLED:
+            core = "drift-watch alerts are disabled globally"
+        elif count is None:
+            core = "input not scored yet"
+        else:
+            core = (
+                f"{_oos_count_text(count)}; waiting for "
+                f"{config.DRIFT_WATCH_ALERT_MIN_OOS_WEEKS} weeks of out-of-sample data"
+            )
+    if state == AlertState.SUSPENDED.value:
+        return f"alerts suspended: {core}"
+    return core
