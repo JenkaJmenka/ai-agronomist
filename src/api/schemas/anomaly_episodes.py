@@ -124,6 +124,71 @@ class AnomalyEpisodeSummary(BaseModel):
     )
 
 
+class DriftInfoItem(BaseModel):
+    """Informational drift episode for inputs whose alerts are off (ADR-013).
+
+    Appears on the Anomaly Detection page as an informational card, visually
+    distinct from alert cards.  Never counts toward ``anomaly_count`` or
+    ``episode_count``.  Covers inputs in ``armed`` status whose ADR-013 gate
+    has not promoted them to ``enabled`` (armed-but-gated), and inputs in
+    ``shadow`` status (calibration constraints not met).
+
+    Exclusions (same as the Drift Watch page):
+    - Episodes suppressed by a stuck fault (``suppressed_by`` is not null).
+    - In-sample episodes (``first_detected_ts`` <= ``calibration_window_end``).
+    """
+
+    kind: Literal["drift_info"] = "drift_info"
+
+    input_id: str
+    """Stable identifier for the drift-watch input (e.g. ``"hd_physics"``)."""
+
+    input_name: str
+    """Human-readable label derived from kind and target_channel,
+    e.g. ``"Temperature (paired probes)"``."""
+
+    target_channel: str
+    """Sensor channel being monitored for drift."""
+
+    direction: str
+    """Direction of the drift: ``"+"`` (upward) or ``"-"`` (downward)."""
+
+    first_detected_ts: str
+    """ISO-8601 UTC timestamp when the CUSUM threshold was first breached."""
+
+    last_confirmed_ts: str
+    """ISO-8601 UTC timestamp of the most recent CUSUM alarm within this episode."""
+
+    ongoing: bool
+    """True when ``last_confirmed_ts`` is within ``DRIFT_WATCH_QUIET_HOURS`` of
+    the input's ``updated_at``, i.e. the drift was confirmed in the most recent
+    upload batch."""
+
+    offset_robust: Optional[float] = None
+    """ADR-013 §5 estimated drift offset, signed, in native sensor units.
+    Negative for a ``-`` episode, positive for ``+``.  None when not yet
+    computed (old rows)."""
+
+    input_status: str
+    """Calibration status of the input at query time: ``"armed"`` or ``"shadow"``."""
+
+    alert_state: str
+    """ADR-013 alert state: ``"off"``, ``"eligible"`` or ``"suspended"`` (never
+    ``"enabled"`` — enabled inputs appear as alert cards instead)."""
+
+    alert_state_reason: Optional[str] = None
+    """Human-readable explanation of why alerts are off for this input,
+    e.g. ``"6 OOS episodes in 13 weeks exceeds budget of 3"``."""
+
+    label: Optional[str] = None
+    """Operator label: ``"confirmed_drift"`` or ``"false_alarm"``; None when
+    no label has been set."""
+
+    drift_watch_link: str
+    """Relative URL that navigates to this input on the Drift Watch page,
+    e.g. ``"/drift-watch?tenant_id=t1&greenhouse_id=default&input_id=hd_physics"``."""
+
+
 class AnomalyEpisodesResponse(BaseModel):
     """Response body for GET /api/anomalies/episodes."""
 
@@ -132,3 +197,13 @@ class AnomalyEpisodesResponse(BaseModel):
     anomaly_count: int
     threshold: float
     score_scale_version: int
+    # Informational drift items for inputs whose alerts are off (ADR-013).
+    # Never counted in anomaly_count or episode_count.  Empty when no such
+    # inputs have episodes in the requested window.
+    drift_info_items: list[DriftInfoItem] = Field(
+        default_factory=list,
+        description=(
+            "Informational drift episodes for inputs where alert_state != 'enabled'. "
+            "Not counted in anomaly_count or episode_count."
+        ),
+    )

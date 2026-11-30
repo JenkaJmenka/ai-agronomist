@@ -2175,6 +2175,11 @@ export interface components {
             threshold: number;
             /** Score Scale Version */
             score_scale_version: number;
+            /**
+             * Drift Info Items
+             * @description Informational drift episodes for inputs where alert_state != 'enabled'. Not counted in anomaly_count or episode_count.
+             */
+            drift_info_items?: components["schemas"]["DriftInfoItem"][];
         };
         /** AnomalyFlagResponse */
         AnomalyFlagResponse: {
@@ -2643,6 +2648,54 @@ export interface components {
              * @default 22
              */
             end_hour: number;
+        };
+        /**
+         * DriftInfoItem
+         * @description Informational drift episode for inputs whose alerts are off (ADR-013).
+         *
+         *     Appears on the Anomaly Detection page as an informational card, visually
+         *     distinct from alert cards.  Never counts toward ``anomaly_count`` or
+         *     ``episode_count``.  Covers inputs in ``armed`` status whose ADR-013 gate
+         *     has not promoted them to ``enabled`` (armed-but-gated), and inputs in
+         *     ``shadow`` status (calibration constraints not met).
+         *
+         *     Exclusions (same as the Drift Watch page):
+         *     - Episodes suppressed by a stuck fault (``suppressed_by`` is not null).
+         *     - In-sample episodes (``first_detected_ts`` <= ``calibration_window_end``).
+         */
+        DriftInfoItem: {
+            /**
+             * Kind
+             * @default drift_info
+             * @constant
+             */
+            kind: "drift_info";
+            /** Input Id */
+            input_id: string;
+            /** Input Name */
+            input_name: string;
+            /** Target Channel */
+            target_channel: string;
+            /** Direction */
+            direction: string;
+            /** First Detected Ts */
+            first_detected_ts: string;
+            /** Last Confirmed Ts */
+            last_confirmed_ts: string;
+            /** Ongoing */
+            ongoing: boolean;
+            /** Offset Robust */
+            offset_robust?: number | null;
+            /** Input Status */
+            input_status: string;
+            /** Alert State */
+            alert_state: string;
+            /** Alert State Reason */
+            alert_state_reason?: string | null;
+            /** Label */
+            label?: string | null;
+            /** Drift Watch Link */
+            drift_watch_link: string;
         };
         /**
          * DriftReplayOnset

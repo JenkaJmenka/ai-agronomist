@@ -92,6 +92,7 @@ from src.api.services.sample_enrichment import (
     _row_dict_from_minimal,
 )
 from src.config import (
+    DRIFT_WATCH_QUIET_HOURS,
     SYNTHETIC_SOURCE_PREFIX,
     ANOMALY_EPISODE_GAP_SECONDS,
     ANOMALY_EPISODE_MAX,
@@ -104,6 +105,7 @@ from src.api.services.drift_watch_alerts import (
     build_drift_alert_message,
 )
 from src.db.models import (
+    DriftWatchFeedback,
     AnomalyEpisodeRecord,
     DriftWatchEpisode,
     DriftWatchInput,
@@ -671,3 +673,159 @@ def _enrich_episode_samples(
             )
             samples.append(_build_sample(enriched))
         episode["samples"] = samples
+
+
+# ---------------------------------------------------------------------------
+# Informational drift items (ADR-013 "drift_info" cards)
+# ---------------------------------------------------------------------------
+
+_KIND_LABEL: dict[str, str] = {
+    "paired_probes": "paired probes",
+    "virtual_sensor": "virtual sensor",
+    "physics": "physics",
+}
+
+
+def _drift_info_input_name(kind: str, target_channel: str) -> str:
+    """Human-readable label, e.g. ``"Temperature (paired probes)"``."""
+    kind_label = _KIND_LABEL.get(kind, kind.replace("_", " "))
+    return f"{target_channel.replace('_', ' ')} ({kind_label})"
+
+
+def _drift_info_dict(
+    dw_ep: DriftWatchEpisode,
+    dw_input: DriftWatchInput,
+    label: str | None,
+    tenant_id: str,
+    greenhouse_id: str,
+) -> dict[str, Any]:
+    """Build a DriftInfoItem payload dict (read-only composition)."""
+    spec: dict[str, Any] = {}
+    try:
+        spec = json.loads(dw_input.spec_json)
+    except (ValueError, TypeError):
+        pass
+    kind = spec.get("kind", "")
+    target_channel = dw_ep.target_channel
+
+    # ongoing: last_confirmed_ts within DRIFT_WATCH_QUIET_HOURS of input.updated_at
+    last = _as_utc(dw_ep.last_confirmed_ts)
+    upd = _as_utc(dw_input.updated_at)
+    delta_hours = abs((upd - last).total_seconds()) / 3600.0
+    ongoing = delta_hours <= DRIFT_WATCH_QUIET_HOURS
+
+    drift_watch_link = (
+        f"/drift-watch?tenant_id={tenant_id}"
+        f"&greenhouse_id={greenhouse_id}"
+        f"&input_id={dw_ep.input_id}"
+    )
+
+    return {
+        "kind": "drift_info",
+        "input_id": dw_ep.input_id,
+        "input_name": _drift_info_input_name(kind, target_channel),
+        "target_channel": target_channel,
+        "direction": dw_ep.direction,
+        "first_detected_ts": _iso(_as_utc(dw_ep.first_detected_ts)),
+        "last_confirmed_ts": _iso(last),
+        "ongoing": ongoing,
+        "offset_robust": dw_ep.offset_robust,
+        "input_status": dw_input.status,
+        "alert_state": dw_input.alert_state,
+        "alert_state_reason": dw_input.alert_state_reason,
+        "label": label,
+        "drift_watch_link": drift_watch_link,
+    }
+
+
+async def fetch_drift_info_items(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    start: datetime,
+    end: datetime,
+) -> list[dict[str, Any]]:
+    """Informational drift items for inputs whose alert_state != 'enabled'.
+
+    Reads ``drift_watch_episodes`` directly (not via ``anomaly_episodes``).
+    Applies the same exclusion rules as the Drift Watch page:
+
+    - Suppressed by stuck fault (``suppressed_by IS NOT NULL``) — excluded.
+    - In-sample episodes (``first_detected_ts`` <= ``calibration_window_end``
+      from the input's ``calibration_json``) — excluded.
+
+    Inputs with ``alert_state == 'enabled'`` are excluded: their episodes
+    already appear as alert cards via the ``anomaly_episodes`` table.
+
+    Only ``status IN ('armed', 'shadow')`` inputs are included; ``uncalibrated``
+    and ``derived`` inputs have no detectable drift episodes.
+
+    Returns list[dict] matching the DriftInfoItem schema (kind="drift_info").
+    Items are NOT counted toward anomaly_count or episode_count.
+    """
+    stmt = (
+        select(DriftWatchEpisode, DriftWatchInput)
+        .join(
+            DriftWatchInput,
+            (DriftWatchInput.tenant_id == DriftWatchEpisode.tenant_id)
+            & (DriftWatchInput.greenhouse_id == DriftWatchEpisode.greenhouse_id)
+            & (DriftWatchInput.input_id == DriftWatchEpisode.input_id),
+        )
+        .where(
+            DriftWatchEpisode.tenant_id == tenant_id,
+            DriftWatchEpisode.greenhouse_id == greenhouse_id,
+            DriftWatchEpisode.first_detected_ts >= start,
+            DriftWatchEpisode.first_detected_ts <= end,
+            # Exclude episodes suppressed by stuck fault (same rule as drift page).
+            DriftWatchEpisode.suppressed_by.is_(None),
+            # Exclude inputs with alerts enabled (they appear as alert cards).
+            DriftWatchInput.alert_state != "enabled",
+            # Only scored inputs: armed and shadow have detectable episodes.
+            DriftWatchInput.status.in_(["armed", "shadow"]),
+        )
+        .order_by(DriftWatchEpisode.first_detected_ts.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+
+    if not rows:
+        return []
+
+    # Load labels for all matching inputs.
+    input_ids = {dw_ep.input_id for dw_ep, _ in rows}
+    fb_stmt = select(DriftWatchFeedback).where(
+        DriftWatchFeedback.tenant_id == tenant_id,
+        DriftWatchFeedback.greenhouse_id == greenhouse_id,
+        DriftWatchFeedback.input_id.in_(input_ids),
+    )
+    labels: dict[tuple[str, str, datetime], str] = {
+        (f.input_id, f.direction, _as_utc(f.first_detected_ts)): f.label
+        for f in (await db.execute(fb_stmt)).scalars().all()
+    }
+
+    out: list[dict[str, Any]] = []
+    for dw_ep, dw_input in rows:
+        # Exclude in-sample episodes (same rule as the drift page and alert writer).
+        if dw_input.calibration_json:
+            try:
+                cal = json.loads(dw_input.calibration_json)
+                cal_end_str = cal.get("calibration_window_end")
+                if cal_end_str:
+                    cal_end = _as_utc(
+                        datetime.fromisoformat(
+                            cal_end_str.replace("Z", "+00:00")
+                        )
+                    )
+                    if _as_utc(dw_ep.first_detected_ts) <= cal_end:
+                        continue  # in-sample — excluded
+            except (ValueError, KeyError, TypeError):
+                pass  # unparseable calibration: include the episode
+
+        label = labels.get(
+            (dw_ep.input_id, dw_ep.direction, _as_utc(dw_ep.first_detected_ts))
+        )
+        out.append(
+            _drift_info_dict(dw_ep, dw_input, label, tenant_id, greenhouse_id)
+        )
+
+    return out

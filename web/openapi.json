@@ -8376,6 +8376,14 @@
           "score_scale_version": {
             "type": "integer",
             "title": "Score Scale Version"
+          },
+          "drift_info_items": {
+            "items": {
+              "$ref": "#/components/schemas/DriftInfoItem"
+            },
+            "type": "array",
+            "title": "Drift Info Items",
+            "description": "Informational drift episodes for inputs where alert_state != 'enabled'. Not counted in anomaly_count or episode_count."
           }
         },
         "type": "object",
@@ -9332,6 +9340,104 @@
         },
         "type": "object",
         "title": "DayWindow"
+      },
+      "DriftInfoItem": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "drift_info",
+            "title": "Kind",
+            "default": "drift_info"
+          },
+          "input_id": {
+            "type": "string",
+            "title": "Input Id"
+          },
+          "input_name": {
+            "type": "string",
+            "title": "Input Name"
+          },
+          "target_channel": {
+            "type": "string",
+            "title": "Target Channel"
+          },
+          "direction": {
+            "type": "string",
+            "title": "Direction"
+          },
+          "first_detected_ts": {
+            "type": "string",
+            "title": "First Detected Ts"
+          },
+          "last_confirmed_ts": {
+            "type": "string",
+            "title": "Last Confirmed Ts"
+          },
+          "ongoing": {
+            "type": "boolean",
+            "title": "Ongoing"
+          },
+          "offset_robust": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset Robust"
+          },
+          "input_status": {
+            "type": "string",
+            "title": "Input Status"
+          },
+          "alert_state": {
+            "type": "string",
+            "title": "Alert State"
+          },
+          "alert_state_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert State Reason"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "drift_watch_link": {
+            "type": "string",
+            "title": "Drift Watch Link"
+          }
+        },
+        "type": "object",
+        "required": [
+          "input_id",
+          "input_name",
+          "target_channel",
+          "direction",
+          "first_detected_ts",
+          "last_confirmed_ts",
+          "ongoing",
+          "input_status",
+          "alert_state",
+          "drift_watch_link"
+        ],
+        "title": "DriftInfoItem",
+        "description": "Informational drift episode for inputs whose alerts are off (ADR-013).\n\nAppears on the Anomaly Detection page as an informational card, visually\ndistinct from alert cards.  Never counts toward ``anomaly_count`` or\n``episode_count``.  Covers inputs in ``armed`` status whose ADR-013 gate\nhas not promoted them to ``enabled`` (armed-but-gated), and inputs in\n``shadow`` status (calibration constraints not met).\n\nExclusions (same as the Drift Watch page):\n- Episodes suppressed by a stuck fault (``suppressed_by`` is not null).\n- In-sample episodes (``first_detected_ts`` <= ``calibration_window_end``)."
       },
       "DriftReplayOnset": {
         "properties": {
