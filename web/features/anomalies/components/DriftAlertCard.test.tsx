@@ -46,6 +46,7 @@ vi.mock("@/features/anomalies/hooks/useAnomalyEpisodes", () => ({
   useAnomalyEpisodes: () => ({
     episodes: [driftEpisode],
     anomalyCount: 0,
+    driftInfoItems: [],
     isLoading: false,
     isRefetching: false,
     isError: false,

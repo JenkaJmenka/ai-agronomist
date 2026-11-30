@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import {
   type AnomalyEpisodesResult,
+  type DriftInfoItem,
   fetchAnomalyEpisodes,
 } from "@/features/anomalies/api/episodes";
 import { STALE_TIME_MS } from "@/lib/query";
@@ -13,6 +14,8 @@ export interface AnomalyEpisodesState {
   readonly episodes: AnomalyEpisodesResult["episodes"];
   /** Flagged rows in the window — the samples these episodes merge. */
   readonly anomalyCount: number | null;
+  /** Drift info items — informational only, never counted in anomalyCount. */
+  readonly driftInfoItems: DriftInfoItem[];
   readonly isLoading: boolean;
   /** Window/threshold changed; stale episodes stay on screen while loading. */
   readonly isRefetching: boolean;
@@ -56,6 +59,7 @@ export function useAnomalyEpisodes(params: {
   return {
     episodes: query.data?.episodes ?? [],
     anomalyCount: query.data?.anomalyCount ?? null,
+    driftInfoItems: query.data?.driftInfoItems ?? [],
     isLoading: query.isPending && query.isFetching,
     isRefetching: query.isFetching && !query.isPending,
     isError: query.isError,
