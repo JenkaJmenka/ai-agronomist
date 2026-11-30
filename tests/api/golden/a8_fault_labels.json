@@ -803,6 +803,7 @@
  },
  "episodes": {
   "anomaly_count": 62,
+  "drift_info_items": [],
   "episode_count": 14,
   "episodes": [
    {
