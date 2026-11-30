@@ -43,8 +43,8 @@ const BAND_LEGEND = [
   ["false_alarm", "False alarm"],
 ] as const;
 
-const MISMATCH_NOTE = (n: number) =>
-  `The chart is a replay from calibration. It found ${n} episode starts that drift watch did not record (for example, before the first upload). Shaded bands show the recorded episodes.`;
+const MISMATCH_NOTE =
+  "Shaded bands are the recorded episodes. The lines are a replay from calibration; replay alarms that are not recorded episodes are hidden (toggle 'Show replay alarms').";
 
 function WindowControl({
   weeks,
@@ -233,7 +233,7 @@ export function DriftSeriesCharts({
         <>
           {series.replay_mismatch > 0 ? (
             <p className="text-sm text-text-muted" data-testid="series-mismatch-note">
-              {MISMATCH_NOTE(series.replay_mismatch)}
+              {MISMATCH_NOTE}
             </p>
           ) : null}
           <Charts inputId={inputId} series={series} highlightKey={focus?.episodeKey ?? null} />

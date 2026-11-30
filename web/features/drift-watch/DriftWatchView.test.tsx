@@ -257,6 +257,29 @@ describe("DriftWatchView — display formatting", () => {
     });
     expect(screen.getByTestId("drift-episode-row")).toHaveTextContent("+3.417");
   });
+
+  it("renders direction arrows with accessible aria-labels instead of raw +/-", async () => {
+    mockFetch([], [ARMED_EPISODE, SHADOW_EPISODE]);
+    render(createElement(DriftWatchView), { wrapper });
+    await waitFor(() => {
+      expect(screen.getByTestId("episodes-table")).toBeInTheDocument();
+    });
+    const arrows = screen.getAllByTestId("episode-direction-arrow");
+    expect(arrows).toHaveLength(2);
+    // The '+' episode must render an upward arrow, not the raw '+' character.
+    const upArrow = arrows.find((el) => el.getAttribute("aria-label") === "upward");
+    expect(upArrow).toBeDefined();
+    expect(upArrow?.textContent).toBe("↑");
+    // The '-' episode must render a downward arrow.
+    const downArrow = arrows.find((el) => el.getAttribute("aria-label") === "downward");
+    expect(downArrow).toBeDefined();
+    expect(downArrow?.textContent).toBe("↓");
+    // Raw "+" and "-" must not appear inside the direction cells.
+    for (const arrow of arrows) {
+      expect(arrow.textContent).not.toBe("+");
+      expect(arrow.textContent).not.toBe("-");
+    }
+  });
 });
 
 describe("DriftWatchView — alert policy display", () => {

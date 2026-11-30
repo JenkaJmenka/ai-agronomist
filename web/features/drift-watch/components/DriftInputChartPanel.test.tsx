@@ -201,11 +201,11 @@ describe("DriftInputChartPanel", () => {
     expect(stat?.options.axes?.[1]?.label).toBe("Drift statistic (σ)");
   });
 
-  it("shows the replay mismatch note when episode starts were not recorded", async () => {
+  it("shows the replay mismatch note when replay alarms exist that are not recorded episodes", async () => {
     mount(series({ replay_mismatch: 3 }));
     await open();
     expect(await screen.findByTestId("series-mismatch-note")).toHaveTextContent(
-      "The chart is a replay from calibration. It found 3 episode starts that drift watch did not record (for example, before the first upload). Shaded bands show the recorded episodes.",
+      "Shaded bands are the recorded episodes. The lines are a replay from calibration; replay alarms that are not recorded episodes are hidden (toggle 'Show replay alarms').",
     );
   });
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import type { DriftInfoItem } from "@/features/anomalies/api/episodes";
 import { channelUnit } from "@/features/anomalies/lib/formatEpisode";
+import { directionWord } from "@/features/drift-watch/lib/driftSeries";
 
 /** Label text shown when an input has been reviewed and labelled. */
 const LABEL_TEXT: Readonly<Record<NonNullable<DriftInfoItem["label"]>, string>> = {
@@ -46,7 +47,7 @@ export function DriftInfoCard({ item }: { readonly item: DriftInfoItem }) {
   const offset = formatOffset(item);
   const firstSeen = item.first_detected_ts.replace("T", " ").slice(0, 16);
   const status = item.ongoing ? "ongoing" : "ended";
-  const directionWord = item.direction === "+" ? "upward" : "downward";
+  const dWord = directionWord(item.direction);
 
   return (
     <div
@@ -68,7 +69,7 @@ export function DriftInfoCard({ item }: { readonly item: DriftInfoItem }) {
 
       {/* Main text */}
       <p className="mt-1 text-text" data-testid="drift-info-summary">
-        Possible slow drift ({directionWord}
+        Possible slow drift ({dWord}
         {offset !== null ? (
           <>
             {", "}
