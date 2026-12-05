@@ -5,7 +5,7 @@ parameters control it, what you see in the UI, and what an operator should do.
 
 **Related docs:** [User Guide](USER_GUIDE.md) · [Framework spec](anomaly_framework_spec.md) · [README](../README.md)
 
-**Last verified:** 2026-11-16, against branch `fix/ensemble-non-voting` (ensemble demoted to non-voting; earlier sections last checked 2026-11-15).
+**Last verified:** 2026-12-05, against PRs #182, #183, #184, #187, #192, #193, #194, #195, #196 (earlier sections last checked 2026-11-16 against `fix/ensemble-non-voting`).
 
 ---
 
@@ -18,7 +18,7 @@ raised a finding tells you how much to trust it and how to act.
 |-------|-----------|-------------|
 | **Rule detectors** | Deterministic maths on the raw signal (MAD, CUSUM, variance, correlation, psychrometrics). Each has a closed-form threshold. | Deterministic. If it fires, the maths held. Tune the threshold, not the model. |
 | **Crop band breaches** | Comparison against the day/night setpoint bands you configured on the **Configuration** page. | As good as your setpoints. Wrong crop profile → noisy alarms. |
-| **LSTM-VAE (learned)** | Reconstruction error from a per-tenant sequence autoencoder trained on *your* clean history. | Statistical. Flags "unlike what I was trained on". Needs a trained model. |
+| **LSTM-VAE (learned)** | Reconstruction error from a per-tenant sequence autoencoder trained on *your* clean history. | Scores windows; score feeds confidence and incident memory. Does not raise alerts — rules raise all alerts. Needs a trained model. |
 | **Ensemble / pattern** | Weighted score across LSTM-VAE, Isolation Forest, Mahalanobis distance and correlation checks, plus a pattern classifier. Computed on every window. | **Non-voting (2026-11-16).** Does not set `is_anomaly` or `fault_type`. `ensemble_score` and `agreement_count` stay on the response and still feed the confidence score. |
 
 Every stored incident carries a **`fault_type`** (the machine label), a
@@ -153,7 +153,8 @@ Temperature uses `c` 5 with a 0.5 °C floor (2.5 °C minimum deviation),
 humidity `c` 6 with 1.5 % (9 %RH). CO₂ keeps `c` 8 and the scaled floor
 (`SPIKE_MAD_FLOOR` × `UPLOAD_SPIKE_MAD_FLOOR["temperature"]` /
 `SPIKE_MAD_FLOOR["temperature"]` = 50 ppm) and must also revert. Light is
-skipped. Floors are multiplied by the seasonal factor (0.5–2); the figures
+skipped. Floors are multiplied by the seasonal factor (0.5–2); **the seasonal
+factor is off on all shipped paths** (scores always use factor 1). The figures
 below are at factor 1. The live pair (`c` 3, temperature floor 0.1 °C) is
 unchanged.
 
@@ -677,15 +678,17 @@ failure, and at night in winter it is time-critical.
 
 **`fault_type: over_heating`** · root cause `cooling_or_ventilation_shortfall` · **urgent**
 
-Temperature is above the heating setpoint **without** solar or outdoor conditions
-to explain it. The excess is considered explained — and the rule does not fire —
-when **either** solar radiation exceeds `OVERHEAT_SOLAR_WM2` **or** outdoor
-temperature exceeds `OVERHEAT_OUTDOOR_TEMP_C` (default **25.0 °C**). When
-neither value is available in the context, neither condition is true and the
-rule can still fire. Live readings carry no setpoint or outdoor-temperature
-context, so this rule is only active where that context is supplied (CSV upload
-with the relevant columns, or a `/api/inference/comprehensive` call with
-`climate_context`).
+Temperature is above the **ventilation** setpoint without solar or outdoor
+conditions to explain it. The rule does not run at all when no ventilation
+setpoint column is present in the data (for example, tenant exports that contain
+only a heating setpoint). The excess is considered explained — and the rule does
+not fire — when **either** solar radiation (including light in W/m²) exceeds
+`OVERHEAT_SOLAR_WM2` **or** outdoor temperature exceeds
+`OVERHEAT_OUTDOOR_TEMP_C` (default **25.0 °C**). When neither value is
+available in the context, neither condition is true and the rule can still fire.
+Live readings carry no setpoint or outdoor-temperature context, so this rule is
+only active where that context is supplied (CSV upload with the relevant
+columns, or a `/api/inference/comprehensive` call with `climate_context`).
 
 *What to do:* vents stuck closed, screens stuck shut, or a heating valve that
 failed open.
@@ -851,12 +854,18 @@ with three checks and merges their hits:
    MAD, and stuck detection are not distorted. `validate_canonical_schema` is
    called with `allow_oob=True` on the upload path, so out-of-range readings
    are not discarded before this check runs.
+5. **Noise rule** (`window_stages.py`) — the variance-ratio noise check runs on
+   upload and produces one `accuracy_decline` alert per affected sensor
+   (method `variance_ratio`, trigger `noise`). On a clean tenant year expect
+   about **1 episode per normal week**, rising to as many as **11 in a summer
+   week**. The other four upload window rules — change point, diurnal, band, and
+   setpoint — are off on the upload path; only noise is enabled.
 
 **Upload fault labels.** The fault label for a merged upload row follows the
 detector that fired. `spike_mad` → `spike_fault`; `out_of_bounds` →
-`out_of_bounds`; `stuck_fault` → `stuck_fault`. LSTM-only or rolling-z-only
-hits resolve to `unknown` — these paths carry no deterministic rule evidence so
-the honest answer is unknown rather than a confident wrong label. The
+`out_of_bounds`; `stuck_fault` → `stuck_fault`. Rolling-z-only hits resolve
+to `unknown`. The LSTM score feeds the confidence calculation but does not
+create an alert by itself — LSTM-only rows are not stored. The
 value-range fallback in `_infer_fault_type_from_values` runs only when no
 detector is recorded (`src/api/services/fault_classification.py`,
 `_fault_type_from_detector`).
@@ -960,25 +969,46 @@ number:
   false-positive rate of 0.1 %. This is the principled way to pick a tail cutoff
   when you care about a specific FP budget rather than a specific score.
 
-Dynamic thresholds activate only after **50 stored incidents** for the tenant
-(`_MIN_INCIDENTS_FOR_DYNAMIC_THRESHOLD`). Below that there is not enough
-distribution to fit.
+Dynamic thresholds activate only after **50 stored incidents** for the
+tenant/greenhouse (`_MIN_INCIDENTS_FOR_DYNAMIC_THRESHOLD`). Below that there
+is not enough distribution to fit.
 
 ---
 
 ---
 
-## Drift watch (not yet wired)
+## Drift watch
 
 `src/models/drift_watch.py` — residuals on hourly means with a rolling baseline
 feed a per-direction CUSUM. Per-tenant calibration arms an input only if it
 meets a false-alarm budget and detects injected faults; needs about 16 weeks of
 history. Measured on one tenant year: paired temperature probes armed at about
-1.15 false episodes per month (+1 °C caught in about 13 h), RH virtual sensor
-left in shadow, physics (humidity-deficit) input auto-disabled when the deficit
-is derived from temperature and RH.
+1.15 false episodes per month (+1 °C caught in about 13 h). The humidity
+input stays in **test mode (shadow)** and does not raise alerts. The physics
+(humidity-deficit) input is auto-disabled when the deficit is derived from
+temperature and RH.
 
-A result that is not an anomaly carries no fault label.
+A drift result carries no fault label.
+
+**What operators see (2026-11-30).** When drift alerts are off for an input
+(ADR-013 gate / shadow), the **Anomaly Detection** page shows **drift info
+cards** — neutral information cards, not counted as anomalies. Each card
+includes: the input, direction (↑ / ↓), first-seen time, whether the episode is
+ongoing, offset, alert-state status with a reason (e.g. “6 out-of-sample
+episodes in 13 weeks; alerts need ≤ 3”, “test mode (shadow): input not
+armed”), and an **Open in Drift Watch** deep link that opens the exact episode.
+Inputs with alerts enabled appear as normal alert cards instead.
+
+**Clear label.** The Drift Watch page has a **Clear label** button on each
+labelled episode; clearing a confirmed-drift label that pushes the
+out-of-sample count under the suspend budget suspends the input immediately.
+
+**Direction arrows.** The episodes table shows ↑ for upward drift and ↓ for
+downward drift (not + / −).
+
+**Spec versioning.** When an input's detection spec changes (e.g. a code
+update alters the residual formula), `DRIFT_WATCH_SPEC_VERSIONS` bumps and the
+input is recalibrated in place; labels and old episode rows are kept.
 
 # Part 5 — Gas anomalies
 
@@ -1120,7 +1150,7 @@ Complete list of values permitted in `incidents.fault_type`
 | `diurnal_deviation` | Rule | Abnormal for this hour of day |
 | `polling_dropout` | Rule | Missing telemetry |
 | `under_heating` | SCADA | Below heating setpoint |
-| `over_heating` | SCADA | Above setpoint without solar explanation |
+| `over_heating` | SCADA | Above ventilation setpoint without solar explanation; requires a ventilation setpoint column |
 | `dehumidification_failure` | SCADA | Saturated air, dehumidification not working |
 | `humidity_saturation_risk` | SCADA | Near dew point |
 | `thermal_divergence` | SCADA | Canopy vs air disconnect |

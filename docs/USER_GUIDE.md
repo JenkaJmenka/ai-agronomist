@@ -50,9 +50,10 @@ It works in four layers:
    (rolling MAD, CUSUM, variance ratios, Pearson correlation, psychrometrics).
 2. **Crop band checks** — comparison against day/night setpoints you configure.
 3. **A learned LSTM-VAE** — a sequence autoencoder trained on *your* clean
-   history, which catches shapes no rule anticipated.
+   history. It scores every window; the score feeds confidence and incident
+   memory. Rules raise all alerts — the LSTM score alone does not create one.
 4. **An ensemble vote** — four detectors weighted together, with agreement
-   counting.
+   counting. Non-voting (2026-11-16): does not set ‘anomaly’ or raise alerts.
 
 On top of detection sits a diagnosis stack: pattern classification, root-cause
 analysis, confidence scoring, and a recommendation engine — plus incident memory
@@ -178,7 +179,7 @@ of "anomaly".
 |------|---------|
 | **Normal** | Below threshold |
 | **Warning** | Above threshold, one statistical detector |
-| **LSTM / drift** | Above threshold, flagged by an LSTM or drift detector |
+| **LSTM / drift** | Above threshold, LSTM score elevated or drift detector flagged |
 | **Critical** | Above threshold **and** multiple detectors agree |
 
 Critical is not "a higher score" — it is *agreement*. Two independent detectors
@@ -506,6 +507,17 @@ Every flagged row, newest first, paginated. Same columns.
 Takes you to Monitoring with the time window centred on that anomaly and the
 affected channels focused. This is the fastest path from *"something was flagged"*
 to *"here is what the sensors were doing".*
+
+## Drift information cards
+
+When **Drift Watch** alerts are off for an input (the input is in shadow / test
+mode, or the out-of-sample episode count exceeds the alert budget), the
+Anomaly Detection page shows **drift info cards** below the alert episodes.
+These are neutral information cards — not counted in anomaly or episode totals,
+no notification. Each card shows the input, drift direction (↑ / ↓), first-seen
+time, an ongoing indicator, the alert-state reason (e.g. “test mode (shadow):
+input not armed”), and an **Open in Drift Watch** link that opens the exact
+episode. Inputs with alerts enabled appear as normal alert cards.
 
 ## Table view — grouped anomalies
 
@@ -907,9 +919,10 @@ detectors stay inert:
 | Column family | Unlocks |
 |---------------|---------|
 | Measured humidity deficit | [Thermodynamic contradiction](ANOMALY_CATALOG.md#8-thermodynamic-contradiction-psychrometric) |
-| Heating setpoint | [Under-heating](ANOMALY_CATALOG.md#under-heating), [Over-heating](ANOMALY_CATALOG.md#over-heating) |
+| Heating setpoint | [Under-heating](ANOMALY_CATALOG.md#under-heating) |
+| Ventilation setpoint | [Over-heating](ANOMALY_CATALOG.md#over-heating) (required; does not run without this column) |
 | Plant / canopy temperature | [Thermal divergence](ANOMALY_CATALOG.md#thermal-divergence) |
-| Outdoor temperature, solar radiation | Over-heating's solar exclusion |
+| Outdoor temperature, solar radiation, or light (W/m²) | Over-heating's solar exclusion |
 | Gas channels (`c2h4`, `no`, `nox`, …) | [Gas anomalies](ANOMALY_CATALOG.md#part-5--gas-anomalies) |
 
 ### Format auto-detection
