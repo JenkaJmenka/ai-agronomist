@@ -1,4 +1,4 @@
-"""Band promotion needs a saved setpoint band for the breached channel.
+"""Band promotion needs a changed setpoint band for the breached channel.
 
 Saving ``crop`` (or any non-setpoint key) leaves the default bands in force
 and must not turn a band breach into an anomaly. A saved humidity setpoint
@@ -23,7 +23,10 @@ from src.config import SEQ_LEN
 from src.db.models import Base
 from src.models.data_utils import SENSOR_RANGES, normalize_data
 from src.models.inference import AnomalyDetector
-from src.models.operational_config_store import get_operational_config_store
+from src.models.operational_config_store import (
+    default_operational_config,
+    get_operational_config_store,
+)
 from tests.api.test_band_breach_default_profile import (
     _CHECKPOINT,
     _NOON,
@@ -32,11 +35,11 @@ from tests.api.test_band_breach_default_profile import (
 
 _TENANT = "band-promotion-saved-setpoints"
 _GREENHOUSE = "default"
-_HUMIDITY_SETPOINT = {"humidity": {"day": [60.0, 80.0], "night": None}}
+_HUMIDITY_SETPOINT = {"humidity": {"day": [60.0, 75.0], "night": None}}
 
 
 def _humidity_breach_window() -> np.ndarray:
-    """Noon window with humidity held above the 80 %RH day maximum."""
+    """Noon window with humidity held above the 80 %RH default day maximum."""
     step = np.arange(SEQ_LEN, dtype=float)
     wave = np.sin(2.0 * np.pi * step / SEQ_LEN)
     temperature = 22.0 + 0.2 * wave
@@ -114,3 +117,22 @@ def test_no_saved_config_does_not_promote_band_breach() -> None:
     report = asyncio.run(_score(_humidity_breach_window(), None))
     assert "HUMIDITY_BAND_HIGH" in report["scada_types"], report
     assert report["is_anomaly"] is False, report
+
+
+def test_full_default_setpoints_with_other_edit_do_not_promote() -> None:
+    """The UI sends the whole document: default setpoints plus a changed season_map.
+
+    Saved bands equal to the crop default promote nothing. Changing the
+    humidity day band is what makes humidity promotable.
+    """
+    full = default_operational_config("tomato")
+    full["season_map"] = {**full["season_map"], "4": "summer"}
+    assert saved_band_channels(full) == frozenset()
+    report = asyncio.run(_score(_humidity_breach_window(), full))
+    assert "HUMIDITY_BAND_HIGH" in report["scada_types"], report
+    assert report["is_anomaly"] is False, report
+
+    full["setpoints"]["humidity"]["day"] = [60.0, 75.0]
+    assert saved_band_channels(full) == frozenset({"humidity"})
+    report = asyncio.run(_score(_humidity_breach_window(), full))
+    assert report["is_anomaly"] is True, report

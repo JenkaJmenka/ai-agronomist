@@ -33,6 +33,7 @@ from src.config import (
     BIAS_EMA_SPAN,
     BIAS_EMA_THRESHOLD,
     BIAS_EMA_THRESHOLD_BY_SENSOR,
+    CROP_SETPOINT_PROFILES,
     CUSUM_H_SIGMA,
     CUSUM_K_SIGMA,
     DIURNAL_PROFILE_HISTORY_DAYS,
@@ -269,19 +270,60 @@ _BAND_TYPE_CHANNEL: dict[str, str] = {
 }
 
 
-def saved_band_channels(raw_overrides: Mapping[str, Any]) -> frozenset[str]:
-    """Channels whose setpoint band the operator saved explicitly.
+_BAND_TOLERANCE = 1e-6
 
-    Reads only ``raw_overrides["setpoints"]``, the one key that defines band
-    limits. A saved ``crop``, ``day_window``, ``season_map`` and so on leaves
-    the default bands in force and promotes nothing. ``setpoints`` replaces
-    the crop default as a whole, so a channel absent from it has no band.
+
+def _effective_band(band: Any) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """(day, night) limits of a setpoint entry, night falling back to day.
+
+    Matches the detector: ``night`` null means the day band applies. Returns
+    ``None`` for an entry that is not a well-formed band.
+    """
+    if not isinstance(band, Mapping):
+        return None
+    try:
+        day_raw = band.get("day")
+        night_raw = band.get("night") or day_raw
+        day = (float(day_raw[0]), float(day_raw[1]))
+        night = (float(night_raw[0]), float(night_raw[1]))
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+    return day, night
+
+
+def _bands_equal(saved: Any, default: Any) -> bool:
+    a, b = _effective_band(saved), _effective_band(default)
+    if a is None or b is None:
+        return False
+    return all(
+        abs(x - y) <= _BAND_TOLERANCE
+        for pair_a, pair_b in zip(a, b)
+        for x, y in zip(pair_a, pair_b)
+    )
+
+
+def saved_band_channels(raw_overrides: Mapping[str, Any]) -> frozenset[str]:
+    """Channels whose setpoint band the operator changed from the crop default.
+
+    Reads ``raw_overrides["setpoints"]`` and ``raw_overrides["crop"]`` only. A
+    channel counts when its saved band differs from the ``CROP_SETPOINT_PROFILES``
+    default for the saved crop (tomato when absent or unknown), day and night,
+    within a small float tolerance. A saved ``crop``, ``day_window`` or
+    ``season_map`` promotes nothing. The Configuration page sends the whole
+    document, default setpoints included, so a save that edits another field
+    must not promote. Confirming a default band deliberately does not enable
+    promotion: precision over recall. ``setpoints`` replaces the crop default
+    as a whole, so a channel absent from it has no band.
     """
     setpoints = raw_overrides.get("setpoints")
     if not isinstance(setpoints, Mapping):
         return frozenset()
+    crop = raw_overrides.get("crop")
+    profile = CROP_SETPOINT_PROFILES.get(crop if isinstance(crop, str) else "") or CROP_SETPOINT_PROFILES["tomato"]
     return frozenset(
-        str(channel) for channel, band in setpoints.items() if band
+        str(channel)
+        for channel, band in setpoints.items()
+        if band and not _bands_equal(band, profile.get(channel))
     )
 
 
