@@ -241,6 +241,15 @@ class ScoringProfile:
     #: ``lstm_decision`` threshold make a window an anomaly by itself; False
     #: keeps the score and threshold as information and only the rules alert.
     legacy_lstm_alerts: bool  # row 5 (B9)
+    #: Upload precision: True keeps the fixed noise baseline in daylight
+    #: windows; False raises the batch noise ratio threshold by
+    #: ``NOISE_DAYLIGHT_BASELINE_FACTOR`` where the window's mean light
+    #: exceeds ``NOISE_DAYLIGHT_LIGHT_WM2`` (read by ``noise_stage`` only).
+    legacy_noise_daylight_fixed_baseline: bool  # row 8
+    #: Upload precision: True lets rolling z score outdoor-weather columns;
+    #: False leaves out ``ROLLING_Z_EXOGENOUS_SUBSTRINGS`` columns (read by
+    #: ``rolling_z_stage`` only).
+    legacy_rolling_z_exogenous_columns: bool  # row 17
 
     def __post_init__(self) -> None:
         """Reject a non-tuple pair table or a duplicate sensor in it."""

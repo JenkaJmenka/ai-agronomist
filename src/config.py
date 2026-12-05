@@ -2839,6 +2839,69 @@ UPLOAD_DIURNAL_STD_EPS: float = 1e-6
 UPLOAD_WINDOW_RULE_BLOCK_ROWS: int = 8192
 
 # =============================================================================
+# Upload precision: daylight noise baseline and exogenous rolling-z columns
+# =============================================================================
+# Both flags hold TODAY's behaviour (True) on every path, so no output changes
+# until "batch" is switched to False after its measurement. Only the upload
+# stages read them (window_stages.noise_stage, stream_stages.rolling_z_stage);
+# "stream" and "api" record that those paths keep today's behaviour (live and
+# the inference API do not run either stage). Not a tuning knob: no env override.
+#
+# Measured 2026-12-05 on the real upload path (run_cold_run_upload, tenant
+# year): 50 of the 69 episodes in the 25 clean weeks are the noise rule and 3
+# are rolling z on wind speed. Clean windows exceed the fixed noise ratio only
+# when the window's mean light is above NOISE_DAYLIGHT_LIGHT_WM2: vents are
+# open (median vent 68 % on humidity episodes, 34 % on temperature, against a
+# 7 % daytime median) and outside air mixes in. That is process variance, not
+# a sensor losing precision (docs/ANOMALY_CATALOG.md §5).
+
+# True: the batch noise stage uses the fixed NOISE_BASELINE_VARIANCE in every
+# window (today). False: a window whose mean light exceeds
+# NOISE_DAYLIGHT_LIGHT_WM2 must exceed NOISE_DAYLIGHT_BASELINE_FACTOR times
+# the ratio threshold; darker windows, and windows with no finite light, are
+# scored as today.
+LEGACY_NOISE_DAYLIGHT_FIXED_BASELINE: Dict[str, bool] = {
+    "batch": True,
+    "stream": True,
+    "api": True,
+}
+# Window mean light (canonical W/m²) above which ventilation is treated as
+# active. Calibrated on the first 13 clean tenant weeks (weeks 0-24 of 2026)
+# only: the lowest light bin (0-10, 10-100, 100-300, 300-600, 600+) with any
+# clean window above the fixed ratio. Below 300 the clean maximum ratio was
+# 8.1 (temperature) and 3.7 (humidity), against a threshold of 10.
+NOISE_DAYLIGHT_LIGHT_WM2: float = 300.0
+# Ratio multiplier in those windows. The lowest of 1.5, 2, 2.5, 3, 4 that left
+# no daylight noise episode in the same 13 calibration weeks (1.5: 6, 2: 4,
+# 2.5: 1, 3: 0). No margin step was added. Recall cost: injected temperature
+# noise of sigma 1 °C stays above 3 x 10 in about 95 % of pure-noise windows;
+# smaller noise, and humidity noise below about sigma 4 %, is then found only
+# in darker windows.
+NOISE_DAYLIGHT_BASELINE_FACTOR: float = 3.0
+
+# True: rolling z scores every column is_cold_run_stat_column accepts,
+# outdoor weather included (today). False: columns whose lowered name contains
+# a ROLLING_Z_EXOGENOUS_SUBSTRINGS token are left out of rolling z. They stay
+# in the raw rows, so psychrometric and setpoint context still read them.
+LEGACY_ROLLING_Z_EXOGENOUS_COLUMNS: Dict[str, bool] = {
+    "batch": True,
+    "stream": True,
+    "api": True,
+}
+# Outside-weather roles among the columns rolling z can accept (the include
+# tokens are temp/humid/wind/deficit/measured_hd, so light, rain and
+# radiation never reach it). An outdoor excursion is weather, not a
+# greenhouse fault. Pipe temperatures (heating circuit) and plant temperature
+# are greenhouse quantities and are NOT listed: a heating-circuit failure is a
+# real fault and rolling z is its only upload detector.
+ROLLING_Z_EXOGENOUS_SUBSTRINGS: Tuple[str, ...] = (
+    "outdoor",
+    "outside",
+    "external",
+    "wind",
+)
+
+# =============================================================================
 # Shadow cold-start retrain (B5 rollout steps 1-2, user approval 2026-11-29)
 # =============================================================================
 # scripts/shadow_retrain_cold_start.py stores a shadow checkpoint under

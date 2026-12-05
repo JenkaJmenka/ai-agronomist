@@ -18,6 +18,7 @@ from src.config import (
     COLD_RUN_STAT_Z_MIN,
     GAS_Z_CRITICAL as _Z_CRITICAL,
     GAS_Z_WARNING as _Z_WARNING,
+    ROLLING_Z_EXOGENOUS_SUBSTRINGS,
 )
 from src.dashboard.components.sensor_columns import is_gas_column
 from src.models.gas_anomaly_detector import (
@@ -56,6 +57,17 @@ def is_cold_run_stat_column(name: str) -> bool:
         token in norm
         for token in _COLD_RUN_STAT_INCLUDE_SUBSTRINGS
     )
+
+
+def is_exogenous_weather_column(name: str) -> bool:
+    """True when *name* is an outside-weather column (outdoor temp, wind, ...).
+
+    Matches any ``ROLLING_Z_EXOGENOUS_SUBSTRINGS`` token in the lowered name,
+    after csv_adapter canonicalization. Rolling z leaves these columns out
+    when the profile's ``legacy_rolling_z_exogenous_columns`` is False.
+    """
+    norm = name.strip().lower()
+    return any(token in norm for token in ROLLING_Z_EXOGENOUS_SUBSTRINGS)
 
 
 @dataclass(frozen=True)
