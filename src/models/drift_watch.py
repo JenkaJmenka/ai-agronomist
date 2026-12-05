@@ -105,6 +105,138 @@ class DriftInputSpec:
     min_shift: float
 
 
+# ── Spec versioning ──────────────────────────────────────────────────────
+#
+# A calibrated input's fitted state (Ridge coefficients, fill values, mu,
+# sigma, k, h) is only valid for the spec it was fitted on. The version below
+# is the hand-maintained statement "a calibration fitted under this version
+# may still be scored by the current code". Bump an input's version whenever a
+# change would make an existing calibration wrong for it: its channels or
+# covariate rules in ``build_specs``, its ``min_shift``, or the residual / model
+# form for its kind in this module. On the next upload every stored input with
+# an older version is recalibrated from scratch (see ``_run_shadow``).
+#
+# Why an explicit version rather than a fingerprint alone: a model-form change
+# (e.g. a new Ridge feature, a different residual formula) leaves every spec
+# field identical, so no fingerprint of the fields can see it. The fields are
+# still compared (``spec_fields_match``): a field difference under an unchanged
+# version is reported as a WARNING and the input is scored with the stored
+# spec, so calibration and spec are never mixed.
+
+DRIFT_WATCH_SPEC_VERSIONS: Mapping[str, int] = {
+    "temp_paired": 1,
+    "rh_virtual": 1,
+    "hd_physics": 1,
+}
+"""Current spec version per ``input_id``. Bump by hand; see the note above."""
+
+DRIFT_WATCH_SPEC_VERSION_UNSTAMPED: int = 1
+"""Version assumed for a stored spec that carries no ``spec_version`` key.
+
+Rows written before versioning existed were fitted under the version-1 specs,
+so they are treated as version 1 -- equal to every current version today (no
+behaviour change on deploy) and correctly older than any future bump. Treating
+them as "whatever is current" instead would exempt them from every bump.
+"""
+
+_SPEC_VERSION_KEY = "spec_version"
+_SPEC_FIELD_KEYS: Tuple[str, ...] = (
+    "input_id", "kind", "target_channel", "channels", "min_shift",
+)
+
+
+def current_spec_version(input_id: str) -> int:
+    """Return the current spec version for *input_id*.
+
+    Args:
+        input_id: Drift input identifier.
+
+    Returns:
+        The version from :data:`DRIFT_WATCH_SPEC_VERSIONS`, or
+        :data:`DRIFT_WATCH_SPEC_VERSION_UNSTAMPED` for an input not listed.
+    """
+    return int(DRIFT_WATCH_SPEC_VERSIONS.get(input_id, DRIFT_WATCH_SPEC_VERSION_UNSTAMPED))
+
+
+def spec_to_dict(spec: DriftInputSpec) -> Dict[str, Any]:
+    """Serialise *spec* for ``drift_watch_inputs.spec_json``, stamped with its version.
+
+    Args:
+        spec: The drift input spec.
+
+    Returns:
+        JSON-safe dict with the five spec fields plus ``spec_version``.
+    """
+    return {
+        "input_id": spec.input_id,
+        "kind": spec.kind.value,
+        "target_channel": spec.target_channel,
+        "channels": list(spec.channels),
+        "min_shift": float(spec.min_shift),
+        _SPEC_VERSION_KEY: current_spec_version(spec.input_id),
+    }
+
+
+def spec_from_dict(d: Mapping[str, Any]) -> DriftInputSpec:
+    """Rebuild a :class:`DriftInputSpec` from a stored dict (version key ignored).
+
+    Args:
+        d: Dict as produced by :func:`spec_to_dict`, with or without
+            ``spec_version``.
+
+    Returns:
+        The reconstructed spec.
+    """
+    return DriftInputSpec(
+        input_id=str(d["input_id"]),
+        kind=InputKind(d["kind"]),
+        target_channel=str(d["target_channel"]),
+        channels=list(d["channels"]),
+        min_shift=float(d["min_shift"]),
+    )
+
+
+def stored_spec_version(d: Mapping[str, Any]) -> int:
+    """Return the version a stored spec dict was fitted under.
+
+    Args:
+        d: Stored spec dict.
+
+    Returns:
+        Its ``spec_version``, or :data:`DRIFT_WATCH_SPEC_VERSION_UNSTAMPED`
+        when the key is absent (row written before versioning).
+    """
+    raw = d.get(_SPEC_VERSION_KEY)
+    if raw is None:
+        return DRIFT_WATCH_SPEC_VERSION_UNSTAMPED
+    return int(raw)
+
+
+def spec_fields_match(d: Mapping[str, Any], spec: DriftInputSpec) -> bool:
+    """Whether a stored spec dict has the same five fields as *spec*.
+
+    The version key is not compared. ``channels`` order matters (the first
+    paired-probe channel is the second probe; Ridge features are ordered).
+
+    Args:
+        d: Stored spec dict.
+        spec: Spec built by the current code.
+
+    Returns:
+        ``True`` when every spec field is equal.
+    """
+    current = spec_to_dict(spec)
+    try:
+        return all(
+            (float(d[k]) == current[k]) if k == "min_shift"
+            else (list(d[k]) == current[k]) if k == "channels"
+            else (d[k] == current[k])
+            for k in _SPEC_FIELD_KEYS
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 @dataclass
 class DriftEpisode:
     """One episode event emitted by :meth:`DriftWatch.update`.

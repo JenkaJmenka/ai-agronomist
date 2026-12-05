@@ -67,6 +67,11 @@ from src.models.drift_watch import (
     DriftInputState,
     DriftWatch,
     InputKind,
+    current_spec_version,
+    spec_fields_match,
+    spec_from_dict,
+    spec_to_dict,
+    stored_spec_version,
 )
 
 logger = logging.getLogger(__name__)
@@ -463,14 +468,7 @@ async def backfill_drift_watch(
             row.alert_state, row.alert_state_reason, row.alert_state_changed_at = prior
         if row.state_json is None:
             continue
-        spec_d = json.loads(row.spec_json)
-        spec = DriftInputSpec(
-            input_id=spec_d["input_id"],
-            kind=InputKind(spec_d["kind"]),
-            target_channel=spec_d["target_channel"],
-            channels=list(spec_d["channels"]),
-            min_shift=float(spec_d["min_shift"]),
-        )
+        spec = spec_from_dict(json.loads(row.spec_json))
         last_ts = json.loads(row.state_json).get("last_processed_ts")
         await refresh_alert_state(
             db, tenant_id, greenhouse_id, spec, row,
@@ -586,18 +584,11 @@ async def _get_or_create_input(
     row = result.scalar_one_or_none()
     if row is not None:
         return row
-    spec_dict = {
-        "input_id": spec.input_id,
-        "kind": spec.kind.value,
-        "target_channel": spec.target_channel,
-        "channels": spec.channels,
-        "min_shift": spec.min_shift,
-    }
     row = DriftWatchInput(
         tenant_id=tenant_id,
         greenhouse_id=greenhouse_id,
         input_id=spec.input_id,
-        spec_json=json.dumps(spec_dict),
+        spec_json=json.dumps(spec_to_dict(spec)),
         calibration_json=None,
         state_json=None,
         status="uncalibrated",
@@ -701,6 +692,104 @@ async def _score_new_data(
         )
 
 
+async def _reconcile_spec(
+    db: AsyncSession,
+    tenant_id: str,
+    greenhouse_id: str,
+    spec: DriftInputSpec,
+    input_row: DriftWatchInput,
+) -> DriftInputSpec:
+    """Make sure a calibrated input is never scored with a spec it was not fitted on.
+
+    Compares the row's stored ``spec_json`` with *spec* (just rebuilt by
+    :func:`build_specs`). Uncalibrated rows are left alone: the calibration
+    path fits and stores the current spec.
+
+    - Stored ``spec_version`` differs from the current one: the input is reset
+      to uncalibrated (calibration, state and status cleared, spec_json set to
+      the current spec) with one WARNING, so the caller's calibration path
+      recalibrates it from scratch exactly as on first calibration. Episode
+      rows and ``drift_watch_feedback`` labels are not touched.
+    - Same version, different fields (a code edit without a version bump, or
+      a change in the available columns): one WARNING, and the stored spec --
+      the one the calibration was fitted on -- is returned for scoring.
+    - Otherwise: unchanged.
+
+    A row without ``spec_version`` (written before versioning) counts as
+    ``DRIFT_WATCH_SPEC_VERSION_UNSTAMPED``, which equals every current version
+    today, so deploying this changes nothing for existing rows.
+
+    Args:
+        db: Async database session.
+        tenant_id: Tenant identifier.
+        greenhouse_id: Greenhouse identifier.
+        spec: Spec built by the current code.
+        input_row: The input's ORM row (mutated on version mismatch).
+
+    Returns:
+        The spec to calibrate / score with.
+    """
+    if input_row.calibration_json is None:
+        return spec
+    stored = json.loads(input_row.spec_json)
+    stored_version = stored_spec_version(stored)
+    current_version = current_spec_version(spec.input_id)
+
+    if stored_version != current_version:
+        logger.warning(
+            "drift_watch spec version changed for %s/%s/%s (stored v%d, current v%d): "
+            "recalibrating from scratch; existing episodes and labels are kept",
+            tenant_id, greenhouse_id, spec.input_id, stored_version, current_version,
+        )
+        input_row.spec_json = json.dumps(spec_to_dict(spec))
+        input_row.calibration_json = None
+        input_row.state_json = None
+        input_row.status = "uncalibrated"
+        input_row.updated_at = datetime.now(timezone.utc)
+        await db.flush()
+        return spec
+
+    if not spec_fields_match(stored, spec):
+        logger.warning(
+            "drift_watch spec fields for %s/%s/%s differ from the stored spec at "
+            "the same version v%d (stored=%s, current=%s): scoring with the stored "
+            "spec; bump DRIFT_WATCH_SPEC_VERSIONS to recalibrate",
+            tenant_id, greenhouse_id, spec.input_id, current_version,
+            stored, spec_to_dict(spec),
+        )
+        return spec_from_dict(stored)
+
+    return spec
+
+
+async def _max_episode_seq(
+    db: AsyncSession,
+    tenant_id: str,
+    greenhouse_id: str,
+    input_id: str,
+) -> int:
+    """Highest episode sequence already stored for an input (0 if none).
+
+    Episode ids are ``f"{input_id}_{seq}"`` (``DriftWatch.update``); ids that
+    do not parse are ignored.
+    """
+    rows = await db.execute(
+        select(DriftWatchEpisode.episode_id).where(
+            DriftWatchEpisode.tenant_id == tenant_id,
+            DriftWatchEpisode.greenhouse_id == greenhouse_id,
+            DriftWatchEpisode.input_id == input_id,
+        )
+    )
+    prefix = f"{input_id}_"
+    best = 0
+    for (episode_id,) in rows.all():
+        if episode_id and episode_id.startswith(prefix):
+            tail = episode_id[len(prefix):]
+            if tail.isdigit():
+                best = max(best, int(tail))
+    return best
+
+
 async def _run_shadow(
     db: AsyncSession,
     tenant_id: str,
@@ -723,6 +812,9 @@ async def _run_shadow(
 
     for spec in specs:
         input_row = await _get_or_create_input(db, tenant_id, greenhouse_id, spec)
+        spec = await _reconcile_spec(
+            db, tenant_id, greenhouse_id, spec, input_row,
+        )
         need_cols = _spec_columns(spec)
 
         if input_row.calibration_json is None:
@@ -762,6 +854,14 @@ async def _run_shadow(
                 continue
 
             state = DriftWatch.init_state(cal_result)
+            # A recalibration (spec version change) continues the input's
+            # episode numbering, so a new episode_id never upserts over a row
+            # the previous calibration wrote. No rows -> 0, as before.
+            state.next_episode_seq = max(
+                state.next_episode_seq,
+                await _max_episode_seq(db, tenant_id, greenhouse_id, spec.input_id),
+            )
+            input_row.spec_json = json.dumps(spec_to_dict(spec))
             input_row.calibration_json = json.dumps(cal_result.to_dict())
             input_row.state_json = json.dumps(state.to_dict())
             input_row.status = cal_result.status
