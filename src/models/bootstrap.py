@@ -27,12 +27,15 @@ from src.config import (
     BOOTSTRAP_MAX_TRAIN_SEQUENCES,
     BOOTSTRAP_MIN_CLEAN_ROWS,
     BOOTSTRAP_MIN_IF_ROWS,
+    BOOTSTRAP_PASS2_EPOCHS,
+    BOOTSTRAP_PASS2_GRAD_CLIP,
     BOOTSTRAP_PHYSICS_HD_MAX,
     BOOTSTRAP_RESAMPLE_INTERVAL,
     BOOTSTRAP_THRESHOLD_PERCENTILE,
     DEVICE,
     SEQ_LEN,
     SPIKE_DELTA_MAX,
+    VAE_OBJECTIVE,
 )
 from src.models.data_utils import (
     SENSOR_RANGES,
@@ -76,7 +79,11 @@ InsufficientDataError = ValueError
 # matches nothing and the scrub silently stops excluding anything.
 _SENSOR_COLS: list[str] = ["temperature", "humidity", "co2", "light"]
 _GAS_COLS: frozenset[str] = frozenset({"co2", "light"})
-_TRAIN_EPOCHS: int = 10
+# Pass-2 epochs and gradient clip come from the VAE objective (backlog 9c);
+# the legacy objective keeps 10 epochs and no clip. Read at call time so tests
+# can patch them here.
+_TRAIN_EPOCHS: int = BOOTSTRAP_PASS2_EPOCHS
+_TRAIN_GRAD_CLIP: float = BOOTSTRAP_PASS2_GRAD_CLIP
 _TRAIN_BATCH: int = 256
 _TRAIN_LR: float = 1e-3
 # _PHYSICS_HD_MAX is now BOOTSTRAP_PHYSICS_HD_MAX in src.config (env-overridable).
@@ -210,6 +217,7 @@ class Pass2BootstrapDetector:
         self._model: LSTMVAE | None = None
         self._threshold: float = 0.5
         self._ranges: list[tuple[float, float]] = list(SENSOR_RANGES)
+        self._training_settings: dict[str, object] = {}
 
     @property
     def trained_model(self) -> LSTMVAE | None:
@@ -235,12 +243,15 @@ class Pass2BootstrapDetector:
 
         self._model = LSTMVAE()
         self._model.to(DEVICE)
+        self._training_settings = _pass2_training_settings(len(sequences))
         with timed(
             logger,
             "bootstrap.pass2.train",
             sequences=len(sequences),
             epochs=_TRAIN_EPOCHS,
             device=DEVICE,
+            loss_reduction=self._model.loss_reduction,
+            grad_clip=_TRAIN_GRAD_CLIP,
         ):
             train_losses = _train_loop(self._model, sequences)
         if train_losses:
@@ -313,6 +324,7 @@ class Pass2BootstrapDetector:
             loss=self._threshold,
             accuracy=0.0,
             normalisation_ranges=self._ranges,
+            training_settings=self._training_settings or None,
         )
         return self._threshold
 
@@ -577,6 +589,19 @@ def _cap_training_sequences(sequences: np.ndarray) -> np.ndarray:
     return sequences[indices]
 
 
+def _pass2_training_settings(n_sequences: int) -> dict[str, object]:
+    """Trainer-level Pass-2 settings stored in the checkpoint (backlog 9c)."""
+    return {
+        "trainer": "bootstrap_pass2",
+        "objective": VAE_OBJECTIVE,
+        "epochs": _TRAIN_EPOCHS,
+        "grad_clip": _TRAIN_GRAD_CLIP,
+        "learning_rate": _TRAIN_LR,
+        "batch_size": _TRAIN_BATCH,
+        "train_sequences": int(n_sequences),
+    }
+
+
 def _train_loop(model: LSTMVAE, sequences: np.ndarray) -> list[float]:
     tensor = torch.from_numpy(sequences).float().to(DEVICE)
     loader = DataLoader(TensorDataset(tensor), batch_size=_TRAIN_BATCH, shuffle=True)
@@ -589,6 +614,8 @@ def _train_loop(model: LSTMVAE, sequences: np.ndarray) -> list[float]:
             recon, mu, logvar, _ = model(batch)
             loss = model.loss_function(recon, batch, mu, logvar)
             loss.backward()
+            if _TRAIN_GRAD_CLIP > 0:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), _TRAIN_GRAD_CLIP)
             optimizer.step()
 
     model.eval()

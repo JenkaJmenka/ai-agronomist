@@ -186,6 +186,13 @@ class VAETrainer:
                 accuracy,
                 timestamp=datetime.now(),
                 normalisation_ranges=self.normalisation_ranges,
+                training_settings={
+                    "trainer": "vae_trainer",
+                    "epochs": self.total_epochs,
+                    "grad_clip": GRAD_CLIP_MAX_NORM,
+                    "learning_rate": self.config["learning_rate"],
+                    "weight_decay": self.config.get("weight_decay", 0.0),
+                },
             )
 
             if val_loss < self.best_val_loss:

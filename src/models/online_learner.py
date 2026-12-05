@@ -185,10 +185,11 @@ class OnlineLearner:
     ) -> torch.Tensor:
         """
         Per-sample beta-VAE loss of shape (batch,): mirrors
-        LSTMVAE.loss_function (mean MSE + beta * per-sample KL sum) without
-        the batch reduction, so importance weights can be applied per sample.
+        LSTMVAE.loss_function (reconstruction term per the model's
+        ``loss_reduction`` + beta * per-sample KL sum) without the batch
+        reduction, so importance weights can be applied per sample.
         """
-        recon_loss = F.mse_loss(recon, x, reduction="none").mean(dim=(1, 2))
+        recon_loss = self.model.per_sample_reconstruction(recon, x)
         kl = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp(), dim=1)
         return recon_loss + self.model.beta * kl
 

@@ -184,6 +184,80 @@ DROPOUT_RATE: float = 0.2
 # Weight of the KL divergence term in the VAE loss function
 BETA: float = 0.1
 
+# -----------------------------------------------------------------------------
+# LSTM-VAE training objective (backlog 9c — posterior collapse)
+# -----------------------------------------------------------------------------
+# Every LSTM-VAE trained before 9c collapsed: KL per latent dim ~0, encoder mu
+# constant across windows, and reconstruction identical with mu, z = 0 or a
+# shuffled mu. Two causes, both measured on the tenant corpus:
+#
+# 1. Loss scale. The legacy loss is the per-ELEMENT mean MSE plus beta times
+#    the KL SUMMED over latent dims. A window has SEQ_LEN * INPUT_DIM = 80
+#    elements, so the KL is weighted 80x heavier than in a per-window ELBO.
+#    With [0, 1] min-max inputs the whole reconstruction term is at most the
+#    input variance (~0.03), while carrying even 1 nat in the latent costs
+#    beta * 1 = 0.1: using the latent can never pay, and collapse is the
+#    optimum, not an optimiser failure. A legacy run at 5x the epochs still
+#    collapses. ``"sum"`` sums the squared error over the window (mean over
+#    the batch), the reduction the KL already uses.
+# 2. Optimisation. At init the encoder barely distinguishes windows, and the
+#    first ~40 Pass-2 steps (gradient norm ~50 under ``"sum"``) can saturate
+#    the encoder LSTM into a constant code it never leaves — reproduced with
+#    beta = 0 at 50 epochs. Clipping the gradient norm (as ``VAETrainer``
+#    already does) prevents it, and the escape from the "reconstruct the mean"
+#    plateau takes ~15-25 epochs, more than Pass 2's legacy 10.
+#
+# Selected as one named objective so a shadow retrain flips one variable:
+# ``VAE_OBJECTIVE=elbo_sum``. Each setting can still be overridden on its own.
+# The default stays ``legacy`` so existing checkpoints, the threshold they
+# carry and every scoring path are unchanged until a retrain is activated.
+# The settings a model was trained with are stored in its checkpoint under
+# ``VAE_TRAINING_SETTINGS_KEY``.
+VAE_OBJECTIVE_LEGACY: str = "legacy"
+VAE_OBJECTIVE_ELBO_SUM: str = "elbo_sum"
+VAE_LOSS_REDUCTION_MEAN: str = "mean"
+VAE_LOSS_REDUCTION_SUM: str = "sum"
+VAE_LOSS_REDUCTIONS: Tuple[str, ...] = (VAE_LOSS_REDUCTION_MEAN, VAE_LOSS_REDUCTION_SUM)
+
+_VAE_OBJECTIVES: Dict[str, Dict[str, object]] = {
+    VAE_OBJECTIVE_LEGACY: {
+        "loss_reduction": VAE_LOSS_REDUCTION_MEAN,
+        "pass2_epochs": 10,
+        "pass2_grad_clip": 0.0,
+    },
+    VAE_OBJECTIVE_ELBO_SUM: {
+        "loss_reduction": VAE_LOSS_REDUCTION_SUM,
+        "pass2_epochs": 30,
+        "pass2_grad_clip": 1.0,
+    },
+}
+
+VAE_OBJECTIVE: str = os.environ.get("VAE_OBJECTIVE", VAE_OBJECTIVE_LEGACY).strip().lower()
+if VAE_OBJECTIVE not in _VAE_OBJECTIVES:
+    raise ValueError(
+        f"VAE_OBJECTIVE={VAE_OBJECTIVE!r} is not one of {sorted(_VAE_OBJECTIVES)}"
+    )
+_VAE_OBJECTIVE_DEFAULTS: Dict[str, object] = _VAE_OBJECTIVES[VAE_OBJECTIVE]
+
+# Reconstruction reduction for ``LSTMVAE.loss_function``: "mean" (legacy,
+# per element) or "sum" (over the window's SEQ_LEN x INPUT_DIM elements).
+VAE_LOSS_REDUCTION: str = os.environ.get(
+    "VAE_LOSS_REDUCTION", str(_VAE_OBJECTIVE_DEFAULTS["loss_reduction"])
+).strip().lower()
+
+# Cold-start Pass-2 training epochs (was the module constant _TRAIN_EPOCHS=10).
+BOOTSTRAP_PASS2_EPOCHS: int = int(
+    os.environ.get("BOOTSTRAP_PASS2_EPOCHS", str(_VAE_OBJECTIVE_DEFAULTS["pass2_epochs"]))
+)
+
+# Cold-start Pass-2 gradient-norm clip; 0 disables clipping (legacy).
+BOOTSTRAP_PASS2_GRAD_CLIP: float = float(
+    os.environ.get("BOOTSTRAP_PASS2_GRAD_CLIP", str(_VAE_OBJECTIVE_DEFAULTS["pass2_grad_clip"]))
+)
+
+# Checkpoint key for the training settings a model was trained with.
+VAE_TRAINING_SETTINGS_KEY: str = "training_settings"
+
 # =============================================================================
 # Training Hyperparameters
 # =============================================================================
