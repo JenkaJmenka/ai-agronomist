@@ -20,6 +20,7 @@ from typing import (
     Mapping,
     NotRequired,
     Optional,
+    Sequence,
     TypedDict,
 )
 
@@ -256,6 +257,48 @@ _MAHALANOBIS_HISTORY_VOTE_ENABLED: bool = False
 _MIN_INCIDENTS_FOR_DYNAMIC_THRESHOLD: int = 50
 
 
+_BAND_TYPE_CHANNEL: dict[str, str] = {
+    "TEMP_BAND_HIGH": "temperature",
+    "TEMP_BAND_LOW": "temperature",
+    "HUMIDITY_BAND_HIGH": "humidity",
+    "HUMIDITY_BAND_LOW": "humidity",
+    "CO2_BAND_HIGH": "co2",
+    "CO2_BAND_LOW": "co2",
+    "VPD_BAND_HIGH": "vpd",
+    "VPD_BAND_LOW": "vpd",
+}
+
+
+def saved_band_channels(raw_overrides: Mapping[str, Any]) -> frozenset[str]:
+    """Channels whose setpoint band the operator saved explicitly.
+
+    Reads only ``raw_overrides["setpoints"]``, the one key that defines band
+    limits. A saved ``crop``, ``day_window``, ``season_map`` and so on leaves
+    the default bands in force and promotes nothing. ``setpoints`` replaces
+    the crop default as a whole, so a channel absent from it has no band.
+    """
+    setpoints = raw_overrides.get("setpoints")
+    if not isinstance(setpoints, Mapping):
+        return frozenset()
+    return frozenset(
+        str(channel) for channel, band in setpoints.items() if band
+    )
+
+
+def promotable_band_findings(
+    band_findings: Sequence[Mapping[str, Any]] | None,
+    channels: frozenset[str],
+) -> list[Mapping[str, Any]]:
+    """Band findings on a channel with a saved setpoint, order kept."""
+    if not band_findings or not channels:
+        return []
+    return [
+        f
+        for f in band_findings
+        if _BAND_TYPE_CHANNEL.get(str(f.get("anomaly_type", ""))) in channels
+    ]
+
+
 async def _load_operational_overrides_if_uncached(
     customer_id: str,
     greenhouse_id: str,
@@ -467,7 +510,7 @@ class _RuleStage:
     window_state: Any = None
     season_key: Optional[str] = None
     denormed: Optional[np.ndarray] = None
-    overrides_configured: bool = False
+    band_channels: frozenset[str] = frozenset()
     bias_ema_flag: bool = False
 
 
@@ -952,10 +995,12 @@ class ComprehensiveInferencePipeline:
         # detectors have voted (step 5c-gate / 5c-last below).
         # An unconfigured tenant is on the default tomato profile. Those
         # breaches stay on scada_anomalies and do not set is_anomaly.
-        # Promotion requires a non-empty raw override for this greenhouse.
+        # Promotion requires the operator to have saved a setpoint band for
+        # that channel (``saved_band_channels``). Any other saved key (crop,
+        # names, day window) does not make the default bands promotable.
         _op_store = get_operational_config_store()
         _op_config = _op_store.get(customer_id, greenhouse_id)
-        _band_overrides_configured = bool(
+        _band_channels = saved_band_channels(
             _op_store.get_raw_overrides(customer_id, greenhouse_id)
         )
         # What every vote of this window reads. The seasonal scaler and the
@@ -1148,7 +1193,7 @@ class ComprehensiveInferencePipeline:
             window_state=_window_state,
             season_key=_season_key,
             denormed=_denormed_for_noise,
-            overrides_configured=_band_overrides_configured,
+            band_channels=_band_channels,
             bias_ema_flag=bias_ema_flag,
         )
 
@@ -1217,7 +1262,7 @@ class ComprehensiveInferencePipeline:
         _window_state = _stage.window_state
         _season_key = _stage.season_key
         _denormed_for_noise = _stage.denormed
-        _band_overrides_configured = _stage.overrides_configured
+        _band_channels = _stage.band_channels
         bias_ema_flag = _stage.bias_ema_flag
         _profile = self._profile
 
@@ -1230,7 +1275,7 @@ class ComprehensiveInferencePipeline:
                 rule_votes=rule_votes,
                 band_findings=band_findings,
                 scada_anomalies=scada_anomalies,
-                overrides_configured=_band_overrides_configured,
+                band_channels=_band_channels,
             )
 
         # 1. LSTM-VAE forward pass.
@@ -1397,9 +1442,10 @@ class ComprehensiveInferencePipeline:
         # 5c-last. Band-breach last resort: a configured-band breach is a
         # categorical anomaly per product spec, but only after all higher-
         # precedence detectors have had their say and found nothing.
-        # Conditions (ALL must hold): the greenhouse has stored operational
-        # overrides (an empty override dict is the default tomato profile,
-        # and a summer afternoon above that profile is not a sensor fault),
+        # Conditions (ALL must hold): the operator saved a setpoint band for
+        # the breached channel (default bands, or a save of crop or names
+        # only, are not a fault: a summer afternoon above the default
+        # profile is not a sensor fault),
         # physics did not suppress, no sensor-fault rule fired, and the
         # LSTM path did not flag (it never does since B9 unless the profile
         # keeps legacy_lstm_alerts). Ensemble and CUSUM are non-voting and
@@ -1408,9 +1454,10 @@ class ComprehensiveInferencePipeline:
         # BAND_TYPE_TO_VOTE provides the fault_type lookup; the profile is set
         # on rule_profile so the root-cause block (step 8) picks up the band's
         # severity/urgency and the reasoning is drawn from scada_anomalies.
+        _promotable_band = promotable_band_findings(band_findings, _band_channels)
         _band_profile = band_promotion(
-            band_findings,
-            overrides_configured=_band_overrides_configured,
+            _promotable_band,
+            overrides_configured=bool(_promotable_band),
             physics_suppressed=physics_result.suppressed,
             rule_votes=rule_votes,
             is_anomaly=is_anomaly,
@@ -1664,7 +1711,7 @@ class ComprehensiveInferencePipeline:
         rule_votes: dict[str, list[str]],
         band_findings: list[dict[str, Any]],
         scada_anomalies: list[dict[str, Any]],
-        overrides_configured: bool,
+        band_channels: frozenset[str],
     ) -> "PipelineResult":
         """The rule decision of one window (ADR-014 B4); no LSTM, no persistence.
 
@@ -1699,9 +1746,10 @@ class ComprehensiveInferencePipeline:
             band_findings=band_findings,
             scada_anomalies=scada_anomalies,
         )
+        _promotable_band = promotable_band_findings(band_findings, band_channels)
         _band_profile = band_promotion(
-            band_findings,
-            overrides_configured=overrides_configured,
+            _promotable_band,
+            overrides_configured=bool(_promotable_band),
             physics_suppressed=physics_result.suppressed,
             rule_votes=rule_votes,
             is_anomaly=is_anomaly,
@@ -1723,13 +1771,13 @@ class ComprehensiveInferencePipeline:
                 reasoning = rule_reasoning(rule_votes)
                 if scada_anomalies and primary_rule_is_setpoint(rule_votes):
                     reasoning = str(scada_anomalies[0].get("reasoning", reasoning))
-            elif rule_profile is not None and band_findings:
+            elif rule_profile is not None and _promotable_band:
                 # Band last resort: the first trusted finding was promoted.
                 affected.extend(
-                    s for s in band_findings[0].get("affected_sensors") or []
+                    s for s in _promotable_band[0].get("affected_sensors") or []
                     if s not in affected
                 )
-                reasoning = str(band_findings[0].get("reasoning", ""))
+                reasoning = str(_promotable_band[0].get("reasoning", ""))
             elif physics_result.confirmed:
                 reasoning = f"Physics validator: {physics_result.reason}"
                 affected.extend(
