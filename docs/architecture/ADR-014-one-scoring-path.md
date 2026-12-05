@@ -1,7 +1,7 @@
 # ADR-014: One Scoring Path for Upload, Live and the Inference API
 
-Status: **Proposed**
-Date: 2026-11-24
+Status: **Accepted** (2026-11-29). Outcome: §8.
+Date: 2026-11-24 (proposed, #144)
 Plan item: D1 (Whiteboard "Structural"); handover `docs/handoff/handover-2026-11-15.md` §0 item 8, §14
 Scope: `src/api/services/comprehensive_pipeline.py`, `upload_portions.py`, `cold_run_upload.py`,
 `fault_classification.py`, `sample_enrichment.py`, `drift_watch_service.py`, `src/workers/upload_consumer.py`,
@@ -227,6 +227,18 @@ Constraints that apply to every step:
 
 ## 7. Open questions
 
+Status on 2026-12-05 (the original text of each question follows below):
+
+| OQ | Status |
+|---|---|
+| OQ1 | **Resolved**, option (a): the core is `src/models/scoring/` (#151; `precedence.py` docstring: orchestrator decision 2026-11-24, backend-engineer reviews the table) |
+| OQ2 | **Resolved**, user decision 2026-11-29: the LSTM is a score only on every path; only rules raise alerts (B9, #184) |
+| OQ3 | **Answered for the record, not closed**: #179 lists the normalisation of each path before B5 (cold-start adaptive and not saved, upload file-adaptive, live/API fixed `SENSOR_RANGES`, retrain raw units). New checkpoints store their ranges. Batch still ignores them (§8, B5) |
+| OQ4 | **Resolved**, user decision 2026-11-28 ("Score only + rules", #173): the live LSTM is a score only, so the 0.05 gate no longer raises anything (#176). The raw vs raw/2 scale mismatch itself was not fixed |
+| OQ5 | **Partly resolved**: upload writes `sensor_readings.fault_type` at write time (A8, #164, migration 032); read-time inference stays as the fallback for old rows. No `Incident` rows for upload. Open |
+| OQ6 | **Open** |
+| OQ7 | **Open**. Live runs all rules on every tick (#176); no live alert-rate budget is set |
+
 - **OQ1 Core location and owner.** Option (a): `src/models/scoring/` (ml-engineer), with the precedence and
   label table moving out of backend-owned `cp`. Option (b): a new `src/scoring/` tree, which needs an owner
   row in `CLAUDE.md` first. Recommendation: (a), with backend-engineer as required reviewer of the
@@ -243,3 +255,35 @@ Constraints that apply to every step:
 - **OQ6 `/api/inference`.** Keep it as a model-score-only endpoint (documented as such), or route it
   through the core with `API_PROFILE`?
 - **OQ7 Live alert policy after B4.** Which live rule votes may alert, and at what rate budget?
+
+## 8. Outcome (recorded 2026-12-05, `main` at `efc980a`)
+
+Figures are from the PR bodies. A figure marked † was reported by the orchestrator and is not in a PR.
+
+**Phase A** (no behaviour change), #148–#164: A1 #148, A2 #151, A3 #152/#153, A4 #154/#155/#156, A5 #157,
+A6 #158, A7 #160/#163, A8 #164. #149, #150, #159, #161 and #162 in that range are drift-watch work, not ADR-014.
+
+**Phase B** (one behaviour change per step):
+
+| Step | PRs | Headline measurement |
+|---|---|---|
+| B1 clock | #166, #168 | July fixture, live-style run at machine clock 02:00: 223 → 9 anomalies, 222 → 0 `nocturnal_light` votes. #168 adds optional per-window timestamps to `/batch` |
+| B2 per-scope live pipeline | #170 | Events and labels unchanged (July 8, December 1); warm enrichment 0.03–0.07 s vs 0.03–0.17 s cold. Live LSTM flagged 77 % (July) / 99 % (December) of ticks at 0.05 |
+| B3 tracker per greenhouse | #171, #172 | Seeded, two greenhouses: shared EWMA 0.5558 for both → 0.0707 (quiet) / 0.4770 (noisy). #172 flips stream/api |
+| B4 rules every live tick, LSTM score only | #173, #175, #176, #177 | 36 injected temperature faults (3 tenant weeks): rules catch spikes 12/12, noise 12/12, level shifts 7/12; the LSTM gate caught 0/36 by tick. Rule cost ~50–65 ms median per tick; #175 moves it off the event loop (loop lag median 8.8 → ~1.0 ms). #176 flips stream; #177 names channels on physics-only verdicts |
+| B5 checkpoint ranges | #179, #189, #191 | #179: live flag rate with checkpoint ranges, July 55.28 % → 22.93 %. #191 flips stream/api: tenant_1 production shadow, 3 clean weeks, live LSTM false flags 906/919/1235 → 0/75/169 of 1997. tenant_1 model `model_6e1a8bc8` activated 2026-11-29 † (#189 is the shadow-retrain and gated-activation tooling) |
+| B6 live drift watch | — | Moved to the pilot (user decision †). Not done |
+| B7 upload window rules | #183, #193 | #183: five stages behind flags, all off. Episodes per clean week (43 weeks, median / p90): noise 0 / 5.8, change point 18 / 37.6, diurnal 10 / 24, band 113 / 136.8 (default tomato bands), setpoint 25 / 34.4. #193 (user decision 2026-11-30): noise on for upload although its p90 5.8 is above the budget; all upload episodes per clean week median 0 → 1, p90 2.0 → 6.8. The other four stay off |
+| B8 seasonal MAD floor | #182 | Off on all paths (user decision 2026-11-29). Tenant-year false spike flags off 1/9 vs on 10/17 (DB window) or 5/13 (full year); +3 °C recall gain with it on only 0–4 of 60 |
+| B9 LSTM score only | #184 | Every path. Upload with the tenant cold-start checkpoint loses 105 LSTM-only rows (12 episodes, about 2 per clean week, stored as `unknown`); accuracy gate unchanged (0.99701) |
+| Leftovers | #185 | `/comprehensive` returns `fault_type`; async rolling-z carry clamped (async finds 3 of 3 statistical hits, was 1) |
+
+**Upload window-rule alert budget**: per rule, median ≤ 1 and p90 ≤ 3 upload episodes per clean week
+(proposed in #183; adopted as the budget †). No rule met it in #183; noise was nearest.
+
+**B5 upload flag stays legacy** (`LEGACY_IGNORE_CHECKPOINT_RANGES["batch"] = True`, `src/config.py`). Measured
+2026-12-05 †: with checkpoint ranges, clean UI rows 15 → 13, but faults above threshold 36 → 14 of 3600
+and December level-shift AUC 0.514 → 0.395. Not flipped.
+
+Still open: OQ5 (part), OQ6, OQ7 (§7); B6; the four upload window rules that are off; the live
+`anomaly-end` event proposed in #185.
