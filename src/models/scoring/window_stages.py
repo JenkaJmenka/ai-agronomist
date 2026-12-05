@@ -75,6 +75,8 @@ from src.config import (
     FLATLINE_VARIANCE_EPS,
     FLATLINE_VARIANCE_WINDOW,
     NOISE_ALPHA,
+    NOISE_DAYLIGHT_BASELINE_FACTOR,
+    NOISE_DAYLIGHT_LIGHT_WM2,
     OOB_LIMITS,
     OUTDOOR_TEMP_COLUMN_ALIASES,
     OVERHEAT_OUTDOOR_TEMP_C,
@@ -299,11 +301,40 @@ def _sensors(rw: RowWindows) -> List[str]:
 # --- Noise, §1 row 8 ------------------------------------------------------------
 
 
+def _daylight_ratio_scale(rw: RowWindows, profile: ScoringProfile) -> np.ndarray | float:
+    """Per-window multiplier of the noise ratio threshold.
+
+    ``1.0`` (today's behaviour) unless ``legacy_noise_daylight_fixed_baseline``
+    is False. Then a window whose mean light is above
+    ``NOISE_DAYLIGHT_LIGHT_WM2`` gets ``NOISE_DAYLIGHT_BASELINE_FACTOR``: open
+    vents mix outside air in and raise the second-difference variance of
+    temperature and humidity with no sensor fault. A window with no light
+    channel or a non-finite mean keeps ``1.0``.
+
+    Args:
+        rw: The portion's row windows.
+        profile: The scoring profile.
+
+    Returns:
+        ``1.0``, or an array with one multiplier per voting row.
+    """
+    if profile.legacy_noise_daylight_fixed_baseline:
+        return 1.0
+    light = rw.windows.get(LIGHT_SENSOR)
+    if light is None:
+        return 1.0
+    with np.errstate(invalid="ignore"):
+        mean_light = np.mean(light, axis=1)
+    return np.where(mean_light > NOISE_DAYLIGHT_LIGHT_WM2, NOISE_DAYLIGHT_BASELINE_FACTOR, 1.0)
+
+
 def noise_stage(rw: RowWindows, context: ScoringContext, profile: ScoringProfile) -> List[_Ranked]:
     """``votes.noise_vote`` on every window, light excluded.
 
     The high-pass filter runs over all windows at once (``filtfilt`` along
-    the window axis is the same per-row filter the vote applies).
+    the window axis is the same per-row filter the vote applies). With
+    ``legacy_noise_daylight_fixed_baseline`` False, the variance-ratio
+    threshold is scaled per window by ``_daylight_ratio_scale``.
     """
     if not profile.legacy_noise_rule_enabled or rw.empty or rw.seq_len < _MIN_HIGHPASS_SAMPLES:
         return []
@@ -311,6 +342,7 @@ def noise_stage(rw: RowWindows, context: ScoringContext, profile: ScoringProfile
     detector = noise_detector_for(st, profile)
     seasons = None
     fired: Dict[str, np.ndarray] = {}
+    ratio_scale = _daylight_ratio_scale(rw, profile)
     for sensor in _sensors(rw):
         if sensor == LIGHT_SENSOR:
             continue
@@ -326,7 +358,7 @@ def noise_stage(rw: RowWindows, context: ScoringContext, profile: ScoringProfile
                 if signal.shape[1] < _MIN_D2_SAMPLES:
                     continue
                 stat = np.var(np.diff(signal, n=2, axis=1), axis=1) / _D2_WHITE_NOISE_GAIN
-                fired[sensor] = stat / bv > detector._ratio_for(sensor)
+                fired[sensor] = stat / bv > detector._ratio_for(sensor) * ratio_scale
                 continue
             base_target = SENSOR_NOISE_TARGETS.get(sensor)
             if base_target is None:

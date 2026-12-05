@@ -50,7 +50,11 @@ from src.config import (
     OOB_LIMITS,
     SENSOR_NAMES,
 )
-from src.models.cold_run_detector import ColdRunStatisticalDetector, RollingAnomaly
+from src.models.cold_run_detector import (
+    ColdRunStatisticalDetector,
+    RollingAnomaly,
+    is_exogenous_weather_column,
+)
 from src.models.scoring.context import ScoringContext
 from src.models.scoring.profile import OobPolicy, ScoringProfile, SpikeConfirmMode
 from src.models.scoring.votes import spike_mad_rows
@@ -448,6 +452,23 @@ def _psychro_entries(
     return found
 
 
+def _scored_columns(
+    detector: ColdRunStatisticalDetector,
+    rows: Sequence[Mapping[str, Any]],
+    profile: ScoringProfile,
+) -> Tuple[str, ...]:
+    """Columns rolling z scores, fixed by the first non-empty portion.
+
+    ``is_cold_run_stat_column`` decides as today; with
+    ``legacy_rolling_z_exogenous_columns`` False, outside-weather columns
+    (``is_exogenous_weather_column``) are then left out.
+    """
+    found = detector._discover_columns(list(rows))
+    if not profile.legacy_rolling_z_exogenous_columns:
+        found = [c for c in found if not is_exogenous_weather_column(c)]
+    return tuple(found)
+
+
 def rolling_z_stage(
     rows: Sequence[Mapping[str, Any]],
     state: RollingZState,
@@ -485,7 +506,7 @@ def rolling_z_stage(
             seen=state.seen, psychro_context=state.psychro_context,
         )
     detector = ColdRunStatisticalDetector()
-    columns = state.columns if state.columns is not None else tuple(detector._discover_columns(new_rows))
+    columns = state.columns if state.columns is not None else _scored_columns(detector, new_rows, profile)
     combined = carried + new_rows
     found = detector.detect_rolling(
         combined,
