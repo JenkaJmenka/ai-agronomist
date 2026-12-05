@@ -416,9 +416,11 @@ def band_promotion(
     """Step 5c-last: the band profile to promote, or ``None``.
 
     A configured-band breach is a categorical anomaly, but only as a last
-    resort. All must hold: there are (trusted) band findings, the greenhouse
-    has stored band overrides (the default profile is not a fault), physics
-    did not suppress, no rule fired and the LSTM path did not flag. The first
+    resort. All must hold: there are (trusted) band findings, the operator
+    saved a setpoint band for the breached channel (the default profile is
+    not a fault; the caller filters the findings to those channels and sets
+    ``overrides_configured`` from the result), physics did not suppress, no
+    rule fired and the LSTM path did not flag. The first
     finding's ``anomaly_type`` picks the profile through ``BAND_TYPE_TO_VOTE``;
     an unmapped type promotes nothing. On a profile the caller sets
     ``is_anomaly = True``, ``fault_type = profile["fault_type"]`` and uses the
