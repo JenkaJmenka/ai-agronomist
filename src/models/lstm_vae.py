@@ -19,6 +19,10 @@ from src.config import (
     DROPOUT_RATE,
     BETA,
     CHECKPOINT_NORMALISATION_RANGES_KEY,
+    VAE_LOSS_REDUCTION,
+    VAE_LOSS_REDUCTION_MEAN,
+    VAE_LOSS_REDUCTIONS,
+    VAE_TRAINING_SETTINGS_KEY,
 )
 from src.models.checkpoint_ranges import ranges_to_checkpoint
 
@@ -39,6 +43,9 @@ class LSTMVAE(nn.Module):
         seq_len (int): Length of the input sequence.
         beta (float): KL divergence weight.
         dropout (int): Dropout probability.
+        loss_reduction (str): Reconstruction reduction in the loss, ``"mean"``
+            (legacy, per element) or ``"sum"`` (per window); see
+            ``VAE_LOSS_REDUCTION`` in ``src.config`` for why it matters.
     """
 
     def __init__(
@@ -49,6 +56,7 @@ class LSTMVAE(nn.Module):
         seq_len: int = SEQ_LEN,
         beta: float = BETA,
         dropout: float = DROPOUT_RATE,
+        loss_reduction: str = VAE_LOSS_REDUCTION,
     ) -> None:
         """
         Initializes the LSTM-VAE model.
@@ -60,8 +68,16 @@ class LSTMVAE(nn.Module):
             seq_len: Length of the input sequence.
             beta: KL divergence weight.
             dropout: Dropout probability.
+            loss_reduction: ``"mean"`` or ``"sum"`` reconstruction reduction.
+
+        Raises:
+            ValueError: ``loss_reduction`` is not a known reduction.
         """
         super().__init__()
+        if loss_reduction not in VAE_LOSS_REDUCTIONS:
+            raise ValueError(
+                f"loss_reduction={loss_reduction!r} is not one of {VAE_LOSS_REDUCTIONS}"
+            )
 
         self.input_dim = input_dim
         self.hidden_dims = hidden_dims
@@ -69,6 +85,7 @@ class LSTMVAE(nn.Module):
         self.seq_len = seq_len
         self.beta = beta
         self.dropout = dropout
+        self.loss_reduction = loss_reduction
 
         # --- Encoder ---
         # We use a ModuleList to handle an arbitrary number of LSTM layers
@@ -199,10 +216,16 @@ class LSTMVAE(nn.Module):
         """
         Computes the beta-VAE loss: reconstruction loss + beta * KL divergence.
 
-        The reconstruction term is the mean squared error between the
-        reconstruction and the input. The KL divergence uses the standard
-        closed form for a Gaussian latent against a unit Gaussian prior,
-        averaged over the batch so it is reduced consistently with the MSE.
+        The KL divergence uses the standard closed form for a Gaussian latent
+        against a unit Gaussian prior, summed over latent dims and averaged
+        over the batch. The reconstruction term depends on
+        ``self.loss_reduction``:
+
+        - ``"mean"`` (legacy): squared error averaged over every element, so
+          the KL is weighted ``seq_len * input_dim`` times heavier than in a
+          per-window ELBO. This drives posterior collapse (backlog 9c).
+        - ``"sum"``: squared error summed over the window, averaged over the
+          batch — the same per-window reduction as the KL.
 
         Args:
             recon_x: Reconstructed tensor of shape (batch_size, seq_len, input_dim).
@@ -213,14 +236,41 @@ class LSTMVAE(nn.Module):
         Returns:
             torch.Tensor: A scalar tensor containing the total loss.
         """
-        recon_loss = F.mse_loss(recon_x, x, reduction="mean")
-
         batch_size = x.size(0)
+        if self.loss_reduction == VAE_LOSS_REDUCTION_MEAN:
+            recon_loss = F.mse_loss(recon_x, x, reduction="mean")
+        else:
+            recon_loss = F.mse_loss(recon_x, x, reduction="sum") / batch_size
+
         kl_divergence = -0.5 * torch.sum(
             1 + logvar - mu.pow(2) - logvar.exp()
         ) / batch_size
 
         return recon_loss + self.beta * kl_divergence
+
+    def per_sample_reconstruction(
+        self, recon_x: torch.Tensor, x: torch.Tensor
+    ) -> torch.Tensor:
+        """Per-window reconstruction term of the loss, without batch reduction.
+
+        Matches ``loss_function``'s reduction, so the batch mean of this plus
+        ``beta`` times the per-window KL equals ``loss_function``.
+
+        Args:
+            recon_x: Reconstruction of shape (batch_size, seq_len, input_dim).
+            x: Input of shape (batch_size, seq_len, input_dim).
+
+        Returns:
+            Tensor of shape (batch_size,).
+        """
+        squared = F.mse_loss(recon_x, x, reduction="none")
+        if self.loss_reduction == VAE_LOSS_REDUCTION_MEAN:
+            return squared.mean(dim=(1, 2))
+        return squared.sum(dim=(1, 2))
+
+    def training_settings(self) -> Dict:
+        """The model-level settings that shaped training, for checkpoint metadata."""
+        return {"loss_reduction": self.loss_reduction, "beta": self.beta}
 
     def save_checkpoint(
         self,
@@ -231,6 +281,7 @@ class LSTMVAE(nn.Module):
         timestamp: Optional[datetime] = None,
         model_config: Optional[Dict] = None,
         normalisation_ranges: Optional[Sequence[Sequence[float]]] = None,
+        training_settings: Optional[Dict] = None,
     ) -> None:
         """
         Saves the model state dict along with training metadata to disk.
@@ -248,6 +299,10 @@ class LSTMVAE(nn.Module):
                 ``CHECKPOINT_NORMALISATION_RANGES_KEY`` so every scoring path
                 can reproduce it. ``None`` writes no key, which loaders treat
                 as a legacy checkpoint.
+            training_settings: Trainer-level settings (epochs, gradient clip,
+                ...) merged over ``self.training_settings()`` and stored under
+                ``VAE_TRAINING_SETTINGS_KEY`` (backlog 9c). ``model_config``
+                is left alone because loaders build ``LSTMVAE(**model_config)``.
 
         Raises:
             ValueError: ``normalisation_ranges`` is malformed.
@@ -276,6 +331,10 @@ class LSTMVAE(nn.Module):
             "accuracy": accuracy,
             "timestamp": timestamp,
             "model_config": model_config,
+            VAE_TRAINING_SETTINGS_KEY: {
+                **self.training_settings(),
+                **(training_settings or {}),
+            },
         }
         if normalisation_ranges is not None:
             checkpoint[CHECKPOINT_NORMALISATION_RANGES_KEY] = ranges_to_checkpoint(
