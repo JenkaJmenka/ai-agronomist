@@ -8105,3 +8105,46 @@ Open findings for the next session:
 - Agents stopped by the user twice by mistake: a resumed agent cannot be
   messaged after a restart; brief a new one to continue from the uncommitted
   tree — it worked every time.
+
+## 2026-11-28 → 2026-12-05 — ADR-014 Phase B, B5 rollout, drift UX (orchestrator)
+
+Merged #169–#197. Baseline (CI, `efc980a`): 4363 passed / 47 skipped / 33 xfailed.
+
+- **ADR-014 accepted** (#197): B1 clock, B2 per-scope pipeline, B3 tracker per
+  greenhouse (#171/#172), B4 live rules every tick + LSTM score only
+  (#173/#175/#176/#177; clean-week live flags 81–99 % → 1–2 %), B5 checkpoint
+  ranges (#179, stream/api on #191), B7 upload window rules behind flags (#183),
+  B8 seasonal spike floor off (#182), B9 LSTM score only everywhere (#184),
+  leftovers #185. **B6 moved to the pilot** (user decision).
+- **User decisions 2026-11-29/30**: LSTM score only on every path; upload
+  window-rule budget median ≤ 1 / p90 ≤ 3 alerts per clean week; noise rule ON
+  for uploads anyway (#193, label accuracy_decline, ~1 episode/normal week, up
+  to 11 in summer); humidity drift input stays shadow (C2: no model met ≤ 1
+  false episode/month); live "anomaly ended/retracted" event with the pilot;
+  no live connector until the first pilot client (tenant_1 is Priva, CSV only).
+- **tenant_1 model activated 2026-11-29**: `model_6e1a8bc8` (artifact
+  `shadow/cold_start/tenant_1/gh_A/20261129T205306Z`, ranges stored).
+  Previous `model_24edef5e` / `dep_572dcceb` intact — rollback = make that
+  deployment current. Tooling: `scripts/shadow_{retrain,compare,activate}_cold_start.py`
+  (#189, gate (b) = rules recall since #191). Project doc
+  `claude/model-activation-2026-11-29.md`.
+- **B5 upload flag stays legacy** (measured 2026-12-05): clean UI rows 15→13
+  but faults above threshold 36→14 of 3600. The upload LSTM score is not
+  stored since B9; only score_backfill stores LSTM scores.
+- **Setpoint fix** (#187): over-heating uses the ventilation setpoint only
+  (tenant has none → no over-heating check); light feeds solar.
+- **Production CPU**: API container reports 48 CPUs, quota 8. Torch threads
+  now default to the quota, capped at 2 (#191). Infra plan
+  `docs/deployment/compute-capacity.md` (#190); cost items need the user.
+- **Drift UX**: clear label + gate re-check (#174), chart markers from stored
+  episodes (#186/#188), info cards when alerts are off with reason + deep link
+  (#192/#194), arrows (#195), spec versioning (#196). Evidence review labelled
+  5 tenant_1 temperature episodes false_alarm, 1 unclear (gate stays off, 6 > 3).
+- **Process**: CI full suite is the gate (#178); test time 1970 s → 704 s
+  local, CI ~4.5 min (#180); noise calibration cache (#181). Agents write
+  `/home/claude/agent-progress/<task>.md`; orchestrator checks every 45 min.
+  `core.hooksPath` must stay absolute (`pnpm install` in the main checkout
+  reset it to `.husky/_` once). The architect agent type has no shell — use a
+  general agent in the architect role for docs that need git/gh checks.
+- **Still open**: D3 (VAE latent reference, running 2026-12-05), whiteboard
+  refresh, handover doc. Backlog: `claude/refactoring-backlog.md` (project doc).

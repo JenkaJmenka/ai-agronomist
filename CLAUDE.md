@@ -71,7 +71,24 @@ failing assertion once hid for four commits while three separate reports called
 the branch green. A local subset is a fast check, not a verdict; the CI full run
 is the verdict, and its result must be read before merging, not assumed.
 
-### Current baseline — 4293 passed, 48 skipped, 40 xfailed, 0 failed
+### Current baseline — 4363 passed, 47 skipped, 33 xfailed, 0 failed (CI)
+
+Measured 2026-12-05 by CI on `main` at `efc980a` — the merge of #196 (drift
+spec versioning) — the `pytest (unit + integration)` job of `backend-tests.yml`,
+xdist `--dist loadfile`, 197.44s. Since #178 the CI full run is the gate, so the
+baseline now comes from CI, not from a local run.
+
+**Read the skipped count with the CI environment in mind.** CI sets
+`ACCURACY_SEEDED=1`, so `test_seeded_database_records_composite` runs there
+and skips locally: a local full run measures `48 skipped` for the same tree.
+CI also has no `PASS1_TENANT_CSV`, so the customer-corpus tests skip in both.
+
+**The xfailed count moved 40 → 33, and that is expected.** Each ADR-014 Phase B
+step converted the strict parity xfails it fixed into assertions (B3–B9, #171–
+#185, #193). The passed count moved 4293 → 4363 across #169–#196; each PR
+recorded its own figures in its body. Not reconciled PR by PR.
+
+### Previous baseline — 4293 passed, 48 skipped, 40 xfailed, 0 failed
 
 Measured 2026-11-28 by the orchestrator on `main` at `f7928bf` — the merge of
 #168 (ADR-014 B1b) — full suite, detached with an exit marker and waited on in
