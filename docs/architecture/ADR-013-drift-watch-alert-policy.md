@@ -1,7 +1,7 @@
 # ADR-013: Drift-watch alert policy (plan item C3)
 
-**Status:** Proposed
-**Date:** 2026-11-23
+**Status:** Accepted (2026-11-24, `DRIFT_WATCH_ALERTS_ENABLED=true` in production). Outcome: §10.
+**Date:** 2026-11-23 (proposed)
 **Scope:** When a drift-watch episode may become an operator alert, and in what form.
 **Related:** `src/models/drift_watch.py`, `src/api/services/drift_watch_service.py`,
 `src/api/routes/drift_watch.py`, `anomaly_episodes` (migration 026),
@@ -264,3 +264,33 @@ figure may be about 1.7. Before it can move:
 6. Notification delivery (email or push) for advisory alerts is out of scope. In-app only.
 7. Per-tenant budget overrides (`customer_model_config`) are not proposed until one tenant has
    run enabled.
+
+## 10. Outcome (recorded 2026-12-05, `main` at `efc980a`)
+
+A figure marked † was reported by the orchestrator and is not in a PR or a committed doc.
+
+- **Flag on.** `DRIFT_WATCH_ALERTS_ENABLED=true` on Railway `api` and `worker` since 2026-11-24, at the
+  user's request (`docs/handoff/handover-2026-11-15.md` §16, #167). The code default stays `False`
+  (`src/config.py`). The §3 gate decides per input; no drift alert has been written.
+- **Clear label and gate re-check**, #174: `DELETE /api/drift-watch/feedback` on the natural key and a UI
+  "Clear label" button. After a label is added or cleared, the gate is evaluated again at once
+  (`refresh_alert_state(..., write_alerts=False)`); a label click never writes alerts.
+- **Drift chart**, #161 (hourly series endpoint), #162 (residual, statistic and probe charts), #165 (window
+  anchored on server data), #186 (replay onsets classified `episode` / `in_sample` / `unmatched`), #188
+  (markers from stored episodes only; replay onsets behind a toggle). On tenant_1 the replay was 2–27 h off
+  the stored episodes (refit timing, cold start).
+- **Drift information cards**, #192 (user decision 2026-11-30): episodes of inputs with alerts off show on
+  the Anomaly Detection page as "Info · not an alert" cards, not counted as anomalies. #194 gives every card
+  a reason text from the gate (for example "6 out-of-sample episodes in 13 weeks; alerts need ≤ 3") and a
+  deep link that opens the exact episode.
+- **Spec versioning**, #196: `DRIFT_WATCH_SPEC_VERSIONS`; a changed spec recalibrates in place and keeps
+  labels and old episodes; episode numbering continues after a recalibration. Customer-data backfill:
+  26 episodes before and after.
+- **tenant_1 status.** `temp_paired` has 6 out-of-sample episodes in 13 weeks, above the 3 that §3 allows,
+  so it stays `off` (handover §16). Evidence review 2026-11-29 †: 5 `false_alarm`, 1 unclear.
+  `hd_physics` is derived.
+- **Humidity input stays shadow** (C2, user decision †): `rh_virtual` remains `shadow` (1.66 false
+  alarms/month, budget not met) and cannot become eligible (§7).
+
+Open questions: §9 item 1 (25 vs 26) is explained in handover §15 (#146). Items 2–7 were not re-checked
+for this note and are treated as open.
