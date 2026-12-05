@@ -238,15 +238,11 @@
      "physics": null
     },
     "upload": {
-     "affected_sensors": [
-      "temperature"
-     ],
-     "detectors": [
-      "noise"
-     ],
-     "fault_type": "accuracy_decline",
-     "hit_count_whole_frame": 12,
-     "is_anomaly": true,
+     "affected_sensors": [],
+     "detectors": [],
+     "fault_type": null,
+     "hit_count_whole_frame": 0,
+     "is_anomaly": false,
      "lstm_score": 0.044651,
      "lstm_threshold": 0.224812,
      "physics": null
@@ -387,7 +383,7 @@
       "noise"
      ],
      "fault_type": "accuracy_decline",
-     "hit_count_whole_frame": 18,
+     "hit_count_whole_frame": 11,
      "is_anomaly": true,
      "lstm_score": 0.037399,
      "lstm_threshold": 0.187134,

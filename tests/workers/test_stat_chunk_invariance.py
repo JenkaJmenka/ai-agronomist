@@ -566,15 +566,38 @@ def _noise_hit_set(response: Any) -> set[tuple[str, str]]:
     return {(h["timestamp"], h["column"]) for h in rows if h.get("detector") == "noise"}
 
 
+def _pin_daylight_legacy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Upload path with the fixed daylight noise baseline, on a fresh sync cache.
+
+    Every natural noise hit on the July fixture is in daylight, so with
+    ``BATCH_PROFILE.legacy_noise_daylight_fixed_baseline`` False (2026-12-05)
+    the fixture has none and the invariance check would be vacuous. The
+    daylight rule's own chunk/async invariance is pinned in
+    ``tests/models/test_upload_precision_flags.py``.
+    """
+    import dataclasses
+
+    from src.api.services import upload_portions as up
+
+    profile = dataclasses.replace(up.BATCH_PROFILE, legacy_noise_daylight_fixed_baseline=True)
+    monkeypatch.setattr(up, "BATCH_PROFILE", profile)
+    monkeypatch.setattr(up, "_UPLOAD_CONTEXT", dataclasses.replace(up._UPLOAD_CONTEXT, profile=profile))
+    monkeypatch.setitem(globals(), "_sync_cache", {})
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("chunk_size", CHUNK_SIZES, ids=lambda c: f"chunk{c}")
-async def test_noise_alerts_chunk_and_async_invariant(chunk_size: int) -> None:
+async def test_noise_alerts_chunk_and_async_invariant(
+    chunk_size: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Noise alerts: sync at every size == sync single == async; persisted label.
 
-    The July clear-sky fixture carries natural noise-rule hits, so no
-    injection is needed. At the async run the persisted rows whose trigger is
-    the noise rule carry the shared label (precedence "noise" row).
+    The July clear-sky fixture carries natural noise-rule hits at the fixed
+    daylight baseline, so no injection is needed (see
+    ``_pin_daylight_legacy``). At the async run the persisted rows whose
+    trigger is the noise rule carry the shared label (precedence "noise" row).
     """
+    _pin_daylight_legacy(monkeypatch)
     single = _noise_hit_set(await _run_sync_cached(FIXTURE_B, 10**7))
     assert single, "fixture produced no noise alerts: comparison would be vacuous"
     assert _noise_hit_set(await _run_sync_cached(FIXTURE_B, chunk_size)) == single

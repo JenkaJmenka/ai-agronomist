@@ -116,7 +116,11 @@ def test_inference_upload_cold_run_greenhouse_fixture(test_client, patch_detecto
     assert len(data["anomaly_scores"]) == data["sequences_processed"]
     assert data["statistical_summary"] is not None
     stat_cols = data["statistical_summary"]["baseline_columns"]
-    assert "outdoor_temp" in stat_cols
+    # Outdoor weather is not a greenhouse fault: since 2026-12-05 the batch
+    # profile leaves outdoor-weather columns out of rolling z
+    # (LEGACY_ROLLING_Z_EXOGENOUS_COLUMNS["batch"] False).
+    assert "outdoor_temp" not in stat_cols
+    assert "measured_pipe_1_temp" in stat_cols
     # Connext CSV "Measured Greenhouse Temp" is consumed as canonical
     # "temperature" via _RAW_COLUMN_ALIASES in csv_adapter.py — it does NOT
     # appear as a separate stat column.  The canonical name must be present.

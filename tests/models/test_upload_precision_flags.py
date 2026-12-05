@@ -7,8 +7,9 @@
   out of rolling z and keeps every greenhouse column.
 * With both False, the upload stream is still chunk and async invariant.
 
-Both flags are True on ``BATCH_PROFILE`` today, so the parity snapshot and
-every other upload test see no change.
+Both flags are False on ``BATCH_PROFILE`` (user decision 2026-12-05) and
+True on ``STREAM_PROFILE`` and ``API_PROFILE``, whose paths do not run either
+stage. Tests that compare the two behaviours set both values explicitly.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import NOISE_DAYLIGHT_LIGHT_WM2, SEQ_LEN
-from src.models.scoring import BATCH_PROFILE, ScoringContext
+from src.models.scoring import API_PROFILE, BATCH_PROFILE, STREAM_PROFILE, ScoringContext
 from src.models.scoring import window_stages as ws
 from src.models.scoring.stream_stages import (
     RollingZState,
@@ -130,8 +131,19 @@ def test_new_behaviour_is_chunk_and_async_invariant_and_changes_july() -> None:
     whole = _stream(new, WHOLE, async_hop=False)
     assert _stream(new, SYNC_SIZE, async_hop=False) == whole
     assert _stream(new, ASYNC_SIZE, async_hop=True) == whole
-    legacy = _stream(dataclasses.replace(BATCH_PROFILE, legacy_duration_stuck_enabled=False),
+    legacy = _stream(dataclasses.replace(BATCH_PROFILE, legacy_duration_stuck_enabled=False,
+                                         legacy_noise_daylight_fixed_baseline=True,
+                                         legacy_rolling_z_exogenous_columns=True),
                      WHOLE, async_hop=False)
     # The July fixture is sunny: the daylight scale must remove noise hits.
     assert len(whole[0]) < len(legacy[0])
     assert not any(h.column in ("outdoor_temp", "wind_speed") for h in whole[1])
+
+
+def test_profile_defaults_new_on_batch_only() -> None:
+    """Batch runs the new behaviour; stream and api keep the legacy value."""
+    assert BATCH_PROFILE.legacy_noise_daylight_fixed_baseline is False
+    assert BATCH_PROFILE.legacy_rolling_z_exogenous_columns is False
+    for profile in (STREAM_PROFILE, API_PROFILE):
+        assert profile.legacy_noise_daylight_fixed_baseline is True
+        assert profile.legacy_rolling_z_exogenous_columns is True

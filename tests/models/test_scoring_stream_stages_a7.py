@@ -64,8 +64,17 @@ from tests.parity._golden_corpus import (
 CORPUS_SIZES = (7, 33, 94, 95, 96)        # 95: the corpus spike row ends portion 1
 FIXTURE_SIZES = (97, 701, 5000)
 SPIKE_C = 6.0                             # the accuracy gate's spike amplitude
+# The golden is the pre-A7 upload path, which scored outdoor-weather columns in
+# rolling z and used the fixed noise baseline in daylight. BATCH_PROFILE runs
+# both precision flags False since 2026-12-05, so the golden runs pin the legacy
+# values; everything else is BATCH_PROFILE unchanged.
+PRE_A7_PROFILE = dataclasses.replace(
+    BATCH_PROFILE,
+    legacy_rolling_z_exogenous_columns=True,
+    legacy_noise_daylight_fixed_baseline=True,
+)
 CTX = ScoringContext(tenant_id="a7", greenhouse_id="gh", sequence_timestamp=pd.Timestamp(
-    "2026-07-02T12:00:00Z").to_pydatetime(), profile=BATCH_PROFILE)
+    "2026-07-02T12:00:00Z").to_pydatetime(), profile=PRE_A7_PROFILE)
 _STAT_CARRY_LEN = COLD_RUN_STAT_ROLLING_WINDOW + COLD_RUN_STAT_MIN_CONSECUTIVE - 1
 
 
@@ -205,7 +214,7 @@ def _run_stream(path: Path, key: str, size: int, imputed: list[str], *, json_hop
         before, before_dump = state, _nan_safe(state.to_dict())
         tail_labels = set(state.spike_tail.labels)
         out, state = score_upload_stream(
-            None if normalized is None else normalized.copy(), raw_rows, state, CTX, BATCH_PROFILE)
+            None if normalized is None else normalized.copy(), raw_rows, state, CTX, PRE_A7_PROFILE)
         assert _nan_safe(before.to_dict()) == before_dump  # the input state is never mutated
         got = _as_portion(out)
         want = want_run["portions"][seen["portions"]]
@@ -222,7 +231,7 @@ def _run_stream(path: Path, key: str, size: int, imputed: list[str], *, json_hop
         seen["mad_on_tail_row"] += len(out.spike_hits) - sum(
             1 for h in out.spike_hits if h.timestamp in new_labels)
     assert seen["portions"] == len(want_run["portions"])
-    flushed, final_stuck = flush_duration_stuck(state.stuck, BATCH_PROFILE)  # type: ignore[arg-type]
+    flushed, final_stuck = flush_duration_stuck(state.stuck, PRE_A7_PROFILE)  # type: ignore[arg-type]
     flush_dumps = [up._stuck_dict_to_high_detail(a.as_dict()).model_dump() for a in flushed]
     assert len(flush_dumps) == want_run["n_flush"]
     assert _digest(flush_dumps) == want_run["flush"]
@@ -276,7 +285,7 @@ def test_async_message_carries_reproduce_the_worker() -> None:
         assert _digest(_stuck_repr(message["stuck_carry_state"])) == want["message_stuck"]
         assert StuckStageState.from_dict(message["stuck_carry_state"]) == stage_stuck
         if normalized is not None:
-            _, stage_stuck = duration_stuck_stage(clamp_frame(normalized), stage_stuck, BATCH_PROFILE)
+            _, stage_stuck = duration_stuck_stage(clamp_frame(normalized), stage_stuck, PRE_A7_PROFILE)
         assert _digest(_stuck_repr(stage_stuck.to_dict())) == want["producer_stuck_after"]
         # Worker side, through the stages.
         frame = pd.DataFrame(message["rows"]) if message["rows"] else None
@@ -286,7 +295,7 @@ def test_async_message_carries_reproduce_the_worker() -> None:
                                                total_rows=message["stat_carry_prior_rows"]),
             spike_tail=SpikeTailState.from_frame(overlap, SEQ_LEN - 1),
             stuck=StuckStageState.from_dict(message["stuck_carry_state"]))
-        out, after = score_upload_stream(frame, message["raw_rows"], state, CTX, BATCH_PROFILE)
+        out, after = score_upload_stream(frame, message["raw_rows"], state, CTX, PRE_A7_PROFILE)
         assert _digest(_as_portion(out)) == want["out"]
         assert after.stuck is not None
         assert _digest(_stuck_repr(after.stuck.to_dict())) == want["worker_stuck_after"]

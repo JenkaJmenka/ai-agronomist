@@ -856,10 +856,16 @@ with three checks and merges their hits:
    are not discarded before this check runs.
 5. **Noise rule** (`window_stages.py`) — the variance-ratio noise check runs on
    upload and produces one `accuracy_decline` alert per affected sensor
-   (method `variance_ratio`, trigger `noise`). On a clean tenant year expect
-   about **1 episode per normal week**, rising to as many as **11 in a summer
-   week**. The other four upload window rules — change point, diurnal, band, and
-   setpoint — are off on the upload path; only noise is enabled.
+   (method `variance_ratio`, trigger `noise`). In strong daylight (window mean
+   light above `NOISE_DAYLIGHT_LIGHT_WM2`, **300 W/m²**) open vents add
+   variance, so the noise increase must be **3×** larger
+   (`NOISE_DAYLIGHT_BASELINE_FACTOR`) to flag; outdoor weather columns
+   (outdoor temperature, wind) are not scored by rolling z, because weather is
+   not a greenhouse fault. Measured 2026-12-05 on 25 clean tenant weeks: median
+   **0**, p90 **1.6**, max **4** upload episodes per week over all detectors
+   (was 1 / 8 / 11). The other four upload window rules — change point,
+   diurnal, band, and setpoint — are off on the upload path; only noise is
+   enabled.
 
 **Upload fault labels.** The fault label for a merged upload row follows the
 detector that fired. `spike_mad` → `spike_fault`; `out_of_bounds` →

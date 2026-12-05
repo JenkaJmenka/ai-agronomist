@@ -460,7 +460,23 @@ class TestSuppressionWindow:
 
 
 class TestExactColumnIsolation:
-    """A stuck "temperature" freeze must NOT suppress or blank outdoor_temp hits."""
+    """A stuck "temperature" freeze must NOT suppress or blank outdoor_temp hits.
+
+    Since 2026-12-05 ``BATCH_PROFILE`` leaves outdoor-weather columns out of
+    rolling z (``legacy_rolling_z_exogenous_columns`` False), so the isolation
+    checks run with the legacy value; ``test_outdoor_temp_not_scored_by_default``
+    pins the default. Every run here is uncached (``_run_sync``).
+    """
+
+    @pytest.fixture(autouse=True)
+    def _score_outdoor_columns(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import dataclasses
+
+        from src.api.services import upload_portions as up
+
+        profile = dataclasses.replace(up.BATCH_PROFILE, legacy_rolling_z_exogenous_columns=True)
+        monkeypatch.setattr(up, "BATCH_PROFILE", profile)
+        monkeypatch.setattr(up, "_UPLOAD_CONTEXT", dataclasses.replace(up._UPLOAD_CONTEXT, profile=profile))
 
     @pytest.mark.asyncio
     async def test_outdoor_temp_hits_survive_temp_freeze(self):
@@ -491,6 +507,13 @@ class TestExactColumnIsolation:
             for h in _stat_hits_on(this_resp, "outdoor_temp")
         }
         assert this_ot == single_ot
+
+
+@pytest.mark.asyncio
+async def test_outdoor_temp_not_scored_by_default() -> None:
+    """Default batch profile: the outdoor_temp excursions raise no rolling-z hit."""
+    resp = await _run_sync(SYNTH_FIXTURE, 288)
+    assert _stat_hits_on(resp, "outdoor_temp") == []
 
 
 # =========================================================================
