@@ -72,6 +72,10 @@ _ROW5_OQ6 = (
 _ROW16_UPLOAD = "ADR-014 §1 row 16 (upload has no PhysicsValidator nocturnal-light rule)"
 _ROW20 = "ADR-014 §1 rows 20 and 21 (two precedence models: upload anomaly_rank_key picks spike_mad over out_of_bounds)"
 _ROW21 = "ADR-014 §1 row 21 (/api/inference carries no fault_type; live/comprehensive label from physics)"
+_ROW8_DAYLIGHT = (
+    "ADR-014 §1 row 8 (upload daylight noise baseline, LEGACY_NOISE_DAYLIGHT_FIXED_BASELINE "
+    "\"batch\" False: a noon level shift is below 3x the noise ratio on upload only)"
+)
 
 # comparison id -> {case id -> xfail reason}. Absent case = must agree today.
 #
@@ -90,6 +94,15 @@ _ROW21 = "ADR-014 §1 row 21 (/api/inference carries no fault_type; live/compreh
 # vote, not change_point) XPASSed on upload=comprehensive and upload=live and
 # are plain assertions. heat_excursion still diverges (upload now flags it as
 # noise, live/comprehensive as spike_fault from physics).
+#
+# Upload daylight noise baseline (user decision 2026-12-05,
+# LEGACY_NOISE_DAYLIGHT_FIXED_BASELINE "batch" False) re-opened row 8 for
+# level_shift on upload only: the window ends at noon in July (mean light above
+# NOISE_DAYLIGHT_LIGHT_WM2), so the noise ratio threshold is 3x and the +3 C
+# step no longer fires it. Live and /comprehensive keep the fixed baseline and
+# still flag it as accuracy_decline. This is the accepted recall cost measured
+# in #202 (daylight level shifts 7/12 with the flag off). The noise case still
+# fires on upload.
 EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
     "score:live=inference": {},
     "score:comprehensive=inference": {"oob": _ROW2_GATE},
@@ -99,11 +112,13 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
         "oob": _ROW20,
         "night_light": _ROW16_UPLOAD,
         "heat_excursion": _ROW1_16,
+        "level_shift": _ROW8_DAYLIGHT,
     },
     "verdict:upload=live": {
         "oob": _ROW20,
         "night_light": _ROW16_UPLOAD,
         "heat_excursion": _ROW1_16,
+        "level_shift": _ROW8_DAYLIGHT,
     },
     "verdict:inference=comprehensive": {
         case: _ROW5_OQ6

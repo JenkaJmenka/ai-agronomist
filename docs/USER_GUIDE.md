@@ -925,6 +925,12 @@ detectors stay inert:
 | Outdoor temperature, solar radiation, or light (W/m²) | Over-heating's solar exclusion |
 | Gas channels (`c2h4`, `no`, `nox`, …) | [Gas anomalies](ANOMALY_CATALOG.md#part-5--gas-anomalies) |
 
+**Noise rule on upload.** In strong daylight (mean light above 300 W/m² in the
+window) open vents make readings less smooth, so the
+[noise rule](ANOMALY_CATALOG.md#5-precision-degradation--noise) needs a 3×
+larger noise increase before it flags. Outdoor weather columns (outdoor
+temperature, wind) are kept for context but are not scored as greenhouse faults.
+
 ### Format auto-detection
 
 Detected from the first 4 KB:

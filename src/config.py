@@ -2841,27 +2841,28 @@ UPLOAD_WINDOW_RULE_BLOCK_ROWS: int = 8192
 # =============================================================================
 # Upload precision: daylight noise baseline and exogenous rolling-z columns
 # =============================================================================
-# Both flags hold TODAY's behaviour (True) on every path, so no output changes
-# until "batch" is switched to False after its measurement. Only the upload
+# "batch" is False on both flags (user decision 2026-12-05, accepting the
+# measured recall cost below); "stream" and "api" stay True. Only the upload
 # stages read them (window_stages.noise_stage, stream_stages.rolling_z_stage);
-# "stream" and "api" record that those paths keep today's behaviour (live and
+# "stream" and "api" record that those paths keep the legacy behaviour (live and
 # the inference API do not run either stage). Not a tuning knob: no env override.
 #
 # Measured 2026-12-05 on the real upload path (run_cold_run_upload, tenant
-# year): 50 of the 69 episodes in the 25 clean weeks are the noise rule and 3
-# are rolling z on wind speed. Clean windows exceed the fixed noise ratio only
+# year, both flags True): 50 of the 69 episodes in the 25 clean weeks are the
+# noise rule and 3 are rolling z on wind speed. Both False: 18 episodes, 2 of
+# them noise (per clean week median 0 / p90 1.6 / max 4, was 1 / 8 / 11). Clean windows exceed the fixed noise ratio only
 # when the window's mean light is above NOISE_DAYLIGHT_LIGHT_WM2: vents are
 # open (median vent 68 % on humidity episodes, 34 % on temperature, against a
 # 7 % daytime median) and outside air mixes in. That is process variance, not
 # a sensor losing precision (docs/ANOMALY_CATALOG.md §5).
 
 # True: the batch noise stage uses the fixed NOISE_BASELINE_VARIANCE in every
-# window (today). False: a window whose mean light exceeds
+# window (legacy; batch until 2026-12-05). False: a window whose mean light exceeds
 # NOISE_DAYLIGHT_LIGHT_WM2 must exceed NOISE_DAYLIGHT_BASELINE_FACTOR times
 # the ratio threshold; darker windows, and windows with no finite light, are
-# scored as today.
+# scored with the fixed baseline.
 LEGACY_NOISE_DAYLIGHT_FIXED_BASELINE: Dict[str, bool] = {
-    "batch": True,
+    "batch": False,
     "stream": True,
     "api": True,
 }
@@ -2880,11 +2881,11 @@ NOISE_DAYLIGHT_LIGHT_WM2: float = 300.0
 NOISE_DAYLIGHT_BASELINE_FACTOR: float = 3.0
 
 # True: rolling z scores every column is_cold_run_stat_column accepts,
-# outdoor weather included (today). False: columns whose lowered name contains
+# outdoor weather included (legacy; batch until 2026-12-05). False: columns whose lowered name contains
 # a ROLLING_Z_EXOGENOUS_SUBSTRINGS token are left out of rolling z. They stay
 # in the raw rows, so psychrometric and setpoint context still read them.
 LEGACY_ROLLING_Z_EXOGENOUS_COLUMNS: Dict[str, bool] = {
-    "batch": True,
+    "batch": False,
     "stream": True,
     "api": True,
 }
