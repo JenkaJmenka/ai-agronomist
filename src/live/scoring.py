@@ -27,7 +27,7 @@ import time
 import uuid
 from collections import deque
 from datetime import datetime, timezone
-from typing import Deque, Dict, List, Optional, Set
+from typing import Any, Deque, Dict, List, Optional, Set
 
 import numpy as np
 
@@ -123,6 +123,14 @@ class LiveScorer:
         # every tick and the LSTM gives a score only; True keeps the LSTM
         # gate (rules run in enrichment, after an LSTM episode starts).
         self._rules_every_tick = not profile.legacy_rules_behind_lstm
+        # ADR-016 §1.1: False runs the rules on the channels the site measures
+        # (no wait for four channels or a model). True is the legacy warm-up.
+        self._measured_only = (
+            self._rules_every_tick and not profile.legacy_live_require_all_channels
+        )
+        # Why the last scored tick had no LSTM score ("no_model",
+        # "missing_channels:co2,light"), or None when the LSTM scored it.
+        self._lstm_skip_reason: Optional[str] = None
         self._tenant_id = tenant_id
         self._greenhouse_id = greenhouse_id
         self._hub = hub
@@ -181,8 +189,20 @@ class LiveScorer:
         """
         return self._resolver.state
 
+    @property
+    def lstm_skip_reason(self) -> Optional[str]:
+        """Why the latest full window got no LSTM score; ``None`` when it did.
+
+        Only set in measured-channels mode (``legacy_live_require_all_channels``
+        False): ``"no_model"`` or ``"missing_channels:<names>"``. The rules ran
+        on that tick either way.
+        """
+        return self._lstm_skip_reason
+
     async def score(self, event: LiveReadingEvent) -> LiveReadingEvent:
         """Score *event*; returns a copy with ``anomaly_score`` set once warm."""
+        if self._measured_only:
+            return await self._score_measured(event)
         vector = self._extract_vector(event)
         if vector is None:
             return event  # channel(s) never seen — not warm
@@ -198,13 +218,35 @@ class LiveScorer:
             return event
 
         window_array = np.array(list(self._window), dtype=np.float32)
+        scaled_score, per_channel_errors = await self._lstm_forward(
+            detector, window_array,
+        )
+
+        scored = (
+            event
+            if scaled_score is None
+            else event.model_copy(update={"anomaly_score": scaled_score})
+        )
+        if self._rules_every_tick:
+            # The rules do not depend on the LSTM: a failed forward pass
+            # still gets its rule verdict, and the LSTM score is a field.
+            await self._handle_rule_episode(scaled_score, scored, window_array)
+        elif scaled_score is not None and per_channel_errors is not None:
+            await self._handle_episode(
+                scaled_score, per_channel_errors, scored, window_array,
+            )
+        return scored
+
+    async def _lstm_forward(
+        self, detector: Any, window_array: np.ndarray,
+    ) -> "tuple[Optional[float], Optional[np.ndarray]]":
+        """Normalise *window_array* and run the LSTM; ``(None, None)`` on failure."""
         # ADR-014 B5: the checkpoint's training ranges when the profile uses
         # them and the model has them; SENSOR_RANGES otherwise (legacy).
         normalized = normalize_data(
             window_array,
             lstm_input_ranges(self._profile, checkpoint_ranges_of(detector)),
         )
-
         scaled_score: Optional[float] = None
         per_channel_errors: Optional[np.ndarray] = None
         try:
@@ -224,20 +266,57 @@ class LiveScorer:
                 self._tenant_id, self._greenhouse_id, scaled_score,
             )
             scaled_score = None
+        return scaled_score, per_channel_errors
+
+    async def _score_measured(self, event: LiveReadingEvent) -> LiveReadingEvent:
+        """ADR-016 §1.1 tick: rules on measured channels, LSTM when it can run.
+
+        The window carries NaN for a channel the site does not measure. That
+        NaN stays inside the scorer: it is never written to the event, never
+        persisted, and no rule that needs the channel can fire on it. The
+        LSTM scores only when a model is deployed and all four channels are
+        present across the window; otherwise the tick is rules only and
+        ``lstm_skip_reason`` says why.
+        """
+        vector = self._extract_measured_vector(event)
+        if vector is None:
+            return event  # no channel has ever reported
+        self._window.append(vector)
+        self._window_timestamps.append(event.timestamp)
+        if len(self._window) < SEQ_LEN:
+            return event  # window not full
+
+        window_array = np.array(list(self._window), dtype=np.float32)
+        missing = [
+            name for idx, name in enumerate(CHANNEL_ORDER)
+            if not np.isfinite(window_array[:, idx]).all()
+        ]
+        detector = await self._resolver.resolve()
+        scaled_score: Optional[float] = None
+        reason: Optional[str] = None
+        if detector is None:
+            reason = "no_model"
+        elif missing:
+            reason = "missing_channels:" + ",".join(missing)
+        else:
+            scaled_score, _errors = await self._lstm_forward(detector, window_array)
+        if reason != self._lstm_skip_reason:
+            logger.info(
+                "Live %s/%s: LSTM %s",
+                self._tenant_id, self._greenhouse_id,
+                "scoring" if reason is None else f"skipped ({reason}), rules only",
+            )
+        self._lstm_skip_reason = reason
 
         scored = (
             event
             if scaled_score is None
             else event.model_copy(update={"anomaly_score": scaled_score})
         )
-        if self._rules_every_tick:
-            # The rules do not depend on the LSTM: a failed forward pass
-            # still gets its rule verdict, and the LSTM score is a field.
-            await self._handle_rule_episode(scaled_score, scored, window_array)
-        elif scaled_score is not None and per_channel_errors is not None:
-            await self._handle_episode(
-                scaled_score, per_channel_errors, scored, window_array,
-            )
+        await self._handle_rule_episode(
+            scaled_score, scored, window_array,
+            measured_only=True, explain=reason is None,
+        )
         return scored
 
     async def close(self) -> None:
@@ -317,6 +396,36 @@ class LiveScorer:
                 return None
 
         return [self._last_known[ch] for ch in CHANNEL_ORDER]
+
+    def _extract_measured_vector(self, event: LiveReadingEvent) -> Optional[List[float]]:
+        """Build ``[temp, humidity, co2, light]`` with NaN for an absent channel.
+
+        A channel that has never reported, or whose last value is older than
+        the forward-fill cutoff, is NaN: nothing is invented. Returns ``None``
+        while no channel has reported. When a channel reports for the first
+        time the window restarts, so the rows before it are not read as a
+        polling dropout of that channel.
+        """
+        now_mono = time.monotonic()
+        for ch_name, ch_val in event.channels.items():
+            if ch_name in CHANNEL_ORDER:
+                if ch_name not in self._channels_seen and self._window:
+                    self._window.clear()
+                    self._window_timestamps.clear()
+                self._last_known[ch_name] = ch_val
+                self._channels_seen.add(ch_name)
+                self._channel_last_update[ch_name] = now_mono
+        if not self._channels_seen:
+            return None
+        max_stale = LIVE_FORWARD_FILL_MAX_TICKS * self._emit_interval
+        vector: List[float] = []
+        for ch in CHANNEL_ORDER:
+            last_update = self._channel_last_update.get(ch)
+            if last_update is None or (now_mono - last_update) > max_stale:
+                vector.append(math.nan)
+            else:
+                vector.append(self._last_known[ch])
+        return vector
 
     # ------------------------------------------------------------------
     # Episode management
@@ -407,6 +516,9 @@ class LiveScorer:
         lstm_score: Optional[float],
         event: LiveReadingEvent,
         window_array: np.ndarray,
+        *,
+        measured_only: bool = False,
+        explain: bool = True,
     ) -> None:
         """ADR-014 B4: one rule verdict per tick drives the episode.
 
@@ -424,6 +536,7 @@ class LiveScorer:
                 window_array,
                 sequence_timestamp=event.timestamp,
                 noise_clean_windows=clean_history,
+                **({"measured_only": True} if measured_only else {}),
             )
         except Exception:
             logger.warning(
@@ -442,12 +555,15 @@ class LiveScorer:
                 self._episode_id = uuid.uuid4().hex
                 self._last_anomaly_emit = now
                 await self._publish_rule_anomaly(event, lstm_score, decision)
-                self._enrichment.spawn(
-                    window_array,
-                    self._episode_id,
-                    noise_clean_windows=clean_history,
-                    sequence_timestamp=event.timestamp,
-                )
+                # The explain run needs the LSTM, so a rules-only tick (no
+                # model, or a channel missing) opens the episode without it.
+                if explain:
+                    self._enrichment.spawn(
+                        window_array,
+                        self._episode_id,
+                        noise_clean_windows=clean_history,
+                        sequence_timestamp=event.timestamp,
+                    )
             elif (now - self._last_anomaly_emit) >= LIVE_ANOMALY_REEMIT_SECONDS:
                 self._last_anomaly_emit = now
                 await self._publish_rule_anomaly(event, lstm_score, decision)

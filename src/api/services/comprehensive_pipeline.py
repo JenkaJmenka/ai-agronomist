@@ -846,8 +846,13 @@ class ComprehensiveInferencePipeline:
         sequence_timestamp: str,
         climate_context: Optional[Dict[str, Any]] = None,
         noise_clean_windows: Any = None,
+        measured_only: bool = False,
     ) -> Dict[str, Any]:
         """Rule decision for one window, without the LSTM or the explain stage.
+
+        ``measured_only`` (ADR-016 §1.1): a column that is NaN in every row is
+        a channel the site does not measure, not a polling dropout, so the
+        dropout gate ignores it. Default False keeps every column in the gate.
 
         ADR-014 B4: the live tick runs every rule on every reading and
         publishes the LSTM score as a score only. This runs the same votes,
@@ -879,6 +884,7 @@ class ComprehensiveInferencePipeline:
             climate_context=climate_context,
             noise_clean_windows=noise_clean_windows,
             rules_only=True,
+            measured_only=measured_only,
         )
 
     async def run_batch(
@@ -939,6 +945,7 @@ class ComprehensiveInferencePipeline:
         climate_context: Optional[Dict[str, Any]],
         noise_clean_windows: Any,
         now: datetime,
+        measured_only: bool = False,
     ) -> Generator[Awaitable[Any], Any, "_RuleStage"]:
         """Dropout gate, every rule vote and precedence, as a generator.
 
@@ -965,8 +972,20 @@ class ComprehensiveInferencePipeline:
         # Convert List[List[float]] to List[Dict[str, Any]] for DropoutDetector.
         # Values are already parsed floats, so None/all-None detection applies
         # to raw API payloads that allow None (future extension point).
+        _unmeasured: set[str] = set()
+        if measured_only:
+            # A column that is NaN in every row is not measured at this site.
+            _unmeasured = {
+                name
+                for idx, name in enumerate(SENSOR_NAMES[: seq_array.shape[1]])
+                if not np.isfinite(seq_array[:, idx]).any()
+            }
         _seq_as_dicts = [
-            {name: val for name, val in zip(SENSOR_NAMES[: len(row)], row)}
+            {
+                name: val
+                for name, val in zip(SENSOR_NAMES[: len(row)], row)
+                if name not in _unmeasured
+            }
             for row in sequence_raw
         ]
         if self._dropout_detector.detect(_seq_as_dicts):
@@ -1254,6 +1273,7 @@ class ComprehensiveInferencePipeline:
         climate_context: Optional[Dict[str, Any]] = None,
         noise_clean_windows: Any = None,
         rules_only: bool = False,
+        measured_only: bool = False,
     ) -> "PipelineResult":
         """Core pipeline logic shared by ``run()``, ``run_batch()`` and ``run_rules()``.
 
@@ -1284,6 +1304,7 @@ class ComprehensiveInferencePipeline:
                 climate_context,
                 noise_clean_windows,
                 now,
+                measured_only,
             )
         )
         if _stage.gate_result is not None:
