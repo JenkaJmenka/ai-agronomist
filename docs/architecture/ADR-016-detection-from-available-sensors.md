@@ -1,7 +1,7 @@
 # ADR-016: Detection from the sensors each greenhouse has
 
-**Status:** Proposed
-**Date:** 2026-12-05
+**Status:** Accepted (2026-12-07)
+**Date:** 2026-12-05 (proposed); 2026-12-07 (accepted)
 **Scope:** Channel discovery and roles (`src/vendors/`, `src/live/sources/`), a per-greenhouse channel
 inventory (`src/db/`, `alembic/`), detector selection and calibration (`src/models/scoring/`,
 `src/models/*_detector.py`, `src/config.py`), live warm-up (`src/live/scoring.py`), and a coverage view (`web/`).
@@ -436,25 +436,27 @@ calls) are ml-engineer's. `src/dashboard/` (Streamlit) is unowned and is not cha
 
 ---
 
-## 7. Open questions for the user
+## 7. Decisions (were: open questions for the user)
 
-1. **Stop storing fabricated CO2/light values?** Make `sensor_readings.co2` and `.light` nullable, write `NULL`
-   for imputed channels, and backfill history.
-   *Recommended: yes.* Live already refuses to fabricate (`src/live/persistence.py:66-78`); upload should match.
-2. **LSTM-VAE channel set.** Change the ADR-001 contract so each site's checkpoint uses the indoor channels
-   that site measures (option B)?
-   *Recommended: yes, B.* Until then, keep the current model and show in coverage that it scores imputed
-   channels.
-3. **Unclassified columns.** Not scored until they have a role (precision), or scored by rolling z as today?
-   *Recommended: not scored, but listed in coverage as "not watched".* The Connext role map classifies every
-   tenant_1 column, so tenant_1 loses no coverage (pipe temperatures stay in tier 1 as `heating_circuit`).
-4. **Switch-on policy.** May a newly calibrated detector start alerting by itself once it meets the budget in
-   shadow?
-   *Recommended: yes, automatically, with a coverage notice to the grower.* Removing a channel (§2.4) still
-   needs operator confirmation.
-5. **Required channels at upload.** Today temperature and humidity are required (`csv_adapter.py:32`). Relax
-   to "at least one measured indoor climate channel"?
-   *Recommended: yes*, after P2. Until then keep the rule, but without the outdoor-temperature fallback.
+The user answered all five questions **yes** on 2026-12-07. Each answer below is the user's decision, and it
+replaces the recommendation that stood here.
+
+1. **Stop storing fabricated CO2/light values.** *Decision (user, 2026-12-07): yes.* `sensor_readings.co2` and
+   `.light` become nullable. Upload writes `NULL` for an imputed channel, and a backfill sets `NULL` in history
+   where an upload's values equal the fill default (§2.3, P1d). This matches live
+   (`src/live/persistence.py:66-78`).
+2. **LSTM-VAE channel set.** *Decision (user, 2026-12-07): yes, option B.* The ADR-001 `input_dim=4` contract
+   changes: each site's checkpoint records its input channel list and is trained on the indoor channels that
+   the site measures (§4.3, P7). Until P7 lands, the current model keeps running and coverage shows that it
+   scores imputed channels.
+3. **Unclassified columns.** *Decision (user, 2026-12-07): yes, not scored until they have a role.* They are
+   stored and listed in coverage as "not watched" (§2.1, §3.3).
+4. **Switch-on policy.** *Decision (user, 2026-12-07): yes.* A relation detector may start alerting by itself
+   after it meets the alert budget in shadow (§4.2, §4.4), with a coverage notice to the grower. Removing a
+   channel (§2.4) still needs operator confirmation.
+5. **Required channels at upload.** *Decision (user, 2026-12-07): yes.* Upload needs at least one measured
+   indoor climate channel instead of temperature and humidity (today `csv_adapter.py:32`). Sequencing stays as
+   proposed: after P2; until then the T and RH rule stays, without the outdoor-temperature fallback.
 
 ## 8. Consequences
 
@@ -466,3 +468,178 @@ calls) are ml-engineer's. `src/dashboard/` (Streamlit) is unowned and is not cha
   lacks the sensor a fault would show on.
 - Cost: a new table pair, a migration, a registry refactor of the window stages, and a nullable-column
   change that touches every reader of `sensor_readings.co2`/`.light`.
+
+---
+
+## Appendix A. P0 baseline (measured 2026-12-07)
+
+Phase P0 of §6: today's behaviour per configuration of §5.1, on the real upload and live paths, with no
+product code change. Every number below is measured. Nothing was tuned.
+
+### A.1 Method
+
+- **Code.** Upload and live at `main` `74db3cb` (#204 merged: batch `LEGACY_NOISE_DAYLIGHT_FIXED_BASELINE` and
+  `LEGACY_ROLLING_Z_EXOGENOUS_COLUMNS` are False). #205 merged during the run (`0a3c0ec`,
+  `LEGACY_LIVE_REQUIRE_ALL_CHANNELS['stream']` False). The live table has a "before #205" part (`74db3cb`) and an
+  "after #205" part (`0a3c0ec`, same harness).
+- **Data.** The tenant_1/gh_A year (`2026_1d_english_clean_fixed.csv`, 13 data columns, no CO2). Each
+  configuration is the same file with columns removed, renamed or edited (table A.2). Derived files and
+  scratch databases stay outside the repository.
+- **Upload path.** `run_cold_run_upload` on the whole year, `BATCH_PROFILE`, fixture checkpoint
+  `tests/fixtures/epoch_0072_trained_baseline.pt` (the LSTM is score only since B9, so the checkpoint does not
+  change alerts). The clean run of each configuration also persisted into a scratch SQLite DB
+  (`persist_db`), to read what `sensor_readings` stores. Instrumentation wraps `_scored_columns` (rolling z
+  columns) and `_daylight_ratio_scale` (share of noise windows with the ×3 daylight threshold); it does not
+  change their results.
+- **Live path.** Production `LiveScorer` + `EnrichmentRunner` with `STREAM_PROFILE`, one reading per 5-min row,
+  the method of `bands.md`. Harness seams: (1) `DetectorResolver` gets an injected checkpoint resolver (a
+  deployed model; the rules do not read it); (2) the scorer's clock is the reading time, so the
+  forward-fill cutoff and the re-emit debounce run on data time; (3) `EnrichmentRunner.spawn` (LLM explain,
+  `Incident`) is a no-op; episodes are counted from the published anomaly events; (4) the clean-window ring
+  is seeded with the production admission rule from the scratch DB rows *before* the replay start (production
+  seeds from the newest rows). History DB = the upload-persisted DB of the same file, so history for C1 holds
+  the upload's CO2 400 / light 500. Each week (or fault event) is a fresh scope with one warm day before it.
+  The harness reproduces `bands.md`: C6a (the feed `bands.md` used) gives 211 clean episodes against its 213
+  at `3c785a3`.
+- **Clean weeks.** The 25 relstudy clean weeks (week *k* starts 2026-01-01 + 7*k* days):
+  0 1 4 5 6 8 13 16 18 20 21 23 24 | 25 26 27 28 29 30 33 34 35 37 41 42. "test12" = the last 12. Changeover
+  (2026-11-12 → 2026-12-25, weeks 45–51) is reported separately. Upload: episodes by `start_ts`. Live: new
+  episodes (new `seq`) that start inside the week.
+- **Faults.** One event per clean week, onset day 3 at 02/06/10/14/18/22 h in turn (25 events per family),
+  on the indoor temperature column unless stated: spike +6 °C, 1 sample; stuck = hold the onset value 8 h;
+  noise + N(0, 1 °C) 4 h; level shift +3 °C 12 h; RH offset −10 %RH 12 h; and for C7 only, +3 °C 12 h on
+  the *outdoor* temperature. Strengths are the accuracy-harness constants. **Hit** = an alert (upload) or a
+  flagged tick (live) on the fault's channel in [onset, end + 60 min]. Each recall is shown with the **clean
+  coincidence**: the same windows in the clean run. A recall near its coincidence is not a detection.
+
+### A.2 Configurations
+
+| ID | Built as | Canonical map (`_smart_column_map`) |
+|---|---|---|
+| C1 | Timestamp, Greenhouse Temp, RH | T, RH; CO2 and light imputed |
+| C2 | C1 + Light Intensity (METEO) | T, RH, light (outdoor); CO2 imputed |
+| C3 | Full file | C2 + `measured_hd`; extras in `raw_readings` |
+| C7a | C3 − Greenhouse Temp | **T ← Measured Plant Temp** (fallback `csv_adapter.py:152-153`) |
+| C7b | C3 − Greenhouse Temp − Plant Temp | **T ← Outdoor Temp** (fallback `csv_adapter.py:154-155`) |
+| C6a | C3 + `CO2 (ppm)` column = 400 all year (placeholder) | T, RH, light, **CO2 (placeholder)**; nothing imputed |
+| C6b | C3 + a copy of RH as a second RH column | Copy kept as extra `measured_relative_humidity_2` |
+| C6c | C3, light blank from 2026-07-01 (channel removed mid-year) | Header present → light not in `imputed_channels` |
+| C6d | C3, Pipe 2 blank before 2026-04-01 (channel added mid-year) | Same map as C3 |
+| C4, C5 | — | **Needs P5** (synthetic generator). Not built |
+
+Live feeds: C1 `{temperature, humidity}`; C2 + `light`; C3 + extras; C7 `{humidity, light,
+outdoor_temperature, measured_plant_temp}` (live has no T fallback); C6a = C2 + `co2: 400`; **C6aL** = C1 +
+`co2: 400` + `light: 500` (C1 with the upload's two fill constants sent as data); C6c probe = C6a with light
+stopping at 2026-07-02 12:00.
+
+### A.3 Upload path (`run_cold_run_upload`, `74db3cb`)
+
+Detectors on `BATCH_PROFILE`: OOB clamp; duration stuck (T, RH, CO2 minus imputed: `src/config.py:1121`,
+`stuck_fault_detector.py:1000`); rolling z (raw columns by substring); spike look-ahead (floor for T only);
+noise (T, RH, **CO2**; light excluded); LSTM score only (B9). Off on batch: change point, diurnal, band,
+setpoint, physics.
+
+| Config | Stored in `sensor_readings` | What runs, and on what | Clean 25 wk eps med / p90 / max (sum) | test12 med / p90 / max | Changeover eps | Recall (channel hits / 25; clean coincidence) spike · stuck · noise · level · RH |
+|---|---|---|---|---|---|---|
+| C1 | CO2 = 400 and light = 500 on all 104 921 rows, `NOT NULL`, no flag | Noise on T, RH, CO2 (constant). **Noise threshold ×3 on 100 % of windows** (imputed light 500 > 300 W/m²). Rolling z: T, RH. LSTM: 105 windows above its threshold (score only) | 0 / 1 / 1 (7) | 0 / 0.9 / 1 | 19 | 25 (1) · 21 (1) · 25 (1) · **3 (2)** · 1 (0) |
+| C2 | CO2 = 400 on all rows; light real (meteo) | Noise ×3 on 19.4 % of windows (daylight). Rolling z: T, RH | 0 / 1 / 1 (8) | 0 / 1 / 1 | 20 | 25 (1) · 21 (1) · 25 (1) · 25 (2) · 1 (0) |
+| C3 | As C2 | As C2; rolling z adds `measured_hd`, pipe 1, pipe 2, plant (outdoor and wind dropped by #204) | 0 / 1.6 / 4 (18) | 0.5 / 1.9 / 4 | 57 | 25 (1) · 21 (1) · 25 (1) · 25 (2) · 1 (0) |
+| C7a | `temperature` = **plant temp** (7.1–34.2 °C) | Every T detector watches the canopy probe | **10 / 20 / 25 (315)**; noise:T 249, spike:T 53 | 10 / 20 / 25 | 62 | RH 1 (0); outdoor +3 °C: 14 (14) = no response |
+| C7b | `temperature` = **outdoor temp** (min −12.6 °C) | Every T detector watches the weather | 0 / 1 / 4 (12) | 0.5 / 1.9 / 4 | 53 | RH 1 (0); **outdoor +3 °C: 25 (0)**, all `noise:temperature` greenhouse alerts |
+| C6a | CO2 = 400 stored as **measured** | CO2 not imputed, so stuck checks it: **one** `stuck_fault:co2` alert at 2026-01-01T00:00 (start = end), then nothing all year. Noise and LSTM read it | 1 / 1.6 / 4 (19) | 0.5 / 1.9 / 4 | 57 | as C3 |
+| C6b | As C3 | The RH copy is scored by rolling z as an independent column: 75 alerts/year | 0 / 2 / 4 (20) | 0.5 / 2 / 4 | 70 | — |
+| C6c | Light = **500 on 52 905 rows** (Jul–Dec), no flag, not in `imputed_channels` | Noise ×3 on 60.7 % of windows | 0 / 1 / 4 (17) | 0.5 / 1 / 4 | 56 | 25 (1) · 21 (1) · 25 (1) · **14 (2)** · 1 (0) |
+| C6d | As C3 | **Pipe 2 is never scored all year**: rolling z fixes its columns on the first portion (`stream_stages.py:509`, `:455-469`) | 0 / 1.6 / 4 (18) | 0.5 / 1.9 / 4 | 48 | — |
+
+Upload notes: the RH offset (−10 %RH, 12 h) is not detected in any configuration (1/25 on RH). The +3 °C level
+shift is detected only by the noise rule (variance ratio at the step), which is why it falls to 3/25 when
+light is imputed. Stuck misses 4/25 in every configuration.
+
+### A.4 Live path
+
+**Before #205 (`74db3cb`).**
+
+| Config | Rule evaluations | Stored | Clean 25 wk eps med / p90 / max (sum) | test12 | Changeover (new starts, wk 45–51) | Recall (channel hits / episode started / clean coincidence) spike · stuck · noise · level · RH |
+|---|---|---|---|---|---|---|
+| C1, C2, C3, C7 | **0 of 6 912 ticks** (weeks 4, 18, 33): never warm (`scoring.py:308-309`) | No `sensor_readings` row (`persistence.py` refuses incomplete rows); `raw_readings` keeps the channels | 0 (nothing runs) | 0 | 0 | 0 in every family |
+| C6a (C2 + placeholder CO2) | 56 824 of 57 312 | CO2 400 stored as measured | 8 / 13.2 / 16 (211): change point 150, noise 23, flatline 19, diurnal 16 | 7.5 / 15.5 / 16 | 16, 13, then one continuous RH-100 % episode through wk 47–50 (0 new), 15 | 25/22/2 · 25/23/8 · 25/22/6 · 23/23/11 · 18/18/14 |
+| C6aL (C1 + CO2 400 + light 500) | 56 824 | As sent | **10 / 14 / 15 (256)**: **nocturnal_light 145**, change point 87 | 8.5 / 11.9 / 14 | not run | 25/13/2 · 25/18/8 · 25/16/6 · 23/19/11 · 18/19/11 |
+| C6c probe (light stops 12:00) | 418 of 576; **none after cut + 5 ticks** | — | — | — | — | — |
+
+**After #205 (`0a3c0ec`).**
+
+| Config | Rule evaluations | Clean 25 wk eps med / p90 / max (sum) | test12 | Changeover | Recall spike · stuck · noise · level · RH |
+|---|---|---|---|---|---|
+| C1 | 56 837 of 57 312 | 8 / 13.2 / 16 (209) | 7.5 / 15.4 / 16 | 16, 13, 0 ×4, 15 | 25/22/2 · 25/23/8 · 25/22/6 · 23/23/11 · 18/18/14 |
+| C2 | 56 837 | 8 / 13.2 / 16 (210) | 7.5 / 15.4 / 16 | 16, 13, 0 ×4, 15 | identical to C1 |
+| C3 | 2 285 per week (weeks 4, 18, 33) | weeks 4/18/33: 11 / 7 / 5 = C2 | — | not run | not run (live ignores extras: equal to C2) |
+| C7 | 56 837 | 1 / 6 / 7 (52): flatline 21, noise 20, diurnal 8 (humidity only; no T detector on weather) | 2.5 / 6 / 7 | not run | RH 9/8/6 |
+
+Live notes: every live configuration that runs fails the §4.4 budget (median ≤ 1, p90 ≤ 3). C7 after #205
+comes closest (median 1, p90 6) because it has no temperature channel. Level and RH offset recall are close to their clean coincidence (23 vs 11, 18 vs
+14): at this alert rate a 12 h window catches a clean episode about half the time, so these are not
+detections. After #205 the C2 and C7 runs show one `polling_dropout` episode at a real gap in the file
+(2026-05-20 14:45–15:25, every column blank). That is a harness effect: the replay sends an empty reading per
+missing row, a real source sends nothing.
+
+### A.5 The two properties of §5.2
+
+**Invariance (a per-channel detector gives the same output whatever other channels exist).**
+
+- Upload, T and RH alerts per detector, every clean and fault run: **C2 = C3 = C6a = C6b = C6d exactly.**
+- Upload, **violated in C1 and C6c.** The noise rule on T and RH reads the light channel
+  (`window_stages.py:323-328`), and light there is the adapter's fill constant 500 (`csv_adapter.py:37-38`,
+  `:299-305`; gap fill `:318-332`). C1 vs C3 clean: 29 noise:T and 18 noise:RH alerts missing; level-shift run:
+  667 noise:T alerts missing (recall 25 → 3). C6c: level recall 25 → 14.
+- Live before #205, **violated:** C6a vs C6aL differ only in light, yet 541 humidity noise ticks exist only in
+  C6a. Not root-caused. Likely cause: the nightly `nocturnal_light` episodes in C6aL change which windows enter
+  the shared clean-window ring (`scoring.py:456-462`, `:501-523`), so the noise calibration differs.
+- Live after #205: **C1 = C2 exactly** on T and RH ticks. C2 vs C6a (placeholder CO2 present): 37 T/RH ticks
+  differ (change point 22, noise 15), plus the 40 harness dropout ticks. Not root-caused.
+
+**Monotonicity (removing a channel never adds false alerts).**
+
+- Upload, clean T/RH episodes: C1 (7) ≤ C2 (8) ≤ C3 (18; the extra 10 are on extras). Holds for false alerts,
+  but removing light silently costs recall (level 25 → 3), the price of the same coupling.
+- Upload, **violated by C7a**: removing the indoor temperature raises clean episodes 18 → 315, because the
+  fallback (`csv_adapter.py:152-153`) makes the plant probe the greenhouse temperature. C7b keeps the clean rate
+  low (12) but alerts on weather (outdoor +3 °C: 25/25 greenhouse alerts, `csv_adapter.py:154-155`).
+- Live before #205, **violated**: replacing light by a constant (C6a → C6aL) raises clean episodes 211 → 256;
+  the physics validator flags `nocturnal_light` every night (`physics_validator.py:113-122`, labelled
+  `spike_fault` via `comprehensive_pipeline.py:218`). Removing a canonical channel entirely gave zero detection
+  (`scoring.py:308-309`), and a channel that stops mid-stream ends all detection after
+  `LIVE_FORWARD_FILL_MAX_TICKS` (`scoring.py:313-317`; C6c probe).
+- Live after #205: C2 → C1 (light removed) 210 → 209. Holds.
+
+### A.6 Corrections to the audit (§1)
+
+1. **§1.4, `cold_run_detector.py:62-70` row: stale.** "Default is True on every path, so outdoor columns are
+   still scored today" was true at `90581de`. Since #204 (`c666184`) both #202 flags are False on batch; upload
+   rolling z no longer scores `outdoor_temp` or `wind_speed` (measured: C3 rolling z columns). Stream and API
+   keep True, where rolling z is off anyway.
+2. **§1.2, last bullet: no longer latent on upload.** #204 turned the daylight gate on for batch, so a site with
+   imputed light has the ×3 noise threshold on every window (C1: 100 %), and a site whose light stops keeps it
+   for the rest of the file (C6c: 61 %). Measured cost: level-shift recall 25 → 3 (C1), 25 → 14 (C6c).
+3. **§1.1 Live: correct at `74db3cb`, fixed by #205 on stream** (measured above). The persistence refusal
+   (`persistence.py`) still holds after #205, so a live site without CO2 or light still writes no
+   `sensor_readings` rows, and its ring seed and diurnal history come only from uploads.
+4. **§1.4, fallback row: understated.** The fallback first picks the **plant** temperature, not the outdoor
+   one (`csv_adapter.py:152-153` score 20 vs `:154-155` score 10). Measured, the plant fallback is the worse case
+   for precision (315 clean episodes); the outdoor fallback is the worse case for meaning (weather alerts).
+5. **Not in the audit (new findings):**
+   - Rolling z fixes its column set on the first non-empty portion (`stream_stages.py:509`), so a channel that
+     starts mid-file is never scored on upload (C6d).
+   - An optional channel whose header stays but whose values stop is filled with the default and is **not**
+     reported as imputed: imputation is decided from headers only (`csv_adapter.py:276-282`). C6c stored 52 905
+     light rows of 500 as measured.
+   - A placeholder CO2 column is treated as measured. Stuck raises one zero-length alert at the first row and
+     nothing after; noise and the LSTM read it; it is stored as measured (C6a). On live it is what makes a
+     no-CO2 site warm before #205.
+   - A duplicated RH column is scored as an independent channel by rolling z (C6b: 75 alerts/year, +2 clean
+     episodes, +13 changeover episodes).
+   - Upload LSTM with two imputed constants (C1): 105 windows above threshold. Score only since B9, so no alert.
+
+Audit statements that the measurement confirms: imputed 400/500 stored `NOT NULL` with no flag (§1.1); stuck is
+the only stage that skips imputed channels (§1.1; noise iterates CO2 in every configuration); live never warm
+without four channels (§1.1, before #205); live persistence refuses incomplete rows (§1.1); the outdoor
+fallback (§1.4).
