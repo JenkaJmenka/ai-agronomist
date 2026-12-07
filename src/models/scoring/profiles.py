@@ -81,6 +81,7 @@ def _legacy_fields(name: str) -> dict[str, object]:
         "legacy_lstm_alerts": config.LEGACY_LSTM_ALERTS[name],
         "legacy_noise_daylight_fixed_baseline": config.LEGACY_NOISE_DAYLIGHT_FIXED_BASELINE[name],
         "legacy_rolling_z_exogenous_columns": config.LEGACY_ROLLING_Z_EXOGENOUS_COLUMNS[name],
+        "legacy_live_require_all_channels": config.LEGACY_LIVE_REQUIRE_ALL_CHANNELS[name],
     }
 
 

@@ -116,17 +116,21 @@ class EnrichmentRunner:
         *,
         sequence_timestamp: datetime,
         noise_clean_windows: Optional[Sequence[np.ndarray]] = None,
+        measured_only: bool = False,
     ) -> Optional[RuleDecision]:
         """Run every rule on the window (ADR-014 B4); no LSTM, no persistence.
 
         Uses the scope's long-lived pipeline (B2) and its lock, so a tick and
         an explain run never interleave. Returns ``None`` when the scope has
-        no detector. Exceptions propagate: the scorer logs them and skips
-        the tick, so a rule failure never stops scoring.
+        no detector, unless ``measured_only`` (ADR-016 §1.1): the rules do not
+        read the model, so a scope with none still gets its verdict.
+        Exceptions propagate: the scorer logs them and skips the tick, so a
+        rule failure never stops scoring.
         """
         detector = await self._resolver.resolve()
-        if detector is None:
+        if detector is None and not measured_only:
             return None
+        # NaN stays NaN here: ``normalize_data`` is element-wise.
         normalized = normalize_data(window_array, SENSOR_RANGES)
         state = self._scope_state(detector)
         from src.db.session import AsyncSessionLocal
@@ -139,6 +143,7 @@ class EnrichmentRunner:
                 greenhouse_id=self._greenhouse_id,
                 sequence_timestamp=sequence_timestamp.isoformat(),
                 noise_clean_windows=noise_clean_windows or None,
+                measured_only=measured_only,
             )
         fault = result.get("fault_type")
         return RuleDecision(

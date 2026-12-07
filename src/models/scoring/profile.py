@@ -250,6 +250,10 @@ class ScoringProfile:
     #: False leaves out ``ROLLING_Z_EXOGENOUS_SUBSTRINGS`` columns (read by
     #: ``rolling_z_stage`` only).
     legacy_rolling_z_exogenous_columns: bool  # row 17
+    #: ADR-016 §1.1: True keeps the live warm-up that waits for all four
+    #: channels and a deployed model; False runs the rules on the measured
+    #: channels (read by ``LiveScorer`` only).
+    legacy_live_require_all_channels: bool
 
     def __post_init__(self) -> None:
         """Reject a non-tuple pair table or a duplicate sensor in it."""

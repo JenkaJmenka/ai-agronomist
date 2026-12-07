@@ -2728,6 +2728,21 @@ LEGACY_IGNORE_CHECKPOINT_RANGES: Dict[str, bool] = {
     "api": False,
 }
 
+# ADR-016 §1.1 (live warm-up). True is the legacy behaviour: the live scorer
+# waits until all four canonical channels have been seen, and the rules wait
+# for a deployed LSTM model. False runs the rules on every tick with the
+# channels the site measures (an absent channel stays NaN, never a value), and
+# scores the LSTM only when a model is deployed and every channel it reads is
+# present. Only "stream" is read; the other paths have no live warm-up.
+# "stream" is False (new behaviour): replaying 25 clean weeks of the tenant
+# year with the CO2 column absent gave 50381 scored ticks and 8 / 12 / 17
+# episodes per week (median / p90 / max); True gave 0 ticks and 0 episodes.
+LEGACY_LIVE_REQUIRE_ALL_CHANNELS: Dict[str, bool] = {
+    "batch": True,
+    "stream": False,
+    "api": True,
+}
+
 # §1 row 5, step B9 (OQ2). User decision 2026-11-29, "Score only
 # everywhere": the LSTM gives a score on every path and never raises an alert
 # by itself; only the rules raise alerts. True is the legacy behaviour: an
