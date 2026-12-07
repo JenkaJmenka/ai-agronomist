@@ -1,7 +1,7 @@
 # ADR-016: Detection from the sensors each greenhouse has
 
-**Status:** Proposed
-**Date:** 2026-12-05
+**Status:** Accepted (2026-12-07)
+**Date:** 2026-12-05 (proposed); 2026-12-07 (accepted)
 **Scope:** Channel discovery and roles (`src/vendors/`, `src/live/sources/`), a per-greenhouse channel
 inventory (`src/db/`, `alembic/`), detector selection and calibration (`src/models/scoring/`,
 `src/models/*_detector.py`, `src/config.py`), live warm-up (`src/live/scoring.py`), and a coverage view (`web/`).
@@ -436,25 +436,27 @@ calls) are ml-engineer's. `src/dashboard/` (Streamlit) is unowned and is not cha
 
 ---
 
-## 7. Open questions for the user
+## 7. Decisions (were: open questions for the user)
 
-1. **Stop storing fabricated CO2/light values?** Make `sensor_readings.co2` and `.light` nullable, write `NULL`
-   for imputed channels, and backfill history.
-   *Recommended: yes.* Live already refuses to fabricate (`src/live/persistence.py:66-78`); upload should match.
-2. **LSTM-VAE channel set.** Change the ADR-001 contract so each site's checkpoint uses the indoor channels
-   that site measures (option B)?
-   *Recommended: yes, B.* Until then, keep the current model and show in coverage that it scores imputed
-   channels.
-3. **Unclassified columns.** Not scored until they have a role (precision), or scored by rolling z as today?
-   *Recommended: not scored, but listed in coverage as "not watched".* The Connext role map classifies every
-   tenant_1 column, so tenant_1 loses no coverage (pipe temperatures stay in tier 1 as `heating_circuit`).
-4. **Switch-on policy.** May a newly calibrated detector start alerting by itself once it meets the budget in
-   shadow?
-   *Recommended: yes, automatically, with a coverage notice to the grower.* Removing a channel (§2.4) still
-   needs operator confirmation.
-5. **Required channels at upload.** Today temperature and humidity are required (`csv_adapter.py:32`). Relax
-   to "at least one measured indoor climate channel"?
-   *Recommended: yes*, after P2. Until then keep the rule, but without the outdoor-temperature fallback.
+The user answered all five questions **yes** on 2026-12-07. Each answer below is the user's decision, and it
+replaces the recommendation that stood here.
+
+1. **Stop storing fabricated CO2/light values.** *Decision (user, 2026-12-07): yes.* `sensor_readings.co2` and
+   `.light` become nullable. Upload writes `NULL` for an imputed channel, and a backfill sets `NULL` in history
+   where an upload's values equal the fill default (§2.3, P1d). This matches live
+   (`src/live/persistence.py:66-78`).
+2. **LSTM-VAE channel set.** *Decision (user, 2026-12-07): yes, option B.* The ADR-001 `input_dim=4` contract
+   changes: each site's checkpoint records its input channel list and is trained on the indoor channels that
+   the site measures (§4.3, P7). Until P7 lands, the current model keeps running and coverage shows that it
+   scores imputed channels.
+3. **Unclassified columns.** *Decision (user, 2026-12-07): yes, not scored until they have a role.* They are
+   stored and listed in coverage as "not watched" (§2.1, §3.3).
+4. **Switch-on policy.** *Decision (user, 2026-12-07): yes.* A relation detector may start alerting by itself
+   after it meets the alert budget in shadow (§4.2, §4.4), with a coverage notice to the grower. Removing a
+   channel (§2.4) still needs operator confirmation.
+5. **Required channels at upload.** *Decision (user, 2026-12-07): yes.* Upload needs at least one measured
+   indoor climate channel instead of temperature and humidity (today `csv_adapter.py:32`). Sequencing stays as
+   proposed: after P2; until then the T and RH rule stays, without the outdoor-temperature fallback.
 
 ## 8. Consequences
 
