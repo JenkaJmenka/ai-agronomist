@@ -38,7 +38,8 @@ function Hypotheses({
       <ol className="space-y-2">
         {items.map((h, index) => (
           <li
-            key={`${h.code ?? ""}|${h.label}|${h.supports.join(",")}`}
+            // biome-ignore lint/suspicious/noArrayIndexKey: duplicate text is legal; index disambiguates
+            key={`${index}:${h.code ?? ""}|${h.label}`}
             className="rounded-[var(--radius-control)] border border-border p-2 text-sm"
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +71,10 @@ function Body({ explanation }: { readonly explanation: EpisodeExplanation }) {
   );
   const citedEvidence = [...cited].filter((ref) => words.has(ref));
   const isUnknown = explanation.status === "unknown" || explanation.status === "failed";
-  const reason = explanation.unknown_reason ?? result?.unknown_reason ?? explanation.error;
+  const reason =
+    explanation.status === "failed"
+      ? "The explanation could not be generated."
+      : (explanation.unknown_reason ?? result?.unknown_reason ?? "No reason was recorded.");
 
   if (explanation.status === "pending") {
     return (
@@ -84,7 +88,7 @@ function Body({ explanation }: { readonly explanation: EpisodeExplanation }) {
     <div className="space-y-4">
       {isUnknown ? (
         <Section title="Cause unknown" testId="explanation-unknown">
-          <p className="text-sm text-text-muted">{reason ?? "No reason was recorded."}</p>
+          <p className="text-sm text-text-muted">{reason}</p>
         </Section>
       ) : (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -107,8 +111,9 @@ function Body({ explanation }: { readonly explanation: EpisodeExplanation }) {
       {missing.length > 0 ? (
         <Section title="Missing data" testId="explanation-missing">
           <ul className="list-disc space-y-1 pl-5 text-sm">
-            {missing.map((m) => (
-              <li key={m.what}>
+            {missing.map((m, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: duplicate text is legal; index disambiguates
+              <li key={`${index}:${m.what}`}>
                 {m.what}
                 {m.why ? <span className="text-text-muted"> — {m.why}</span> : null}
               </li>
@@ -119,8 +124,9 @@ function Body({ explanation }: { readonly explanation: EpisodeExplanation }) {
       {checks.length > 0 ? (
         <Section title="Suggested checks — not approved" testId="explanation-checks">
           <ul className="list-disc space-y-1 pl-5 text-sm">
-            {checks.map((c) => (
-              <li key={c.step}>{c.step}</li>
+            {checks.map((c, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: duplicate text is legal; index disambiguates
+              <li key={`${index}:${c.step}`}>{c.step}</li>
             ))}
           </ul>
         </Section>

@@ -88,4 +88,41 @@ describe("ExplanationDetail", () => {
     render(<ExplanationDetail recordId="r1" />);
     expect(screen.getByTestId("explanation-empty")).toBeTruthy();
   });
+
+  it("keeps duplicate checks and missing-data rows without duplicate-key warnings", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    hook.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        ...explained,
+        result: {
+          hypotheses: [],
+          missing_data: [{ what: "Same gap" }, { what: "Same gap" }],
+          checks: [{ step: "Same step" }, { step: "Same step" }],
+        },
+      } satisfies EpisodeExplanation,
+    });
+    render(<ExplanationDetail recordId="r1" />);
+    expect(screen.getAllByText("Same step").length).toBe(2);
+    expect(screen.getAllByText("Same gap").length).toBe(2);
+    const dup = spy.mock.calls.filter((c) => String(c[0]).includes("same key"));
+    expect(dup.length).toBe(0);
+    spy.mockRestore();
+  });
+
+  it("shows fixed text for failed and never the stored error", () => {
+    hook.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        episode_id: "e1",
+        status: "failed",
+        error: "ProviderError: boom",
+      } satisfies EpisodeExplanation,
+    });
+    const { container } = render(<ExplanationDetail recordId="r1" />);
+    expect(screen.getByText("The explanation could not be generated.")).toBeTruthy();
+    expect(container.textContent).not.toContain("ProviderError");
+  });
 });

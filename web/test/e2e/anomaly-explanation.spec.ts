@@ -88,8 +88,15 @@ test.beforeEach(async ({ page }) => {
     r.fulfill({ json: { rows: [], count: 0, anomaly_count: 13 } }),
   );
   await page.route("**/api/bff/anomalies/episodes?**", (r) => r.fulfill({ json: EPISODES }));
-  await page.route("**/api/bff/anomalies/episodes/*/explanation", (r) =>
-    r.fulfill({ json: EXPLANATION }),
+  await page.route(
+    (url) => /\/api\/bff\/anomalies\/episodes\/[^/]+\/explanation$/.test(url.pathname),
+    (r) => {
+      const params = new URL(r.request().url()).searchParams;
+      if (params.get("tenant_id") !== "tenant_e2e" || params.get("greenhouse_id") !== "gh_e2e") {
+        return r.fulfill({ status: 422, json: { detail: "scope required" } });
+      }
+      return r.fulfill({ json: EXPLANATION });
+    },
   );
   await page.route("**/api/bff/readings/anomalies-in-window**", (r) =>
     r.fulfill({ json: { rows: [], anomaly_count: 13, total_count: 48 } }),
@@ -97,7 +104,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function openDetail(page: import("@playwright/test").Page) {
-  await page.goto("/anomalies");
+  await page.goto("/anomalies?tenant=tenant_e2e&gh=gh_e2e");
   await page.getByTestId("explanation-line").click();
   await expect(page.getByRole("dialog")).toBeVisible();
 }
@@ -127,7 +134,7 @@ test("clicking the line does not toggle the episode; Esc closes the dialog", asy
   ).toBe(false);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(page.url()).not.toContain("explanation=");
+  await expect(page).not.toHaveURL(/explanation=/);
 });
 
 test("reloading with the URL param reopens the same dialog", async ({ page }) => {
@@ -136,4 +143,21 @@ test("reloading with the URL param reopens the same dialog", async ({ page }) =>
   await page.reload();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByTestId("explanation-hypotheses")).toContainText("Vent stuck closed");
+});
+
+test("the explanation request carries the URL scope", async ({ page }) => {
+  const requested = page.waitForRequest((req) => /\/explanation(\?|$)/.test(req.url()));
+  await openDetail(page);
+  const params = new URL((await requested).url()).searchParams;
+  expect(params.get("tenant_id")).toBe("tenant_e2e");
+  expect(params.get("greenhouse_id")).toBe("gh_e2e");
+});
+
+test("a 404 shows the empty state", async ({ page }) => {
+  await page.route(
+    (url) => url.pathname.endsWith("/explanation"),
+    (r) => r.fulfill({ status: 404, json: { detail: "not found" } }),
+  );
+  await openDetail(page);
+  await expect(page.getByTestId("explanation-empty")).toBeVisible();
 });
