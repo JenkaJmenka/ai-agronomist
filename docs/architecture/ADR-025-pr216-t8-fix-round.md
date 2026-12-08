@@ -1,7 +1,8 @@
 # ADR-025: T8 fix round from the PR #216 code review (explanation scope, empty state, polling)
 
 - Status: Accepted (2026-12-08, Eugene's goal brief: V1, V2 required; V3, V4, V5, V7 folded in; V6 and V8–V12
-  recorded as follow-ups)
+  recorded as follow-ups). Amended 2026-12-08 (Eugene: apply the remaining PR #216 notes in this PR): V6, V9,
+  V10 and V12 are in scope as T21 and T22 (§5.1); V8 stays a pointer.
 - Date: 2026-12-08
 - Deciders: architect (for Eugene)
 - Source: `docs/review/claude-project-thread-x2tyku.md` (code-reviewer, PR #216 = T8 + T17 + T19 on
@@ -9,7 +10,8 @@
   `/mnt/project-files/reviews/pr-216-code-review.md`). Findings use the review's prefix **V**.
 - Related: ADR-018 §7.2 (detail endpoint), §8 (explanation UI); ADR-020 (no answer or provider text where it does
   not belong); ADR-024 (PR #213 follow-ups; F1-c pointers).
-- Tasks: T8 gets a FIX ROUND in `.agents/tasks.json` (status back to `todo`, `passes: false`). No new task.
+- Tasks: T8 gets a FIX ROUND in `.agents/tasks.json` (status back to `todo`, `passes: false`). Amendment (§5.1):
+  T21 (frontend-engineer, V6 + V12) and T22 (qa-engineer, V9 + V10).
 
 Line references were read on the working tree that holds T8's first round (branch `agent/T8`).
 
@@ -75,19 +77,41 @@ pending. The list's `explanation_status` keeps its normal staleness (review acce
   are `uuid4().hex` (`src/live/scoring.py`), so a pattern would work today, but it would couple the UI to two id
   formats and silently hide a third. The dot segments are the only values that change the path.
 
-## 5. Follow-ups recorded here, not in T8
+## 5. The remaining review notes
 
-These stay out of the fix round on Eugene's instruction. They are recorded in this ADR (not in ADR-024, which
-covers PR #213/#214) because they come from the PR #216 review.
+The first version of this section kept V6 and V8–V12 out of the T8 fix round. Amendment 2026-12-08: Eugene asked
+for the remaining notes to be applied in PR #216 too, so V6, V9, V10 and V12 are now in scope (§5.1). V8 stays a
+pointer because F1-c is blocked. The notes are recorded here (not in ADR-024, which covers PR #213/#214) because
+they come from the PR #216 review.
 
 | Note | Decision |
 |---|---|
-| V6: the panel opens only once the episode list has loaded | **Deferred.** Nit; a reload on a slow API shows the panel late, never wrong. Do it when a task next edits `EpisodeTable.tsx` (render one `ExplanationPanel` outside the loading/error branches, `:130-161`, `:266-268`) |
-| V8: live `end_ts` now ends `RULE_EPISODE_QUIET_TICKS` before the close | **Pointer for F1-c.** When F1-c is next re-planned, its live settle check (spec (4), today `now - onset_ts < LLM_LIVE_SETTLE_SECONDS`) must measure from the row's closing write (`is_ongoing` false / `updated_at`), not from `end_ts`. F1-c is blocked on ADR-016 P1b, so its spec is not edited now |
-| V9: bare `dict` in `tests/live/test_live_episode_store.py:432`, `:434` | **Deferred** to the next task that edits that file (same rule as ADR-024 §5) |
-| V10: `test_observed_keeps_peak_without_write` sleeps 50 ms | **Deferred** to the next task that edits that file: assert `sink._queue.qsize() == 1` right after `observed()` |
+| V6: the panel opens only once the episode list has loaded | **In scope: T21.** Render one `ExplanationPanel` outside the loading, error and empty branches of `EpisodeTable` (today `:130-150` return early without it, and it is rendered twice, `:159-161` and `:266-268`), so `?explanation=` opens the panel at once. The detail fetch does not depend on the list |
+| V8: live `end_ts` now ends `RULE_EPISODE_QUIET_TICKS` before the close | **Pointer for F1-c (unchanged).** When F1-c is next re-planned, its live settle check (spec (4), today `now - onset_ts < LLM_LIVE_SETTLE_SECONDS`) must measure from the row's closing write (`is_ongoing` false / `updated_at`), not from `end_ts`. F1-c is blocked on ADR-016 P1b, so its spec is not edited now |
+| V9: bare `dict` in `tests/live/test_live_episode_store.py:432`, `:434` | **In scope: T22.** `dict[str, Any]` (`Any` is already imported; the file uses it at `:302`, `:353`) |
+| V10: `test_observed_keeps_peak_without_write` sleeps 50 ms | **In scope: T22.** Assert `sink._queue.qsize() == 1` right after `observed()`, replacing the poll-and-sleep loop (`:441-446`) |
 | V11: no test of the T8 fetch URL | **Closed by the T8 fix round** (§1) |
-| V12: `page.url()` read once in `anomaly-explanation.spec.ts:130`, `:135` | **Deferred** (Eugene: not part of the fix round). Use `await expect(page).toHaveURL(...)` when that spec is next edited after this round |
+| V12: `page.url()` read once in `anomaly-explanation.spec.ts` | **In scope: T21.** Correction: deferring V12 was the orchestrator's brief, not Eugene's decision; the first version of this row said otherwise. After the T8 fix round the Esc test already uses `await expect(page).not.toHaveURL(/explanation=/)` (`:137`); the one remaining read is `expect(page.url()).toContain(...)` in the reload test (`:142`), which becomes `await expect(page).toHaveURL(...)` |
+
+### 5.1 Decisions for the amendment
+
+- **Two tasks, split by owner.** V6 and V12 touch `web/` (frontend-engineer); V9 and V10 touch one test file under
+  `tests/` (qa-engineer). One task never spans two owners.
+- **No `depends_on`, `base_ref` = `claude/project-thread-x2tyku`.** The code they change (T8's panel and spec, T17's
+  `observed()` test) is on the PR #216 branch, not on `origin/main`, so a `depends_on` on T8 or T17 would block
+  dispatch until PR #216 merges, which defeats "in this PR". Both tasks verify against that branch.
+- **V6: one panel after the branch, not a copy in each branch.** *Chosen:* compute the list body (skeleton, fallback,
+  error, empty or table) and return it together with a single `ExplanationPanel` when `openRecordId` is set.
+  *Rejected:* adding the panel to the loading and error branches too, which would make four copies (review
+  "Code duplication" already counts two). The `md:pr-[29rem]` padding of the table stays on the table container:
+  the skeleton and error text are short, so the panel overlapping their right edge on md+ is acceptable.
+  *Trade-off:* the panel can now be open over a skeleton or an error message; that is the point of V6 (the detail
+  fetch is independent of the list).
+- **V10: deterministic queue check.** `opened()` and `observed()` are synchronous and the drain task cannot run
+  before the test's next `await`, so `qsize() == 1` right after `observed()` is exact: a mutant `observed()` that
+  enqueues gives 2. Reading the private `_queue` is accepted in this test (the file already wraps `sink._write`).
+  After `aclose()` the test counts exactly 2 writes (open + close), which replaces the old "exactly 1 after drain"
+  check without a sleep.
 
 ## 6. Consequences
 

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024).",
+  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5).",
   "tasks": [
     {
       "id": "T1",
@@ -686,6 +686,60 @@
       "assignee_model": "claude-sonnet-5-5",
       "status": "done",
       "passes": true,
+      "attempts": 0
+    },
+    {
+      "id": "T21",
+      "title": "Open the explanation panel independently of the episode list state; retrying URL check in the e2e spec",
+      "spec": "ADR-025 §5 and §5.1 (amendment 2026-12-08, PR #216 review notes V6 and V12). Your worktree starts from claude/project-thread-x2tyku (base_ref, PR #216), which holds T8's first round and fix round. (1) V6, web/features/anomalies/components/EpisodeTable.tsx: today the loading branch (:130-132) and the error branches (:134-150, with and without `fallback`) return early without the panel, and ExplanationPanel is rendered twice, in the empty branch (:159-161) and after the table (:266-268). So `?explanation=<id>` opens the panel only after the list has loaded without error; while the list loads or fails the param is ignored. The detail fetch (useEpisodeExplanation) does not depend on the list. Change EpisodeTable so that it renders exactly one `<ExplanationPanel recordId={openRecordId} onClose={() => setOpenRecordId(null)} />` whenever openRecordId is set, in every state: loading, error with fallback, error without fallback, empty list and loaded list. Decision (ADR-025 §5.1): compute the list body for the current state (skeleton, fallback block, error alert, empty block, or the table) and return it together with the single panel (for example a fragment), instead of copying the panel into each branch. Keep every existing element, text, data-testid and class of each branch unchanged, including `md:pr-[29rem]` on the data-testid episode-table container and the wrapper of the empty branch; do not change hooks, pagination, export or the order of calls to hooks (no hook after an early return). The file must stay at most 300 lines. Add web/features/anomalies/components/EpisodeTable.test.tsx (vitest, NuqsTestingAdapter as in web/lib/useScope.test.tsx:25-37, a fresh QueryClient per test; vi.mock '@/features/anomalies/hooks/useAnomalyEpisodes' to return each state; stub fetch or vi.mock '@/features/anomalies/hooks/useEpisodeExplanation' so the panel renders without a network call). (2) V12, web/test/e2e/anomaly-explanation.spec.ts: nuqs writes the URL asynchronously, so a single read of page.url() right after a UI assertion can race. The Esc test already uses `await expect(page).not.toHaveURL(/explanation=/)` (:137). Replace the remaining single read in the reload test, `expect(page.url()).toContain(`explanation=${RECORD_ID}`)` (:142), with `await expect(page).toHaveURL(new RegExp(`explanation=${RECORD_ID}`))` (or an equivalent retrying toHaveURL). Keep the rest of that test. (3) In the same spec, add a test for V6: route `**/api/bff/anomalies/episodes?**` with a handler that awaits a promise the test resolves only after its assertion (so the list stays loading), navigate to `/anomalies?tenant=tenant_e2e&gh=gh_e2e&explanation=rec-humidity-1`, assert that the dialog (getByRole('dialog')) is visible and data-testid explanation-hypotheses contains 'Vent stuck closed' while the episode list has not loaded (data-testid episode-table has count 0), then resolve the promise. Change no other test in the spec. Do not touch the backend, the BFF, web/lib/ or perf.spec.ts.",
+      "acceptance": [
+        "`corepack pnpm --dir web lint` passes",
+        "`corepack pnpm --dir web typecheck` passes",
+        "`corepack pnpm --dir web exec vitest run features/anomalies/components/EpisodeTable.test.tsx` passes, and the file contains tests in which, with ?explanation=rec-1, exactly one dialog is rendered (getAllByRole('dialog') has length 1) for each state: isLoading true; isError true without fallback; isError true with a fallback; loaded with zero episodes; loaded with one episode; and a test where no explanation param renders no dialog (queryByRole('dialog') is null)",
+        "`corepack pnpm --dir web test` passes",
+        "`grep -c '<ExplanationPanel' web/features/anomalies/components/EpisodeTable.tsx` prints 1, and `wc -l < web/features/anomalies/components/EpisodeTable.tsx` prints at most 300",
+        "V12: `grep -n 'page.url()' web/test/e2e/anomaly-explanation.spec.ts` prints nothing (exit code 1), and `grep -c 'toHaveURL' web/test/e2e/anomaly-explanation.spec.ts` prints at least 2",
+        "`corepack pnpm --dir web build && corepack pnpm --dir web exec playwright test` passes, including the new V6 test in web/test/e2e/anomaly-explanation.spec.ts (dialog and hypotheses visible while data-testid episode-table has count 0 because the episodes route has not been fulfilled) and the perf.spec.ts budgets",
+        "No e2e test was removed or renamed: `comm -23 <(git show claude/project-thread-x2tyku:web/test/e2e/anomaly-explanation.spec.ts | grep -oE '^test\\(\"[^\"]+\"' | sort -u) <(grep -oE '^test\\(\"[^\"]+\"' web/test/e2e/anomaly-explanation.spec.ts | sort -u)` prints nothing",
+        "Mutation check by the verifier (revert afterwards): `git checkout claude/project-thread-x2tyku -- web/features/anomalies/components/EpisodeTable.tsx` (the old early-return layout) makes the EpisodeTable.test.tsx loading test and both error tests fail, and makes the new V6 e2e test fail",
+        "`git diff claude/project-thread-x2tyku --stat` lists only files in files_scope, and `git diff claude/project-thread-x2tyku --stat -- web/lib/ web/app/ web/test/e2e/perf.spec.ts` prints nothing"
+      ],
+      "files_scope": [
+        "web/features/anomalies/",
+        "web/test/e2e/anomaly-explanation.spec.ts"
+      ],
+      "depends_on": [],
+      "base_ref": "claude/project-thread-x2tyku",
+      "notes": "No depends_on on T8: T8 is on the PR #216 branch, not on origin/main (ADR-025 §5.1). Line references read on claude/project-thread-x2tyku on 2026-12-08.",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T22",
+      "title": "Make the observed() no-write test deterministic and type its dicts",
+      "spec": "ADR-025 §5 and §5.1 (amendment 2026-12-08, PR #216 review notes V9 and V10). Tests only; change no file under src/. Your worktree starts from claude/project-thread-x2tyku (base_ref, PR #216), which holds T17's test_observed_keeps_peak_without_write (tests/live/test_live_episode_store.py:428-452). (1) V9: in that test, `calls: list[dict]` (:432) becomes `calls: list[dict[str, Any]]` and `async def counting(values: dict) -> bool` (:434) becomes `values: dict[str, Any]`. Any is already imported (used at :302 and :353). (2) V10: the test checks 'no write from observed()' by polling with asyncio.sleep(0.01) up to 50 times until the first write arrives and then sleeping another 50 ms (:441-446) before `assert len(calls) == 1`; on a slow worker a mutant observed() that enqueues could still be draining, so the test can miss the mutant. LiveEpisodeSink.opened() and observed() are synchronous (src/live/episode_store.py:74-122) and the drain task (:210-213) cannot run before the test's next await, so the queue depth right after observed() is exact. Replace :441-446 with `assert sink._queue is not None` and `assert sink._queue.qsize() == 1` immediately after the observed() call, with no await between opened(), observed() and that assertion. Keep `sink.closed('s', T0 + timedelta(seconds=60))` and `await sink.aclose()`, then assert `len(calls) == 2` (the open write and the close write; none from observed()), and keep the three row assertions (:449-452: one row, peak_score 0.9, end_ts T0 + 10 s). Remove no other assertion and use no asyncio.sleep in this test. Change only this function: do not edit the bare `dict` annotations of other tests in the file (:167, :189), which the review did not name and Eugene's goal does not include.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/live/test_live_episode_store.py -v` passes, lists test_observed_keeps_peak_without_write as PASSED, and still lists every test the file has on claude/project-thread-x2tyku: `comm -23 <(git show claude/project-thread-x2tyku:tests/live/test_live_episode_store.py | grep -oE 'def test_[a-z0-9_]+' | sort -u) <(grep -oE 'def test_[a-z0-9_]+' tests/live/test_live_episode_store.py | sort -u)` prints nothing",
+        "V9: `sed -n '/def test_observed_keeps_peak_without_write/,/^def \\|^async def \\|^@pytest/p' tests/live/test_live_episode_store.py | grep -c 'dict\\[str, Any\\]'` prints 2, and the same range piped to `grep -nE 'list\\[dict\\]|: dict\\)'` prints nothing (exit code 1)",
+        "V10: inside test_observed_keeps_peak_without_write, `grep -c 'asyncio.sleep'` over the function body (same sed range) prints 0; the body contains `sink._queue.qsize() == 1` directly after the observed() call with no await in between, and `len(calls) == 2` after `await sink.aclose()`",
+        "Mutation check by the verifier (revert afterwards): adding `self._enqueue(seq, ep)` after `self._absorb(ep, timestamp, decision, lstm_score)` in LiveEpisodeSink.observed (src/live/episode_store.py) makes test_observed_keeps_peak_without_write fail on the qsize assertion in each of 5 consecutive runs (`for i in 1 2 3 4 5; do scripts/agents/venv-python.sh -m pytest tests/live/test_live_episode_store.py::test_observed_keeps_peak_without_write -q; done`, every run exits non-zero)",
+        "`scripts/agents/venv-python.sh -m pytest tests/live tests/parity -q` passes",
+        "`git diff claude/project-thread-x2tyku --stat` lists only tests/live/test_live_episode_store.py, and reading the diff only test_observed_keeps_peak_without_write changes",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "tests/live/test_live_episode_store.py"
+      ],
+      "depends_on": [],
+      "base_ref": "claude/project-thread-x2tyku",
+      "notes": "No depends_on on T17: T17 is on the PR #216 branch, not on origin/main (ADR-025 §5.1). Line references read on claude/project-thread-x2tyku on 2026-12-08.",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
       "attempts": 0
     }
   ]
