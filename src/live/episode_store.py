@@ -14,7 +14,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, AsyncContextManager, Callable, Dict, List, Optional
+from typing import Any, AsyncContextManager, Callable, Dict, Iterable, List, Optional, Set
 
 from src.live.attribution import CHANNEL_ORDER
 from src.live.enrichment import RuleDecision
@@ -40,7 +40,7 @@ class _Episode:
     is_ongoing: bool = True
 
 
-def _merge(into: List[str], items: Any) -> None:
+def _merge(into: List[str], items: Iterable[str]) -> None:
     for item in items:
         if item not in into:
             into.append(item)
@@ -64,6 +64,8 @@ class LiveEpisodeSink:
         self._episodes: Dict[str, _Episode] = {}
         self._queue: "asyncio.Queue[Any] | None" = None
         self._task: "asyncio.Task[None] | None" = None
+        # Seqs already logged as not persisted (once per seq).
+        self._unpersisted: Set[str] = set()
 
     # ------------------------------------------------------------------
     # Scorer-facing API (never awaits the database)
@@ -128,10 +130,9 @@ class LiveEpisodeSink:
             await asyncio.wait_for(asyncio.shield(task), _DRAIN_TIMEOUT_SECONDS)
         except Exception:
             task.cancel()
-            try:
-                await task
-            except BaseException:
-                pass
+            # The writer's own cancellation and errors are swallowed; a
+            # cancellation of the task awaiting aclose() still propagates.
+            await asyncio.gather(task, return_exceptions=True)
             logger.warning(
                 "Live episode sink for %s/%s closed with writes pending",
                 self._tenant_id, self._greenhouse_id,
@@ -192,7 +193,17 @@ class LiveEpisodeSink:
             if item is _STOP:
                 return
             try:
-                await self._write(item)
+                written = await self._write(item)
+                seq = item["id"]
+                if written is False:
+                    if seq not in self._unpersisted:
+                        self._unpersisted.add(seq)
+                        logger.info(
+                            "Live episode %s not persisted: its conflict key "
+                            "belongs to a row of another path", seq,
+                        )
+                if not item["is_ongoing"]:
+                    self._unpersisted.discard(seq)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -201,8 +212,12 @@ class LiveEpisodeSink:
                     self._greenhouse_id, exc_info=True,
                 )
 
-    async def _write(self, values: Dict[str, Any]) -> None:
-        """Upsert one row on the table's conflict columns, in its own session."""
+    async def _write(self, values: Dict[str, Any]) -> bool:
+        """Upsert one live row on the table's conflict columns, in its own session.
+
+        Returns True when the statement inserted or updated the row, False
+        when the conflict key belongs to a row of another path (not updated).
+        """
         from src.db import session as db_session
         from src.db.models import AnomalyEpisodeRecord
 
@@ -215,10 +230,11 @@ class LiveEpisodeSink:
             stmt = insert_fn(AnomalyEpisodeRecord.__table__).values(**values)
             stmt = stmt.on_conflict_do_update(
                 index_elements=_CONFLICT_COLS,
+                where=(AnomalyEpisodeRecord.__table__.c.path == "live"),
                 set_={
                     k: values[k]
                     for k in (
-                        "channels", "detectors", "fault_type", "end_ts",
+                        "channels", "detectors", "end_ts",
                         "duration_seconds", "peak_score", "is_ongoing", "release_ts",
                     )
                 },
@@ -230,8 +246,9 @@ class LiveEpisodeSink:
             # skipping it keeps a stalled database from ever stalling a tick.
             if dialect == "sqlite" and self._write_guard is not None:
                 async with self._write_guard():
-                    await session.execute(stmt)
+                    result = await session.execute(stmt)
                     await session.commit()
-                return
-            await session.execute(stmt)
+                return result.rowcount == 1
+            result = await session.execute(stmt)
             await session.commit()
+            return result.rowcount == 1

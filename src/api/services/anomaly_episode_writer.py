@@ -38,14 +38,14 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.schemas.sensor_data import AnomalyEpisodeSchema, UploadHighAnomalyDetail
 from src.api.services.fault_classification import _fault_type_from_detector
 from src.config import SYNTHETIC_SOURCE_PREFIX
 from src.db.models import AnomalyEpisodeRecord, SensorReading
-from src.db.upsert import bulk_upsert_rows
+from src.db.upsert import ColumnUpdateExprBuilder, bulk_upsert_rows
 from src.models.episode_grouper import _severity_rank
 from src.models.fault_classifier import FaultType
 from src.models.stuck_fault_detector import StuckCarry, expected_slot_count
@@ -55,7 +55,8 @@ from src.models.stuck_fault_detector import StuckCarry, expected_slot_count
 _EPISODE_CONFLICT_COLS: tuple[str, ...] = (
     "tenant_id", "greenhouse_id", "channel", "detector", "onset_ts",
 )
-# Columns a re-upload / fault-continuation is allowed to overwrite in place.
+# Columns a re-upload / fault-continuation rewrites in place, only on a row
+# whose path is 'upload' (see _own_path_updates); a live row is left as is.
 # tenant_id/greenhouse_id/channel/detector/onset_ts/fault_type/id are not
 # listed: the first four are the conflict key, fault_type is fixed for a
 # given detector, and id must survive an update untouched.
@@ -68,6 +69,17 @@ _EPISODE_UPDATE_COLS: tuple[str, ...] = (
 _VALID_FAULT_TYPES: frozenset[str] = frozenset(ft.value for ft in FaultType)
 
 _DETECTOR_NAME = "stuck_fault"
+
+
+def _own_path_updates(cols: tuple[str, ...]) -> dict[str, ColumnUpdateExprBuilder]:
+    """Per column, take the incoming value only when the existing row is an
+    upload row; otherwise keep the existing value (writer-ownership, ADR-018 §6).
+    """
+
+    def _builder(excluded_col: Any, existing_col: Any) -> Any:
+        return case((AnomalyEpisodeRecord.path == "upload", excluded_col), else_=existing_col)
+
+    return {c: _builder for c in cols}
 
 
 def _parse_iso_utc(ts: str) -> datetime:
@@ -261,7 +273,8 @@ async def persist_stuck_fault_episodes(
         db,
         AnomalyEpisodeRecord,
         rows,
-        update_cols=_EPISODE_UPDATE_COLS,
+        update_cols=(),
+        case_update_cols=_own_path_updates(_EPISODE_UPDATE_COLS),
         conflict_cols=_EPISODE_CONFLICT_COLS,
     )
 
@@ -275,7 +288,8 @@ _UPLOAD_SKIP_DETECTORS: frozenset[str] = frozenset({"stuck_fault", "lstm"})
 # 'statistical' (ADR-018 §14).
 _PERSISTED_DETECTOR: dict[str, str] = {"lstm+statistical": "statistical"}
 
-# Columns a re-upload may overwrite on an existing upload episode row.
+# Columns a re-upload rewrites, only on an existing row of path 'upload'
+# (see _own_path_updates); a live row is never touched.
 # fault_type is fixed for a detector and path is set on insert, so neither is
 # listed: a re-upload never relabels another pipeline's row.
 _UPLOAD_EPISODE_UPDATE_COLS: tuple[str, ...] = (
@@ -373,6 +387,7 @@ async def persist_upload_episodes(
         db,
         AnomalyEpisodeRecord,
         list(rows_by_key.values()),
-        update_cols=_UPLOAD_EPISODE_UPDATE_COLS,
+        update_cols=(),
+        case_update_cols=_own_path_updates(_UPLOAD_EPISODE_UPDATE_COLS),
         conflict_cols=_EPISODE_CONFLICT_COLS,
     )
