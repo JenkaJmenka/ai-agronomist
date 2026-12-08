@@ -6,7 +6,7 @@ worker can never read a temp file written by the API container.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -121,3 +121,18 @@ class RetrainJobMessage(BaseModel):
     baseline_checkpoint: Optional[str] = None
     epochs: int = Field(default=5, ge=1)
     portion_rows: int = Field(default=10000, ge=1)
+
+
+class LlmExplainMessage(BaseModel):
+    """Ask the llm.explain worker to explain one persisted anomaly episode.
+
+    The ``anomaly_episodes`` row is committed BEFORE this message is published
+    (ADR-018 §7.3), so the consumer can always load it by ``episode_id``.
+    Carries ids only: no evidence and no sensor values.
+    """
+
+    episode_id: str = Field(min_length=1, max_length=36)
+    tenant_id: str
+    greenhouse_id: str
+    reason: Literal["upload", "live"]
+    schema_version: int = 1
