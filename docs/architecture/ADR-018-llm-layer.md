@@ -12,7 +12,8 @@ score only, B9), ADR-016 (channel inventory `site_channels`, P1b), ADR-017 (pinn
 ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
 **Tasks:** T1–T6, T8, T9, T10, T13 and F1-a–F1-d in `.agents/tasks.json` (§11). T11 (drift-watch rows get
 `path='drift_watch'`, repair migration) is decided in ADR-019, T12 in ADR-020. T13 carries the review
-follow-ups triaged in §14. T7 (OpenAI and Gemini providers) was removed by decision §0.6 (2).
+follow-ups triaged in §14. T7 (OpenAI and Gemini providers) was removed by decision §0.6 (2). T14–T19 (follow-ups
+of the PR #213 code review) are decided in ADR-024.
 
 ## 0. Product decisions (given, not reopened here)
 
@@ -240,8 +241,7 @@ F4 history has a short, user-controlled retention (§9.3).
     is counted. Decoded content gets no allowlist check: it is a value, and its keys are not schema keys.
   - **Email on decoded strings** (R6). The email pattern is Unicode-aware and also runs on every decoded string
     value, so an address that `ensure_ascii` escapes (`a@bü.example` is `a@bü.example` in the serialised
-    text) is caught. The check on the serialised
-    text stays.
+    text) is caught. The check on the serialised text stays.
   - **Lists of objects are not counted** (R4). A series could still travel as N `ChannelWindow`, `Setpoint`,
     `RuleHit` or weather items with one number each. Counting object leaves would reject legitimate packs with
     many channel windows, so the guard does not. The control is the F1 builder: it caps each of `rule_hits`,
@@ -331,7 +331,17 @@ The raw answer is kept in the row for review. A validator failure is never retri
   - *A re-upload never rewrites `fault_type` or `path`.* The upload writer's update columns now follow the
     stuck writer's rule: `fault_type` is fixed for a detector, and `path` is set on insert, so an upload that
     hits the conflict key of another pipeline's row (a live row with the same channel, detector and onset)
-    does not relabel it.
+    does not relabel it. This held for the label only: the other update columns (`end_ts`, `detected_ts`,
+    `duration_seconds`, `severity`, `peak_score`, `is_ongoing`, `source`, `channels`, `detectors`) still
+    overwrote the live row (review N3 of `docs/review/claude-project-thread-x2tyku.md`). The writer-ownership
+    amendment below closes this.
+- **Writer-ownership amendment 2026-12-08 (review N2, N3; ADR-024 §2; tasks T15, T16).** A writer updates only
+  rows of its own `path`. When a row with another path holds the conflict key, the row stays unchanged. The live
+  upsert uses `ON CONFLICT ... DO UPDATE ... WHERE path = 'live'` and no longer updates `fault_type`. It reports
+  whether a row was written, and logs once per seq when none was. F1-c enqueues a live seq only when its row was
+  written. Both upload writers update through `CASE WHEN path = 'upload'`. Trade-off: when two pipelines produce
+  the same key, only the first writer's view is stored. Before, the second writer silently relabelled the row
+  (live) or re-spanned it (upload), and the live `seq` was orphaned.
 - **Live (T3).** A new `LiveEpisodeSink` in `src/live/episode_store.py` is a DI seam like `EnrichmentRunner`.
   `LiveScorer` calls it at three points of `_handle_rule_episode`: open (`scoring.py:553-557`), debounced re-emit
   (`:567-569`) and close (`:574-576`), plus on `close()`. The sink queues the change and returns at once. One
@@ -340,6 +350,13 @@ The raw answer is kept in the row for review. A validator failure is never retri
   row and the explanation share one id. Severity is `unclassified`, the vocabulary
   `AnomalyEpisodeSummary.severity` already uses for "no detector severity" (`src/api/schemas/anomaly_episodes.py:51-59`).
   The live path has no severity and none is invented.
+- **Live span amendment 2026-12-08 (review N4; ADR-024 §3; task T17).** As T3 built it, `end_ts` was the tick
+  that closed the episode, which comes `RULE_EPISODE_QUIET_TICKS` clean ticks after the last anomalous tick (or
+  the wall clock on `LiveScorer.close()`). `peak_score`, `channels` and `detectors` were sampled only at the
+  debounced re-emits. Decided: `end_ts` is the last anomalous tick, and a new sink method `observed()` absorbs
+  every anomalous tick between re-emits in memory. The write points stay open, re-emit and close. This matters
+  for F1, whose evidence pack carries duration and peak (§4.1), so F1-b depends on T17. Until T17 merges, a
+  stored live row overstates `duration_seconds` by the quiet tail and can understate `peak_score`.
 - **Keep the `scoring.py` diff small.** ADR-016 P2b rewrites the measured-channels path in `src/live/scoring.py`.
   T3 adds only the sink parameter and the call lines there; all logic lives in `episode_store.py`. If P2b is in
   flight, the later of the two rebases.
@@ -387,7 +404,10 @@ row, and the evidence hash shows whether its input changed.
   `explanation_status`, `likely_cause_label` and `explanation_confidence`. The list joins persisted rows to
   query-time episodes like this: same tenant and greenhouse, the record's `channel` equals the episode channel
   or is listed in its `channels`, and the spans overlap; the earliest `onset_ts` wins. This generalises the
-  stuck-fault join (`anomaly_episode_service.py:230-310`). The list stays Redis-cached, so it can show
+  stuck-fault join (`anomaly_episode_service.py:230-310`). *Amendment 2026-12-08 (review N1; ADR-024 §1; task
+  T14, which T8 depends on):* for a reading episode, `drift_watch` rows and synthetic-source rows are not
+  eligible, and a row whose detector matches the episode is preferred over an earlier row of another detector.
+  The list stays Redis-cached, so it can show
   `pending` for up to the cache TTL. The detail endpoint is the fresh source.
 - The schema change needs `web/openapi.json` regenerated in the same PR (`openapi-drift.yml`). T5
   (frontend-engineer) does it on top of the T4 branch (`base_ref`), and the pair merges as one PR.
@@ -554,6 +574,9 @@ ADR number when it is written). That ADR must start from these constraints:
 | F1-d | qa-engineer | F1-c + **ADR-016 P1b merged** | End-to-end egress tests, "unknown" on thin evidence, golden evidence-pack fixtures |
 
 T7 (OpenAI and Gemini providers) was removed (§0.6 (2)); the other ids keep their numbers.
+
+T14–T19 carry the follow-ups of the PR #213 code review. Their plan and the dependency changes are in ADR-024
+§6: T8 depends on T14, F1-b on T17, and F1-c on T15, T16 and T17.
 
 **The ADR-016 P1b prerequisite.** P1b (`site_channels`, `site_channel_events`, inventory service and read API,
 ADR-016 §2.3 and §8) is not a task in this file, so `depends_on` cannot name it (`tasktool.py` rejects unknown
