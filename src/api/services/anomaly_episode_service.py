@@ -111,6 +111,7 @@ from src.db.models import (
     AnomalyEpisodeRecord,
     DriftWatchEpisode,
     DriftWatchInput,
+    EpisodeExplanation,
 )
 from src.models.drift_watch import DriftInputSpec, InputKind
 from src.models.episode_grouper import _parse_iso
@@ -158,7 +159,100 @@ async def fetch_anomaly_episodes(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
         start=start, end=end, limit=episode_max,
     )
-    return reading_episodes + drift_episodes
+    # ADR-018 §7.2: one record/explanation join for the whole page. A drift
+    # episode IS its persisted row, so it matches by its own id.
+    episodes = reading_episodes + drift_episodes
+    for episode in drift_episodes:
+        episode["record_id"] = episode["episode_id"].removeprefix("drift_watch:")
+    await _attach_record_and_explanation(
+        db, episodes, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+    )
+    return episodes
+
+
+async def _attach_record_and_explanation(
+    db: AsyncSession,
+    episodes: list[dict[str, Any]],
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+) -> None:
+    """Join persisted ``anomaly_episodes`` rows and their explanations, in place (ADR-018 §7.2).
+
+    A record matches an episode when tenant and greenhouse agree, the record's
+    ``channel`` equals the episode channel or is listed in the record's
+    ``channels``, and the spans overlap. The earliest ``onset_ts`` wins (ties
+    broken by id). Sets ``record_id``, ``explanation_status``,
+    ``likely_cause_label`` and ``explanation_confidence`` (None without a match).
+    Drift episodes already carry their own ``record_id`` and match on it.
+    One statement (records left-joined to explanations); none without episodes.
+    """
+    for episode in episodes:
+        episode.setdefault("record_id", None)
+        episode.setdefault("explanation_status", None)
+        episode.setdefault("likely_cause_label", None)
+        episode.setdefault("explanation_confidence", None)
+    if not episodes:
+        return
+
+    spans = [
+        (_parse_iso(ep["start_ts"]), _parse_iso(ep["end_ts"])) for ep in episodes
+    ]
+    win_start = min(s for s, _ in spans)
+    win_end = max(e for _, e in spans)
+    stmt = select(
+        AnomalyEpisodeRecord.id,
+        AnomalyEpisodeRecord.channel,
+        AnomalyEpisodeRecord.channels,
+        AnomalyEpisodeRecord.onset_ts,
+        AnomalyEpisodeRecord.end_ts,
+        EpisodeExplanation.status,
+        EpisodeExplanation.likely_cause_label,
+        EpisodeExplanation.confidence,
+    ).outerjoin(
+        EpisodeExplanation,
+        (EpisodeExplanation.episode_id == AnomalyEpisodeRecord.id)
+        & (EpisodeExplanation.tenant_id == tenant_id)
+        & (EpisodeExplanation.greenhouse_id == greenhouse_id),
+    ).where(
+        AnomalyEpisodeRecord.tenant_id == tenant_id,
+        AnomalyEpisodeRecord.greenhouse_id == greenhouse_id,
+        AnomalyEpisodeRecord.onset_ts <= win_end,
+        AnomalyEpisodeRecord.end_ts >= win_start,
+    )
+    records = [
+        (
+            r.id, r.channel, set(r.channels or ()), _as_utc(r.onset_ts),
+            _as_utc(r.end_ts), (r.status, r.likely_cause_label, r.confidence),
+        )
+        for r in (await db.execute(stmt)).all()
+    ]
+    records.sort(key=lambda r: (r[3], r[0]))  # earliest onset first
+    by_id = {r[0]: r for r in records}
+
+    for idx, (ep_start, ep_end) in enumerate(spans):
+        episode = episodes[idx]
+        hit = None
+        if episode["record_id"] is not None:  # drift alert: its own row
+            hit = by_id.get(episode["record_id"])
+        else:
+            channel = episode["channel"]
+            for rec in records:
+                _id, rec_channel, rec_channels, onset, rec_end, _summary = rec
+                if onset > ep_end or rec_end < ep_start:
+                    continue
+                if rec_channel == channel or channel in rec_channels:
+                    hit = rec
+                    break
+        if hit is None:
+            continue
+        episode["record_id"] = hit[0]
+        if hit[5][0] is not None:
+            (
+                episode["explanation_status"],
+                episode["likely_cause_label"],
+                episode["explanation_confidence"],
+            ) = hit[5]
 
 
 async def _build_reading_episodes(

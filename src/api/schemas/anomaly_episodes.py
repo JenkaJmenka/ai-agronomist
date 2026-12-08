@@ -123,6 +123,15 @@ class AnomalyEpisodeSummary(BaseModel):
         description="ADR-013 §4 operator wording (build_drift_alert_message).",
     )
 
+    # ADR-018 §7.2. Persisted `anomaly_episodes.id` this episode joins to
+    # (same tenant/greenhouse, channel match, overlapping span, earliest onset
+    # wins) and its explanation, if any. All None without a matching record.
+    # The list is cached: the detail endpoint is the fresh source.
+    record_id: Optional[str] = None
+    explanation_status: Optional[Literal["pending", "explained", "unknown", "failed"]] = None
+    likely_cause_label: Optional[str] = None
+    explanation_confidence: Optional[Literal["low", "medium", "high"]] = None
+
 
 class DriftInfoItem(BaseModel):
     """Informational drift episode for inputs whose alerts are off (ADR-013).
