@@ -933,11 +933,11 @@ class EpisodeExplanation(Base):
     likely_cause_code: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     likely_cause_label: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     confidence: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
-    result: Mapped[Optional[dict]] = mapped_column(
+    result: Mapped[Optional[dict[str, Any]]] = mapped_column(
         JSON, nullable=True, doc="Validated F1Explanation")
     raw_output: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True, doc="Raw model output kept when validation failed")
-    evidence: Mapped[Optional[dict]] = mapped_column(
+    evidence: Mapped[Optional[dict[str, Any]]] = mapped_column(
         JSON, nullable=True, doc="The exact evidence pack sent (summaries only)")
     evidence_hash: Mapped[Optional[str]] = mapped_column(
         String(64), nullable=True,
