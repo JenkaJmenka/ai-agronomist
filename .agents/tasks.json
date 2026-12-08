@@ -1,5 +1,35 @@
 {
   "version": 1,
-  "goal": "",
-  "tasks": []
+  "goal": "Stop live-scoring tests from leaving pending EnrichmentRunner tasks (suspected cause of the intermittent IllegalStateChangeError in db_session setup, CI job 147152188923, PR #207) and add an autouse guard so the leak cannot return (ADR-018).",
+  "tasks": [
+    {
+      "id": "LEAK-1",
+      "title": "Measure and close leaked enrichment tasks in tests; add autouse leak guard",
+      "spec": "Test-only change. Read docs/architecture/ADR-018-no-pending-enrichment-task-after-a-test.md first; it holds the static inventory and the reasons for the design.\n\nBackground: EnrichmentRunner.spawn starts _run_enrichment with asyncio.create_task (src/live/enrichment.py:104-111). Only close() (src/live/enrichment.py:175-181) cancels and awaits it. LiveScorer builds a real runner unless one is injected (src/live/scoring.py:141-146). On STREAM_PROFILE it calls the real spawn when the rules flag the window, a detector resolved and all four channels are present (src/live/scoring.py:316-319, :560-566). CI log: IllegalStateChangeError at tests/api/test_drift_watch_feedback_route.py:55 on gw3, plus 'Task was destroyed but it is pending! ... _run_enrichment'.\n\nDo, in this order:\n\n1. Guard. Add a helper module tests/enrichment_leak_guard.py with three parts:\n   (a) a registry (weakref.WeakSet) of EnrichmentRunner instances;\n   (b) an install function that wraps EnrichmentRunner.__init__ through a given monkeypatch, so every runner built during a test is registered;\n   (c) a pure function that returns the pending (not done()) tasks of the registered runners. Read them through the public `tasks` property (src/live/enrichment.py:79-82).\n   In tests/conftest.py, add an autouse function-scoped fixture that resets the registry, installs the hook, yields, and then calls pytest.fail if any task is pending. The failure message must contain the test nodeid, the runner's tenant_id/greenhouse_id, and the task's coroutine qualname (it contains '_run_enrichment'). Import src.live.enrichment lazily inside the fixture or helper. tests/conftest.py is imported before src.config, and its os.environ setup at lines 6-48 must stay first and unchanged. Do not use asyncio.all_tasks(): ADR-018 explains why it misses private and closed loops.\n\n2. Measure on the origin/main test files, with the new guard in place and before any fix. Run the guard against these files:\n   - every test file under tests/live/;\n   - tests/parity/;\n   - tests/api/test_empty_tenant_live.py.\n   Record two things: the exact command, and every node ID the guard fails. Then try to reproduce the CI error in one process: run each leaking test, then gc.collect(), then tests/api/test_drift_watch_feedback_route.py (for example with a throwaway conftest hook or `-p` plugin that you do not commit). Report the outcome with the command, whether it reproduced or not. If it did not reproduce, say the causal link is unproven. Do not claim it.\n\n3. Fix every measured leaker so that it closes its runner, by `await scorer.close()` or `await runner.close()`. The close must happen in fixture teardown or a try/finally, so it also runs when an assertion fails.\n   - The `scorer` fixture at tests/live/test_scoring.py:76-83 becomes a pytest_asyncio yield fixture that closes the scorer.\n   - The inline scorers at tests/live/test_scoring.py:541, :573, :924, :970 close too. So does every other measured leaker.\n   - tests/live/test_vpd_wiring.py:240-280 runs `loop.run_until_complete(scorer.close())` before `loop.close()`.\n   - Injecting a no-op spawn is allowed only in a test that is not about enrichment.\n   Do not change, weaken or remove any assertion. Do not add skip/xfail.\n\n4. Add tests/test_enrichment_leak_guard.py with two tests, named exactly:\n   - test_guard_reports_pending_enrichment_task: build a real EnrichmentRunner with a stub resolver/hub; patch _run_enrichment to a coroutine that sleeps long; spawn; let the loop start the task; assert the detection function returns that task and that its coroutine qualname contains '_run_enrichment'.\n   - test_guard_clean_after_close: same setup, then await close(); assert the detection function returns nothing.\n   Both tests must leave nothing pending, otherwise the autouse guard fails them.\n\nScope rules. No change under src/. If a measured leaker lies outside files_scope (for example tests/parity/ or tests/api/), or the cause is a production path that drops a runner without close(), stop and report. Do not edit it; the architect adds a task for its owner.\n\nIn the done report, list the measured leaking node IDs (step 2), the reproduction outcome, and raw `git status --short`.",
+      "acceptance": [
+        "`git diff --name-only origin/main...HEAD` lists only tests/conftest.py, tests/enrichment_leak_guard.py, tests/test_enrichment_leak_guard.py and files under tests/live/; no path under src/.",
+        "`scripts/agents/venv-python.sh -m pytest tests/test_enrichment_leak_guard.py -q` exits 0. The output shows test_guard_reports_pending_enrichment_task and test_guard_clean_after_close as passed (2 tests collected, not 0).",
+        "The guard can fail (mutation check). In test_guard_clean_after_close, comment out the `await ...close()` line; then `scripts/agents/venv-python.sh -m pytest tests/test_enrichment_leak_guard.py::test_guard_clean_after_close -q` must fail, and its output must contain '_run_enrichment'. Then restore the line.",
+        "The guard flags the original leakers (revert check). Run `git checkout origin/main -- <every tests/live/ file this branch changed>` while keeping this branch's tests/conftest.py and tests/enrichment_leak_guard.py. Then `scripts/agents/venv-python.sh -m pytest <those files> -q` reports at least one teardown error whose message contains '_run_enrichment'. The failing node IDs match the leaking node IDs the worker's done report lists. Restore with `git checkout HEAD -- <those files>`.",
+        "`scripts/agents/venv-python.sh -m pytest tests/live/ tests/parity/ tests/api/test_empty_tenant_live.py tests/api/test_drift_watch_feedback_route.py tests/test_enrichment_leak_guard.py -q 2>&1 | tee /tmp/leak1.log` exits 0 with 0 failed and 0 errors.",
+        "`grep -c 'Task was destroyed but it is pending' /tmp/leak1.log` prints 0.",
+        "The same file set run with `-n 4` (xdist, as in CI) also exits 0 with 0 failed and 0 errors.",
+        "No assertion is removed or weakened, and no skip/xfail is added. Check: `git diff origin/main...HEAD -- tests/live/ | grep -E '^-\\s*assert|^\\+.*(pytest\\.mark\\.(skip|xfail)|pytest\\.skip)'` prints nothing, or every hit is a moved line with an identical `+` counterpart.",
+        "The done report states the measured leaking node IDs on origin/main (with the command used), and whether IllegalStateChangeError was reproduced in one process (with the command). If it was not reproduced, the report says the causal link is unproven.",
+        "CI `backend-tests.yml` job `pytest (unit + integration)` is green on the PR branch."
+      ],
+      "files_scope": [
+        "tests/conftest.py",
+        "tests/enrichment_leak_guard.py",
+        "tests/test_enrichment_leak_guard.py",
+        "tests/live/"
+      ],
+      "depends_on": [],
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    }
+  ]
 }
