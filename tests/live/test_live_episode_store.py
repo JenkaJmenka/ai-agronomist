@@ -429,23 +429,23 @@ async def test_channels_between_reemits_are_kept(factory) -> None:
 async def test_observed_keeps_peak_without_write(factory) -> None:
     sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
     real_write = sink._write
-    calls: list[dict] = []
+    calls: list[dict[str, Any]] = []
 
-    async def counting(values: dict) -> bool:
+    async def counting(values: dict[str, Any]) -> bool:
         calls.append(values)
         return await real_write(values)
 
     sink._write = counting  # type: ignore[method-assign]
+    # opened() and observed() are synchronous and the drain task cannot run
+    # before the next await, so the queue depth here is exact: the open write
+    # only, none from observed().
     sink.opened("s", T0, _decision(True), 0.5)
     sink.observed("s", T0 + timedelta(seconds=10), _decision(True), 0.9)
-    for _ in range(50):
-        await asyncio.sleep(0.01)
-        if calls:
-            break
-    await asyncio.sleep(0.05)
-    assert len(calls) == 1
+    assert sink._queue is not None
+    assert sink._queue.qsize() == 1
     sink.closed("s", T0 + timedelta(seconds=60))
     await sink.aclose()
+    assert len(calls) == 2
     rows = await _rows(factory)
     assert len(rows) == 1
     assert rows[0].peak_score == pytest.approx(0.9)
