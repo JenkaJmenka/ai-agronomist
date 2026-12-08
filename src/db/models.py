@@ -914,6 +914,66 @@ class AnomalyEpisodeRecord(Base):
         )
 
 
+class EpisodeExplanation(Base):
+    """Current LLM explanation of one persisted ``anomaly_episodes`` row (ADR-018 section 7.1).
+
+    One row per episode; a re-run overwrites it. Deleted with its episode.
+    ``raw_output`` is kept for review and is never returned by the API.
+    """
+
+    __tablename__ = "episode_explanations"
+
+    episode_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("anomaly_episodes.id", ondelete="CASCADE"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, doc="pending | explained | unknown | failed")
+    likely_cause_code: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    likely_cause_label: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    confidence: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    result: Mapped[Optional[dict]] = mapped_column(
+        JSON, nullable=True, doc="Validated F1Explanation")
+    raw_output: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True, doc="Raw model output kept when validation failed")
+    evidence: Mapped[Optional[dict]] = mapped_column(
+        JSON, nullable=True, doc="The exact evidence pack sent (summaries only)")
+    evidence_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True,
+        doc="Output of llm.types.evidence_hash(), stored as is; skips a duplicate run")
+    unknown_reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    provider: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    prompt_version: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    input_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), server_default=func.now(),
+        onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'explained', 'unknown', 'failed')",
+            name="ck_episode_explanations_status",
+        ),
+        CheckConstraint(
+            "confidence IS NULL OR confidence IN ('low', 'medium', 'high')",
+            name="ck_episode_explanations_confidence",
+        ),
+        Index(
+            "ix_episode_explanations_tenant_gh_updated",
+            "tenant_id", "greenhouse_id", "updated_at",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return f"<EpisodeExplanation(episode_id={self.episode_id!r}, status={self.status!r})>"
+
+
 class DriftWatchFeedback(Base):
     """Operator label on a drift episode (ADR-013 §4).
 
