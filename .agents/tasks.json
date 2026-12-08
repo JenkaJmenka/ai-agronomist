@@ -270,6 +270,34 @@
       "attempts": 0
     },
     {
+      "id": "T12",
+      "title": "Keep the LLM answer out of LlmSchemaError's exception chain and turn guard RecursionError into EgressViolation",
+      "spec": "ADR-020; code review docs/review/claude-project-thread-x2tyku.md findings R1 ('Required before F1-c dispatch') and R2; Eugene approved 2026-12-08. (1) R1, src/api/services/llm/gateway.py:95-107: the schema-failure path raises `LlmSchemaError(...) from exc`, where exc is pydantic's ValidationError from `req.output_schema.model_validate_json(resp.raw_text)` (:96). Pydantic's error text carries input_value=... (the answer) and, for extra_forbidden, the answer's own keys in loc, so any traceback, logger.exception or exc_info=True prints the answer under the chained cause. Change it so the raised LlmSchemaError has `__cause__ is None` AND `__context__ is None`: record the failure inside the `except ValidationError` block and raise LlmSchemaError after the block (a bare `from None` inside the block is not enough: it keeps the ValidationError in __context__, ADR-020 §2.1). Keep the self._log(..., 'schema_error', ...) call, the message text, and every keyword attribute (raw_text, provider, model, input_tokens, output_tokens, latency_ms) exactly as today. Do not copy exc.errors() or any loc onto the exception (ADR-020 §2.1). Do not add hide_input_in_errors to any model. A schema failure is still never retried. Do not change errors.py or providers/anthropic.py (its raise at :70-78 has no cause or context). (2) R2, src/api/services/llm/guard.py: check_egress (:107-131) catches only ValueError on the payload decode (:117-120) and on the decode of a string that starts with '[' (:88-94); CPython's JSON decoder raises RecursionError on very deep nesting, and _walk (:75-94) / _numeric_leaves (:52-66) recurse without a bound. Make every RecursionError raised inside check_egress (payload decode, inner string decode, walk and series counting) become `EgressViolation('too_deep')`, raised `from None`. Keep 'not_json' for a ValueError on the payload decode and keep the inner-string ValueError fallback (not a list -> no series check). No new setting or depth constant (ADR-020 §2.2). Change no other rule (ids, email, unknown key, numeric_array). (3) Tests, added to the two existing files; do not change existing tests. In tests/api/llm/test_gateway.py add test_schema_error_traceback_has_no_answer: the fake provider returns LlmResponse(None, '{\"secret_answer\":\"LEAKED-ANSWER-TEXT\"}', 'anthropic', 'm', 1, 1, 1, 'end_turn') (pattern of test_schema_error_text_not_in_message_or_logs, :144-150); with pytest.raises(LlmSchemaError) as e, then `text = \"\".join(traceback.format_exception(e.value))`; assert 'LlmSchemaError' in text (the chain was really formatted), 'LEAKED-ANSWER-TEXT' not in text, 'secret_answer' not in text, e.value.__cause__ is None, e.value.__context__ is None, and e.value.raw_text equals the answer string (the answer stays available to the caller). (The 1-argument traceback.format_exception form needs Python >= 3.10; the image is python:3.11, Dockerfile:2.) In tests/api/llm/test_guard.py add test_guard_rejects_deeply_nested_string_value (`_rule(make_pack(fault_label='[' * 100_000 + ']' * 100_000).to_json()) == 'too_deep'`) and test_guard_rejects_deeply_nested_payload (`_rule('[' * 100_000 + ']' * 100_000) == 'too_deep'`); _rule (:55-58) already requires an EgressViolation.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm -q` passes",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm/test_gateway.py tests/api/llm/test_guard.py -v` passes and lists test_schema_error_traceback_has_no_answer, test_guard_rejects_deeply_nested_string_value and test_guard_rejects_deeply_nested_payload",
+        "`grep -n 'hide_input_in_errors' -r src/api/services/llm/` prints nothing (exit code 1)",
+        "Reading the diff of src/api/services/llm/gateway.py: the LlmSchemaError raise is no longer inside the `except ValidationError` block and has no `from exc`; the _log call with outcome 'schema_error' and all six keyword attributes are unchanged",
+        "Mutation check by the verifier: restoring `raise LlmSchemaError(...) from exc` inside the `except ValidationError` block makes test_schema_error_traceback_has_no_answer fail; removing the RecursionError handling from guard.py makes test_guard_rejects_deeply_nested_string_value and test_guard_rejects_deeply_nested_payload fail (each with RecursionError, not EgressViolation); revert each afterwards",
+        "`git diff origin/main --stat` lists only files in files_scope",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/llm/gateway.py",
+        "src/api/services/llm/guard.py",
+        "tests/api/llm/test_gateway.py",
+        "tests/api/llm/test_guard.py"
+      ],
+      "depends_on": [
+        "T10"
+      ],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
       "id": "F1-a",
       "title": "Add the llm.explain queue and the LlmExplainMessage contract",
       "spec": "ADR-018 §7.3 and §11 (F1-a). src/mq/ is backend-engineer's since Eugene's decision of 2026-12-08 (ADR-018 §0.6 (1)). This task does not need ADR-016 P1b. (1) src/mq/topology.py: add `LLM_EXPLAIN_QUEUE = \"llm.explain\"` next to the other queue constants (:18-22) and append it as the LAST entry of MAIN_QUEUES (:24-30), so declare_topology (:43-69) declares `llm.explain`, `llm.explain.retry` (TTL MQ_RETRY_DELAY_MS, dead-letters back to llm.explain) and `llm.explain.dlq` exactly like the other queues. Do not change the order or arguments of the existing queues. (2) src/mq/schemas.py: add `class LlmExplainMessage(BaseModel)` with a docstring (what it asks for: explain one persisted anomaly_episodes row; the row is committed before publish, ADR-018 §7.3) and fields: episode_id: str (min_length 1, max_length 36; anomaly_episodes.id is String(36)); tenant_id: str; greenhouse_id: str; reason: Literal['upload', 'live']; schema_version: int = 1. It carries ids only: no evidence, no sensor values. (3) No binding in src/workers/main.py and no publisher yet: F1-c adds both. tests/workers/test_worker_main.py::TestBuildBindings::test_all_queues_bound (:48-57) must keep passing unchanged, because build_bindings is not touched.",
@@ -355,7 +383,8 @@
         "F1-b",
         "T3",
         "T4",
-        "T10"
+        "T10",
+        "T12"
       ],
       "external_prerequisites": [
         "ADR-016 P1b (site_channels, site_channel_events, inventory service and read API) merged into origin/main. Not a task in this file yet; when it becomes one, the architect moves it into depends_on."
