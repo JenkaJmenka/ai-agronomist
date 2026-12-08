@@ -23,7 +23,7 @@ import logging
 import time
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Optional
+from typing import AsyncIterator, Callable, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import numpy as np
@@ -73,14 +73,36 @@ async def hub(redis_client: FakeRedis) -> LiveHub:
     return LiveHub(redis_client=redis_client, block_ms=100)
 
 
-@pytest.fixture
-def scorer(hub: LiveHub) -> LiveScorer:
-    return LiveScorer(
+@pytest_asyncio.fixture
+async def scorer(hub: LiveHub) -> AsyncIterator[LiveScorer]:
+    # Closed at teardown: on STREAM_PROFILE a resolved detector and four
+    # channels reach the real EnrichmentRunner.spawn (ADR-018).
+    live_scorer = LiveScorer(
         tenant_id=TENANT,
         greenhouse_id=GREENHOUSE,
         hub=hub,
         threshold=0.5,
     )
+    yield live_scorer
+    await live_scorer.close()
+
+
+@pytest_asyncio.fixture
+async def close_scorers() -> AsyncIterator[Callable[[LiveScorer], LiveScorer]]:
+    """Register an inline scorer; every registered scorer is closed at teardown.
+
+    Teardown runs when an assertion fails too, so no enrichment task is left
+    pending on the test's loop (ADR-018).
+    """
+    scorers: list[LiveScorer] = []
+
+    def register(live_scorer: LiveScorer) -> LiveScorer:
+        scorers.append(live_scorer)
+        return live_scorer
+
+    yield register
+    for live_scorer in scorers:
+        await live_scorer.close()
 
 
 def _full_channel_reading(
@@ -534,15 +556,17 @@ class TestDetectorResolution:
 class TestEnrichment:
 
     @pytest.mark.asyncio
-    async def test_enrichment_exception_swallowed(self, hub: LiveHub, caplog) -> None:
+    async def test_enrichment_exception_swallowed(
+        self, hub: LiveHub, caplog, close_scorers,
+    ) -> None:
         """Enrichment exception is swallowed and logged, doesn't crash scorer."""
         import torch
 
-        scorer = LiveScorer(
+        scorer = close_scorers(LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.3,
             profile=LSTM_GATED,
-        )
+        ))
 
         detector = MagicMock()
         def model_fn(tensor):
@@ -566,15 +590,17 @@ class TestEnrichment:
         # Should not crash — enrichment failure is non-critical
 
     @pytest.mark.asyncio
-    async def test_enrichment_done_callback_cleans_task(self, hub: LiveHub) -> None:
+    async def test_enrichment_done_callback_cleans_task(
+        self, hub: LiveHub, close_scorers,
+    ) -> None:
         """_on_enrichment_done removes task from the set when it finishes."""
         import torch
 
-        scorer = LiveScorer(
+        scorer = close_scorers(LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.1,
             profile=LSTM_GATED,
-        )
+        ))
 
         detector = MagicMock()
         def model_fn(tensor):
@@ -908,7 +934,7 @@ class TestEpisodeIdCorrelation:
 class TestForwardFillStaleness:
 
     @pytest.mark.asyncio
-    async def test_channel_silent_pauses_scoring(self, hub: LiveHub) -> None:
+    async def test_channel_silent_pauses_scoring(self, hub: LiveHub, close_scorers) -> None:
         """When a channel goes silent beyond the staleness cutoff, scoring pauses."""
         import torch
         from src.config import LIVE_FORWARD_FILL_MAX_TICKS
@@ -921,11 +947,11 @@ class TestForwardFillStaleness:
 
         # Use a short emit_interval so staleness kicks in quickly
         emit_interval = 0.05  # 50ms
-        scorer = LiveScorer(
+        scorer = close_scorers(LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.5,
             emit_interval=emit_interval,
-        )
+        ))
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
             # Warm up: all channels present
@@ -955,7 +981,7 @@ class TestForwardFillStaleness:
             assert result.anomaly_score is None
 
     @pytest.mark.asyncio
-    async def test_channel_returns_resumes_scoring(self, hub: LiveHub) -> None:
+    async def test_channel_returns_resumes_scoring(self, hub: LiveHub, close_scorers) -> None:
         """When a silent channel returns, scoring resumes."""
         import torch
         from src.config import LIVE_FORWARD_FILL_MAX_TICKS
@@ -967,11 +993,11 @@ class TestForwardFillStaleness:
         detector.model = MagicMock(side_effect=model_fn)
 
         emit_interval = 0.05
-        scorer = LiveScorer(
+        scorer = close_scorers(LiveScorer(
             tenant_id=TENANT, greenhouse_id=GREENHOUSE,
             hub=hub, threshold=0.5,
             emit_interval=emit_interval,
-        )
+        ))
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
             # Warm up
