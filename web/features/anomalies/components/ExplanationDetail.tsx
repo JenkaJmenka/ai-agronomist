@@ -2,7 +2,10 @@
 
 import { Chip } from "@/components/ui/Chip";
 import { Skeleton } from "@/components/ui/Skeleton";
-import type { EpisodeExplanation } from "@/features/anomalies/api/explanation";
+import {
+  type EpisodeExplanation,
+  ExplanationHttpError,
+} from "@/features/anomalies/api/explanation";
 import { useEpisodeExplanation } from "@/features/anomalies/hooks/useEpisodeExplanation";
 import { evidenceWords } from "@/features/anomalies/lib/evidenceWords";
 
@@ -149,7 +152,9 @@ export function ExplanationDetail({ recordId }: { readonly recordId: string }) {
   if (query.isError) {
     return (
       <p role="alert" data-testid="explanation-error" className="text-sm text-sev-critical">
-        Could not load the explanation ({query.error.message}).
+        {query.error instanceof ExplanationHttpError
+          ? `Could not load the explanation (${query.error.message}).`
+          : "Could not load the explanation."}
       </p>
     );
   }

@@ -15,6 +15,13 @@ import { ThresholdControl } from "@/features/anomalies/components/ThresholdContr
 import { useAnomalies } from "@/features/anomalies/hooks/useAnomalies";
 import { useAnomalyCount } from "@/features/anomalies/hooks/useAnomalyCount";
 import { useEnrichedAnomalies } from "@/features/anomalies/hooks/useEnrichedAnomalies";
+import { useOpenExplanation } from "@/features/anomalies/hooks/useOpenExplanation";
+import {
+  type ChartMode,
+  episodesVisible,
+  type TableMode,
+  type ViewMode,
+} from "@/features/anomalies/lib/episodesVisible";
 import { collapseSetpointExcursions } from "@/features/anomalies/lib/setpointExcursions";
 import { discoverChannels, toDisplayChannel } from "@/features/monitoring/api/readings";
 import { useSetpoints } from "@/features/monitoring/hooks/useSetpoints";
@@ -24,18 +31,10 @@ import { useChartViewWindow } from "@/lib/useChartViewWindow";
 import { useDateRange } from "@/lib/useDateRange";
 import { useScope } from "@/lib/useScope";
 
-type ViewMode = "graphical" | "table";
-
-/** Table view sub-mode. Episodes lead: one row per event, not per 5-min sample. */
-type TableMode = "episodes" | "grouped";
-
 const TABLE_MODE_LABELS: Readonly<Record<TableMode, string>> = {
   episodes: "Episodes",
   grouped: "Grouped",
 };
-
-/** Graphical view anomaly list. Episodes lead here too — this is the landing view. */
-type ChartMode = "episodes" | "samples";
 
 const CHART_MODE_LABELS: Readonly<Record<ChartMode, string>> = {
   episodes: "Episodes",
@@ -59,6 +58,7 @@ function AnomaliesBody() {
   const [view, setView] = useState<ViewMode>("graphical");
   const [tableMode, setTableMode] = useState<TableMode>("episodes");
   const [chartMode, setChartMode] = useState<ChartMode>("episodes");
+  const [, setOpenRecordId] = useOpenExplanation();
   const [{ from, to }] = useDateRange();
   const { tenant, gh } = useScope();
   const { setpoints, updateSetpoint, resetToDefaults } = useSetpoints();
@@ -153,7 +153,10 @@ function AnomaliesBody() {
                 type="button"
                 role="tab"
                 aria-selected={view === mode}
-                onClick={() => setView(mode)}
+                onClick={() => {
+                  setView(mode);
+                  if (!episodesVisible(mode, chartMode, tableMode)) setOpenRecordId(null);
+                }}
                 className={`rounded-[var(--radius-control)] border px-3 py-1.5 text-sm ${
                   view === mode
                     ? "border-accent font-medium text-accent"
@@ -213,7 +216,10 @@ function AnomaliesBody() {
                   key={mode}
                   type="button"
                   aria-pressed={chartMode === mode}
-                  onClick={() => setChartMode(mode)}
+                  onClick={() => {
+                    setChartMode(mode);
+                    if (!episodesVisible(view, mode, tableMode)) setOpenRecordId(null);
+                  }}
                   className={`rounded-[var(--radius-control)] border px-3 py-1 ${
                     chartMode === mode
                       ? "border-accent font-medium text-accent"
@@ -294,7 +300,10 @@ function AnomaliesBody() {
                   key={mode}
                   type="button"
                   aria-pressed={tableMode === mode}
-                  onClick={() => setTableMode(mode)}
+                  onClick={() => {
+                    setTableMode(mode);
+                    if (!episodesVisible(view, chartMode, mode)) setOpenRecordId(null);
+                  }}
                   className={`rounded-[var(--radius-control)] border px-3 py-1 ${
                     tableMode === mode
                       ? "border-accent font-medium text-accent"

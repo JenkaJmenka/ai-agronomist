@@ -153,8 +153,9 @@ export function EpisodeTable({
     }
 
     if (state.episodes.length === 0) {
+      const emptyPad = openRecordId ? "md:pr-[29rem]" : "";
       return (
-        <div className="space-y-3">
+        <div className={`space-y-3 ${emptyPad}`} data-testid="episode-empty">
           <p className="py-8 text-center text-sm text-text-muted">
             No anomaly episodes in this window.
           </p>

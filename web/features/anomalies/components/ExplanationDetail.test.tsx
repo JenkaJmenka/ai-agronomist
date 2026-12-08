@@ -1,7 +1,11 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-import type { EpisodeExplanation } from "@/features/anomalies/api/explanation";
+import {
+  type EpisodeExplanation,
+  ExplanationHttpError,
+} from "@/features/anomalies/api/explanation";
 import { ExplanationDetail } from "@/features/anomalies/components/ExplanationDetail";
 
 const hook = vi.fn();
@@ -79,14 +83,26 @@ describe("ExplanationDetail", () => {
     expect(screen.getByTestId("explanation-loading")).toBeTruthy();
     unmount();
 
-    hook.mockReturnValue({ isLoading: false, isError: true, error: new Error("boom") });
+    hook.mockReturnValue({ isLoading: false, isError: true, error: new ExplanationHttpError(500) });
     const second = render(<ExplanationDetail recordId="r1" />);
-    expect(screen.getByTestId("explanation-error").textContent).toContain("boom");
+    expect(screen.getByTestId("explanation-error").textContent).toContain("(500)");
     second.unmount();
 
     hook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
     render(<ExplanationDetail recordId="r1" />);
     expect(screen.getByTestId("explanation-empty")).toBeTruthy();
+  });
+
+  it("hides schema and network error details", () => {
+    const zodError = z.object({ status: z.string() }).safeParse({ status: 1 }).error;
+    for (const error of [zodError, new TypeError("Failed to fetch")]) {
+      hook.mockReturnValue({ isLoading: false, isError: true, error });
+      const view = render(<ExplanationDetail recordId="r1" />);
+      expect(screen.getByTestId("explanation-error").textContent).toBe(
+        "Could not load the explanation.",
+      );
+      view.unmount();
+    }
   });
 
   it("keeps duplicate checks and missing-data rows without duplicate-key warnings", () => {
