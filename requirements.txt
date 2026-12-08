@@ -4,7 +4,12 @@
 # cache-bust: 2026-07-01
 
 # Web framework
-fastapi>=0.104
+# Pinned: fastapi/pydantic decide how UploadFile bodies render in the OpenAPI
+# schema. fastapi 0.165.1+ adds "format":"binary" next to contentMediaType, which
+# no longer matches the committed web/openapi.json (openapi-drift fails). A bump
+# must regenerate it with `pnpm --dir web gen:api:refresh` in the same PR. See
+# docs/architecture/ADR-017-pin-openapi-schema-dependencies.md.
+fastapi==0.165.0
 uvicorn>=0.24
 starlette>=1.0
 python-multipart>=0.0.6
@@ -17,7 +22,8 @@ asyncpg>=0.29            # PostgreSQL async (production Docker/Render)
 pgvector>=0.3.0          # native vector column type for incident embeddings (PostgreSQL)
 
 # Validation
-pydantic>=2.5
+# Pinned with fastapi above (web/openapi.json reproducibility); pins pydantic-core.
+pydantic==2.14.4
 pydantic-settings>=2.1
 annotated-types>=0.5
 
