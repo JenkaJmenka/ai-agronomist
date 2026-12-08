@@ -2,8 +2,9 @@
 
 ``EnrichmentRunner`` owns the set of in-flight enrichment tasks spawned when
 an anomaly episode starts.  Each task runs the comprehensive inference
-pipeline (LLM reasoning + ``Incident`` persistence) and publishes an
-``anomaly-detail`` event correlated to the episode by ``anomaly_seq``.
+pipeline (deterministic rule-based root cause + ``Incident`` persistence;
+no language model is called) and publishes an ``anomaly-detail`` event
+correlated to the episode by ``anomaly_seq``.
 
 Enrichment must NEVER crash or slow the hot scoring path — every exception
 is logged and swallowed.
