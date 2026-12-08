@@ -84,6 +84,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.services.anomaly_episode_grouping import (  # noqa: F401
     build_episodes as build_episodes,
 )
+from src.api.services.anomaly_episode_writer import _PERSISTED_DETECTOR
 from src.api.services.anomaly_group_queries import _fetch_minimal_flagged_rows
 from src.api.services.sample_enrichment import (
     _build_sample,
@@ -181,8 +182,14 @@ async def _attach_record_and_explanation(
 
     A record matches an episode when tenant and greenhouse agree, the record's
     ``channel`` equals the episode channel or is listed in the record's
-    ``channels``, and the spans overlap. The earliest ``onset_ts`` wins (ties
-    broken by id). Sets ``record_id``, ``explanation_status``,
+    ``channels``, and the spans overlap. A reading episode never links to a
+    drift-watch row (``path == 'drift_watch'``) or a synthetic row (``source``
+    starting with ``SYNTHETIC_SOURCE_PREFIX``). Among the eligible matches a
+    row of the episode's detector is preferred (``record.detector`` or any of
+    ``record.detectors``; ``lstm+statistical`` is looked up as ``statistical``,
+    the name the upload merge persists); with none, the other eligible rows are
+    used. Within the chosen group the earliest ``onset_ts`` wins (ties broken
+    by id). Sets ``record_id``, ``explanation_status``,
     ``likely_cause_label`` and ``explanation_confidence`` (None without a match).
     Drift episodes already carry their own ``record_id`` and match on it.
     One statement (records left-joined to explanations); none without episodes.
@@ -206,6 +213,10 @@ async def _attach_record_and_explanation(
         AnomalyEpisodeRecord.channels,
         AnomalyEpisodeRecord.onset_ts,
         AnomalyEpisodeRecord.end_ts,
+        AnomalyEpisodeRecord.path,
+        AnomalyEpisodeRecord.source,
+        AnomalyEpisodeRecord.detector,
+        AnomalyEpisodeRecord.detectors,
         EpisodeExplanation.status,
         EpisodeExplanation.likely_cause_label,
         EpisodeExplanation.confidence,
@@ -224,6 +235,7 @@ async def _attach_record_and_explanation(
         (
             r.id, r.channel, set(r.channels or ()), _as_utc(r.onset_ts),
             _as_utc(r.end_ts), (r.status, r.likely_cause_label, r.confidence),
+            r.path, r.source, r.detector, set(r.detectors or ()),
         )
         for r in (await db.execute(stmt)).all()
     ]
@@ -237,13 +249,29 @@ async def _attach_record_and_explanation(
             hit = by_id.get(episode["record_id"])
         else:
             channel = episode["channel"]
-            for rec in records:
-                _id, rec_channel, rec_channels, onset, rec_end, _summary = rec
+            wanted = _PERSISTED_DETECTOR.get(episode["detector"], episode["detector"])
+            fallback = None
+            for rec in records:  # earliest onset first, then id
+                (
+                    _id, rec_channel, rec_channels, onset, rec_end, _summary,
+                    rec_path, rec_source, rec_detector, rec_detectors,
+                ) = rec
                 if onset > ep_end or rec_end < ep_start:
                     continue
-                if rec_channel == channel or channel in rec_channels:
+                if rec_path == "drift_watch" or (
+                    rec_source is not None
+                    and rec_source.startswith(SYNTHETIC_SOURCE_PREFIX)
+                ):
+                    continue
+                if not (rec_channel == channel or channel in rec_channels):
+                    continue
+                if rec_detector == wanted or wanted in rec_detectors:
                     hit = rec
                     break
+                if fallback is None:
+                    fallback = rec
+            if hit is None:
+                hit = fallback
         if hit is None:
             continue
         episode["record_id"] = hit[0]
