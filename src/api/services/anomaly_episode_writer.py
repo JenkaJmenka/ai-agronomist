@@ -46,6 +46,7 @@ from src.api.services.fault_classification import _fault_type_from_detector
 from src.config import SYNTHETIC_SOURCE_PREFIX
 from src.db.models import AnomalyEpisodeRecord, SensorReading
 from src.db.upsert import bulk_upsert_rows
+from src.models.episode_grouper import _severity_rank
 from src.models.fault_classifier import FaultType
 from src.models.stuck_fault_detector import StuckCarry, expected_slot_count
 
@@ -269,10 +270,17 @@ async def persist_stuck_fault_episodes(
 # writer above; lstm is score-only since ADR-014 B9.
 _UPLOAD_SKIP_DETECTORS: frozenset[str] = frozenset({"stuck_fault", "lstm"})
 
+# Detector names the upload merge relabels before persisting: the compound
+# label _merge_by_timestamp gives a statistical+lstm overlap is stored as
+# 'statistical' (ADR-018 §14).
+_PERSISTED_DETECTOR: dict[str, str] = {"lstm+statistical": "statistical"}
+
 # Columns a re-upload may overwrite on an existing upload episode row.
+# fault_type is fixed for a detector and path is set on insert, so neither is
+# listed: a re-upload never relabels another pipeline's row.
 _UPLOAD_EPISODE_UPDATE_COLS: tuple[str, ...] = (
-    "fault_type", "end_ts", "detected_ts", "duration_seconds", "severity",
-    "peak_score", "is_ongoing", "source", "channels", "detectors", "path",
+    "end_ts", "detected_ts", "duration_seconds", "severity",
+    "peak_score", "is_ongoing", "source", "channels", "detectors",
 )
 
 
@@ -292,41 +300,72 @@ async def persist_upload_episodes(
 
     ``high_anomalies`` is accepted for call-site symmetry with the stuck
     writer; episodes already carry everything this writer needs.
+
+    Episodes of one (channel, persisted detector) whose spans overlap or touch
+    become one row. A malformed ``start_ts``, ``end_ts`` or ``detected_ts``
+    raises ``ValueError`` and aborts persistence on purpose (the inputs come
+    from our own grouper).
     """
-    rows_by_key: dict[tuple[str, str, datetime], dict[str, Any]] = {}
+    # (channel, persisted detector) -> merged spans, in onset order
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    parsed: list[tuple[str, str, datetime, datetime, datetime, AnomalyEpisodeSchema]] = []
     for ep in episodes:
         if ep.detector in _UPLOAD_SKIP_DETECTORS:
             continue
+        detector = _PERSISTED_DETECTOR.get(ep.detector, ep.detector)
         onset_dt = _parse_iso_utc(ep.start_ts)
         end_dt = _parse_iso_utc(ep.end_ts)
         detected_dt = _parse_iso_utc(ep.detected_ts) if ep.detected_ts else end_dt
-        source = await _synthetic_source_for_window(
-            db,
-            tenant_id=tenant_id,
-            greenhouse_id=greenhouse_id,
-            start_dt=onset_dt,
-            end_dt=end_dt,
-        )
-        rows_by_key[(ep.channel, ep.detector, onset_dt)] = {
-            "id": str(uuid.uuid4()),
-            "tenant_id": tenant_id,
-            "greenhouse_id": greenhouse_id,
-            "channel": ep.channel,
-            "detector": ep.detector,
-            "channels": [ep.channel],
-            "detectors": [ep.detector],
-            "fault_type": _fault_type_from_detector(ep.detector) or "unknown",
-            "onset_ts": onset_dt,
-            "end_ts": end_dt,
-            "detected_ts": detected_dt,
-            "release_ts": None,
-            "duration_seconds": int(round(ep.duration_seconds)),
-            "severity": ep.severity,
-            "peak_score": ep.peak_score,
-            "is_ongoing": ep.is_ongoing,
-            "path": "upload",
-            "source": source,
-        }
+        parsed.append((ep.channel, detector, onset_dt, end_dt, detected_dt, ep))
+
+    parsed.sort(key=lambda t: (t[0], t[1], t[2]))
+    for channel, detector, onset_dt, end_dt, detected_dt, ep in parsed:
+        spans = groups.setdefault((channel, detector), [])
+        if spans and onset_dt <= spans[-1]["end"]:
+            cur = spans[-1]
+            cur["end"] = max(cur["end"], end_dt)
+            cur["detected"] = min(cur["detected"], detected_dt)
+            cur["eps"].append(ep)
+        else:
+            spans.append({"onset": onset_dt, "end": end_dt, "detected": detected_dt, "eps": [ep]})
+
+    rows_by_key: dict[tuple[str, str, datetime], dict[str, Any]] = {}
+    for (channel, detector), spans in groups.items():
+        for span in spans:
+            eps = span["eps"]
+            onset_dt, end_dt = span["onset"], span["end"]
+            if len(eps) == 1:
+                duration = int(round(eps[0].duration_seconds))
+            else:
+                duration = int(round((end_dt - onset_dt).total_seconds()))
+            peaks = [e.peak_score for e in eps if e.peak_score is not None]
+            source = await _synthetic_source_for_window(
+                db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                start_dt=onset_dt,
+                end_dt=end_dt,
+            )
+            rows_by_key[(channel, detector, onset_dt)] = {
+                "id": str(uuid.uuid4()),
+                "tenant_id": tenant_id,
+                "greenhouse_id": greenhouse_id,
+                "channel": channel,
+                "detector": detector,
+                "channels": [channel],
+                "detectors": [detector],
+                "fault_type": _fault_type_from_detector(detector) or "unknown",
+                "onset_ts": onset_dt,
+                "end_ts": end_dt,
+                "detected_ts": span["detected"],
+                "release_ts": None,
+                "duration_seconds": duration,
+                "severity": max((e.severity for e in eps), key=_severity_rank),
+                "peak_score": max(peaks) if peaks else None,
+                "is_ongoing": any(e.is_ongoing for e in eps),
+                "path": "upload",
+                "source": source,
+            }
 
     if not rows_by_key:
         return 0

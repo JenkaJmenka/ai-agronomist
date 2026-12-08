@@ -20,7 +20,7 @@ MIN_EMBEDDED_ID_LEN = 4
 # Route defaults that are ordinary words, never an identifying value.
 GENERIC_IDS = frozenset({"default"})
 
-_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+_EMAIL = re.compile(r"[\w.%+\-]+@[\w\-]+(?:\.[\w\-]+)+")
 
 
 def _models_in(annotation: Any) -> list[type[BaseModel]]:
@@ -49,7 +49,7 @@ def allowed_keys() -> frozenset[str]:
     return frozenset(keys)
 
 
-def _numeric_leaves(node: Any) -> int:
+def _numeric_leaves(node: list[Any]) -> int:
     """Count numeric-like leaves of a list: numbers, numeric strings, recursively nested lists."""
     n = 0
     for x in node:
@@ -66,7 +66,7 @@ def _numeric_leaves(node: Any) -> int:
     return n
 
 
-def _check_series(node: list, max_len: int) -> None:
+def _check_series(node: list[Any], max_len: int) -> None:
     count = _numeric_leaves(node)
     if count > max_len:
         raise EgressViolation("numeric_array", f"{count} > {max_len}")
@@ -77,7 +77,6 @@ def _walk(node: Any, allowed: frozenset[str], max_len: int, ids: list[tuple[str,
         for k, v in node.items():
             if k not in allowed:
                 raise EgressViolation("unknown_key", f"key {k!r}")
-            _check_ids(k, ids)
             _walk(v, allowed, max_len, ids)
     elif isinstance(node, list):
         _check_series(node, max_len)
@@ -85,13 +84,25 @@ def _walk(node: Any, allowed: frozenset[str], max_len: int, ids: list[tuple[str,
             _walk(v, allowed, max_len, ids)
     elif isinstance(node, str):
         _check_ids(node, ids)
-        if node.startswith("["):
+        if _EMAIL.search(node):
+            raise EgressViolation("email")
+        if node.lstrip().startswith(("[", "{")):
             try:
                 inner = json.loads(node)
             except ValueError:
                 inner = None
-            if isinstance(inner, list):
-                _check_series(inner, max_len)
+            _check_decoded(inner, max_len)
+
+
+def _check_decoded(node: Any, max_len: int) -> None:
+    """Series check on a JSON text found inside a string value: every list at any depth."""
+    if isinstance(node, list):
+        _check_series(node, max_len)
+        for v in node:
+            _check_decoded(v, max_len)
+    elif isinstance(node, dict):
+        for v in node.values():
+            _check_decoded(v, max_len)
 
 
 def _check_ids(text: str, ids: list[tuple[str, str]]) -> None:
@@ -107,8 +118,8 @@ def _check_ids(text: str, ids: list[tuple[str, str]]) -> None:
 def check_egress(
     serialized_payload: str,
     *,
-    tenant_id: Any,
-    greenhouse_id: Any,
+    tenant_id: str | None,
+    greenhouse_id: str | None,
     max_series_len: int | None = None,
 ) -> None:
     """Raise EgressViolation when the payload breaks a §4.3 rule. Never logs the payload."""
@@ -117,14 +128,22 @@ def check_egress(
     try:
         _check_egress(serialized_payload, tenant_id, greenhouse_id, limit)
     except RecursionError:
-        raise EgressViolation("too_deep") from None
+        pass
+    else:
+        return
+    # Raised outside the except block: no __cause__, no __context__ (ADR-020 §2.1).
+    raise EgressViolation("too_deep")
 
 
-def _check_egress(serialized_payload: str, tenant_id: Any, greenhouse_id: Any, limit: int) -> None:
+def _check_egress(serialized_payload: str, tenant_id: str | None, greenhouse_id: str | None, limit: int) -> None:
     try:
         data = json.loads(serialized_payload)
-    except ValueError as exc:
-        raise EgressViolation("not_json") from exc
+    except ValueError:
+        decoded = False
+    else:
+        decoded = True
+    if not decoded:  # raised outside the except block: __cause__ and __context__ stay None
+        raise EgressViolation("not_json")
 
     ids: list[tuple[str, str]] = []
     for label, value in (("tenant_id", tenant_id), ("greenhouse_id", greenhouse_id)):

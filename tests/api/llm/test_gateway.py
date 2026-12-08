@@ -114,8 +114,8 @@ def test_pseudonym_stable_keyed_and_hides_ids(monkeypatch):
     assert a == pseudonym(TENANT, GREENHOUSE, key="k1")
     assert a != pseudonym(TENANT, GREENHOUSE, key="k2")
     assert TENANT not in a and len(a) == 24
+    monkeypatch.delenv("LLM_PSEUDONYM_KEY", raising=False)
     with pytest.raises(LlmConfigError):
-        monkeypatch.delenv("LLM_PSEUDONYM_KEY", raising=False)
         pseudonym(TENANT, GREENHOUSE)
 
 
@@ -163,3 +163,44 @@ async def test_schema_error_traceback_has_no_answer(make_gateway):
     assert e.value.__cause__ is None
     assert e.value.__context__ is None
     assert e.value.raw_text == answer
+
+
+def test_negative_max_retries_rejected():
+    with pytest.raises(LlmConfigError):
+        LlmGateway(LlmSettings(enabled=True, max_retries=-1))
+
+
+async def test_egress_violation_is_logged(make_gateway, caplog):
+    fake = FakeProvider()
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(EgressViolation):
+        await _run(make_gateway(fake), make_req(make_pack(fault_label=TENANT)))
+    assert fake.calls == 0
+    lines = [r for r in caplog.records if "llm call" in r.getMessage()]
+    assert len(lines) == 1
+    assert "outcome=EgressViolation:real_id" in lines[0].getMessage()
+    assert "provider=anthropic" in lines[0].getMessage()
+    assert TENANT not in caplog.text
+
+
+async def test_unexpected_provider_error_is_logged(make_gateway, caplog):
+    fake = FakeProvider([RuntimeError("BOOM-TEXT")] * 5)
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(RuntimeError):
+        await _run(make_gateway(fake))
+    assert fake.calls == 1
+    assert "outcome=RuntimeError" in caplog.text
+    assert "BOOM-TEXT" not in caplog.text
+
+
+async def test_provider_schema_error_logs_its_tokens(make_gateway, caplog):
+    err = LlmSchemaError(
+        raw_text="SECRET-RAW", provider="anthropic", model="m2", input_tokens=5, output_tokens=6, latency_ms=7,
+    )
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(LlmSchemaError):
+        await _run(make_gateway(FakeProvider([err])))
+    assert "model=m2" in caplog.text
+    assert "input_tokens=5" in caplog.text
+    assert "output_tokens=6" in caplog.text
+    assert "SECRET-RAW" not in caplog.text

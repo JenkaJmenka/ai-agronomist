@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from src.api.schemas.sensor_data import AnomalyEpisodeSchema, UploadInferenceResponse
+from src.api.services.anomaly_episode_writer import persist_upload_episodes
 from src.api.services.cold_run_upload import run_cold_run_upload
-from src.db.models import AnomalyEpisodeRecord, Base
+from src.db.models import AnomalyEpisodeRecord, Base, SensorReading
 from src.vendors.csv_adapter import CSVAdapter
 from tests.api.test_anomaly_episode_persistence import (
     FIXTURE_A,
@@ -23,7 +26,7 @@ from tests.api.test_anomaly_episode_persistence import (
 _SKIP = {"stuck_fault", "lstm"}
 
 
-async def _sync_upload(db: AsyncSession, fixture: Path, *, persist: bool = True):
+async def _sync_upload(db: AsyncSession, fixture: Path, *, persist: bool = True) -> UploadInferenceResponse:
     adapter = CSVAdapter({"filepath": str(fixture)})
     adapter.connect()
     response, _ = await run_cold_run_upload(
@@ -43,11 +46,11 @@ async def _rows(db: AsyncSession) -> list[AnomalyEpisodeRecord]:
     return list((await db.execute(select(AnomalyEpisodeRecord))).scalars().all())
 
 
-def _rule_rows(rows):
+def _rule_rows(rows: list[AnomalyEpisodeRecord]) -> list[AnomalyEpisodeRecord]:
     return [r for r in rows if r.detector not in _SKIP]
 
 
-def _key_set(rows) -> set[tuple[str, str, str | None]]:
+def _key_set(rows: list[AnomalyEpisodeRecord]) -> set[tuple[str, str, str | None]]:
     return {(r.channel, r.detector, _utc_iso(r.onset_ts)) for r in _rule_rows(rows)}
 
 
@@ -118,3 +121,100 @@ async def test_no_rows_without_persist() -> None:
         response = await _sync_upload(db, FIXTURE_A, persist=False)
         assert [e for e in response.episodes if e.detector not in _SKIP]
         assert await _rows(db) == []
+
+
+def _ep(detector: str, start: str, end: str, *, severity: str = "warning", peak: float = 0.5,
+        detected: str | None = None, ongoing: bool = False, channel: str = "temperature",
+        duration: float | None = None) -> AnomalyEpisodeSchema:
+    t0 = datetime.fromisoformat(start)
+    t1 = datetime.fromisoformat(end)
+    return AnomalyEpisodeSchema(
+        channel=channel, detector=detector, start_ts=start, end_ts=end,
+        duration_seconds=(t1 - t0).total_seconds() if duration is None else duration,
+        peak_score=peak, sample_count=3, severity=severity, detected_ts=detected, is_ongoing=ongoing,
+    )
+
+
+async def _persist(db: AsyncSession, episodes: list[AnomalyEpisodeSchema]) -> list[AnomalyEpisodeRecord]:
+    await persist_upload_episodes(db, tenant_id=TENANT, greenhouse_id=GH_ID, episodes=episodes, high_anomalies=[])
+    await db.commit()
+    return await _rows(db)
+
+
+async def test_overlapping_statistical_and_lstm_statistical_become_one_row() -> None:
+    async with _Db() as db:
+        rows = await _persist(db, [
+            _ep("statistical", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00",
+                severity="warning", peak=0.4),
+            _ep("lstm+statistical", "2026-01-01T00:05:00+00:00", "2026-01-01T00:20:00+00:00",
+                severity="critical", peak=0.9),
+        ])
+        assert len(rows) == 1
+        r = rows[0]
+        assert r.detector == "statistical" and r.detectors == ["statistical"]
+        assert _utc_iso(r.onset_ts) == _utc_iso(datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc))
+        assert _utc_iso(r.end_ts) == _utc_iso(datetime(2026, 1, 1, 0, 20, tzinfo=timezone.utc))
+        assert r.severity == "critical" and r.peak_score == 0.9
+        assert r.duration_seconds == 1200
+
+
+async def test_separate_statistical_episodes_stay_separate() -> None:
+    async with _Db() as db:
+        rows = await _persist(db, [
+            _ep("statistical", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00"),
+            _ep("statistical", "2026-01-01T02:00:00+00:00", "2026-01-01T02:10:00+00:00"),
+        ])
+        assert len(rows) == 2
+
+
+@pytest.mark.parametrize(
+    ("detector", "fault_type", "stored"),
+    [
+        ("spike_mad", "spike_fault", "spike_mad"),
+        ("statistical", "unknown", "statistical"),
+        ("lstm+statistical", "unknown", "statistical"),
+        ("not_a_detector", "unknown", "not_a_detector"),
+    ],
+)
+async def test_fault_type_pinned_per_detector(detector: str, fault_type: str, stored: str) -> None:
+    async with _Db() as db:
+        rows = await _persist(db, [_ep(detector, "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00")])
+        assert [(r.detector, r.fault_type) for r in rows] == [(stored, fault_type)]
+
+
+async def test_new_rows_carry_detected_ts_and_source() -> None:
+    async with _Db() as db:
+        db.add(SensorReading(
+            tenant_id=TENANT, greenhouse_id=GH_ID, timestamp=datetime(2026, 1, 1, 0, 5, tzinfo=timezone.utc),
+            temperature=21.0, humidity=60.0, co2=420.0, light=300.0, source="synthetic:spike",
+        ))
+        await db.flush()
+        rows = await _persist(db, [
+            _ep("spike_mad", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00",
+                detected="2026-01-01T00:02:00+00:00"),
+            _ep("spike_mad", "2026-01-01T03:00:00+00:00", "2026-01-01T03:10:00+00:00"),
+        ])
+        by_onset = {r.onset_ts.replace(tzinfo=None).hour: r for r in rows}
+        first, second = by_onset[0], by_onset[3]
+        assert first.detected_ts.replace(tzinfo=None) == datetime(2026, 1, 1, 0, 2)
+        assert first.source == "synthetic:spike"
+        assert second.detected_ts.replace(tzinfo=None) == datetime(2026, 1, 1, 3, 10)
+        assert second.source is None
+
+
+async def test_reupload_rewrites_update_columns_but_not_fault_type_or_path() -> None:
+    async with _Db() as db:
+        onset = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+        db.add(AnomalyEpisodeRecord(
+            id="seeded-id", tenant_id=TENANT, greenhouse_id=GH_ID, channel="temperature",
+            detector="spike_mad", fault_type="seeded", onset_ts=onset,
+            end_ts=datetime(2026, 1, 1, 0, 1, tzinfo=timezone.utc), detected_ts=onset,
+            duration_seconds=60, severity="warning", is_ongoing=False, path="live",
+        ))
+        await db.commit()
+        rows = await _persist(db, [_ep("spike_mad", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00")])
+        assert len(rows) == 1
+        r = rows[0]
+        assert r.id == "seeded-id"
+        assert r.end_ts.replace(tzinfo=None) == datetime(2026, 1, 1, 0, 10)
+        assert r.fault_type == "seeded" and r.path == "live"
