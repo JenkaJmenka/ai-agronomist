@@ -23,3 +23,4 @@ line here. Full history: `docs/agents/history.md`.
 - Acceptance tests built on the wrong trigger pass for the wrong reason (bare `live` CSV header) → acceptance names the exact input that reaches the code path. [architect]
 - `--dangerously-skip-permissions` bypassed the deny list → dispatch with `--permission-mode acceptEdits` + PreToolUse guard. [dispatch.sh, pre-tool-use hook]
 - Worker left its edit uncommitted, so the verifier saw an empty `origin/main...HEAD` diff (T1, ADR-018) → the worker brief now says: commit on the task branch before the report. [orchestrator]
+- Orchestrator merged a fix into the task's base_ref branch before its verifier ran, so `base...HEAD` was empty and the verifier could not see the change (T3, PR #213) → never merge a task branch into its base_ref before verifier PASS. [orchestrator]
