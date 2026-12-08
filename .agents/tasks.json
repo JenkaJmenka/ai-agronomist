@@ -228,8 +228,8 @@
       ],
       "assignee": "devops-lead",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
