@@ -64,12 +64,15 @@ export type ExplanationCheck = z.infer<typeof checkSchema>;
 
 export async function fetchEpisodeExplanation(
   recordId: string,
+  scope: { tenant: string; gh: string },
   signal?: AbortSignal,
-): Promise<EpisodeExplanation> {
+): Promise<EpisodeExplanation | null> {
+  const query = new URLSearchParams({ tenant_id: scope.tenant, greenhouse_id: scope.gh });
   const res = await fetch(
-    `/api/bff/anomalies/episodes/${encodeURIComponent(recordId)}/explanation`,
+    `/api/bff/anomalies/episodes/${encodeURIComponent(recordId)}/explanation?${query}`,
     { signal },
   );
+  if (res.status === 404) return null;
   if (!res.ok) {
     throw new Error(`Episode explanation request failed (${res.status})`);
   }
