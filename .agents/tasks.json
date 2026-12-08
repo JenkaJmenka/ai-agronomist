@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "goal": "ADR-018 LLM layer, first slice: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, and build the LLM gateway (Anthropic default, OpenAI/Gemini fallback) with the egress guard; the F1 explainer wiring waits for the src/mq/ owner decision and ADR-016 P1b.",
+  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged).",
   "tasks": [
     {
       "id": "T1",
@@ -131,12 +131,13 @@
     {
       "id": "T6",
       "title": "Build the LLM gateway core: Anthropic provider, egress guard, settings",
-      "spec": "ADR-018 §3-§4. The thin adapter of our own was chosen over LiteLLM (§3). Precondition: ADR-017's pins are on origin/main (`grep -E '^(fastapi|pydantic)==' requirements.txt` prints two lines); otherwise stop and report. New package src/api/services/llm/ with no callers yet: (1) settings.py reads the env vars of ADR-018 §3.1 (LLM_ENABLED default false, LLM_PROVIDER_ORDER default 'anthropic', ANTHROPIC_API_KEY, LLM_ANTHROPIC_MODEL default 'claude-sonnet-5-5', LLM_TIMEOUT_SECONDS, LLM_MAX_RETRIES, LLM_MAX_OUTPUT_TOKENS, LLM_MAX_SERIES_LEN default 8, LLM_PSEUDONYM_KEY, LLM_DAILY_CALLS_PER_TENANT, LLM_EXPLAIN_MAX_PER_UPLOAD, LLM_LIVE_SETTLE_SECONDS default 300); not in src/config.py, which belongs to ml-engineer. (2) types.py defines LlmRequest, LlmResponse, the LlmProvider Protocol (§3.1) and the typed EvidencePack with the fields of §4.1 (pydantic, extra='forbid', every evidence item has a ref 'evN'), plus pseudonym(tenant_id, greenhouse_id) = truncated HMAC-SHA256 with LLM_PSEUDONYM_KEY. (3) guard.py: check_egress(serialized_payload, *, tenant_id, greenhouse_id) raises EgressViolation on the four rules of §4.3 (real tenant/greenhouse id substring, email pattern, key outside the EvidencePack schema, numeric array longer than LLM_MAX_SERIES_LEN). (4) gateway.py: LlmGateway.complete(req, *, tenant_id, greenhouse_id) serialises the pack once, runs the guard, walks the provider chain with fallback only on timeout, connection error, 429 or 5xx after LLM_MAX_RETRIES (never on a schema failure), and parses into req.output_schema. It raises LlmDisabled when LLM_ENABLED is false. It logs provider/model/tokens/latency/outcome and the evidence hash only, never prompt or answer text. (5) providers/anthropic.py uses the official anthropic SDK with native structured output (tool use or JSON schema), imported lazily inside the provider so `import src.api.main` never loads it. Add `anthropic==<version>` to requirements.txt with a comment in the style of the existing pins (requirements.txt:32-34): it must resolve together with the pinned fastapi/pydantic. Install it into the shared venv to run the tests. Tests use fake providers and httpx mocking (respx, already a dev dependency, requirements.txt:67), and make no network calls.",
+      "spec": "ADR-018 §3-§4. The thin adapter of our own was chosen over LiteLLM (§3). Anthropic is the only provider (ADR-018 §0.6 (2)): no OpenAI, Gemini or other provider SDK, key or setting anywhere, and no fallback chain; the LlmProvider/LlmRequest/LlmResponse interface stays provider-neutral (nothing Anthropic-specific outside providers/anthropic.py) so a later ADR can add a provider. Precondition: ADR-017's pins are on origin/main (`grep -E '^(fastapi|pydantic)==' requirements.txt` prints two lines); otherwise stop and report. New package src/api/services/llm/ with no callers yet: (1) settings.py reads the env vars of ADR-018 §3.1 (LLM_ENABLED default false, LLM_PROVIDER default 'anthropic' and 'anthropic' is the only accepted value (anything else raises a configuration error when the gateway is built), ANTHROPIC_API_KEY, LLM_ANTHROPIC_MODEL default 'claude-sonnet-5-5', LLM_TIMEOUT_SECONDS, LLM_MAX_RETRIES, LLM_MAX_OUTPUT_TOKENS, LLM_MAX_SERIES_LEN default 8, LLM_PSEUDONYM_KEY, LLM_DAILY_CALLS_PER_TENANT, LLM_EXPLAIN_MAX_PER_UPLOAD, LLM_LIVE_SETTLE_SECONDS default 300); not in src/config.py, which belongs to ml-engineer. (2) types.py defines LlmRequest, LlmResponse, the LlmProvider Protocol (§3.1) and the typed EvidencePack with the fields of §4.1 (pydantic, extra='forbid', every evidence item has a ref 'evN'), plus pseudonym(tenant_id, greenhouse_id) = truncated HMAC-SHA256 with LLM_PSEUDONYM_KEY. (3) guard.py: check_egress(serialized_payload, *, tenant_id, greenhouse_id) raises EgressViolation on the four rules of §4.3 (real tenant/greenhouse id substring, email pattern, key outside the EvidencePack schema, numeric array longer than LLM_MAX_SERIES_LEN). (4) gateway.py: LlmGateway.complete(req, *, tenant_id, greenhouse_id) serialises the pack once, runs the guard, calls the one registered provider, retries the same provider with the same bytes on timeout, connection error, 429 or 5xx up to LLM_MAX_RETRIES and then raises (never retries on a schema failure), and parses into req.output_schema. The provider registry has exactly one entry ('anthropic'). It raises LlmDisabled when LLM_ENABLED is false. It logs provider/model/tokens/latency/outcome and the evidence hash only, never prompt or answer text. (5) providers/anthropic.py uses the official anthropic SDK with native structured output (tool use or JSON schema), imported lazily inside the provider so `import src.api.main` never loads it. Add `anthropic==<version>` to requirements.txt with a comment in the style of the existing pins (requirements.txt:32-34): it must resolve together with the pinned fastapi/pydantic. Install it into the shared venv to run the tests. Tests use fake providers and httpx mocking (respx, already a dev dependency, requirements.txt:67), and make no network calls.",
       "acceptance": [
         "`grep -cE '^anthropic==' requirements.txt` prints 1",
         "`scripts/agents/venv-python.sh -m pip check` exits 0",
         "`scripts/agents/venv-python.sh -c \"import sys, src.api.main; assert 'anthropic' not in sys.modules\"` exits 0",
-        "New tests under tests/api/llm/ pass with `scripts/agents/venv-python.sh -m pytest tests/api/llm -q`, including: test_guard_rejects_tenant_id, test_guard_rejects_greenhouse_id, test_guard_rejects_email, test_guard_rejects_unknown_key, test_guard_rejects_long_numeric_array, test_guard_passes_valid_pack, test_no_provider_call_when_guard_fails (fake provider call count is 0), test_disabled_by_default (LLM_ENABLED unset: LlmDisabled and no call), test_fallback_on_timeout_and_5xx, test_no_fallback_on_schema_failure, test_same_payload_bytes_to_every_provider, test_anthropic_provider_parses_structured_output (respx-mocked Messages API), test_logs_contain_no_prompt_text (caplog)",
+        "New tests under tests/api/llm/ pass with `scripts/agents/venv-python.sh -m pytest tests/api/llm -q`, including: test_guard_rejects_tenant_id, test_guard_rejects_greenhouse_id, test_guard_rejects_email, test_guard_rejects_unknown_key, test_guard_rejects_long_numeric_array, test_guard_passes_valid_pack, test_no_provider_call_when_guard_fails (fake provider call count is 0), test_disabled_by_default (LLM_ENABLED unset: LlmDisabled and no call), test_retries_then_raises_on_timeout_and_5xx (fake provider call count is LLM_MAX_RETRIES + 1), test_no_retry_on_schema_failure (call count 1), test_same_payload_bytes_on_every_retry, test_unknown_provider_rejected (LLM_PROVIDER='openai' raises a configuration error), test_anthropic_provider_parses_structured_output (respx-mocked Messages API), test_logs_contain_no_prompt_text (caplog)",
+        "`grep -rniE 'openai|gemini|google' src/api/services/llm/ requirements.txt` prints nothing (exit code 1)",
         "`scripts/agents/affected-tests.sh` exits 0"
       ],
       "files_scope": [
@@ -145,31 +146,6 @@
         "tests/api/llm/"
       ],
       "depends_on": [],
-      "assignee": "backend-engineer",
-      "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
-      "passes": false,
-      "attempts": 0
-    },
-    {
-      "id": "T7",
-      "title": "Add OpenAI and Gemini fallback providers behind the gateway interface",
-      "spec": "ADR-018 §3.1: OpenAI and Gemini sit behind the same LlmProvider Protocol as the T6 Anthropic provider. Add providers/openai.py (official openai SDK, native structured output) and providers/gemini.py (official google-genai SDK, import google.genai, native response schema). Both are imported lazily. Extend settings.py with OPENAI_API_KEY, LLM_OPENAI_MODEL, GEMINI_API_KEY and LLM_GEMINI_MODEL. The model vars have no default, and a provider joins the chain only when both its key and its model are set (open question 1 of ADR-018: fallbacks stay off in production until Eugene approves them). The chain order follows LLM_PROVIDER_ORDER. Pin both SDKs `==` in requirements.txt with comments; they must resolve with the existing pins. Tests use respx mocks and make no network calls.",
-      "acceptance": [
-        "`grep -cE '^(openai|google-genai)==' requirements.txt` prints 2",
-        "`scripts/agents/venv-python.sh -m pip check` exits 0",
-        "`scripts/agents/venv-python.sh -c \"import sys, src.api.main; assert not {'openai','google.genai','anthropic'} & set(sys.modules)\"` exits 0",
-        "`scripts/agents/venv-python.sh -m pytest tests/api/llm -q` passes, including new test_openai_provider_parses_structured_output, test_gemini_provider_parses_structured_output, test_provider_absent_without_model_env, test_chain_order_from_env, test_fallback_reaches_openai_when_anthropic_times_out",
-        "`scripts/agents/affected-tests.sh` exits 0"
-      ],
-      "files_scope": [
-        "src/api/services/llm/",
-        "requirements.txt",
-        "tests/api/llm/"
-      ],
-      "depends_on": [
-        "T6"
-      ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
       "status": "todo",
@@ -204,11 +180,12 @@
     {
       "id": "T9",
       "title": "Write the LLM gateway runbook",
-      "spec": "ADR-018 §3.1, §4.3 and §12. New docs/runbooks/llm-gateway.md, linked from docs/runbooks/README.md. It covers: every env var that T6/T7 read (names and defaults taken from src/api/services/llm/settings.py on origin/main, not from the ADR) and which Railway service needs it (the worker for F1; the API needs no key until F4); the kill switch LLM_ENABLED; key rotation; how to check spend (per-call log fields: provider, model, tokens, outcome, evidence hash); what the egress guard blocks and what an EgressViolation log line means; that OpenAI/Gemini model vars stay unset in production until Eugene approves the processors (ADR-018 open question 1); and the single-replica note from CLAUDE.md. No secrets or real tenant ids in the document.",
+      "spec": "ADR-018 §3.1, §4.3 and §12. New docs/runbooks/llm-gateway.md, linked from docs/runbooks/README.md. It covers: every env var that T6 reads (names and defaults taken from src/api/services/llm/settings.py on origin/main, not from the ADR) and which Railway service needs it (the worker for F1; the API needs no key until F4); the kill switch LLM_ENABLED; key rotation; how to check spend (per-call log fields: provider, model, tokens, outcome, evidence hash); what the egress guard blocks and what an EgressViolation log line means; what an Anthropic outage looks like (retries, then DLQ and status failed; detection is unaffected); that Anthropic is the only provider and data processor, that there is no fallback, and that adding a provider needs a new ADR (ADR-018 §0.6 (2), §4.3) — name no other provider or its variables; and the single-replica note from CLAUDE.md. No secrets or real tenant ids in the document.",
       "acceptance": [
         "docs/runbooks/llm-gateway.md exists and `grep -c 'LLM_ENABLED' docs/runbooks/llm-gateway.md` prints at least 1",
         "Every variable name in the runbook's env table appears in src/api/services/llm/settings.py (check with grep for each name), and every os.environ name read in that file appears in the runbook",
         "`grep -n 'llm-gateway.md' docs/runbooks/README.md` prints one line",
+        "`grep -niE 'openai|gemini' docs/runbooks/llm-gateway.md` prints nothing (exit code 1)",
         "`git diff origin/main --stat` lists only docs/runbooks/llm-gateway.md and docs/runbooks/README.md"
       ],
       "files_scope": [
@@ -216,10 +193,134 @@
         "docs/runbooks/README.md"
       ],
       "depends_on": [
-        "T7"
+        "T6"
       ],
       "assignee": "devops-lead",
       "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F1-a",
+      "title": "Add the llm.explain queue and the LlmExplainMessage contract",
+      "spec": "ADR-018 §7.3 and §11 (F1-a). src/mq/ is backend-engineer's since Eugene's decision of 2026-12-08 (ADR-018 §0.6 (1)). This task does not need ADR-016 P1b. (1) src/mq/topology.py: add `LLM_EXPLAIN_QUEUE = \"llm.explain\"` next to the other queue constants (:18-22) and append it as the LAST entry of MAIN_QUEUES (:24-30), so declare_topology (:43-69) declares `llm.explain`, `llm.explain.retry` (TTL MQ_RETRY_DELAY_MS, dead-letters back to llm.explain) and `llm.explain.dlq` exactly like the other queues. Do not change the order or arguments of the existing queues. (2) src/mq/schemas.py: add `class LlmExplainMessage(BaseModel)` with a docstring (what it asks for: explain one persisted anomaly_episodes row; the row is committed before publish, ADR-018 §7.3) and fields: episode_id: str (min_length 1, max_length 36; anomaly_episodes.id is String(36)); tenant_id: str; greenhouse_id: str; reason: Literal['upload', 'live']; schema_version: int = 1. It carries ids only: no evidence, no sensor values. (3) No binding in src/workers/main.py and no publisher yet: F1-c adds both. tests/workers/test_worker_main.py::TestBuildBindings::test_all_queues_bound (:48-57) must keep passing unchanged, because build_bindings is not touched.",
+      "acceptance": [
+        "New tests/mq/test_llm_explain_mq.py passes with `scripts/agents/venv-python.sh -m pytest tests/mq/test_llm_explain_mq.py -q` and contains: test_llm_explain_is_last_main_queue (MAIN_QUEUES[-1] == 'llm.explain' and the five earlier entries are unchanged in order); test_declare_topology_declares_retry_and_dlq_for_llm_explain (a mocked aio_pika channel records declare_queue calls for 'llm.explain', 'llm.explain.retry' with x-dead-letter-routing-key 'llm.explain', and 'llm.explain.dlq'); test_message_roundtrip (model_dump_json then model_validate_json gives an equal object); test_message_rejects_bad_reason; test_message_rejects_episode_id_longer_than_36",
+        "`scripts/agents/venv-python.sh -m pytest tests/workers/test_worker_main.py -q` passes",
+        "`git diff origin/main --stat` lists only src/mq/topology.py, src/mq/schemas.py and files under tests/mq/",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/mq/topology.py",
+        "src/mq/schemas.py",
+        "tests/mq/"
+      ],
+      "depends_on": [],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F1-b",
+      "title": "Build the F1 evidence pack, prompt, output schema and validator",
+      "spec": "ADR-018 §4.1, §5 and §11 (F1-b). BLOCKING PREREQUISITE: ADR-016 P1b (site_channels, site_channel_events, inventory service and read API; ADR-016 §2.3 and the P1b row of its plan table) must be merged into origin/main. P1b is not a task in this file, so it cannot be in depends_on; it is recorded in external_prerequisites. First step: run `git fetch origin && git grep -n site_channels origin/main -- src/db/models.py`; if it prints nothing, write status blocked with reason 'ADR-016 P1b not merged' and stop. Use only P1b's inventory service to read the inventory (name the function you used in your report); do not query site_channels directly if such a service exists. Builds on T6's package (src/api/services/llm/types.py EvidencePack, guard.py, pseudonym) and T2's anomaly_episodes columns. (1) New src/api/services/llm/evidence.py: `async def build_f1_evidence(db, *, episode_id, tenant_id, greenhouse_id) -> EvidencePack`. Every query filters tenant_id and greenhouse_id. Fill only EvidencePack fields (ADR-018 §4.1), each item with a ref 'evN' in a deterministic order: episode from the AnomalyEpisodeRecord row (src/db/models.py:684+: path, detectors, fault_type, channels, onset_ts/end_ts as offsets and duration, is_ongoing, severity, peak_score); rule_hits per entry of record.detectors with its channel(s) (count and offsets null when no persisted per-tick source exists: never invent them); lstm = peak_score, or null with skip reason 'no_model' when peak_score is NULL; inventory = descriptors (channel_key, role, quantity, unit, location, status) from P1b's service, and coverage = [] (it comes from ADR-016 P2, ADR-018 §11); channel_windows = min, max, mean, slope_per_hour, count from raw_readings.data (RawReading, src/db/models.py:451-488) for the episode window and for a baseline window of equal length ending at onset_ts, capped at 24 h, ONLY for channels the inventory marks 'measured' and that are not exogenous weather; weather = the same statistics for columns where is_exogenous_weather_column (src/models/cold_run_detector.py:62) is true; setpoints from the tenant's OperationalConfig (src/db/models.py:597) when one exists, else omitted; baseline_hypothesis from an Incident (src/db/models.py:205-258) of the same tenant/greenhouse with detected_at inside [onset_ts, end_ts], using root_cause, root_cause_confidence and evidence strings from root_cause_details only (never Incident.sequence, embedding or notes); absent when none. No raw series, no tenant/greenhouse id, no file name, no names. (2) New src/api/services/llm/f1.py: PROMPT_VERSION; the system prompt with the rules of ADR-018 §5.2 (evidence travels as JSON data, never inside instructions); the pydantic F1Explanation output schema of §5.1 (extra='forbid', hypotheses max 3, confidence and check kind as Literals); ALLOWED_CAUSE_CODES = the root-cause codes read from DIAGNOSIS_RULES (src/models/diagnosis_rules.py:33) at import time plus sensor_fault, actuator_or_control, external_weather, other_unlisted (read, do not copy, the ml-engineer's table); and `validate_f1(raw_text_or_parsed, pack) -> F1ValidationResult` that returns status 'unknown' with unknown_reason 'ungrounded_output:<rule>' on each rule of ADR-018 §5.3 (schema parse failure, ref not in pack, channel/quantity not measured in inventory, code outside vocabulary, explained with empty supports on the likely cause), keeping the raw text for the row. No DB writes, no queue, no provider call in this task.",
+      "acceptance": [
+        "`git grep -n site_channels origin/main -- src/db/models.py` prints at least one line (otherwise the worker must have stopped with status blocked)",
+        "New tests/api/llm/test_f1_evidence.py passes and contains: test_built_pack_passes_guard (check_egress accepts the serialised pack for the seeded tenant/greenhouse); test_pack_contains_no_ids_or_series (the serialised pack contains neither the tenant id nor the greenhouse id and has no numeric array longer than LLM_MAX_SERIES_LEN); test_unmeasured_channel_has_no_window (a channel the inventory marks other than 'measured' appears in inventory but not in channel_windows); test_no_model_gives_null_lstm_with_reason; test_baseline_hypothesis_from_incident_in_span and test_no_baseline_without_incident; test_other_tenant_rows_ignored; test_refs_are_unique_and_stable (two builds of the same episode give identical refs)",
+        "New tests/api/llm/test_f1_validator.py passes and contains: test_valid_answer_is_explained; test_unknown_ref_becomes_unknown; test_unmeasured_sensor_becomes_unknown; test_code_outside_vocabulary_becomes_unknown; test_explained_without_supports_becomes_unknown; test_schema_failure_becomes_unknown_and_keeps_raw; test_vocabulary_includes_diagnosis_rules_codes",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm -q` passes",
+        "`git diff origin/main --stat` lists only src/api/services/llm/evidence.py, src/api/services/llm/f1.py, tests/api/llm/test_f1_evidence.py and tests/api/llm/test_f1_validator.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/llm/evidence.py",
+        "src/api/services/llm/f1.py",
+        "tests/api/llm/test_f1_evidence.py",
+        "tests/api/llm/test_f1_validator.py"
+      ],
+      "depends_on": [
+        "T2",
+        "T6"
+      ],
+      "external_prerequisites": [
+        "ADR-016 P1b (site_channels, site_channel_events, inventory service and read API) merged into origin/main. Not a task in this file yet; when it becomes one, the architect moves it into depends_on."
+      ],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F1-c",
+      "title": "Wire F1: pending rows, publishing from the episode writers, and the llm.explain consumer",
+      "spec": "ADR-018 §7.3 and §11 (F1-c). BLOCKING PREREQUISITE: ADR-016 P1b merged into origin/main (external_prerequisites; not a task in this file). First step: `git fetch origin && git grep -n site_channels origin/main -- src/db/models.py`; if it prints nothing, write status blocked with reason 'ADR-016 P1b not merged' and stop. Builds on F1-a (LLM_EXPLAIN_QUEUE, LlmExplainMessage), F1-b (build_f1_evidence, f1.py), T3 (src/live/episode_store.py), T4 (EpisodeExplanation model) and T6 (LlmGateway, LlmDisabled, EgressViolation, settings). (1) New src/api/services/llm/explain_enqueue.py: `async def enqueue_explanations(db, *, tenant_id, greenhouse_id, episode_ids, reason)` where episode_ids is already in priority order. It returns at once when LLM_ENABLED is false. It applies the per-tenant daily cap (episode_explanations rows of the tenant created since UTC midnight vs LLM_DAILY_CALLS_PER_TENANT) and, for reason 'upload', LLM_EXPLAIN_MAX_PER_UPLOAD; episodes over a cap get no row. It inserts status='pending' rows with ON CONFLICT (episode_id) DO NOTHING, commits, and only then calls publish_json(LLM_EXPLAIN_QUEUE, LlmExplainMessage(...)) (src/mq/publisher.py:61) per inserted row. If a publish raises, it sets that row to status='failed', error='publish_failed' and logs; it never raises into the caller. (2) Upload: make persist_upload_episodes (T2, src/api/services/anomaly_episode_writer.py) return the persisted row ids (on conflict, the existing row's id). At both call sites (src/api/services/cold_run_upload.py next to :340-346 and src/workers/upload_consumer.py next to :574-582), after the episode rows are committed and under the same persist gating, call enqueue_explanations with reason 'upload' and the ids ordered most severe first by the rank of src/models/episode_grouper.py:170-173 (urgent > critical > warning > unclassified), then by onset_ts. (3) Live: in src/live/episode_store.py, after the background task has committed the upsert of an `opened` change, call enqueue_explanations with reason 'live' for that seq. Errors are logged and swallowed like the sink's other errors; the tick loop never waits. (4) New src/workers/llm_explain_consumer.py: `async def handle_llm_explain(msg: LlmExplainMessage, db)` (handler signature as at src/workers/main.py:192). Load the pending row and the episode (tenant-filtered); if either is gone, return. For reason 'live', if now - onset_ts < LLM_LIVE_SETTLE_SECONDS, publish the same message to retry_queue(LLM_EXPLAIN_QUEUE) with attempt=0 and return (waiting is not a failure; the settle happens before any provider call). Build the pack with build_f1_evidence; if a row with the same evidence_hash is already explained/unknown, return. Call LlmGateway.complete with the F1 prompt and schema, run validate_f1, and upsert the row: status explained or unknown, likely_cause_code/label, confidence, result, evidence, evidence_hash, unknown_reason, provider, model, prompt_version, tokens, latency_ms, and raw_output only when validation failed. LlmDisabled -> status failed, error 'llm_disabled', return. EgressViolation -> status failed, error 'egress_violation', return (no retry: the same pack would fail again). Any other exception propagates, so _handle_message (src/workers/main.py:189-232) retries and finally DLQs. Add `_terminal_llm_explain(db, msg, error, attempt)` that sets status='failed' with the error. (5) src/workers/main.py build_bindings (:84-153): append a QueueBinding for LLM_EXPLAIN_QUEUE with schema LlmExplainMessage, handler handle_llm_explain and on_terminal_failure _terminal_llm_explain, using the try/except ImportError pattern of the other optional bindings (:101-152). The handler_timeout must exceed LLM_TIMEOUT_SECONDS x (LLM_MAX_RETRIES + 1) at the defaults; pass a larger handler_timeout if MQ_HANDLER_TIMEOUT_SECONDS does not. Update tests/workers/test_worker_main.py::test_all_queues_bound (:48-57) to expect LLM_EXPLAIN_QUEUE last. No LLM call may run in the API process: the API-side code only inserts rows and publishes.",
+      "acceptance": [
+        "`git grep -n site_channels origin/main -- src/db/models.py` prints at least one line (otherwise the worker must have stopped with status blocked)",
+        "New tests/api/llm/test_explain_enqueue.py passes and contains: test_disabled_inserts_and_publishes_nothing; test_pending_row_committed_before_publish (the fake publisher asserts the row is visible in a fresh session when called); test_upload_cap_keeps_most_severe (with LLM_EXPLAIN_MAX_PER_UPLOAD=1 the urgent episode gets the row); test_daily_cap_per_tenant (another tenant is not affected); test_publish_failure_marks_failed; test_second_enqueue_is_noop",
+        "New tests/workers/test_llm_explain_consumer.py passes and contains (fake provider, no network): test_explained_row_written; test_ungrounded_answer_stored_as_unknown_with_raw_output; test_egress_violation_marks_failed_without_provider_call; test_llm_disabled_marks_failed; test_live_episode_younger_than_settle_is_republished_without_provider_call; test_same_evidence_hash_skips_second_call; test_transport_error_propagates_for_retry; test_terminal_hook_sets_failed",
+        "New tests/live/test_live_episode_explain_enqueue.py passes and contains test_open_enqueues_once_after_commit and test_enqueue_failure_does_not_break_scoring",
+        "`scripts/agents/venv-python.sh -m pytest tests/workers/test_worker_main.py tests/live tests/api/llm tests/api/test_upload_episode_persistence.py -q` passes",
+        "`scripts/agents/venv-python.sh -c \"import sys, src.api.main; assert 'anthropic' not in sys.modules\"` exits 0",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/llm/explain_enqueue.py",
+        "src/api/services/anomaly_episode_writer.py",
+        "src/api/services/cold_run_upload.py",
+        "src/workers/upload_consumer.py",
+        "src/live/episode_store.py",
+        "src/workers/llm_explain_consumer.py",
+        "src/workers/main.py",
+        "tests/workers/test_worker_main.py",
+        "tests/workers/test_llm_explain_consumer.py",
+        "tests/api/llm/test_explain_enqueue.py",
+        "tests/live/test_live_episode_explain_enqueue.py"
+      ],
+      "depends_on": [
+        "F1-a",
+        "F1-b",
+        "T3",
+        "T4"
+      ],
+      "external_prerequisites": [
+        "ADR-016 P1b (site_channels, site_channel_events, inventory service and read API) merged into origin/main. Not a task in this file yet; when it becomes one, the architect moves it into depends_on."
+      ],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F1-d",
+      "title": "Test F1 end to end: egress never leaks, thin evidence gives unknown, golden evidence packs",
+      "spec": "ADR-018 §4, §5 and §11 (F1-d). BLOCKING PREREQUISITE: ADR-016 P1b merged into origin/main (external_prerequisites; not a task in this file). First step: `git fetch origin && git grep -n site_channels origin/main -- src/db/models.py`; if it prints nothing, write status blocked with reason 'ADR-016 P1b not merged' and stop. Tests only; change no file under src/. If a test exposes a defect in src/, keep the test, mark it xfail(strict=True) with the reason, and report the defect: do not fix it. All tests go through the real path F1-c built: a persisted anomaly_episodes row -> enqueue_explanations -> handle_llm_explain (src/workers/llm_explain_consumer.py) -> build_f1_evidence -> LlmGateway -> a fake LlmProvider that records every payload it receives. No network. (1) tests/api/llm/test_f1_egress_e2e.py: test_planted_tenant_id_never_reaches_provider (a channel_key or vendor field in the inventory equal to the real tenant id); test_planted_greenhouse_id_never_reaches_provider; test_planted_email_never_reaches_provider (an email inside a vendor field or site config); test_raw_series_never_reaches_provider (an evidence field forced to carry more numbers than LLM_MAX_SERIES_LEN). Each asserts the fake provider received zero calls AND the episode_explanations row is status 'failed' with error 'egress_violation'. Add test_clean_episode_reaches_provider_once as the positive control, so the negative tests cannot pass because nothing is ever sent. (2) tests/api/llm/test_f1_unknown_thin_evidence.py: test_answer_citing_absent_sensor_is_stored_unknown (the site has only air temperature measured; the fake provider names a vent position sensor; the row is 'unknown' with unknown_reason starting 'ungrounded_output:'); test_explained_without_support_is_stored_unknown; test_honest_unknown_is_stored_unknown; test_raw_output_kept_only_when_validation_failed. (3) Golden fixtures in tests/fixtures/llm/: at least three JSON evidence packs built by build_f1_evidence from seeded episodes (an upload rule episode with an Incident, a rules-only episode with no model, a live episode), each with a line in tests/fixtures/llm/README.md on how it was produced. In tests/api/llm/test_f1_golden_packs.py, test_golden_packs_are_reproducible rebuilds each pack from the same seed and compares it byte for byte with the fixture; test_golden_packs_pass_guard runs check_egress on each.",
+      "acceptance": [
+        "`git grep -n site_channels origin/main -- src/db/models.py` prints at least one line (otherwise the worker must have stopped with status blocked)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm/test_f1_egress_e2e.py tests/api/llm/test_f1_unknown_thin_evidence.py tests/api/llm/test_f1_golden_packs.py -v` passes and its output lists every test named in the spec",
+        "`ls tests/fixtures/llm/*.json | wc -l` prints a number of at least 3",
+        "`git diff origin/main --stat -- src/` prints nothing",
+        "Mutation check by the verifier: temporarily replacing the body of check_egress in src/api/services/llm/guard.py with `return` makes at least one test in test_f1_egress_e2e.py fail (revert afterwards)",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "tests/api/llm/test_f1_egress_e2e.py",
+        "tests/api/llm/test_f1_unknown_thin_evidence.py",
+        "tests/api/llm/test_f1_golden_packs.py",
+        "tests/fixtures/llm/"
+      ],
+      "depends_on": [
+        "F1-c"
+      ],
+      "external_prerequisites": [
+        "ADR-016 P1b (site_channels, site_channel_events, inventory service and read API) merged into origin/main. Not a task in this file yet; when it becomes one, the architect moves it into depends_on."
+      ],
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
       "status": "todo",
       "passes": false,
       "attempts": 0

@@ -1,6 +1,7 @@
 # ADR-018: LLM layer (explain, map, talk; never detect)
 
-**Status:** Proposed (2026-12-08). Product decisions below are Eugene's; the technical decisions wait for his acceptance.
+**Status:** Proposed (2026-12-08), revised the same day with Eugene's answers to the §13 questions (§0.6). Product
+decisions below are Eugene's; the technical decisions wait for his acceptance.
 **Date:** 2026-12-08
 **Deciders:** architect (for Eugene)
 **Scope:** a new LLM gateway and explainer under `src/api/services/llm/`, persisted episodes for every path
@@ -9,7 +10,8 @@ a new queue `llm.explain` (`src/mq/`, `src/workers/`), and the anomaly UI (`web/
 **Related:** ADR-P01 decision 6 (product brief; it is not in this repository), ADR-014 (one scoring path, LSTM
 score only, B9), ADR-016 (channel inventory `site_channels`, P1b), ADR-017 (pinned FastAPI/pydantic),
 ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
-**Tasks:** T1–T9 in `.agents/tasks.json`. Section 11 lists the F1 tasks that are not in the plan yet, and says why.
+**Tasks:** T1–T6, T8, T9 and F1-a–F1-d in `.agents/tasks.json` (§11). T7 (OpenAI and Gemini providers) was removed
+by decision §0.6 (2).
 
 ## 0. Product decisions (given, not reopened here)
 
@@ -17,15 +19,25 @@ ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
    Its output never sets or changes an alert, an episode, a severity, a fault label or a detector state.
 2. Priority: **F1** root-cause explainer, **F2** sensor mapping assistant (needs ADR-016 P1), **F4** "ask your
    greenhouse" chat. **F3** alert triage and **F5** weekly report get one paragraph each (§9).
-3. **One gateway.** Anthropic is the default. OpenAI and Gemini are fallbacks behind the same interface.
+3. **One gateway, one provider.** Anthropic is the only provider (§0.6 (2)). The gateway interface stays
+   provider-neutral, so another provider can be added later, but only through a new ADR.
 4. **Only summaries leave the system** (§4). The LLM works only with the sensors the site has. If the evidence is
    not enough, it answers *unknown*. It never invents a cause or a sensor.
-5. Eugene, 2026-12-08:
+5. Eugene, 2026-12-08 (first round):
    - (1) Store **all** episodes, live and every upload detector, before F1. This is a separate small backend
      task. Mind the `src/live/scoring.py` area that ADR-016 P2b will change.
    - (2) Store explanations in a new table `episode_explanations`, keyed by episode id, not on `Incident`. The
      anomaly UI is responsive and minimal by default, with detail on demand (§8).
    - (3) Build F1 after ADR-016 P1b (`site_channels`) merges. The P1 estimate is about 1–2 weeks.
+6. Eugene, 2026-12-08 (answers to the former §13 questions):
+   - (1) **`src/mq/` is owned by backend-engineer** (`CLAUDE.md` ownership table updated). The F1 tasks are
+     planned now (§11). F1-b, F1-c and F1-d need ADR-016 P1b merged first.
+   - (2) **Anthropic is the only provider.** OpenAI and Gemini are not fallbacks. Why: §10.
+   - (3) **F4 chat history** is stored per user, visible only while that user still has access to the
+     greenhouse, hard-deleted after 90 days, and deletable by the user at any time. Reason: users can type
+     private text (§9.3).
+   - (4) **Suggested checks stay read-only in this ADR.** Approving actions is the product target, but it needs a
+     separate ADR with its own constraints (§9.6).
 
 ## 1. Current state (`main`, read 2026-12-08)
 
@@ -66,11 +78,15 @@ ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
   response is Redis-cached (`anomalies.py:120`).
 - **Async attach point.** The worker binds queues in `build_bindings` (`src/workers/main.py:84-153`) with
   retry and DLQ per queue (`src/mq/topology.py:43-69`). Publishing uses `publish_json` (`src/mq/publisher.py:61`).
+- **User identity lives in the BFF only.** Users are rows of `auth.users` in the web service's auth schema, and
+  `auth.user_tenants` maps one email to exactly one tenant (`web/lib/auth/schema.sql:61-68`). The FastAPI app
+  sees only a tenant (`X-Tenant-Id` from the BFF, `src/api/auth.py:1-24`). There is no per-greenhouse grant
+  today. This matters for F4 retention (§9.3).
 
 ## 2. Decision summary
 
-1. One **LLM gateway** in `src/api/services/llm/`: a thin adapter of our own over the official provider SDKs.
-   LiteLLM is not used (§3).
+1. One **LLM gateway** in `src/api/services/llm/`: a thin adapter of our own over the official Anthropic SDK,
+   behind a provider-neutral interface. LiteLLM is not used (§3). Anthropic is the only provider (§0.6 (2)).
 2. Every request is built from a typed **evidence pack** of summaries. An **egress guard** checks the serialised
    payload before any provider call (§4).
 3. Every answer is **validated against the evidence pack**. If any reference fails, the stored result is
@@ -82,51 +98,55 @@ ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
    only after the episode row is committed. No LLM call ever runs in the API process for F1 (§7.3).
 7. The UI is **minimal by default**: one cause line per episode row. Detail opens on demand, as a full-screen
    sheet on mobile and a side panel on desktop (§8).
+8. **Suggested checks are read-only.** Approvable actions need their own ADR (§9.6).
 
 ## 3. Gateway: LiteLLM or a thin adapter of our own
 
 | Criterion | LiteLLM (SDK or proxy) | Thin adapter of our own (chosen) |
 |---|---|---|
-| Providers needed | 3 | 3 |
+| Providers needed | 1 (Anthropic, §0.6 (2)) | 1 |
 | Call shapes needed | One: a structured JSON answer from a system prompt and an evidence pack. F4 adds tool use | Same |
-| Code we write | Less glue; fallbacks, retries and cost tracking are built in | About one protocol, three provider classes and a fallback chain |
-| Dependency surface | Large and fast-moving. It pulls in many transitive packages. ADR-017 shows what an unpinned schema-relevant dependency costs us | Three official SDKs, pinned `==`, imported lazily in the worker only |
-| Provider features | Normalised to the OpenAI request format. Anthropic structured output (tool use / JSON schema) and prompt caching go through a translation layer | Each provider class uses its native structured-output feature directly |
-| Data policy | Must be ours either way. LiteLLM callbacks and logging integrations are extra egress paths to switch off and audit | The egress guard is the single choke point in front of every provider class |
+| Code we write | Less glue; retries and cost tracking are built in | One protocol, one provider class, retries |
+| Dependency surface | Large and fast-moving. It pulls in many transitive packages. ADR-017 shows what an unpinned schema-relevant dependency costs us | One official SDK, pinned `==`, imported lazily |
+| Provider features | Normalised to the OpenAI request format. Anthropic structured output (tool use / JSON schema) and prompt caching go through a translation layer | The provider class uses Anthropic's native structured output directly |
+| Data policy | Must be ours either way. LiteLLM callbacks and logging integrations are extra egress paths to switch off and audit | The egress guard is the single choke point in front of the provider class |
 | Failure analysis | Errors pass through a translation layer | Our code, our exceptions |
 | Proxy mode | A separate service on Railway: more cost and another component to secure | None |
 
-**Recommendation: the thin adapter.** We need three providers and one call shape. The data policy must sit at our
+**Recommendation: the thin adapter.** We need one provider and one call shape. The data policy must sit at our
 boundary in either case, and LiteLLM's main strengths (100+ providers, a proxy with budgets) solve problems we do
-not have. Revisit this if we need more than three providers or a central cross-service proxy.
+not have. Revisit this only if a later ADR adds providers or a central cross-service proxy.
 
 ### 3.1 Interface (backend-engineer, `src/api/services/llm/`)
 
 ```
 class LlmProvider(Protocol):
-    name: str                       # "anthropic" | "openai" | "gemini"
+    name: str                       # "anthropic" — the only registered provider (§0.6 (2))
     async def complete(self, req: LlmRequest) -> LlmResponse
 
 LlmRequest:  task ("f1_explain" | "f2_map" | "f4_chat"), system: str, evidence: EvidencePack (typed, §4),
              output_schema: type[BaseModel], max_output_tokens: int, timeout_s: float, tools: list | None
 LlmResponse: parsed: BaseModel | None, raw_text: str, provider, model, input_tokens, output_tokens,
              latency_ms, finish_reason
-LlmGateway.complete(req) -> LlmResponse     # egress guard -> provider chain -> schema parse
+LlmGateway.complete(req) -> LlmResponse     # egress guard -> provider (with retries) -> schema parse
 ```
 
-- **Chain.** `LLM_PROVIDER_ORDER`, default `anthropic`. A provider is in the chain only when its key and model
-  env vars are set. The gateway falls back to the next provider on a timeout, a connection error, HTTP 429 or a
-  5xx after `LLM_MAX_RETRIES` retries. It never falls back on a schema or validation failure: a second model
-  is not a fix for an ungrounded answer.
-- **Same input to every provider.** The evidence pack is serialised once, guarded once, and the same bytes go
-  to whichever provider answers.
+- **Provider-neutral, one provider.** The `LlmProvider` protocol, `LlmRequest` and `LlmResponse` carry nothing
+  Anthropic-specific; the Anthropic SDK is used only inside `providers/anthropic.py`. The provider registry has
+  exactly one entry. `LLM_PROVIDER` selects it, default `anthropic`, and any other value is a configuration error
+  at gateway construction. There is no fallback chain. Adding a provider needs a new ADR (a new data processor,
+  §4.3), then a provider class and a registry entry; the gateway, guard and validator do not change.
+- **Retries.** On a timeout, a connection error, HTTP 429 or a 5xx, the gateway retries the same provider up to
+  `LLM_MAX_RETRIES` times, then raises. It never retries on a schema or validation failure: asking again is not
+  a fix for an ungrounded answer.
+- **Same bytes on every attempt.** The evidence pack is serialised once and guarded once. Each retry sends the
+  same bytes.
 - **Configuration** is read from the environment in `src/api/services/llm/settings.py`. It does not go in
   `src/config.py`, which holds detector constants owned by ml-engineer. Variables: `LLM_ENABLED` (kill switch,
-  default off), `LLM_PROVIDER_ORDER`, `ANTHROPIC_API_KEY`, `LLM_ANTHROPIC_MODEL` (default
-  `claude-sonnet-5-5`), `OPENAI_API_KEY`, `LLM_OPENAI_MODEL`, `GEMINI_API_KEY`, `LLM_GEMINI_MODEL`. The
-  fallback models have no default, so a fallback stays off until someone configures it. Also
-  `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_DAILY_CALLS_PER_TENANT`,
-  `LLM_EXPLAIN_MAX_PER_UPLOAD` and `LLM_PSEUDONYM_KEY` (§4.3).
+  default off), `LLM_PROVIDER` (default and only allowed value `anthropic`), `ANTHROPIC_API_KEY`,
+  `LLM_ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`,
+  `LLM_MAX_OUTPUT_TOKENS`, `LLM_DAILY_CALLS_PER_TENANT`, `LLM_EXPLAIN_MAX_PER_UPLOAD` and `LLM_PSEUDONYM_KEY`
+  (§4.3).
 - **Accounting.** Every call logs provider, model, tokens, latency and outcome, with the evidence hash only.
   Prompts and answers are never logged in plain text. The stored row (§7) is the audit record.
 
@@ -156,6 +176,10 @@ Raw rows or any per-sample series; customer, grower or user names; emails; real 
 API keys; file names; free-text operator notes (`Incident.notes`). F2 sends a vendor field name (it is part of the
 inventory) only after the guard has passed it (§9.2).
 
+The one free-text exception is F4: the question a user types is sent to the provider, because answering it is
+the feature. It passes the same guard (an email in the text is rejected and the user is told why). This is why
+F4 history has a short, user-controlled retention (§9.3).
+
 ### 4.3 Enforcement
 
 - **Typed build.** The builder writes only into `EvidencePack`. No DB row or `dict` is forwarded as is.
@@ -172,9 +196,10 @@ inventory) only after the guard has passed it (§9.2).
 - **Prompt injection.** Channel keys and vendor fields come from customer files, so they are untrusted text. They
   travel only as JSON data fields, never inside instructions. The output schema only allows references and
   enumerated codes, and the UI renders the answer as plain text (no HTML, no links).
-- **Provider terms.** Use each provider's no-training / zero-retention option where the account offers it.
-  Enabling OpenAI or Gemini means a new data processor. Eugene decides this (open question 1). Until he does,
-  their model env vars stay unset in production.
+- **One data processor.** Anthropic is the only processor that receives evidence packs. Use the account's
+  no-training and zero-data-retention options where the account offers them, under one DPA. No other provider's
+  SDK, key or model variable exists in the code or in any environment. A second processor needs a new ADR and
+  Eugene's approval before any code.
 
 ## 5. Grounding: only what the site has, otherwise "unknown"
 
@@ -186,7 +211,7 @@ F1Explanation:
   likely_cause: { code, label, confidence: "low" | "medium" | "high" } | null   # null iff unknown
   hypotheses: [ { code, label, confidence, supports: [evN], contradicts: [evN] } ]   # ranked, max 3
   missing_data: [ { what: role/quantity, why: str } ]     # sensors that would separate the hypotheses
-  checks: [ { step: str, kind: "inspect" | "verify_sensor" | "compare" | "ask_grower" } ]  # never approved, never executed
+  checks: [ { step: str, kind: "inspect" | "verify_sensor" | "compare" | "ask_grower" } ]  # read-only (§9.6): never approved, never executed
   unknown_reason: str | null
 ```
 
@@ -214,7 +239,7 @@ The result is stored as `unknown` (with `unknown_reason="ungrounded_output:<rule
 - a `code` outside the vocabulary;
 - `explained` with an empty `supports` on the likely cause.
 
-The raw answer is kept in the row for review. A validator failure is never retried on another provider (§3.1).
+The raw answer is kept in the row for review. A validator failure is never retried (§3.1).
 
 ## 6. Store all episodes (Eugene decision 1)
 
@@ -287,7 +312,7 @@ row, and the evidence hash shows whether its input changed.
 - The schema change needs `web/openapi.json` regenerated in the same PR (`openapi-drift.yml`). T5
   (frontend-engineer) does it on top of the T4 branch (`base_ref`), and the pair merges as one PR.
 
-### 7.3 Flow (F1, after ADR-016 P1b and the `src/mq/` owner decision, §11)
+### 7.3 Flow (F1, after ADR-016 P1b, §11)
 
 1. The episode writer commits the row: upload at the end of finalize, live in the sink's background task.
 2. If `LLM_ENABLED` is set and the caps allow it, the writer inserts an `episode_explanations` row with
@@ -297,7 +322,7 @@ row, and the evidence hash shows whether its input changed.
      shows nothing for them.
    - Live: one message at episode open. The worker waits until the episode is at least
      `LLM_LIVE_SETTLE_SECONDS` old (default 300) by re-publishing to the retry queue, so the evidence covers
-     more than one tick.
+     more than one tick. A settle re-publish keeps the message's attempt count: waiting is not a failure.
 3. The worker consumer builds the evidence pack from the DB, calls the gateway, validates the answer and
    upserts the row (`explained`, `unknown` or `failed`). It is idempotent on `(episode_id, evidence_hash)`.
 4. A failure after the retries ends in the DLQ, and the terminal hook sets `status=failed` with the error.
@@ -321,7 +346,7 @@ phone this row already wraps to two lines. Adding the explanation inline would p
   - Hypotheses: ranked, each with its confidence chip and the evidence it cites, in plain words.
   - Evidence: the cited items.
   - Missing data: "A vent position sensor would tell these apart".
-  - Suggested checks: shown under the heading **"Suggested checks — not approved"**. No button acts on them.
+  - Suggested checks: shown under the heading **"Suggested checks — not approved"**. No button acts on them (§9.6).
 
   For `unknown`, the detail gives the reason and the missing data. Footer: provider/model and "AI-generated from
   summaries of your data".
@@ -356,8 +381,26 @@ The model gets tools, not data. Each tool returns an `EvidencePack`-style summar
 must cite tool results. "I don't know from the data this greenhouse has" is the required answer when the tools
 return nothing relevant. Transport: an API endpoint that streams over SSE through the BFF. The LLM call is
 async I/O in the API process. It is the only feature allowed there, because it is interactive and has a
-per-tenant rate limit and a timeout. Conversations are stored per user with a retention limit (open question 3).
-Tasks are planned after F1 ships.
+per-tenant rate limit and a timeout. Tasks are planned after F1 ships.
+
+**Conversation history (Eugene, 2026-12-08).** Users can type private text into the chat, so history is kept
+short and under the user's control:
+
+- **Per user.** A conversation belongs to the user who wrote it, keyed by `(tenant_id, greenhouse_id,
+  user_ref)`. Other users of the same tenant never see it. `user_ref` is an opaque id the BFF derives from the
+  session user (`auth.users.id`); the API stores no email or name.
+- **Visible only while the user has access.** Every read checks that the requesting user still has access to the
+  greenhouse. Today access is tenant-level: the session's tenant (`auth.user_tenants`, one tenant per email,
+  `web/lib/auth/schema.sql:61-68`) must own the greenhouse. A user removed from `user_tenants`, or a greenhouse
+  that leaves the tenant, makes the history invisible at once; it is not shown again if access returns after
+  the 90-day limit. If per-greenhouse grants are added later, the same check uses them.
+- **Hard delete after 90 days.** A daily worker job deletes messages older than 90 days (by message time), and
+  conversations left with no messages. Rows are deleted, not flagged. Backups expire on their own schedule; the
+  F4 runbook must state that schedule.
+- **User delete at any time.** The user can delete one conversation or all of their conversations for a
+  greenhouse. This is a hard delete, effective immediately, behind the UI's two-step confirm.
+- **Not used for anything else.** Chat text is not used for training, evaluation sets or analytics, and it is
+  never logged in plain text (same rule as §3.1 accounting). Messages sent to the provider follow §4.2.
 
 ### 9.4 F3 alert triage (one paragraph)
 
@@ -374,6 +417,25 @@ open items, coverage changes (sensors added or suspect, ADR-016 §2.4) and setpo
 aggregate tables only, with the same guard and validator. The text cites counts we computed; the model never
 computes numbers. Delivery (email or in-app) is a product decision for later.
 
+### 9.6 Suggested checks stay read-only; approvable actions need their own ADR (Eugene, 2026-12-08)
+
+In this ADR, `checks` (§5.1) are text only. Nothing approves, schedules or executes them, and the UI shows them
+under "Suggested checks — not approved" with no control (§8, T8).
+
+Approving actions is the product target. It is **out of scope here** and needs a separate ADR (the next free
+ADR number when it is written). That ADR must start from these constraints:
+
+- **A fixed action catalogue defined by rules.** Each action has an id, preconditions over the evidence and the
+  inventory, and parameters with bounds, all defined in code by us. The LLM may only pick an action id from the
+  catalogue entries whose preconditions hold, and fill parameters inside the bounds; it never writes a new
+  action. A pick outside the catalogue is a validation failure (as in §5.3).
+- **An audit record** for every proposal and decision: who approved or rejected it, when, the episode and
+  evidence hash it came from, and the catalogue version.
+- **First as an operator task record, not a write to the climate computer.** An approved action creates a task
+  for a person to carry out. No vendor write path exists in the code today: `src/vendors/` and
+  `src/live/sources/` only read (their one HTTP POST is the Priva OAuth token request,
+  `src/live/sources/priva.py:140`), and creating one is a separate decision with its own safety review.
+
 ## 10. Alternatives considered
 
 | Option | Why not |
@@ -384,10 +446,13 @@ computes numbers. Delivery (email or in-app) is a product decision for later.
 | Send raw windows "for accuracy" | Breaks the data policy. Aggregates plus slope are enough for the causes in the vocabulary |
 | LiteLLM | §3 |
 | Free-text answers | Cannot be validated against the evidence. "Unknown" would not be enforceable |
+| **Multi-provider fallback (OpenAI and Gemini behind Anthropic)** — the first draft of this ADR | Dropped by Eugene, 2026-12-08. Each provider is another **data processor** that receives customer evidence; with Anthropic only there is **one DPA** to sign and maintain. The **egress review is simpler**: one SDK, one endpoint, one retention setting to audit, and no second set of keys. The gain was availability for F1, which is asynchronous: an outage delays explanations (retries, then DLQ and `failed`) and breaks no detection. A fallback model also answers differently for the same pack, which makes stored explanations harder to compare. The provider-neutral interface (§3.1) keeps the door open through a new ADR |
+| Approvable checks in this ADR | Eugene, 2026-12-08: the product target, but it needs a rule-defined action catalogue, an audit record and an operator task record first (§9.6). Out of scope for an explain-only layer |
+| F4 history per greenhouse, or kept without a limit | Users type private text. Per-greenhouse history would show one user's text to colleagues; unlimited retention keeps private text longer than the feature needs (§9.3) |
 
-## 11. Plan and the blocker
+## 11. Plan
 
-**In `.agents/tasks.json` now:**
+**Tasks in `.agents/tasks.json`:**
 
 | Task | Owner | Depends on | What |
 |---|---|---|---|
@@ -397,23 +462,29 @@ computes numbers. Delivery (email or in-app) is a product decision for later.
 | T4 | backend-engineer | T2 | `episode_explanations` table, detail endpoint, summary fields (§7.1–7.2) |
 | T5 | frontend-engineer | (T4, through `base_ref`) | Regenerate `web/openapi.json` and `api-types.gen.ts` on the T4 branch |
 | T6 | backend-engineer | — | Gateway core, Anthropic provider, egress guard, settings (§3–§4) |
-| T7 | backend-engineer | T6 | OpenAI and Gemini providers behind the same interface |
 | T8 | frontend-engineer | T4, T5 | Explanation row and detail sheet/panel (§8) |
-| T9 | devops-lead | T7 | Runbook `docs/runbooks/llm-gateway.md` |
+| T9 | devops-lead | T6 | Runbook `docs/runbooks/llm-gateway.md` |
+| F1-a | backend-engineer | — | `llm.explain` queue constant and `LlmExplainMessage` (`src/mq/`) |
+| F1-b | backend-engineer | T2, T6 + **ADR-016 P1b merged** | Evidence builder (§4.1), F1 prompt, output schema and validator (§5) |
+| F1-c | backend-engineer | F1-a, F1-b, T3, T4 + **ADR-016 P1b merged** | Consumer and binding, `pending` rows and publishing from the upload writers and the live sink (§7.3) |
+| F1-d | qa-engineer | F1-c + **ADR-016 P1b merged** | End-to-end egress tests, "unknown" on thin evidence, golden evidence-pack fixtures |
 
-**Blocked: `src/mq/` has no owner** in the `CLAUDE.md` ownership table. F1 needs `LLM_EXPLAIN_QUEUE` in
-`MAIN_QUEUES` (`src/mq/topology.py:18-30`) and an `LlmExplainMessage` in `src/mq/schemas.py`. Backend-engineer
-has edited `src/mq/schemas.py` before, and it owns `src/workers/`, the only consumer. Recommendation: add
-`src/mq/` to backend-engineer's row. The F1 tasks below are planned once that is decided **and** ADR-016 P1b has
-merged (Eugene decision 3), because the evidence builder reads `site_channels`:
+T7 (OpenAI and Gemini providers) was removed (§0.6 (2)); the other ids keep their numbers.
 
-- F1-a (owner of `src/mq/`): queue constant, message schema, topology test.
-- F1-b backend-engineer: evidence builder `src/api/services/llm/evidence.py` (§4.1), with opaque ids.
-- F1-c backend-engineer: F1 prompt, output schema and validator (§5); consumer `src/workers/llm_explain_consumer.py`
-  and its binding in `src/workers/main.py`; `pending` rows and publishing from the upload writer and the live
-  sink (§7.3).
-- F1-d qa-engineer: egress tests end to end (a planted tenant id, email and raw series never reach a fake
-  provider), "unknown" behaviour on thin evidence, and a fixture of golden evidence packs.
+**The ADR-016 P1b prerequisite.** P1b (`site_channels`, `site_channel_events`, inventory service and read API,
+ADR-016 §2.3 and §8) is not a task in this file, so `depends_on` cannot name it (`tasktool.py` rejects unknown
+ids). F1-b, F1-c and F1-d carry it as an `external_prerequisites` field, and each task's spec and first
+acceptance check stop the worker when `site_channels` is not on `origin/main`. The orchestrator must not
+dispatch these three tasks before P1b has merged. When P1b becomes a task in this file, the architect replaces
+the field with a `depends_on` entry.
+
+**Split of F1.** The first draft put the prompt, schema and validator into F1-c. They now sit in F1-b next to the
+evidence builder, because both are pure functions of the evidence pack and are tested together. F1-c is only the
+wiring (queue consumer, pending rows, publishing), so each task fits one worktree.
+
+**Coverage in the pack.** The `inventory.coverage` part of §4.1 (inactive detectors and faults not watched)
+comes from the ADR-016 detector capability contract (P2), not from P1b. Until P2 lands, F1-b sends an empty
+coverage list; the validator does not depend on it.
 
 ## 12. Consequences
 
@@ -421,14 +492,18 @@ merged (Eugene decision 3), because the evidence builder reads `site_channels`:
 - `anomaly_episodes` grows with every upload and live episode. The upload year at tenant_1 produces tens of
   rule episodes (ADR-016 A.3), and live adds a few per clean week (ADR-016 A.4). Indexes from migration 026
   cover the reads.
-- New runtime dependencies (provider SDKs) and secrets on the worker service. The API service needs no key
-  until F4.
+- One new runtime dependency (the Anthropic SDK) and one secret on the worker service. The API service needs no
+  key until F4.
 - Cost is bounded by `LLM_ENABLED`, the per-upload cap and the per-tenant daily cap.
+- An Anthropic outage delays F1 explanations (`failed` after retries) and never affects detection.
+- F4 adds a retention job and a user-delete endpoint before it ships (§9.3).
 
 ## 13. Open questions (for Eugene)
 
-1. May OpenAI and Gemini receive the evidence pack as fallback processors? Until you answer, their model vars stay
-   unset in production and the chain is Anthropic only.
-2. `src/mq/` owner (§11). Recommendation: backend-engineer.
-3. F4 conversation retention: how long, and per user or per greenhouse?
-4. Should "suggested checks" ever become approvable actions? This ADR keeps them read-only, with no approval flow.
+The four questions of the first draft are answered (§0.6) and closed. New:
+
+1. **ADR number collision.** `docs/architecture/` holds two ADR-018 files: this one and
+   `ADR-018-no-pending-enrichment-task-after-a-test.md`. References to "ADR-018" in tasks mean this file. Should
+   one be renumbered? The action-approval ADR (§9.6) will take the next free number either way.
+2. **F4 "access to that greenhouse".** §9.3 reads this as tenant-level access, because that is the only grant
+   that exists today. Confirm, or say if per-greenhouse grants should come before F4.
