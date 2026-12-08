@@ -85,9 +85,9 @@
       "notes": "base_ref is b5ac86d, the PR #213 head before the T3/T4 fixes: the orchestrator merged agent/T3 and agent/T4 into claude/project-thread-x2tyku before verification, so that branch no longer shows the fix diff (ADR-023). CI on PR #213 head 65c1400 (which contains both fixes) is green: pytest (unit + integration) success, openapi-drift success.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "failed",
-      "passes": false,
-      "attempts": 1
+      "status": "done",
+      "passes": true,
+      "attempts": 2
     },
     {
       "id": "T4",
@@ -130,8 +130,8 @@
       "notes": "base_ref is b5ac86d, the PR #213 head before the T3/T4 fixes: the orchestrator merged agent/T3 and agent/T4 into claude/project-thread-x2tyku before verification, so that branch no longer shows the fix diff (ADR-023). CI on PR #213 head 65c1400 (which contains both fixes) is green: pytest (unit + integration) success, openapi-drift success. The a8 golden tests (tests/api/test_a8_fault_type_column.py) fail locally in this workspace on one last-digit float (slope_per_hour) also on origin/main, where CI is green, so the a8 acceptance is judged by the CI result on 65c1400, not by a local run.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "failed",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 1
     },
     {
