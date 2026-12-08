@@ -10,7 +10,7 @@ a new queue `llm.explain` (`src/mq/`, `src/workers/`), and the anomaly UI (`web/
 **Related:** ADR-P01 decision 6 (product brief; it is not in this repository), ADR-014 (one scoring path, LSTM
 score only, B9), ADR-016 (channel inventory `site_channels`, P1b), ADR-017 (pinned FastAPI/pydantic),
 ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
-**Tasks:** T1–T6, T8, T9 and F1-a–F1-d in `.agents/tasks.json` (§11). T7 (OpenAI and Gemini providers) was removed
+**Tasks:** T1–T6, T8, T9, T10 and F1-a–F1-d in `.agents/tasks.json` (§11). T7 (OpenAI and Gemini providers) was removed
 by decision §0.6 (2).
 
 ## 0. Product decisions (given, not reopened here)
@@ -138,7 +138,9 @@ LlmGateway.complete(req) -> LlmResponse     # egress guard -> provider (with ret
   §4.3), then a provider class and a registry entry; the gateway, guard and validator do not change.
 - **Retries.** On a timeout, a connection error, HTTP 429 or a 5xx, the gateway retries the same provider up to
   `LLM_MAX_RETRIES` times, then raises. It never retries on a schema or validation failure: asking again is not
-  a fix for an ungrounded answer.
+  a fix for an ungrounded answer. `LlmSchemaError` carries the provider's raw text and the call metadata (model,
+  tokens, latency), so the caller can store `unknown` with the raw output (§5.3) instead of propagating it into a
+  worker retry (review F2, `docs/review/claude-project-thread-x2tyku.md`; task T10).
 - **Same bytes on every attempt.** The evidence pack is serialised once and guarded once. Each retry sends the
   same bytes.
 - **Configuration** is read from the environment in `src/api/services/llm/settings.py`. It does not go in
@@ -193,6 +195,25 @@ F4 history has a short, user-controlled retention (§9.3).
   - a key outside the `EvidencePack` schema;
   - a numeric array longer than `LLM_MAX_SERIES_LEN` (default 8). This catches a raw series even inside an
     allowed field.
+
+  **Amendment 2026-12-08 (review F1, S1, S2; task T10).** The first guard matched ids as raw substrings of the
+  serialised text, and counted only flat, all-number lists. Decided:
+  - Ids are matched against the *decoded* JSON keys and string values, case-insensitively (this also covers
+    escaped forms, S2). An id of at least 4 characters that is not in the guard's generic-placeholder set
+    (`{"default"}`) is a violation when it occurs with no letter or digit directly before or after it. A shorter id
+    is a violation only when a whole key or string value equals it. A generic placeholder is never matched: it is
+    the same on every tenant and identifies nobody.
+    Trade-off: raw substring matching rejected every pack of a `greenhouse_id="default"` site that contains the
+    word "default", and every `t1_air` channel for tenant `t1`. Since F1-c makes `EgressViolation` terminal, that
+    would silently block a whole greenhouse. The cost of the new rule: a short id embedded in a longer token
+    (`t1_air`) passes. A short or generic id carries no identity, so this risk is accepted.
+  - The series rule counts, per list, the numeric-like leaves: numbers, strings that parse as a number, and the
+    leaves of nested lists. A string value that decodes as a JSON array is checked the same way. Mixed lists count
+    too. Numbers inside free text (`RuleHit.reasoning`, `BaselineHypothesis.evidence`) are not parsed: ISO
+    timestamps would make that rule fire on every pack. Instead, the F1 evidence builder writes those strings from
+    templates, short, and never from raw values.
+  - The unknown-key check stays a global allowlist (S3): the typed `EvidencePack` with `extra='forbid'` is the
+    control; the guard is defence in depth.
 - **Prompt injection.** Channel keys and vendor fields come from customer files, so they are untrusted text. They
   travel only as JSON data fields, never inside instructions. The output schema only allows references and
   enumerated codes, and the UI renders the answer as plain text (no HTML, no links).
@@ -257,6 +278,9 @@ The raw answer is kept in the row for review. A validator failure is never retri
   since ADR-014 B9). `fault_type` comes from `_fault_type_from_detector`
   (`src/api/services/fault_classification.py:189-209`), or `unknown`. It is called next to
   `persist_stuck_fault_episodes` at both call sites, with the same `persist_db` / `persist_data` gating.
+  Eugene, 2026-12-08: this changes what `tests/api/test_anomaly_episode_persistence.py` sees for
+  `native_dec_stuck_fault.csv` (more rows than the 4 stuck-fault ones). T2 updates that file: the stuck-fault
+  assertions stay and run on the rows filtered to `path='upload'` and `detector`/`fault_type` `stuck_fault`.
 - **Live (T3).** A new `LiveEpisodeSink` in `src/live/episode_store.py` is a DI seam like `EnrichmentRunner`.
   `LiveScorer` calls it at three points of `_handle_rule_episode`: open (`scoring.py:553-557`), debounced re-emit
   (`:567-569`) and close (`:574-576`), plus on `close()`. The sink queues the change and returns at once. One
@@ -464,9 +488,10 @@ ADR number when it is written). That ADR must start from these constraints:
 | T6 | backend-engineer | — | Gateway core, Anthropic provider, egress guard, settings (§3–§4) |
 | T8 | frontend-engineer | T4, T5 | Explanation row and detail sheet/panel (§8) |
 | T9 | devops-lead | T6 | Runbook `docs/runbooks/llm-gateway.md` |
+| T10 | backend-engineer | T6 | Guard id matching and nested/string series (§4.3 amendment), raw text on `LlmSchemaError` (§3.1) |
 | F1-a | backend-engineer | — | `llm.explain` queue constant and `LlmExplainMessage` (`src/mq/`) |
-| F1-b | backend-engineer | T2, T6 + **ADR-016 P1b merged** | Evidence builder (§4.1), F1 prompt, output schema and validator (§5) |
-| F1-c | backend-engineer | F1-a, F1-b, T3, T4 + **ADR-016 P1b merged** | Consumer and binding, `pending` rows and publishing from the upload writers and the live sink (§7.3) |
+| F1-b | backend-engineer | T2, T6, T10 + **ADR-016 P1b merged** | Evidence builder (§4.1), F1 prompt, output schema and validator (§5) |
+| F1-c | backend-engineer | F1-a, F1-b, T3, T4, T10 + **ADR-016 P1b merged** | Consumer and binding, `pending` rows and publishing from the upload writers and the live sink (§7.3); an `LlmSchemaError` is stored `unknown` with the raw output, not retried |
 | F1-d | qa-engineer | F1-c + **ADR-016 P1b merged** | End-to-end egress tests, "unknown" on thin evidence, golden evidence-pack fixtures |
 
 T7 (OpenAI and Gemini providers) was removed (§0.6 (2)); the other ids keep their numbers.
