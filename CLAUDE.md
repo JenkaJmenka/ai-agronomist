@@ -104,7 +104,7 @@ Why each row exists: `docs/agents/history.md`.
 |---|---|
 | architect | `docs/architecture/`, `.agents/tasks.json` |
 | ml-engineer | `src/models/`, `src/config.py` |
-| backend-engineer | `src/api/`, `src/db/`, `src/workers/`, `src/live/`, `src/vendors/`, `docs/handoff/`, `alembic/`, `alembic.ini`, `requirements*.txt`, root `README.md`, root-level `*.md` docs, top-level `docs/*.md` |
+| backend-engineer | `src/api/`, `src/db/`, `src/workers/`, `src/mq/`, `src/live/`, `src/vendors/`, `docs/handoff/`, `alembic/`, `alembic.ini`, `requirements*.txt`, root `README.md`, root-level `*.md` docs, top-level `docs/*.md` |
 | qa-engineer | `tests/`, `docs/coverage/` |
 | code-reviewer | `docs/review/` |
 | devops-lead | `docker/`, `.github/`, `.husky/`, `.claude/hooks/`, `scripts/agents/`, `docs/deployment/`, `docs/runbooks/` |

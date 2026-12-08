@@ -864,6 +864,22 @@ class AnomalyEpisodeRecord(Base):
         String(64), nullable=True,
         doc="Provenance tag mirroring SensorReading.source (ADR-010): "
             "None for a real detection, 'synthetic:<type>' for inject-test")
+    path: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="upload", server_default="upload",
+        doc="Pipeline that wrote the row: 'upload' (upload rule detectors, "
+            "incl. stuck_fault) or 'drift_watch' (ADR-013 alerts)")
+    channels: Mapped[Optional[list]] = mapped_column(
+        JSON, nullable=True,
+        doc="Channels the episode spans, e.g. ['temperature']. NULL for rows "
+            "written before migration 033")
+    detectors: Mapped[Optional[list]] = mapped_column(
+        JSON, nullable=True,
+        doc="Detectors that contributed, e.g. ['statistical']. NULL for "
+            "rows written before migration 033")
+    peak_score: Mapped[Optional[float]] = mapped_column(
+        Float, nullable=True,
+        doc="Peak anomaly score (0-1) over the episode. NULL when the "
+            "writer has no score (stuck_fault, drift_watch)")
 
     __table_args__ = (
         UniqueConstraint(

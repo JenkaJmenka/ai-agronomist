@@ -19,6 +19,13 @@ for the whole file, and all three upload entry points build
 that false alert. A harness that builds a bare ``StuckCarry()`` instead
 manufactures a phantom file-long co2 episode — so every count here comes from
 a real upload path, never from a hand-built carry.
+
+Since T2 (ADR-018 §6) an upload also persists the episodes of every other rule
+detector (``persist_upload_episodes``), so the table no longer holds only
+stuck faults. Every stuck-fault assertion here therefore runs on the rows
+filtered by ``_stuck_only`` (``path == 'upload'``, ``detector == 'stuck_fault'``,
+``fault_type == 'stuck_fault'``); ``test_upload_also_persists_other_rule_detectors``
+and the preview test read the unfiltered table.
 """
 
 from __future__ import annotations
@@ -143,6 +150,7 @@ def _as_dict(row: AnomalyEpisodeRecord) -> dict[str, Any]:
         "tenant_id": row.tenant_id,
         "greenhouse_id": row.greenhouse_id,
         "channel": row.channel,
+        "path": row.path,
         "detector": row.detector,
         "fault_type": row.fault_type,
         "onset_ts": _utc_iso(row.onset_ts),
@@ -157,6 +165,17 @@ def _as_dict(row: AnomalyEpisodeRecord) -> dict[str, Any]:
         "is_ongoing": row.is_ongoing,
         "source": row.source,
     }
+
+
+def _stuck_only(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep only the stuck-fault rows an upload writes (path 'upload')."""
+    return [
+        ep
+        for ep in episodes
+        if ep["path"] == "upload"
+        and ep["detector"] == "stuck_fault"
+        and ep["fault_type"] == "stuck_fault"
+    ]
 
 
 async def _read_episodes(db: AsyncSession) -> list[dict[str, Any]]:
@@ -294,21 +313,37 @@ async def _snapshots_for(
     fixture: Path = FIXTURE_A,
     persist: bool = True,
     uploads: int = 1,
+    stuck_only: bool = True,
 ) -> list[list[dict[str, Any]]]:
-    """Per-upload snapshots of the episode table, cached by argument."""
+    """Per-upload snapshots of the episode table, cached by argument.
+
+    By default only the stuck-fault rows; ``stuck_only=False`` returns the
+    whole table.
+    """
     key = (mode, fixture.name, persist, uploads)
     if key not in _EPISODE_CACHE:
         _EPISODE_CACHE[key] = await _upload_and_read(
             mode, fixture=fixture, persist=persist, uploads=uploads
         )
-    return [[dict(ep) for ep in snapshot] for snapshot in _EPISODE_CACHE[key]]
+    return [
+        [dict(ep) for ep in (_stuck_only(snapshot) if stuck_only else snapshot)]
+        for snapshot in _EPISODE_CACHE[key]
+    ]
 
 
 async def _episodes_for(
-    mode: str, *, fixture: Path = FIXTURE_A, persist: bool = True
+    mode: str,
+    *,
+    fixture: Path = FIXTURE_A,
+    persist: bool = True,
+    stuck_only: bool = True,
 ) -> list[dict[str, Any]]:
-    """Episode rows after a single upload of *fixture*."""
-    return (await _snapshots_for(mode, fixture=fixture, persist=persist))[0]
+    """Episode rows after a single upload of *fixture* (stuck faults by default)."""
+    return (
+        await _snapshots_for(
+            mode, fixture=fixture, persist=persist, stuck_only=stuck_only
+        )
+    )[0]
 
 
 # =========================================================================
@@ -319,7 +354,7 @@ async def _episodes_for(
 class TestFixtureAEpisodeSet:
     @pytest.mark.parametrize("mode", UPLOAD_MODES)
     async def test_writes_four_episodes(self, mode: str) -> None:
-        """Fixture A persists exactly four stuck-fault episodes."""
+        """Fixture A persists exactly four stuck-fault episodes (of the stuck rows)."""
         episodes = await _episodes_for(mode)
         assert len(episodes) == 4, [ep["onset_ts"] for ep in episodes]
 
@@ -616,6 +651,23 @@ class TestSyncAsyncRowParity:
 
 
 # =========================================================================
+# T2 — the other rule detectors are persisted too (ADR-018 §6)
+# =========================================================================
+
+
+class TestOtherRuleDetectorsPersisted:
+    @pytest.mark.parametrize("mode", UPLOAD_MODES)
+    async def test_upload_also_persists_other_rule_detectors(self, mode: str) -> None:
+        """Unfiltered, fixture A holds non-stuck, non-lstm upload-path rows."""
+        rows = await _episodes_for(mode, stuck_only=False)
+        others = [
+            ep for ep in rows if ep["detector"] not in ("stuck_fault", "lstm")
+        ]
+        assert others, "no rule-detector episode besides stuck_fault was persisted"
+        assert {ep["path"] for ep in rows} == {"upload"}
+
+
+# =========================================================================
 # Item 18 — a preview-only upload writes nothing
 # =========================================================================
 
@@ -629,7 +681,7 @@ class TestPreviewOnlyWritesNoEpisodes:
         Both run the same detection over the same fixture, so the four
         episodes exist in memory either way — only the write is suppressed.
         """
-        episodes = await _episodes_for(mode, persist=False)
+        episodes = await _episodes_for(mode, persist=False, stuck_only=False)
         assert episodes == []
 
     @pytest.mark.parametrize("mode", UPLOAD_MODES)
@@ -653,11 +705,20 @@ class TestPreviewOnlyWritesNoEpisodes:
                 )
                 episodes = await db.scalar(
                     select(func.count(AnomalyEpisodeRecord.id)).where(
+                        AnomalyEpisodeRecord.tenant_id == TENANT,
+                        AnomalyEpisodeRecord.path == "upload",
+                        AnomalyEpisodeRecord.detector == "stuck_fault",
+                        AnomalyEpisodeRecord.fault_type == "stuck_fault",
+                    )
+                )
+                all_episodes = await db.scalar(
+                    select(func.count(AnomalyEpisodeRecord.id)).where(
                         AnomalyEpisodeRecord.tenant_id == TENANT
                     )
                 )
             assert readings > 0
             assert episodes == 4
+            assert all_episodes > episodes
         finally:
             await engine.dispose()
 

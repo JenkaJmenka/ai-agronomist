@@ -41,7 +41,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.schemas.sensor_data import UploadHighAnomalyDetail
+from src.api.schemas.sensor_data import AnomalyEpisodeSchema, UploadHighAnomalyDetail
+from src.api.services.fault_classification import _fault_type_from_detector
 from src.config import SYNTHETIC_SOURCE_PREFIX
 from src.db.models import AnomalyEpisodeRecord, SensorReading
 from src.db.upsert import bulk_upsert_rows
@@ -260,5 +261,79 @@ async def persist_stuck_fault_episodes(
         AnomalyEpisodeRecord,
         rows,
         update_cols=_EPISODE_UPDATE_COLS,
+        conflict_cols=_EPISODE_CONFLICT_COLS,
+    )
+
+
+# Detectors persist_upload_episodes does not write: stuck_fault has its own
+# writer above; lstm is score-only since ADR-014 B9.
+_UPLOAD_SKIP_DETECTORS: frozenset[str] = frozenset({"stuck_fault", "lstm"})
+
+# Columns a re-upload may overwrite on an existing upload episode row.
+_UPLOAD_EPISODE_UPDATE_COLS: tuple[str, ...] = (
+    "fault_type", "end_ts", "detected_ts", "duration_seconds", "severity",
+    "peak_score", "is_ongoing", "source", "channels", "detectors", "path",
+)
+
+
+async def persist_upload_episodes(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    episodes: list[AnomalyEpisodeSchema],
+    high_anomalies: list[UploadHighAnomalyDetail],
+) -> int:
+    """Upsert one ``anomaly_episodes`` row per upload rule-detector episode.
+
+    Skips ``stuck_fault`` (``persist_stuck_fault_episodes`` owns it) and
+    ``lstm`` (score only since ADR-014 B9). Same conflict key as the stuck
+    writer, so a re-upload is idempotent. Returns the rows upserted.
+
+    ``high_anomalies`` is accepted for call-site symmetry with the stuck
+    writer; episodes already carry everything this writer needs.
+    """
+    rows_by_key: dict[tuple[str, str, datetime], dict[str, Any]] = {}
+    for ep in episodes:
+        if ep.detector in _UPLOAD_SKIP_DETECTORS:
+            continue
+        onset_dt = _parse_iso_utc(ep.start_ts)
+        end_dt = _parse_iso_utc(ep.end_ts)
+        detected_dt = _parse_iso_utc(ep.detected_ts) if ep.detected_ts else end_dt
+        source = await _synthetic_source_for_window(
+            db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            start_dt=onset_dt,
+            end_dt=end_dt,
+        )
+        rows_by_key[(ep.channel, ep.detector, onset_dt)] = {
+            "id": str(uuid.uuid4()),
+            "tenant_id": tenant_id,
+            "greenhouse_id": greenhouse_id,
+            "channel": ep.channel,
+            "detector": ep.detector,
+            "channels": [ep.channel],
+            "detectors": [ep.detector],
+            "fault_type": _fault_type_from_detector(ep.detector) or "unknown",
+            "onset_ts": onset_dt,
+            "end_ts": end_dt,
+            "detected_ts": detected_dt,
+            "release_ts": None,
+            "duration_seconds": int(round(ep.duration_seconds)),
+            "severity": ep.severity,
+            "peak_score": ep.peak_score,
+            "is_ongoing": ep.is_ongoing,
+            "path": "upload",
+            "source": source,
+        }
+
+    if not rows_by_key:
+        return 0
+    return await bulk_upsert_rows(
+        db,
+        AnomalyEpisodeRecord,
+        list(rows_by_key.values()),
+        update_cols=_UPLOAD_EPISODE_UPDATE_COLS,
         conflict_cols=_EPISODE_CONFLICT_COLS,
     )

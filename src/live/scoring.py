@@ -526,8 +526,8 @@ class LiveScorer:
         the LSTM score is only carried on the reading and the anomaly event.
         Episode shape is the legacy one (start, debounced re-emit, end) with
         an end that waits ``RULE_EPISODE_QUIET_TICKS`` clean ticks, so one
-        fault is one event. Explain (``Incident``, LLM) starts with the
-        episode, as before.
+        fault is one event. Explain (rule-based root cause, ``Incident``) starts with the
+        episode, and only when the LSTM scored the tick (see ``explain``).
         """
         await self._wait_for_seed_once()
         clean_history = tuple(self._clean_windows) or None
