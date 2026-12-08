@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AnomalyEpisode, DriftInfoItem } from "@/features/anomalies/api/episodes";
@@ -113,7 +114,11 @@ describe("DriftInfoCard", () => {
   });
 
   it("drift info items are not counted in alert totals — EpisodeTable anomaly count unchanged", () => {
-    render(<EpisodeTable windowStart="a" windowEnd="b" threshold={0.5} anomalyCount={0} />);
+    render(
+      <NuqsTestingAdapter>
+        <EpisodeTable windowStart="a" windowEnd="b" threshold={0.5} anomalyCount={0} />
+      </NuqsTestingAdapter>,
+    );
 
     // The drift info section appears below episodes, not mixed in
     expect(screen.getByTestId("drift-info-section")).toBeTruthy();

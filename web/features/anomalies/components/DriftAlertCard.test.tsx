@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AnomalyEpisode } from "@/features/anomalies/api/episodes";
@@ -111,7 +112,11 @@ describe("DriftAlertCard", () => {
   });
 
   it("EpisodeTable renders a drift episode with no samples or direction, without a score badge", () => {
-    render(<EpisodeTable windowStart="a" windowEnd="b" threshold={0.5} anomalyCount={0} />);
+    render(
+      <NuqsTestingAdapter>
+        <EpisodeTable windowStart="a" windowEnd="b" threshold={0.5} anomalyCount={0} />
+      </NuqsTestingAdapter>,
+    );
     expect(screen.getByTestId("drift-alert-card")).toBeTruthy();
     const summary = screen.getByTestId("episode-summary").textContent ?? "";
     expect(summary).toContain("Temperature drift");

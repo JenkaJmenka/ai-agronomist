@@ -1,0 +1,91 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { EpisodeExplanation } from "@/features/anomalies/api/explanation";
+import { ExplanationDetail } from "@/features/anomalies/components/ExplanationDetail";
+
+const hook = vi.fn();
+vi.mock("@/features/anomalies/hooks/useEpisodeExplanation", () => ({
+  useEpisodeExplanation: (id: string) => hook(id),
+}));
+
+afterEach(cleanup);
+beforeEach(() => hook.mockReset());
+
+const explained: EpisodeExplanation = {
+  episode_id: "e1",
+  status: "explained",
+  likely_cause_label: "Vent stuck closed",
+  confidence: "medium",
+  provider: "anthropic",
+  model: "claude-x",
+  evidence: { items: [{ ref: "ev1", metric: "humidity", delta: 12.5 }] },
+  result: {
+    hypotheses: [
+      {
+        code: "vent",
+        label: "Vent stuck closed",
+        confidence: "medium",
+        supports: ["ev1"],
+        contradicts: [],
+      },
+    ],
+    missing_data: [{ what: "Vent position log", why: "not uploaded" }],
+    checks: [{ step: "Inspect the vent motor" }],
+  },
+};
+
+describe("ExplanationDetail", () => {
+  it("renders hypotheses, evidence in words, missing data and footer", () => {
+    hook.mockReturnValue({ isLoading: false, isError: false, data: explained });
+    render(<ExplanationDetail recordId="r1" />);
+    const hyp = screen.getByTestId("explanation-hypotheses");
+    expect(within(hyp).getByText(/Vent stuck closed/)).toBeTruthy();
+    expect(within(hyp).getByText("medium")).toBeTruthy();
+    expect(within(hyp).getByText(/metric humidity, delta 12\.50/)).toBeTruthy();
+    expect(screen.getByTestId("explanation-missing").textContent).toContain("Vent position log");
+    expect(screen.getByText("anthropic / claude-x")).toBeTruthy();
+    expect(screen.getByText("AI-generated from summaries of your data")).toBeTruthy();
+  });
+
+  it("keeps suggested checks free of buttons and links", () => {
+    hook.mockReturnValue({ isLoading: false, isError: false, data: explained });
+    render(<ExplanationDetail recordId="r1" />);
+    const heading = screen.getByRole("heading", { name: "Suggested checks — not approved" });
+    const section = heading.closest("section");
+    expect(section?.textContent).toContain("Inspect the vent motor");
+    expect(section?.querySelectorAll("button, a, [role=button], [role=link]").length).toBe(0);
+  });
+
+  it("shows the reason and missing data for an unknown cause", () => {
+    hook.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        episode_id: "e1",
+        status: "unknown",
+        unknown_reason: "Too little context",
+        result: { hypotheses: [], missing_data: [{ what: "Outdoor weather" }], checks: [] },
+      } satisfies EpisodeExplanation,
+    });
+    render(<ExplanationDetail recordId="r1" />);
+    expect(screen.getByText("Too little context")).toBeTruthy();
+    expect(screen.getByText("Outdoor weather")).toBeTruthy();
+  });
+
+  it("shows loading, error and empty states", () => {
+    hook.mockReturnValue({ isLoading: true, isError: false, data: undefined });
+    const { unmount } = render(<ExplanationDetail recordId="r1" />);
+    expect(screen.getByTestId("explanation-loading")).toBeTruthy();
+    unmount();
+
+    hook.mockReturnValue({ isLoading: false, isError: true, error: new Error("boom") });
+    const second = render(<ExplanationDetail recordId="r1" />);
+    expect(screen.getByTestId("explanation-error").textContent).toContain("boom");
+    second.unmount();
+
+    hook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
+    render(<ExplanationDetail recordId="r1" />);
+    expect(screen.getByTestId("explanation-empty")).toBeTruthy();
+  });
+});
