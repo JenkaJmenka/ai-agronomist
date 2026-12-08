@@ -1,5 +1,31 @@
 {
   "version": 1,
-  "goal": "",
-  "tasks": []
+  "goal": "Pin FastAPI and pydantic in requirements.txt so a fresh install reproduces the committed web/openapi.json (ADR-017)",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Pin fastapi and pydantic to the versions that reproduce web/openapi.json",
+      "spec": "Decision: docs/architecture/ADR-017-pin-openapi-schema-dependencies.md. Problem: requirements.txt only gives lower bounds, fastapi>=0.104 (requirements.txt:7) and pydantic>=2.5 (requirements.txt:20). The CI venv cache key hashes requirements*.txt (.github/actions/python-deps/action.yml:35), so any edit there makes pip resolve the newest releases. Those releases emit {\"type\":\"string\",\"format\":\"binary\"} for UploadFile bodies. The committed snapshot has {\"type\":\"string\",\"contentMediaType\":\"application/octet-stream\"} (web/openapi.json:8696-8699, 8724-8727, 8763-8766, 8788-8791; the routes are src/api/routes/upload.py:31, bootstrap.py:56, inference.py:214 and :323). So openapi-drift (.github/workflows/openapi-drift.yml:74-100) fails. Change: (1) Measure the versions. In the main checkout's venv run `pip show fastapi pydantic pydantic-core starlette`, then run scripts/dump_openapi.py and check that `git diff --exit-code -- web/openapi.json` is clean. If it is not clean, bisect FastAPI releases (then pydantic) in a scratch venv until the dump matches byte for byte. The newest matching release wins. The pins must resolve together with fastapi-cache2[redis]==0.2.1 (requirements.txt:60). (2) In requirements.txt, replace the fastapi and pydantic lines with exact `==` pins to the measured versions. Do not add a pydantic-core line, because pydantic pins it exactly. Keep starlette>=1.0 unless your measurement shows that the starlette version changes the dump. If it does, pin starlette too and say why. (3) Above the pins, add a comment in the style of the streamlit comment (requirements.txt:32-34): the pins keep web/openapi.json reproducible, and a bump must regenerate it with `pnpm --dir web gen:api:refresh` in the same PR. Do NOT regenerate or edit web/openapi.json or web/lib/api-types.gen.ts. If dump_openapi.py rewrites web/openapi.json during bisection, restore it with `git checkout -- web/openapi.json` before you commit. If no published fastapi/pydantic pair reproduces the snapshot, stop and report the closest diff. Do not change the snapshot. In your done file, report the measured versions with raw `pip show` output, and which venv they came from.",
+      "acceptance": [
+        "`grep -cE '^fastapi==[0-9]+\\.[0-9]+\\.[0-9]+' requirements.txt` prints 1",
+        "`grep -cE '^pydantic==[0-9]+\\.[0-9]+\\.[0-9]+' requirements.txt` prints 1",
+        "`grep -ciE '^fastapi[^=]*>=|^pydantic[<>=!~ ]*>=' requirements.txt` prints 0 (no lower-bound-only fastapi/pydantic line is left; pydantic-settings is not matched)",
+        "`grep -i 'openapi' requirements.txt` prints at least one comment line that names web/openapi.json",
+        "Fresh install reproduces the snapshot: `rm -rf /tmp/t1-fresh && python3.11 -m venv /tmp/t1-fresh && /tmp/t1-fresh/bin/pip install --no-cache-dir --upgrade pip && /tmp/t1-fresh/bin/pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && /tmp/t1-fresh/bin/pip install --no-cache-dir -r requirements.txt && DATABASE_URL=sqlite+aiosqlite:///./test_global.db /tmp/t1-fresh/bin/python scripts/dump_openapi.py && git diff --exit-code -- web/openapi.json` exits 0 (run from the worktree root; it mirrors .github/actions/python-deps/action.yml:41-48 and openapi-drift.yml:79-80)",
+        "`/tmp/t1-fresh/bin/pip check` exits 0",
+        "`/tmp/t1-fresh/bin/pip show fastapi pydantic` reports exactly the versions pinned in requirements.txt",
+        "`git diff --name-only origin/main...HEAD` lists only requirements.txt",
+        "Merge gate (orchestrator, not the verifier): on the PR, the requirements.txt change busts the venv cache, and the CI checks `openapi.json / api-types.gen.ts drift check` (openapi-drift.yml) and `pytest (unit + integration)` (backend-tests.yml) are both green"
+      ],
+      "files_scope": [
+        "requirements.txt"
+      ],
+      "depends_on": [],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "done",
+      "passes": true,
+      "attempts": 0
+    }
+  ]
 }
