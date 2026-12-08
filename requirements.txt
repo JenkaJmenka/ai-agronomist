@@ -27,6 +27,11 @@ pydantic==2.14.4
 pydantic-settings>=2.1
 annotated-types>=0.5
 
+# LLM gateway (ADR-018 §3): the only provider SDK; imported lazily in src/api/services/llm/providers/anthropic.py.
+# Pinned: 0.125.0 is the last release on httpx; 1.0.0+ moved to the httpx2 package, which respx cannot mock
+# (tests/api/llm uses respx). Resolves with the pinned fastapi/pydantic above (pip check). A bump needs its own task.
+anthropic==0.125.0
+
 # Data / ML
 numpy>=1.26,<2.0
 pandas>=2.1,<2.3

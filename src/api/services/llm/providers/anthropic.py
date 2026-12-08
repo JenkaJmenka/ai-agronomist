@@ -1,0 +1,77 @@
+"""Anthropic provider: the only module that touches the anthropic SDK (ADR-018 §3.1).
+
+Native structured output via a forced tool call whose input schema is the
+requested output schema. The SDK's own retries are off: the gateway retries.
+"""
+from __future__ import annotations
+
+import json
+import time
+
+from src.api.services.llm.errors import LlmConfigError, LlmConnectionError, LlmHttpError, LlmSchemaError, LlmTimeout
+from src.api.services.llm.types import LlmRequest, LlmResponse
+
+_TOOL_NAME = "answer"
+
+
+class AnthropicProvider:
+    name = "anthropic"
+
+    def __init__(self, *, api_key: str | None, model: str, client=None) -> None:
+        import anthropic  # lazy: `import src.api.main` must not load the SDK
+
+        self._sdk = anthropic
+        self._model = model
+        if client is None:
+            if not api_key:
+                raise LlmConfigError("ANTHROPIC_API_KEY is not set")
+            client = anthropic.AsyncAnthropic(api_key=api_key, max_retries=0)
+        self._client = client
+
+    async def complete(self, req: LlmRequest) -> LlmResponse:
+        if req.payload_json is None:
+            raise LlmConfigError("request has no guarded payload; call it through LlmGateway")
+        if req.tools:
+            raise NotImplementedError("tool use is added with F4")
+        sdk = self._sdk
+        tool = {
+            "name": _TOOL_NAME,
+            "description": "Return the answer in this exact structure.",
+            "input_schema": req.output_schema.model_json_schema(),
+        }
+        started = time.monotonic()
+        try:
+            msg = await self._client.messages.create(
+                model=self._model,
+                max_tokens=req.max_output_tokens,
+                system=req.system,
+                messages=[{"role": "user", "content": req.payload_json}],
+                tools=[tool],
+                tool_choice={"type": "tool", "name": _TOOL_NAME},
+                timeout=req.timeout_s,
+            )
+        except sdk.APITimeoutError as exc:
+            raise LlmTimeout(type(exc).__name__) from exc
+        except sdk.APIConnectionError as exc:
+            raise LlmConnectionError(type(exc).__name__) from exc
+        except sdk.APIStatusError as exc:
+            raise LlmHttpError(exc.status_code, type(exc).__name__) from exc
+
+        raw = None
+        for block in msg.content:
+            if getattr(block, "type", None) == "tool_use" and block.name == _TOOL_NAME:
+                raw = json.dumps(block.input)
+                break
+        if raw is None:
+            raise LlmSchemaError("provider returned no structured answer")
+        usage = msg.usage
+        return LlmResponse(
+            parsed=None,
+            raw_text=raw,
+            provider=self.name,
+            model=msg.model,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            finish_reason=msg.stop_reason,
+        )
