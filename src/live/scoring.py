@@ -46,6 +46,7 @@ from src.live.attribution import (
 )
 from src.live.detector_resolver import DetectorResolver
 from src.live.enrichment import EnrichmentRunner, RuleDecision
+from src.live.episode_store import LiveEpisodeSink
 from src.live.events import LiveAnomalyEvent, LiveReadingEvent
 from src.live.hub import LiveHub
 from src.models.data_utils import normalize_data
@@ -117,6 +118,7 @@ class LiveScorer:
         resolver: Optional[DetectorResolver] = None,
         enrichment: Optional[EnrichmentRunner] = None,
         profile: ScoringProfile = STREAM_PROFILE,
+        episodes: Optional[LiveEpisodeSink] = None,
     ) -> None:
         self._profile = profile
         # ADR-014 B4: with ``legacy_rules_behind_lstm`` False the rules run on
@@ -143,6 +145,9 @@ class LiveScorer:
             greenhouse_id=greenhouse_id,
             hub=hub,
             resolver=self._resolver,
+        )
+        self._episodes = episodes or LiveEpisodeSink(
+            tenant_id=tenant_id, greenhouse_id=greenhouse_id,
         )
 
         # Sliding window of raw [temp, humidity, co2, light] vectors.
@@ -320,8 +325,13 @@ class LiveScorer:
         return scored
 
     async def close(self) -> None:
-        """Cancel and await all in-flight enrichment tasks."""
+        """Cancel and await all in-flight enrichment tasks; flush episodes."""
         await self._enrichment.close()
+        if self._in_episode and self._episode_id:
+            ts = self._window_timestamps[-1] if self._window_timestamps else datetime.now(timezone.utc)
+            self._episodes.closed(self._episode_id, ts)
+            self._in_episode = False
+        await self._episodes.aclose()
 
     def seed_clean_windows(self, windows: "List[np.ndarray]") -> None:
         """Populate the clean-window ring from stored history.
@@ -554,6 +564,7 @@ class LiveScorer:
                 self._in_episode = True
                 self._episode_id = uuid.uuid4().hex
                 self._last_anomaly_emit = now
+                self._episodes.opened(self._episode_id, event.timestamp, decision, lstm_score)
                 await self._publish_rule_anomaly(event, lstm_score, decision)
                 # The explain run needs the LSTM, so a rules-only tick (no
                 # model, or a channel missing) opens the episode without it.
@@ -566,12 +577,14 @@ class LiveScorer:
                     )
             elif (now - self._last_anomaly_emit) >= LIVE_ANOMALY_REEMIT_SECONDS:
                 self._last_anomaly_emit = now
+                self._episodes.extended(self._episode_id, event.timestamp, decision, lstm_score)
                 await self._publish_rule_anomaly(event, lstm_score, decision)
             return
 
         if self._in_episode:
             self._quiet_ticks += 1
             if self._quiet_ticks >= RULE_EPISODE_QUIET_TICKS:
+                self._episodes.closed(self._episode_id, event.timestamp)
                 self._in_episode = False
                 self._quiet_ticks = 0
             return
