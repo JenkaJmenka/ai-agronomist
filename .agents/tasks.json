@@ -713,8 +713,8 @@
       "notes": "No depends_on on T8: T8 is on the PR #216 branch, not on origin/main (ADR-025 §5.1). Line references read on claude/project-thread-x2tyku on 2026-12-08.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -738,8 +738,8 @@
       "notes": "No depends_on on T17: T17 is on the PR #216 branch, not on origin/main (ADR-025 §5.1). Line references read on claude/project-thread-x2tyku on 2026-12-08.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
