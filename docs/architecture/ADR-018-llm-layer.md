@@ -10,9 +10,9 @@ a new queue `llm.explain` (`src/mq/`, `src/workers/`), and the anomaly UI (`web/
 **Related:** ADR-P01 decision 6 (product brief; it is not in this repository), ADR-014 (one scoring path, LSTM
 score only, B9), ADR-016 (channel inventory `site_channels`, P1b), ADR-017 (pinned FastAPI/pydantic),
 ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
-**Tasks:** T1–T6, T8, T9, T10 and F1-a–F1-d in `.agents/tasks.json` (§11). T11 (drift-watch rows get
-`path='drift_watch'`, repair migration) is decided in ADR-019. T7 (OpenAI and Gemini providers) was removed
-by decision §0.6 (2).
+**Tasks:** T1–T6, T8, T9, T10, T13 and F1-a–F1-d in `.agents/tasks.json` (§11). T11 (drift-watch rows get
+`path='drift_watch'`, repair migration) is decided in ADR-019, T12 in ADR-020. T13 carries the review
+follow-ups triaged in §14. T7 (OpenAI and Gemini providers) was removed by decision §0.6 (2).
 
 ## 0. Product decisions (given, not reopened here)
 
@@ -148,10 +148,20 @@ LlmGateway.complete(req) -> LlmResponse     # egress guard -> provider (with ret
   `src/config.py`, which holds detector constants owned by ml-engineer. Variables: `LLM_ENABLED` (kill switch,
   default off), `LLM_PROVIDER` (default and only allowed value `anthropic`), `ANTHROPIC_API_KEY`,
   `LLM_ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`,
-  `LLM_MAX_OUTPUT_TOKENS`, `LLM_DAILY_CALLS_PER_TENANT`, `LLM_EXPLAIN_MAX_PER_UPLOAD` and `LLM_PSEUDONYM_KEY`
-  (§4.3).
+  `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_SERIES_LEN` (default 8, §4.3), `LLM_DAILY_CALLS_PER_TENANT`,
+  `LLM_EXPLAIN_MAX_PER_UPLOAD`, `LLM_LIVE_SETTLE_SECONDS` (default 300, §7.3) and `LLM_PSEUDONYM_KEY` (§4.3).
+  The source of truth for names and defaults is `src/api/services/llm/settings.py` (review P4).
+  - `LLM_TIMEOUT_SECONDS` and `LLM_MAX_OUTPUT_TOKENS` are not read by the gateway: the caller builds each
+    `LlmRequest` (`timeout_s`, `max_output_tokens`) from them, so one request shape stays explicit per feature
+    (F1-c; review F3). Trade-off: every new caller must remember it; the F1-c acceptance pins it for F1.
+  - A negative `LLM_MAX_RETRIES` is a configuration error at gateway construction (T13; review F4).
 - **Accounting.** Every call logs provider, model, tokens, latency and outcome, with the evidence hash only.
   Prompts and answers are never logged in plain text. The stored row (§7) is the audit record.
+  Amendment 2026-12-08 (review F6, R8, U2; task T13): every outcome of `complete()` except `LlmDisabled` writes
+  exactly one accounting line: a guard rejection (`EgressViolation:<rule>`, rule name only, since the detail can
+  carry a key name), a provider-raised `LlmSchemaError` (with the model and tokens the exception carries), and an
+  unexpected exception (its class name, re-raised unchanged, not retried). Before, these three skipped the line,
+  so the spend view under-counted and guard rejections were invisible in the call log.
 
 ## 4. Data policy
 
@@ -215,6 +225,32 @@ F4 history has a short, user-controlled retention (§9.3).
     templates, short, and never from raw values.
   - The unknown-key check stays a global allowlist (S3): the typed `EvidencePack` with `extra='forbid'` is the
     control; the guard is defence in depth.
+
+  **Amendment 2, 2026-12-08 (review R3–R7 of `docs/review/review-pass2.md`; tasks T13 and F1-b).**
+  - **Ids are matched against string values only, not keys** (R7). Keys are already checked against the
+    allowlist, so a key that equals an id is a field name: the key check could catch no leak, and a greenhouse
+    called `site`, `crop` or `unit` would have had every pack rejected. This replaces "keys and string values" in
+    the first amendment.
+  - **Ids are not compared with JSON numbers** (R5). Tenant and greenhouse ids are strings (String columns,
+    `str` parameters), and the pack has no id field; its numbers are measurements and counts. Comparing an
+    all-digit id with `hit_count` or `count` would give false positives, and a number equal to an id without its
+    label identifies nobody. No code change.
+  - **String-encoded structures** (R3). A string value whose text after leading whitespace starts with `[` or `{`
+    is decoded. A decoded list is counted by the series rule as before; for a decoded object, every list inside it
+    is counted. Decoded content gets no allowlist check: it is a value, and its keys are not schema keys.
+  - **Email on decoded strings** (R6). The email pattern is Unicode-aware and also runs on every decoded string
+    value, so an address that `ensure_ascii` escapes (`a@bü.example` is `a@bü.example` in the serialised
+    text) is caught. The check on the serialised
+    text stays.
+  - **Lists of objects are not counted** (R4). A series could still travel as N `ChannelWindow`, `Setpoint`,
+    `RuleHit` or weather items with one number each. Counting object leaves would reject legitimate packs with
+    many channel windows, so the guard does not. The control is the F1 builder: it caps each of `rule_hits`,
+    `channel_windows`, `setpoints` and `weather` at `LLM_MAX_SERIES_LEN` items, with the episode's own channels
+    first (F1-b). Trade-off: a site with more measured channels than the cap sends windows only for the episode's
+    channels and the first others in inventory order; the inventory still lists every channel.
+  - **No exception chain on guard errors** (U1). `too_deep` and `not_json` are raised after their `except`
+    blocks, so their `__cause__` and `__context__` are empty, the same rule ADR-020 §2.1 set for the gateway. A
+    chained `RecursionError` or `JSONDecodeError` holds parts of the rejected payload.
 - **Prompt injection.** Channel keys and vendor fields come from customer files, so they are untrusted text. They
   travel only as JSON data fields, never inside instructions. The output schema only allows references and
   enumerated codes, and the UI renders the answer as plain text (no HTML, no links).
@@ -282,6 +318,20 @@ The raw answer is kept in the row for review. A validator failure is never retri
   Eugene, 2026-12-08: this changes what `tests/api/test_anomaly_episode_persistence.py` sees for
   `native_dec_stuck_fault.csv` (more rows than the 4 stuck-fault ones). T2 updates that file: the stuck-fault
   assertions stay and run on the rows filtered to `path='upload'` and `detector`/`fault_type` `stuck_fault`.
+- **Upload amendment 2026-12-08 (review N3, N6; task T13).**
+  - *One excursion, one row.* `_merge_by_timestamp` (`cold_run_upload.py:438-452`) relabels a statistical hit
+    as `lstm+statistical` when the LSTM flags the same tick, and the grouper keys episodes by
+    `(channel, detector)`, so one rolling-z excursion could be stored as two overlapping rows and later get two
+    F1 explanations. The writer now stores `lstm+statistical` as `statistical` and merges episodes of one
+    `(channel, detector)` whose spans overlap or touch. The LSTM's part stays visible in `peak_score`.
+    Rejected: normalising only the label (two rows with one detector and two onsets would remain), and fixing
+    the grouper (ml-engineer's area, and ADR-016 P2b may change the labels anyway). Rows already stored as
+    `lstm+statistical` are left in place: nothing reads them before F1, and a data migration for a label no
+    reader uses is not worth its risk.
+  - *A re-upload never rewrites `fault_type` or `path`.* The upload writer's update columns now follow the
+    stuck writer's rule: `fault_type` is fixed for a detector, and `path` is set on insert, so an upload that
+    hits the conflict key of another pipeline's row (a live row with the same channel, detector and onset)
+    does not relabel it.
 - **Live (T3).** A new `LiveEpisodeSink` in `src/live/episode_store.py` is a DI seam like `EnrichmentRunner`.
   `LiveScorer` calls it at three points of `_handle_rule_episode`: open (`scoring.py:553-557`), debounced re-emit
   (`:567-569`) and close (`:574-576`), plus on `close()`. The sink queues the change and returns at once. One
@@ -295,8 +345,13 @@ The raw answer is kept in the row for review. A validator failure is never retri
   flight, the later of the two rebases.
 - **Single replica.** Live rows are keyed on the tick timestamp. N replicas would write N episodes. This is the
   same constraint as `CLAUDE.md` "Deployment constraint" and changes nothing there.
-- **Known gap.** A process that dies mid-episode leaves `is_ongoing=True`. T3 closes open episodes on
-  `LiveScorer.close()`. A boot-time sweep is deferred to BACKLOG-7 (replicas and resume).
+- **Known gaps.**
+  - Live: a process that dies mid-episode leaves `is_ongoing=True`. T3 closes open episodes on
+    `LiveScorer.close()`. A boot-time sweep is deferred to BACKLOG-7 (replicas and resume).
+  - Upload (review N4): an excursion that crosses the boundary between two uploaded files gives two rows with
+    different `onset_ts`. The stuck-fault writer carries a fault across files through `StuckCarry`; the rule
+    writer has no carry. Accepted for v1: the idempotency promise is "the same file twice", and each row is a
+    correct description of what that file shows.
 - **Migration numbers.** ADR-016 names migration 033 for `site_channels`. The numbers are taken when a PR
   merges: each migration task uses the next free revision on `origin/main`, and `alembic heads` must show a
   single head.
@@ -315,7 +370,7 @@ The raw answer is kept in the row for review. A validator failure is never retri
 | `result` | JSON, nullable | Validated `F1Explanation` |
 | `raw_output` | Text, nullable | Kept for review when validation failed |
 | `evidence` | JSON, nullable | The exact pack sent (summaries only) |
-| `evidence_hash` | String(64), nullable | Skips a duplicate run |
+| `evidence_hash` | String(64), nullable | Skips a duplicate run. Stores `evidence_hash()` as is (16 hex characters today, `types.py:191-192`); the column leaves room for a full digest without a migration (review P5) |
 | `unknown_reason`, `error` | String, nullable | |
 | `provider`, `model`, `prompt_version` | String, nullable | |
 | `input_tokens`, `output_tokens`, `latency_ms` | Integer, nullable | |
@@ -488,11 +543,14 @@ ADR number when it is written). That ADR must start from these constraints:
 | T5 | frontend-engineer | (T4, through `base_ref`) | Regenerate `web/openapi.json` and `api-types.gen.ts` on the T4 branch |
 | T6 | backend-engineer | — | Gateway core, Anthropic provider, egress guard, settings (§3–§4) |
 | T8 | frontend-engineer | T4, T5 | Explanation row and detail sheet/panel (§8) |
-| T9 | devops-lead | T6 | Runbook `docs/runbooks/llm-gateway.md` |
+| T9 | devops-lead | T6, T13 | Runbook `docs/runbooks/llm-gateway.md` (every guard rule name, incl. `too_deep`) |
 | T10 | backend-engineer | T6 | Guard id matching and nested/string series (§4.3 amendment), raw text on `LlmSchemaError` (§3.1) |
+| T11 | backend-engineer | T2 | Drift-watch rows get `path='drift_watch'`, repair migration 034 (ADR-019) |
+| T12 | backend-engineer | T10 | No answer text in exception chains; guard `too_deep` (ADR-020) |
+| T13 | backend-engineer | T2, T11, T12 | Review follow-ups on merged code (§14): accounting line per outcome, guard amendment 2, upload writer merge and update columns, type hints |
 | F1-a | backend-engineer | — | `llm.explain` queue constant and `LlmExplainMessage` (`src/mq/`) |
-| F1-b | backend-engineer | T2, T6, T10 + **ADR-016 P1b merged** | Evidence builder (§4.1), F1 prompt, output schema and validator (§5) |
-| F1-c | backend-engineer | F1-a, F1-b, T3, T4, T10 + **ADR-016 P1b merged** | Consumer and binding, `pending` rows and publishing from the upload writers and the live sink (§7.3); an `LlmSchemaError` is stored `unknown` with the raw output, not retried |
+| F1-b | backend-engineer | T2, T6, T10, T11 + **ADR-016 P1b merged** | Evidence builder (§4.1, item caps of §4.3 amendment 2), F1 prompt, output schema and validator (§5) |
+| F1-c | backend-engineer | F1-a, F1-b, T3, T4, T10, T12, T13 + **ADR-016 P1b merged** | Consumer and binding, `pending` rows and publishing from the upload writers and the live sink (§7.3); an `LlmSchemaError` is stored `unknown` with the raw output, not retried |
 | F1-d | qa-engineer | F1-c + **ADR-016 P1b merged** | End-to-end egress tests, "unknown" on thin evidence, golden evidence-pack fixtures |
 
 T7 (OpenAI and Gemini providers) was removed (§0.6 (2)); the other ids keep their numbers.
@@ -533,3 +591,61 @@ The four questions of the first draft are answered (§0.6) and closed. New:
    one be renumbered? The action-approval ADR (§9.6) will take the next free number either way.
 2. **F4 "access to that greenhouse".** §9.3 reads this as tenant-level access, because that is the only grant
    that exists today. Confirm, or say if per-greenhouse grants should come before F4.
+3. **Status of this ADR** (review P2). It is still *Proposed*, while T2, T6, T10, T11 and T12, which implement
+   its technical decisions, are merged. Should it be marked *Accepted*?
+
+## 14. Review notes triage (2026-12-08, Eugene approved)
+
+Sources: `docs/review/review-pass1.md` (F, S, N, P), `review-pass2.md` (R), `review-pass3.md` (U). Each open
+non-blocking note goes to one open task, to this ADR's wording, or is dropped with a reason. Done tasks are not
+changed. Blocking notes (F1, F2, S1, S2, N1, R1, R2) are closed by T10, T11 and T12; S3 was accepted in §4.3.
+
+| Note | What | Goes to |
+|---|---|---|
+| F3 | `LLM_TIMEOUT_SECONDS` / `LLM_MAX_OUTPUT_TOKENS` read but unused | F1-c (caller builds `LlmRequest` from them, test); T9 says so; §3.1 |
+| F4 | `LLM_MAX_RETRIES=-1` reaches `AssertionError` | T13 (config error at construction) |
+| F5 | F1-c handler timeout leaves out the backoff | F1-c (timeout rule includes backoff and margin, test) |
+| F6 | Non-`LlmError` exceptions skip the accounting line | T13; §3.1 accounting amendment |
+| S4 | Provider trusts `payload_json` as guarded | F1-c (reach the provider only through `LlmGateway.complete`) |
+| N2 | Positive control `{path} == {"upload"}` cannot catch N1 | **Dropped**: since T11 a drift row carries `drift_watch`, so this assertion now fails on one instead of passing on a wrong label, and T11's writer tests pin the drift side |
+| N3 | One statistical excursion becomes two rows | T13 (store `statistical`, merge overlapping); §6 upload amendment |
+| N4 | Excursion across an upload boundary gives two rows | §6 known gaps (accepted for v1, no task) |
+| N5 | Timestamp parse error fails the whole upload | T13 (docstring sentence, no silent `except`) |
+| N6 | Upload update columns include `fault_type` and `path` | T13 (both removed); §6 upload amendment |
+| N7 | One synthetic-source query per episode | **Dropped**: bounded, indexed query; no finalize latency problem is measured. Revisit with a measurement (tech-lead) |
+| P1 | `attempts` history lost on T2/T6 | **Dropped from this plan**: orchestration tooling (`scripts/agents/`, devops-lead), not an architect task; for the orchestrator. The third pass found T10–T12 counters consistent |
+| P2 | ADR-018 still *Proposed* | §13 question 3 (Eugene) |
+| P3 | Two `ADR-018-*` files | §13 question 1 (Eugene), already open |
+| P4 | §3.1 omits `LLM_MAX_SERIES_LEN`, `LLM_LIVE_SETTLE_SECONDS` | §3.1 (fixed here) |
+| P5 | `evidence_hash` String(64) vs 16 characters | T4 (String(64), value stored as is, check); §7.1 |
+| P6 | `path` doc omits `'live'` | T13 (`src/db/models.py` doc; T13 already edits those lines, so T3 does not) |
+| P7 | Migration 033 docstring cites 031, not 026 | **Dropped**: both conventions run on SQLite and PostgreSQL; editing a merged migration's docstring changes nothing; renumbering is covered in §6 |
+| R3 | String-encoded arrays only when the first character is `[` | T13; §4.3 amendment 2 |
+| R4 | Lists of objects not counted | F1-b (item caps, test); §4.3 amendment 2 |
+| R5 | Ids never compared with JSON numbers | §4.3 amendment 2 (ids are never numeric; no code change) |
+| R6 | Email rule runs on escaped text | T13 (Unicode-aware, on decoded strings); §4.3 amendment 2 |
+| R7 | Id equal to a field name rejects every pack | T13 (no id check on keys); §4.3 amendment 2 |
+| R8 | Provider-raised schema error logs no tokens | T13; §3.1 accounting amendment |
+| R1 caller caveat (pass 3) | Do not re-chain `LlmSchemaError` in the caller | F1-c |
+| U1 | `too_deep` raised `from None` keeps a context | T13 (and `not_json`, same class); §4.3 amendment 2; ADR-020 §2.2 |
+| U2 | ADR-020 §1.2 implies guard errors reach the accounting log | ADR-020 §1.2 (fixed here); code via F6 in T13 |
+| U3 | `schema_failed` flag, possibly unbound `parsed` | T13 |
+| U4 | `too_deep` not documented outside ADR-020 | T9 (every guard rule name, check) |
+| Type hints: `models.py:871,875` bare `list` | | T13 |
+| Type hints: `test_upload_episode_persistence.py:26,46,50` | | T13 |
+| Type hints: unused `high_anomalies` parameter | | F1-c (dropped when the return type changes) |
+| Type hints: `anthropic.py:20`, `settings.py:14,19,40`, `types.py:167`, `tenant_id: Any`, `guard.py:52,69` | | T13 |
+| Type hints: `test_guard.py` `_chk` / `_rule` | | T13 |
+| Type hints: `_seed_at_033` in `test_anomaly_episodes_path_repair_migration.py` | | **Dropped**: test-only annotation in a file no open task touches; not worth a dispatch |
+| Tests: no pin of `fault_type`, `source`, `detected_ts` on new upload rows; no re-upload that rewrites a row | | T13 |
+| Tests: private helpers imported across test modules | | **Dropped**: import-only coupling; moving them churns the pinned stuck-fault test file. Do it when a qa task restructures these files |
+| Tests: engine not disposed in `try/finally` (`test_anomaly_episodes_path_migration.py`) | | T4 (its new migration test uses `try/finally`); the existing file is left: it leaks only after an assertion has already failed |
+| Tests: setup inside `pytest.raises` (`test_gateway.py:117-119`); `__all__` in `conftest.py:76` | | T13 |
+| Tests: subprocess import test inherits the CI environment | | **Dropped**: that is the environment the app is imported under in CI; no case found where it hides an SDK import |
+| Tests: `test_missing_tool_block_schema_error_keeps_text` lacks `provider` / `latency_ms`, no empty-text case | | T13 |
+| Tests: `test_repair_is_idempotent` claims more than it shows | | **Dropped**: the reviewer accepts it; it proves a re-run does not raise, and idempotency comes from the `WHERE` clause (ADR-019 §2). Renaming a merged test is churn |
+| Tests: no guard test for leading whitespace or `"Default"` case | | T13 |
+| Tests: `too_deep` not reached through `_walk` recursion | | **Dropped**: the reviewer accepts it; the C decoder hits the limit first, and the shared `except` covers both |
+
+Notes for the orchestrator: T13 and T4 both edit `src/db/models.py` (different classes); whichever merges second
+rebases. F1-c and T9 now depend on T13.

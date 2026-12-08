@@ -1667,6 +1667,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/anomalies/episodes/{episode_id}/explanation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Episode Explanation
+         * @description The explanation row of one persisted episode, without ``raw_output`` (ADR-018 §7.2).
+         *
+         *     Deliberately not cached: a pending explanation must be visible as soon as
+         *     it lands. 404 when the episode has no explanation row.
+         */
+        get: operations["get_episode_explanation_api_anomalies_episodes__episode_id__explanation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/anomalies/enriched": {
         parameters: {
             query?: never;
@@ -2159,6 +2182,14 @@ export interface components {
              * @description ADR-013 §4 operator wording (build_drift_alert_message).
              */
             drift_message?: string | null;
+            /** Record Id */
+            record_id?: string | null;
+            /** Explanation Status */
+            explanation_status?: ("pending" | "explained" | "unknown" | "failed") | null;
+            /** Likely Cause Label */
+            likely_cause_label?: string | null;
+            /** Explanation Confidence */
+            explanation_confidence?: ("low" | "medium" | "high") | null;
         };
         /**
          * AnomalyEpisodesResponse
@@ -3050,6 +3081,65 @@ export interface components {
             replay_onsets?: components["schemas"]["DriftReplayOnset"][];
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * EpisodeExplanationResponse
+         * @description The ``episode_explanations`` row without ``raw_output``.
+         */
+        EpisodeExplanationResponse: {
+            /** Episode Id */
+            episode_id: string;
+            /** Tenant Id */
+            tenant_id: string;
+            /** Greenhouse Id */
+            greenhouse_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "explained" | "unknown" | "failed";
+            /** Likely Cause Code */
+            likely_cause_code?: string | null;
+            /** Likely Cause Label */
+            likely_cause_label?: string | null;
+            /** Confidence */
+            confidence?: ("low" | "medium" | "high") | null;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Evidence */
+            evidence?: {
+                [key: string]: unknown;
+            } | null;
+            /** Evidence Hash */
+            evidence_hash?: string | null;
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * FeedbackMarkRequest
@@ -7322,6 +7412,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnomalyEpisodesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_episode_explanation_api_anomalies_episodes__episode_id__explanation_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id?: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeExplanationResponse"];
                 };
             };
             /** @description Validation Error */

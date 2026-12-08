@@ -99,3 +99,12 @@ async def test_missing_tool_block_schema_error_keeps_text():
     assert exc.raw_text == "I cannot."
     assert (exc.model, exc.input_tokens, exc.output_tokens) == ("claude-sonnet-5-5", 11, 7)
     assert "I cannot." not in str(exc)
+    assert exc.provider == "anthropic" and isinstance(exc.latency_ms, int)
+
+
+@respx.mock
+async def test_missing_tool_block_without_text_gives_empty_raw_text():
+    respx.post(URL).mock(return_value=httpx.Response(200, json=_msg([])))
+    with pytest.raises(LlmSchemaError) as e:
+        await _gw().complete(make_req(), tenant_id=TENANT, greenhouse_id=GREENHOUSE)
+    assert e.value.raw_text == ""

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from src.api.services.llm.errors import EgressViolation
@@ -48,11 +50,11 @@ def test_guard_allows_numeric_array_at_limit_and_long_string_array():
     _ok('{"episode":{"channels":["a","b","c","d","e","f","g","h","i"]}}')
 
 
-def _chk(payload, tenant=TENANT, greenhouse=GREENHOUSE):
+def _chk(payload: str, tenant: str | None = TENANT, greenhouse: str | None = GREENHOUSE) -> None:
     check_egress(payload, tenant_id=tenant, greenhouse_id=greenhouse, max_series_len=8)
 
 
-def _rule(payload, **kw):
+def _rule(payload: str, **kw: str | None) -> str:
     with pytest.raises(EgressViolation) as e:
         _chk(payload, **kw)
     return e.value.rule
@@ -113,3 +115,38 @@ def test_guard_rejects_deeply_nested_string_value():
 
 def test_guard_rejects_deeply_nested_payload():
     assert _rule("[" * 100_000 + "]" * 100_000) == "too_deep"
+
+
+def test_guard_id_equal_to_field_name_passes():
+    _chk(make_pack().to_json(), greenhouse="site")
+
+
+def test_guard_rejects_non_ascii_email():
+    assert _rule(make_pack(fault_label="mail a@bü.example").to_json()) == "email"
+
+
+def test_guard_rejects_string_encoded_array_with_leading_space():
+    text = " " + json.dumps(list(range(1, 10)))
+    assert _rule(make_pack(fault_label=text).to_json()) == "numeric_array"
+
+
+def test_guard_rejects_string_encoded_object_with_array():
+    assert _rule(make_pack(fault_label='{"x":[1,2,3,4,5,6,7,8,9]}').to_json()) == "numeric_array"
+
+
+def test_guard_default_greenhouse_case_insensitive():
+    _chk(make_pack(fault_label="default setpoint").to_json(), greenhouse="Default")
+
+
+def test_too_deep_has_no_exception_context():
+    with pytest.raises(EgressViolation) as e:
+        _chk("[" * 100000 + "]" * 100000)
+    assert e.value.rule == "too_deep"
+    assert e.value.__cause__ is None and e.value.__context__ is None
+
+
+def test_not_json_has_no_exception_context():
+    with pytest.raises(EgressViolation) as e:
+        _chk("{not json")
+    assert e.value.rule == "not_json"
+    assert e.value.__cause__ is None and e.value.__context__ is None

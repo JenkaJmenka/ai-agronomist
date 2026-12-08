@@ -30,9 +30,14 @@ has no cause or context: not affected.
 string value that starts with `[` (`:88-94`), catching only `ValueError`. CPython's JSON decoder raises
 `RecursionError` on very deep nesting, and `_numeric_leaves` (`:52-66`) / `_walk` (`:75-94`) recurse without a
 bound. Channel keys come from customer files (ADR-018 §4.3), so a header like `"[[[[…]]]]"` is untrusted input
-that reaches this code. The guard still fails closed (no provider call), but the exception is not an `LlmError`:
-it skips the accounting log and F1-c would treat it as an unexpected, retryable error instead of a terminal
-`EgressViolation`.
+that reaches this code. The guard still fails closed (no provider call), but the exception is not an `LlmError`,
+so F1-c would treat it as an unexpected, retryable error instead of a terminal `EgressViolation`.
+
+*Correction 2026-12-08 (review U2, `docs/review/review-pass3.md`).* An earlier version of this paragraph also said
+the `RecursionError` "skips the accounting log", as if an `EgressViolation` reached it. Neither did:
+`check_egress` ran before the attempt loop and outside every `try` (`gateway.py:75`), so no guard failure went
+through `_log`. That gap (review F6) is closed by T13, which logs one accounting line per guard rejection
+(ADR-018 §3.1 accounting amendment).
 
 ## 2. Decision
 
@@ -61,6 +66,10 @@ it skips the accounting log and F1-c would treat it as an unexpected, retryable 
 - A new rule name, not `numeric_array` as the review suggested: the payload is rejected because its structure
   cannot be inspected, not because a series was counted. A distinct rule keeps the log line honest and lets the
   runbook (T9) explain it. It is still an `EgressViolation`, so F1-c treats it as terminal with no change.
+- *Amended 2026-12-08 (review U1; task T13).* `from None` still keeps the `RecursionError` in `__context__`,
+  and its frames hold sub-trees of the rejected payload, which is what §2.1 rejected for the gateway. T13 raises
+  `too_deep`, and `not_json` (which chained the `JSONDecodeError` and its `.doc`, the full payload), after their
+  `except` blocks, so §2.1 and §2.2 follow one rule: guard and gateway errors carry no exception chain.
 - Rejected: an explicit depth counter with a configured limit. It needs a new setting and a chosen number for a
   case no legitimate pack reaches (the typed `EvidencePack` nests a few levels); catching the interpreter's own
   limit is enough and fails closed.
@@ -69,7 +78,7 @@ it skips the accounting log and F1-c would treat it as an unexpected, retryable 
 
 R3–R8 and the type-hint/test nits of the review stay open for later triage (R4/R5/R7 are candidate one-line
 amendments to ADR-018 §4.3 or F1-b's builder spec; R6 and R8 are later tasks). They are not prerequisites for
-F1-c.
+F1-c. *Update 2026-12-08:* they are triaged in ADR-018 §14, together with U1–U4 of the fourth review pass.
 
 ## 3. Consequences
 

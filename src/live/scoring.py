@@ -21,13 +21,14 @@ without a real database or checkpoint file.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
 import time
 import uuid
 from collections import deque
 from datetime import datetime, timezone
-from typing import Any, Deque, Dict, List, Optional, Set
+from typing import Any, AsyncIterator, Deque, Dict, List, Optional, Set
 
 import numpy as np
 
@@ -46,6 +47,7 @@ from src.live.attribution import (
 )
 from src.live.detector_resolver import DetectorResolver
 from src.live.enrichment import EnrichmentRunner, RuleDecision
+from src.live.episode_store import LiveEpisodeSink
 from src.live.events import LiveAnomalyEvent, LiveReadingEvent
 from src.live.hub import LiveHub
 from src.models.data_utils import normalize_data
@@ -117,6 +119,7 @@ class LiveScorer:
         resolver: Optional[DetectorResolver] = None,
         enrichment: Optional[EnrichmentRunner] = None,
         profile: ScoringProfile = STREAM_PROFILE,
+        episodes: Optional[LiveEpisodeSink] = None,
     ) -> None:
         self._profile = profile
         # ADR-014 B4: with ``legacy_rules_behind_lstm`` False the rules run on
@@ -144,6 +147,33 @@ class LiveScorer:
             hub=hub,
             resolver=self._resolver,
         )
+        self._db_lock = asyncio.Lock()
+        if episodes is None:
+            @contextlib.asynccontextmanager
+            async def _episode_write_guard() -> AsyncIterator[None]:
+                # SQLite has one writer per file: a sink upsert that overlaps a
+                # tick's session or the explain run makes that run fail with
+                # "database is locked", which it swallows (ADR-022). Hold the
+                # tick lock, and only while no explain run is in flight.
+                deadline = time.monotonic() + 10.0  # then write anyway
+                while True:
+                    await self._db_lock.acquire()
+                    tasks = getattr(self._enrichment, "tasks", None)
+                    busy = isinstance(tasks, (set, list, tuple)) and bool(tasks)
+                    if not busy or time.monotonic() >= deadline:
+                        break
+                    self._db_lock.release()
+                    await asyncio.sleep(0.01)
+                try:
+                    yield
+                finally:
+                    self._db_lock.release()
+
+            episodes = LiveEpisodeSink(
+                tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+                write_guard=_episode_write_guard,
+            )
+        self._episodes = episodes
 
         # Sliding window of raw [temp, humidity, co2, light] vectors.
         self._window: Deque[List[float]] = deque(maxlen=SEQ_LEN)
@@ -320,8 +350,13 @@ class LiveScorer:
         return scored
 
     async def close(self) -> None:
-        """Cancel and await all in-flight enrichment tasks."""
+        """Cancel and await all in-flight enrichment tasks; flush episodes."""
         await self._enrichment.close()
+        if self._in_episode and self._episode_id:
+            ts = self._window_timestamps[-1] if self._window_timestamps else datetime.now(timezone.utc)
+            self._episodes.closed(self._episode_id, ts)
+            self._in_episode = False
+        await self._episodes.aclose()
 
     def seed_clean_windows(self, windows: "List[np.ndarray]") -> None:
         """Populate the clean-window ring from stored history.
@@ -530,52 +565,58 @@ class LiveScorer:
         episode, and only when the LSTM scored the tick (see ``explain``).
         """
         await self._wait_for_seed_once()
-        clean_history = tuple(self._clean_windows) or None
-        try:
-            decision = await self._enrichment.evaluate_rules(
-                window_array,
-                sequence_timestamp=event.timestamp,
-                noise_clean_windows=clean_history,
-                **({"measured_only": True} if measured_only else {}),
-            )
-        except Exception:
-            logger.warning(
-                "Rule evaluation failed for %s/%s", self._tenant_id,
-                self._greenhouse_id, exc_info=True,
-            )
-            return
-        if decision is None:
-            return
+        # SQLite only: the episode sink waits on this lock (see __init__), so
+        # a tick's sessions and its explain spawn never overlap an upsert.
+        async with self._db_lock:
+            clean_history = tuple(self._clean_windows) or None
+            try:
+                decision = await self._enrichment.evaluate_rules(
+                    window_array,
+                    sequence_timestamp=event.timestamp,
+                    noise_clean_windows=clean_history,
+                    **({"measured_only": True} if measured_only else {}),
+                )
+            except Exception:
+                logger.warning(
+                    "Rule evaluation failed for %s/%s", self._tenant_id,
+                    self._greenhouse_id, exc_info=True,
+                )
+                return
+            if decision is None:
+                return
 
-        now = time.monotonic()
-        if decision.is_anomaly:
-            self._quiet_ticks = 0
-            if not self._in_episode:
-                self._in_episode = True
-                self._episode_id = uuid.uuid4().hex
-                self._last_anomaly_emit = now
-                await self._publish_rule_anomaly(event, lstm_score, decision)
-                # The explain run needs the LSTM, so a rules-only tick (no
-                # model, or a channel missing) opens the episode without it.
-                if explain:
-                    self._enrichment.spawn(
-                        window_array,
-                        self._episode_id,
-                        noise_clean_windows=clean_history,
-                        sequence_timestamp=event.timestamp,
-                    )
-            elif (now - self._last_anomaly_emit) >= LIVE_ANOMALY_REEMIT_SECONDS:
-                self._last_anomaly_emit = now
-                await self._publish_rule_anomaly(event, lstm_score, decision)
-            return
-
-        if self._in_episode:
-            self._quiet_ticks += 1
-            if self._quiet_ticks >= RULE_EPISODE_QUIET_TICKS:
-                self._in_episode = False
+            now = time.monotonic()
+            if decision.is_anomaly:
                 self._quiet_ticks = 0
-            return
-        self._remember_clean_window(window_array)
+                if not self._in_episode:
+                    self._in_episode = True
+                    self._episode_id = uuid.uuid4().hex
+                    self._last_anomaly_emit = now
+                    self._episodes.opened(self._episode_id, event.timestamp, decision, lstm_score)
+                    await self._publish_rule_anomaly(event, lstm_score, decision)
+                    # The explain run needs the LSTM, so a rules-only tick (no
+                    # model, or a channel missing) opens the episode without it.
+                    if explain:
+                        self._enrichment.spawn(
+                            window_array,
+                            self._episode_id,
+                            noise_clean_windows=clean_history,
+                            sequence_timestamp=event.timestamp,
+                        )
+                elif (now - self._last_anomaly_emit) >= LIVE_ANOMALY_REEMIT_SECONDS:
+                    self._last_anomaly_emit = now
+                    self._episodes.extended(self._episode_id, event.timestamp, decision, lstm_score)
+                    await self._publish_rule_anomaly(event, lstm_score, decision)
+                return
+
+            if self._in_episode:
+                self._quiet_ticks += 1
+                if self._quiet_ticks >= RULE_EPISODE_QUIET_TICKS:
+                    self._episodes.closed(self._episode_id, event.timestamp)
+                    self._in_episode = False
+                    self._quiet_ticks = 0
+                return
+            self._remember_clean_window(window_array)
 
     async def _publish_rule_anomaly(
         self,

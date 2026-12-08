@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 ONLY_PROVIDER = "anthropic"
@@ -11,12 +12,12 @@ def _bool(raw: str | None) -> bool:
     return (raw or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _int(env: dict, name: str, default: int) -> int:
+def _int(env: Mapping[str, str], name: str, default: int) -> int:
     raw = env.get(name)
     return int(raw) if raw not in (None, "") else default
 
 
-def _float(env: dict, name: str, default: float) -> float:
+def _float(env: Mapping[str, str], name: str, default: float) -> float:
     raw = env.get(name)
     return float(raw) if raw not in (None, "") else default
 
@@ -37,7 +38,7 @@ class LlmSettings:
     live_settle_seconds: int = 300
 
     @classmethod
-    def from_env(cls, env: dict | None = None) -> "LlmSettings":
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "LlmSettings":
         e = os.environ if env is None else env
         return cls(
             enabled=_bool(e.get("LLM_ENABLED")),

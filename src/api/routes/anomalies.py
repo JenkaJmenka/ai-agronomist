@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi_cache.decorator import cache
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auth import enforce_tenant_access, require_api_key
 from src.api.query_params import parse_iso_param
 from src.api.schemas.anomaly_episodes import AnomalyEpisodesResponse
-from src.api.services import readings_service
+from src.api.schemas.episode_explanations import EpisodeExplanationResponse
+from src.api.services import episode_explanation_service, readings_service
 from src.api.services.anomaly_episode_service import fetch_anomaly_episodes, fetch_drift_info_items
 from src.api.services.anomaly_group_service import (
     _build_sorted_incidents,
@@ -194,6 +195,30 @@ async def get_anomaly_episodes(
         "score_scale_version": 2,
         "drift_info_items": drift_info_items,
     }
+
+
+@router.get(
+    "/episodes/{episode_id}/explanation", response_model=EpisodeExplanationResponse
+)
+async def get_episode_explanation(
+    episode_id: str,
+    tenant_id: str = Query(..., min_length=1),
+    greenhouse_id: str = Query(default="default"),
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Any:
+    """The explanation row of one persisted episode, without ``raw_output`` (ADR-018 §7.2).
+
+    Deliberately not cached: a pending explanation must be visible as soon as
+    it lands. 404 when the episode has no explanation row.
+    """
+    enforce_tenant_access(auth_tenant, tenant_id)
+    row = await episode_explanation_service.get_explanation(
+        db, tenant_id, greenhouse_id, episode_id
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Explanation not found")
+    return row
 
 
 @router.get("/enriched")
