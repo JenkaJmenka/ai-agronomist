@@ -240,7 +240,7 @@ F4 history has a short, user-controlled retention (§9.3).
     is decoded. A decoded list is counted by the series rule as before; for a decoded object, every list inside it
     is counted. Decoded content gets no allowlist check: it is a value, and its keys are not schema keys.
   - **Email on decoded strings** (R6). The email pattern is Unicode-aware and also runs on every decoded string
-    value, so an address that `ensure_ascii` escapes (`a@bü.example` is `a@bü.example` in the serialised
+    value, so an address that `ensure_ascii` escapes (`a@bü.example` is `a@b\u00fc.example` in the serialised
     text) is caught. The check on the serialised text stays.
   - **Lists of objects are not counted** (R4). A series could still travel as N `ChannelWindow`, `Setpoint`,
     `RuleHit` or weather items with one number each. Counting object leaves would reject legitimate packs with
@@ -342,6 +342,9 @@ The raw answer is kept in the row for review. A validator failure is never retri
   written. Both upload writers update through `CASE WHEN path = 'upload'`. Trade-off: when two pipelines produce
   the same key, only the first writer's view is stored. Before, the second writer silently relabelled the row
   (live) or re-spanned it (upload), and the live `seq` was orphaned.
+  *Enqueue follows ownership (2026-12-08, review pass 2 R2-C3; ADR-024 §8.1; F1-c).* Only the writer whose
+  `path` the row has enqueues its explanation. The upload path enqueues only ids of rows whose `path` is
+  `'upload'` after its write; a live row that holds the key gets its explanation from the live sink.
 - **Live (T3).** A new `LiveEpisodeSink` in `src/live/episode_store.py` is a DI seam like `EnrichmentRunner`.
   `LiveScorer` calls it at three points of `_handle_rule_episode`: open (`scoring.py:553-557`), debounced re-emit
   (`:567-569`) and close (`:574-576`), plus on `close()`. The sink queues the change and returns at once. One
@@ -576,7 +579,8 @@ ADR number when it is written). That ADR must start from these constraints:
 T7 (OpenAI and Gemini providers) was removed (§0.6 (2)); the other ids keep their numbers.
 
 T14–T19 carry the follow-ups of the PR #213 code review. Their plan and the dependency changes are in ADR-024
-§6: T8 depends on T14, F1-b on T17, and F1-c on T15, T16 and T17.
+§6: T8 depends on T14, F1-b on T17, and F1-c on T15, T16 and T17. T20 (runbook wording) and the T19 additions
+come from the pass-2 review of PR #214 (ADR-024 §8).
 
 **The ADR-016 P1b prerequisite.** P1b (`site_channels`, `site_channel_events`, inventory service and read API,
 ADR-016 §2.3 and §8) is not a task in this file, so `depends_on` cannot name it (`tasktool.py` rejects unknown

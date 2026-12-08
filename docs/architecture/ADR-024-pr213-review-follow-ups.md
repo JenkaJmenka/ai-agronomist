@@ -1,6 +1,7 @@
 # ADR-024: Follow-ups from the PR #213 code review (record join, writer ownership, live episode span)
 
-- Status: Proposed (2026-12-08). Waits for Eugene's acceptance.
+- Status: Accepted (2026-12-08, Eugene). §8 (review pass 2 of PR #214) was added on the same day, on Eugene's
+  instruction.
 - Date: 2026-12-08
 - Deciders: architect (for Eugene)
 - Source: `docs/review/claude-project-thread-x2tyku.md` (code-reviewer, PR #213 = T3+T4+T5+T13+F1-a, merged
@@ -9,7 +10,8 @@
   Docs sections, and the WARN items of its guardrail table.
 - Related: ADR-018 §6, §7.2, §7.3 and §11 (amended in place, with pointers to this ADR); ADR-021 (episode list
   query budget); ADR-022 §4 (production default sink); ADR-010 (synthetic `source` marker).
-- Tasks: T14–T19 in `.agents/tasks.json`. Dependency changes on T8, F1-b and F1-c (§6).
+- Tasks: T14–T20 in `.agents/tasks.json`. Dependency changes on T8, F1-b and F1-c (§6). T20 and the T19
+  additions come from §8.
 
 Line references were read on the working tree at `f110d5d`.
 
@@ -160,7 +162,7 @@ fixture to many test modules is churn with no defect behind it. **Accepted.**
 | Test quality T2: no `record_id` / `explanation_status` assertion on a drift episode | **T19** |
 | Test quality T3: no cross-tenant / cross-greenhouse test | **T19** |
 | Test quality T4 | No action (the reviewer accepts it) |
-| Docs: ADR-018:242 escape lost | **Fixed in ADR-018 §4.3** with this ADR |
+| Docs: ADR-018:242 escape lost | **Fixed in ADR-018 §4.3** (amendment 2, R6). The first edit only joined the broken line; review pass 2 (R2-D4) found the escaped form still missing. Line 243 now reads ``a@bü.example`` is ``a@b\u00fc.example`` (§8.2) |
 | WARN hard-coded thresholds: `episode_store.py:24-25` `_QUEUE_MAX`, `_DRAIN_TIMEOUT_SECONDS` | **Accepted.** These are internals of the sink's queue and shutdown. They are not detector or live-scoring thresholds, so `src/config.py` (ml-engineer) is not their place. Moving them needs a second owner for no behaviour change |
 | WARN code duplication: live upsert vs `bulk_upsert_rows` | **Declined** (§2 trade-off: the live sink needs a conflict `WHERE` and its row count) |
 | WARN silent failure: `episode_store.py:131-134` `except BaseException: pass` swallows a cancellation aimed at the caller of `aclose()` | **T15.** Swallow only the writer task's own result. A cancellation of the caller propagates. The gateway and guard items in the same row are deliberate and logged (no action) |
@@ -175,7 +177,8 @@ fixture to many test modules is churn with no defect behind it. **Accepted.**
 | T16 | backend-engineer | — | Both upload writers: own-path CASE update (§2) |
 | T17 | backend-engineer | T15 | Live span: `end_ts` = last anomalous tick, `observed()` on every anomalous tick (§3) |
 | T18 | backend-engineer | — | Delete `get_explanation_summaries`, `dict[str, Any]` on `EpisodeExplanation` |
-| T19 | qa-engineer | T14 | List-join tests: drift `record_id`/status, cross-tenant, cross-greenhouse, foreign explanation |
+| T19 | qa-engineer | T14, T15, T16 | List-join tests: drift `record_id`/status, cross-tenant, cross-greenhouse, foreign explanation; plus the pass-2 test fixes R2-T1–R2-T3 and test type hints (§8.3) |
+| T20 | devops-lead | — | Runbook wording R2-D1, R2-D2 in `docs/runbooks/llm-gateway.md` (§8.3) |
 
 - **T8 depends on T14.** The explanation line must not reach the UI before the link is right (N1).
 - **F1-b depends on T17.** The evidence pack reads a live row's duration, peak, channels and detectors. One-line
@@ -194,3 +197,73 @@ fixture to many test modules is churn with no defect behind it. **Accepted.**
   re-spans another pipeline's row. Every live seq either has its own row or has a logged reason why it does not.
 - Live rows describe the anomalous span and its true peak. F1 evidence and the list show the same duration.
 - ADR-018 §6 and §7.2 carry amendment paragraphs that point here. Its §11 table lists T14–T19.
+
+## 8. Amendment 2026-12-08: review pass 2 of PR #214
+
+Source: the top section of `docs/review/claude-project-thread-x2tyku.md` (code-reviewer, PASS WITH NOTES, notes
+`R2-*`). It reviewed T14, T15, T16, T18, T9 and this ADR on `claude/project-thread-x2tyku`. Line references in
+this section were read on that branch's working tree.
+
+### 8.1 R2-C3: which writer enqueues an explanation when an upload hits a live row's key
+
+**Problem.** F1-c (2) makes `persist_upload_episodes` (`src/api/services/anomaly_episode_writer.py:301`) return
+the persisted row ids, "on conflict, the existing row's id", and the upload call sites enqueue them. Since T16 an
+upload that hits the key of a `path='live'` row leaves that row unchanged (`_own_path_updates`, `:74-82`). Its
+id would still come back, and the upload would enqueue an explanation for a row the live sink owns. The live sink
+enqueued that seq already when its own `opened` write inserted the row (§2, F1-c (3)). §2 avoids a double
+enqueue only on the live side (T15's `False` result when an upload row holds the key).
+
+**Decision.** The explanation is enqueued by the writer whose `path` the row has: the writer that created it.
+
+- **Upload.** `persist_upload_episodes` returns only the ids of rows whose `path` is `'upload'` after its write.
+  An episode whose key is held by a row of another path contributes no id, so the upload enqueues nothing for
+  it.
+- **Live.** Unchanged from §2: the sink enqueues a seq only when the write of its `opened` change returned
+  `True`.
+- **Result.** For each conflict key, exactly one pipeline enqueues, whichever wrote first. The other pipeline
+  neither enqueues nor changes the row.
+
+**Trade-offs.**
+
+- *Skip non-upload ids (chosen; the reviewer's recommendation)* or let the upload enqueue every id and rely on
+  `ON CONFLICT (episode_id) DO NOTHING` in `enqueue_explanations`. The duplicate insert would be harmless when
+  the live row's pending row already exists. But the live enqueue can still be waiting (the sink's queue, then
+  `LLM_LIVE_SETTLE_SECONDS` in the consumer). An upload that enqueues first would then insert the pending row with
+  reason `'upload'`, so the live settle time would be skipped. It would also spend the upload's
+  `LLM_EXPLAIN_MAX_PER_UPLOAD` cap on a row the upload did not write.
+- *Filter in the writer (chosen)* or at the call sites. The writer is the only place that knows which rows it
+  wrote, and both call sites (`cold_run_upload.py`, `upload_consumer.py`) then stay the same.
+- Cost: the writer needs the `path` of the rows at its keys after the upsert. `bulk_upsert_rows` returns a
+  count, so this is one extra `SELECT` per call (not per row). It runs only on the persist path.
+
+### 8.2 R2-D4: ADR-018 escape
+
+ADR-018 §4.3 amendment 2 (R6) now shows the escaped form: ``a@bü.example`` is ``a@b\u00fc.example`` in the
+serialised text. The §5 row says what was wrong.
+
+### 8.3 Triage of the other pass-2 notes
+
+| Note | Decision |
+|---|---|
+| R2-D3: this ADR still `Proposed` | **Done**: Eugene accepted it on 2026-12-08 (status line) |
+| R2-T1: `test_earliest_onset_wins_among_matching_detector` ids sort like the onsets | **T19**: ids against the onset order |
+| R2-T2: `test_reupload_does_not_touch_live_row` relies on garbage collection | **T19**: `db.expire_all()` before the read-back, and a strong reference to the seeded object so the test proves it |
+| R2-T3: `test_live_upsert_does_not_take_over_upload_row` asserts only some columns | **T19**: compare the full column dict before and after; move its `logging` import to module level (review nit) |
+| Type hints in `tests/api/test_episode_record_join.py` (`:44`, `:59`, `:70`, `:85`), `tests/api/test_upload_episode_persistence.py:223`, `tests/live/test_live_episode_store.py:345` | **T19**, because it edits these three files |
+| Type hint `anomaly_episode_writer.py:79` `_builder` (`Any`) | **Dropped** (the reviewer calls it cosmetic; the dict's value type already says it). Do it when a task next edits that function |
+| R2-C1: `_PERSISTED_DETECTOR` imported as a private name | **No action** now. A public alias when that module is next touched |
+| R2-C2 minor: `_unpersisted` keeps a seq after a failed or dropped closing write | **Accepted.** It leaks one string per such seq, only on a conflict followed by a DB error or a full queue. A `finally` around the discard closes it when a task next edits `_drain` |
+| R2-D1: runbook misses `outcome=LlmSchemaError` | **T20** (devops-lead) |
+| R2-D2: runbook says bad values "raise at start-up" | **T20** (devops-lead) |
+| ADR-018 §7.2 amendment line break | **No action**. It renders correctly |
+
+**T19 now depends on T14, T15 and T16.** The tests it fixes were added by T15 (`test_live_upsert_does_not_take_over_upload_row`)
+and T16 (`test_reupload_does_not_touch_live_row`). All three are `done` and ship in PR #214 with T14, so this
+adds no wait.
+
+**T19 and T17 share `tests/live/test_live_episode_store.py`.** T19 changes only
+`test_live_upsert_does_not_take_over_upload_row`, the `stubborn` annotation and the module imports. T17 only adds
+new tests. The edits do not overlap, so neither task waits for the other. Whichever merges second rebases.
+
+**T20 base.** The runbook is not on `origin/main` yet: it is on `claude/project-thread-x2tyku` (PR #214). T20
+has no dependency and runs from that branch (`base_ref`).
