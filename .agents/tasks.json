@@ -76,7 +76,7 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
@@ -90,6 +90,8 @@
         "`scripts/agents/venv-python.sh -c \"from src.db.models import EpisodeExplanation as E; assert E.__table__.c.evidence_hash.type.length == 64\"` exits 0",
         "New tests/api/test_episode_explanations_api.py passes and contains: test_detail_returns_row_without_raw_output; test_detail_404_when_absent; test_detail_enforces_tenant (a key bound to another tenant is refused the same way get_anomaly_episodes refuses it); test_summary_carries_record_id_and_status (an upload row and a live-path row, path='live', with explanations appear in GET /api/anomalies/episodes with record_id, explanation_status and likely_cause_label set); test_summary_fields_null_without_record",
         "`scripts/agents/venv-python.sh -m pytest tests/api/test_anomaly_episodes.py tests/api/test_episode_record_keying.py tests/api/test_episode_view_parity.py tests/api/test_anomaly_episode_drift_fields.py -q` passes",
+        "Eugene decision 2026-12-08 (ADR-021): in tests/api/test_anomaly_episode_drift_fields.py, test_exactly_one_drift_query_per_page (:148-164) is updated from 3 to 4 statements per page: `assert len(seen) == 4` replaces `assert len(seen) == 3` (:164), and the comment above it (:163) names the four queries: flagged-row query, recovery-release query, drift join, and the new record/explanation join. The second drift alert (:149) and the `drift_watch_episodes` == 1 assertion (:162) stay. `git diff origin/main -- tests/api/test_anomaly_episode_drift_fields.py` changes only lines :163-164",
+        "Mutation check by the verifier: making the record/explanation lookup in anomaly_episode_service.py run once per episode (one statement per row instead of one per page) makes test_exactly_one_drift_query_per_page fail (revert afterwards)",
         "`scripts/agents/affected-tests.sh` exits 0"
       ],
       "files_scope": [
@@ -101,7 +103,8 @@
         "src/api/services/episode_explanation_service.py",
         "src/api/routes/anomalies.py",
         "tests/db/test_episode_explanations_migration.py",
-        "tests/api/test_episode_explanations_api.py"
+        "tests/api/test_episode_explanations_api.py",
+        "tests/api/test_anomaly_episode_drift_fields.py"
       ],
       "depends_on": [
         "T2",
@@ -109,7 +112,7 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
+      "status": "failed",
       "passes": false,
       "attempts": 0
     },
@@ -338,7 +341,7 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
@@ -360,7 +363,7 @@
       "depends_on": [],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
