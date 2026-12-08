@@ -115,6 +115,13 @@ def check_egress(
     limit = LlmSettings.from_env().max_series_len if max_series_len is None else max_series_len
 
     try:
+        _check_egress(serialized_payload, tenant_id, greenhouse_id, limit)
+    except RecursionError:
+        raise EgressViolation("too_deep") from None
+
+
+def _check_egress(serialized_payload: str, tenant_id: Any, greenhouse_id: Any, limit: int) -> None:
+    try:
         data = json.loads(serialized_payload)
     except ValueError as exc:
         raise EgressViolation("not_json") from exc

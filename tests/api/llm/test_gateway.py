@@ -1,4 +1,5 @@
 import logging
+import traceback
 
 import pytest
 
@@ -148,3 +149,17 @@ async def test_schema_error_text_not_in_message_or_logs(make_gateway, caplog):
         await _run(make_gateway(FakeProvider([bad])))
     assert "secret_answer" not in str(e.value)
     assert "secret_answer" not in caplog.text
+
+
+async def test_schema_error_traceback_has_no_answer(make_gateway):
+    answer = '{"secret_answer":"LEAKED-ANSWER-TEXT"}'
+    bad = LlmResponse(None, answer, "anthropic", "m", 1, 1, 1, "end_turn")
+    with pytest.raises(LlmSchemaError) as e:
+        await _run(make_gateway(FakeProvider([bad])))
+    text = "".join(traceback.format_exception(e.value))
+    assert "LlmSchemaError" in text
+    assert "LEAKED-ANSWER-TEXT" not in text
+    assert "secret_answer" not in text
+    assert e.value.__cause__ is None
+    assert e.value.__context__ is None
+    assert e.value.raw_text == answer
