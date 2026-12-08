@@ -679,3 +679,10 @@ Read tasks/orchestrator_state.json. Proceed to next phase.
 
 ---
 
+
+### 2026-12-08 — `src/mq/` assigned to backend-engineer
+
+ADR-018 (LLM layer) needs a new queue `llm.explain` in `src/mq/topology.py`
+and a message in `src/mq/schemas.py`. `src/mq/` had no row. backend-engineer
+owns `src/workers/`, the only consumer, and had edited `src/mq/schemas.py`
+before, so Eugene assigned `src/mq/` to backend-engineer (2026-12-08).
