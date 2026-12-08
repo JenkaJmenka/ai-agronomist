@@ -23,6 +23,13 @@ outside it, stop and report.
 - `{{main}}/scripts/agents/affected-tests.sh --full` (foreground)
 - every command named in the acceptance criteria
 {{retry_evidence}}
+## Commit before you report
+The verifier reviews only `git diff origin/main...HEAD` on `{{branch}}`: an
+uncommitted change is an empty diff and a FAIL. When the work is done, `git add`
+only the files you changed inside files_scope and commit on `{{branch}}` with a
+message `<type>: <what> ({{id}})`. Never `--no-verify`. `git status --short` in
+your report must then be empty.
+
 ## Output format
 Write your report as JSON to `{{done_file}}`:
 `{"agent":"{{assignee}}","task":"{{id}}","status":"done"|"failed"|"blocked","summary":"<=3 sentences","measured":{"name":"value"},"git_status":"<raw git status --short>"}`
