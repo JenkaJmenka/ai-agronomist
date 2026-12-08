@@ -62,9 +62,20 @@ class AnthropicProvider:
             if getattr(block, "type", None) == "tool_use" and block.name == _TOOL_NAME:
                 raw = json.dumps(block.input)
                 break
-        if raw is None:
-            raise LlmSchemaError("provider returned no structured answer")
         usage = msg.usage
+        if raw is None:
+            text = "".join(
+                getattr(b, "text", "") or "" for b in msg.content if getattr(b, "type", None) == "text"
+            )
+            raise LlmSchemaError(
+                "provider returned no structured answer",
+                raw_text=text,
+                provider=self.name,
+                model=msg.model,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                latency_ms=int((time.monotonic() - started) * 1000),
+            )
         return LlmResponse(
             parsed=None,
             raw_text=raw,

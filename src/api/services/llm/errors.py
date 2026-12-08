@@ -47,4 +47,26 @@ class LlmHttpError(LlmError):
 
 
 class LlmSchemaError(LlmError):
-    """The answer does not parse into the requested schema. Never retried."""
+    """The answer does not parse into the requested schema. Never retried.
+
+    raw_text is kept for the caller (DLQ, audit) but is NOT part of str(exc).
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        raw_text: str | None = None,
+        provider: str | None = None,
+        model: str | None = None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        latency_ms: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.raw_text = raw_text
+        self.provider = provider
+        self.model = model
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
+        self.latency_ms = latency_ms

@@ -360,6 +360,45 @@ async def test_writer_robust_offset_limit_and_recency(
 
 
 @pytest.mark.asyncio
+async def test_writer_sets_path_drift_watch(empty_db: AsyncSession) -> None:
+    last = _AS_OF - dt.timedelta(days=1)
+    first = last - dt.timedelta(days=2)
+    ep = _ep(_TP_SPEC, first=first, last=last, robust=1.5)
+    n = await write_drift_alerts(
+        empty_db, T, G, _TP_SPEC, [ep], as_of_ts=str(_AS_OF),
+        calibration_window_end=str(first - _FAR_OOS),
+    )
+    alerts = await _alerts(empty_db)
+    assert n == 1
+    assert [a.path for a in alerts] == ["drift_watch"]
+
+
+@pytest.mark.asyncio
+async def test_writer_update_repairs_upload_path(empty_db: AsyncSession) -> None:
+    last = _AS_OF - dt.timedelta(days=1)
+    first = last - dt.timedelta(days=2)
+    empty_db.add(
+        AnomalyEpisodeRecord(
+            id="seed_upload_path", tenant_id=T, greenhouse_id=G,
+            channel=_TP_SPEC.target_channel, detector=ALERT_DETECTOR,
+            fault_type="calibration_drift", onset_ts=first - dt.timedelta(hours=6),
+            end_ts=first, detected_ts=first, duration_seconds=0, severity="warning",
+            trigger_value=1.0, is_ongoing=True, path="upload",
+        )
+    )
+    await empty_db.flush()
+    ep = _ep(_TP_SPEC, first=first, last=last, robust=1.5)
+    await write_drift_alerts(
+        empty_db, T, G, _TP_SPEC, [ep], as_of_ts=str(_AS_OF),
+        calibration_window_end=str(first - _FAR_OOS),
+    )
+    alerts = await _alerts(empty_db)
+    assert len(alerts) == 1
+    assert alerts[0].id == "seed_upload_path"
+    assert alerts[0].path == "drift_watch"
+
+
+@pytest.mark.asyncio
 async def test_writer_one_alert_across_refit_and_backfill_continuation(
     empty_db: AsyncSession,
 ) -> None:

@@ -88,3 +88,14 @@ def test_api_main_import_does_not_load_anthropic():
     code = "import sys, src.api.main; assert 'anthropic' not in sys.modules"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-500:]
+
+
+@respx.mock
+async def test_missing_tool_block_schema_error_keeps_text():
+    respx.post(URL).mock(return_value=httpx.Response(200, json=_msg([{"type": "text", "text": "I cannot."}])))
+    with pytest.raises(LlmSchemaError) as e:
+        await _gw().complete(make_req(), tenant_id=TENANT, greenhouse_id=GREENHOUSE)
+    exc = e.value
+    assert exc.raw_text == "I cannot."
+    assert (exc.model, exc.input_tokens, exc.output_tokens) == ("claude-sonnet-5-5", 11, 7)
+    assert "I cannot." not in str(exc)
