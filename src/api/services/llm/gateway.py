@@ -92,9 +92,13 @@ class LlmGateway:
                     continue
                 self._log(provider.name, None, started, type(exc).__name__, ev_hash)
                 raise
+            schema_failed = False
             try:
                 parsed = req.output_schema.model_validate_json(resp.raw_text)
-            except ValidationError as exc:
+            except ValidationError:
+                # Record only; raising here would chain pydantic's error text (it carries the answer).
+                schema_failed = True
+            if schema_failed:
                 self._log(provider.name, resp, started, "schema_error", ev_hash)
                 raise LlmSchemaError(
                     f"answer does not match {req.output_schema.__name__}",
@@ -104,7 +108,7 @@ class LlmGateway:
                     input_tokens=resp.input_tokens,
                     output_tokens=resp.output_tokens,
                     latency_ms=resp.latency_ms,
-                ) from exc
+                )
             self._log(provider.name, resp, started, "ok", ev_hash)
             return dataclasses.replace(resp, parsed=parsed)
         raise AssertionError("unreachable")  # pragma: no cover

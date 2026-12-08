@@ -105,3 +105,11 @@ def test_guard_rejects_string_encoded_array():
 
 def test_guard_allows_short_nested_array():
     _chk('{"episode":{"ref":"ev1","peak_score":[[1,2,3,4],[5,6,7,8]]}}')
+
+
+def test_guard_rejects_deeply_nested_string_value():
+    assert _rule(make_pack(fault_label="[" * 100_000 + "]" * 100_000).to_json()) == "too_deep"
+
+
+def test_guard_rejects_deeply_nested_payload():
+    assert _rule("[" * 100_000 + "]" * 100_000) == "too_deep"
