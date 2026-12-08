@@ -17,7 +17,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.schemas.sensor_data import StatisticalAnomalyDetail, UploadHighAnomalyDetail
-from src.api.services.anomaly_episode_writer import persist_stuck_fault_episodes
+from src.api.services.anomaly_episode_writer import (
+    persist_stuck_fault_episodes,
+    persist_upload_episodes,
+)
 from src.api.services.drift_watch_service import run_drift_watch_shadow
 from src.api.services.cold_run_upload import (
     build_anomaly_metadata_by_timestamp,
@@ -578,6 +581,13 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
             stuck_carry=(
                 flushed_state.stuck.to_carry() if flushed_state.stuck is not None else None
             ),
+            high_anomalies=response.high_anomalies,
+        )
+        await persist_upload_episodes(
+            db,
+            tenant_id=job.tenant_id,
+            greenhouse_id=job.greenhouse_id or "default",
+            episodes=response.episodes,
             high_anomalies=response.high_anomalies,
         )
         # ADR-005: canonical scores + producer-native scores keyed by timestamp.

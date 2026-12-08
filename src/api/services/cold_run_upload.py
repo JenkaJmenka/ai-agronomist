@@ -25,7 +25,10 @@ from src.api.services.csv_persist import (
     normalize_timestamp_key,
     persist_readings_chunk,
 )
-from src.api.services.anomaly_episode_writer import persist_stuck_fault_episodes
+from src.api.services.anomaly_episode_writer import (
+    persist_stuck_fault_episodes,
+    persist_upload_episodes,
+)
 from src.api.services.drift_watch_service import run_drift_watch_shadow
 from src.api.services.anomaly_ranking import anomaly_rank_key
 from src.api.services.upload_portions import (
@@ -342,6 +345,13 @@ async def run_cold_run_upload(
             tenant_id=tenant_id,
             greenhouse_id=greenhouse_id,
             stuck_carry=state.stuck.to_carry() if state.stuck is not None else None,
+            high_anomalies=response.high_anomalies,
+        )
+        await persist_upload_episodes(
+            persist_db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            episodes=response.episodes,
             high_anomalies=response.high_anomalies,
         )
         # ADR-005: canonical + native score dicts keyed by timestamp. The
