@@ -388,6 +388,12 @@ async def test_scorer_close_keeps_last_anomalous_tick(factory) -> None:
     rig = _Rig(sink)
     await rig.warm_up()
     ev = await rig.tick(_decision(True))
+    # One clean tick (fewer than RULE_EPISODE_QUIET_TICKS) keeps the episode
+    # open but makes close()'s last-window timestamp later than the anomalous
+    # tick, so a closed() that moved end_ts would be caught.
+    assert RULE_EPISODE_QUIET_TICKS > 1
+    close_ev = await rig.tick(_decision(False))
+    assert close_ev.timestamp > ev.timestamp
     assert sink.open_seqs
     await rig.scorer.close()
     rows = await _rows(factory)
