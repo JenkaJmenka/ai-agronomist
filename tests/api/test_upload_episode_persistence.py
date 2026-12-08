@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -220,14 +221,16 @@ async def test_reupload_rewrites_update_columns_but_not_fault_type_or_path() -> 
         assert r.fault_type == "seeded" and r.path == "upload"
 
 
-def _as_dict(r: AnomalyEpisodeRecord) -> dict:
+def _as_dict(r: AnomalyEpisodeRecord) -> dict[str, Any]:
     return {c.name: getattr(r, c.name) for c in AnomalyEpisodeRecord.__table__.columns}
 
 
 async def test_reupload_does_not_touch_live_row() -> None:
     async with _Db() as db:
         onset = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
-        db.add(AnomalyEpisodeRecord(
+        # Held until the last assertion: the read-back must come from the DB,
+        # not from this object in the identity map (expire_on_commit=False).
+        seeded = AnomalyEpisodeRecord(
             id="live-id", tenant_id=TENANT, greenhouse_id=GH_ID, channel="temperature",
             detector="spike_mad", fault_type="seeded", onset_ts=onset,
             end_ts=datetime(2026, 1, 1, 0, 1, tzinfo=timezone.utc),
@@ -235,14 +238,23 @@ async def test_reupload_does_not_touch_live_row() -> None:
             duration_seconds=60, severity="unclassified", peak_score=0.123, is_ongoing=True,
             source=None, channels=["temperature", "humidity"], detectors=["spike_mad", "x"],
             path="live",
-        ))
+        )
+        db.add(seeded)
         await db.commit()
+        db.expire_all()
         before = _as_dict((await _rows(db))[0])
-        rows = await _persist(db, [_ep("spike_mad", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00",
-                                       severity="critical", peak=0.9, detected="2026-01-01T00:05:00+00:00")])
+        await persist_upload_episodes(
+            db, tenant_id=TENANT, greenhouse_id=GH_ID, high_anomalies=[],
+            episodes=[_ep("spike_mad", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00",
+                          severity="critical", peak=0.9, detected="2026-01-01T00:05:00+00:00")],
+        )
+        await db.commit()
+        db.expire_all()
+        rows = await _rows(db)
         assert len(rows) == 1
         assert _as_dict(rows[0]) == before
         assert before["path"] == "live" and before["severity"] == "unclassified"
+        assert rows[0] is seeded  # same identity, state reloaded from the DB
 
 
 async def test_stuck_writer_does_not_touch_live_row() -> None:

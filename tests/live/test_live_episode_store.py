@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Iterable, List, Optional
@@ -298,11 +299,16 @@ async def test_default_sink_persists_and_waits_for_explain_run_on_sqlite(factory
     assert row.id == [e for k, e in hub.events if k == "anomaly"][0].seq
 
 
+async def _row_as_dict(factory: async_sessionmaker[AsyncSession], row_id: str) -> dict[str, Any]:
+    """Every column of one anomaly_episodes row, read in a fresh session."""
+    async with factory() as s:
+        r = await s.get(AnomalyEpisodeRecord, row_id)
+        assert r is not None
+        return {c.name: getattr(r, c.name) for c in AnomalyEpisodeRecord.__table__.columns}
+
+
 @pytest.mark.asyncio
 async def test_live_upsert_does_not_take_over_upload_row(factory, caplog) -> None:
-    import logging
-
-
     seeded = dict(
         id="up-1", tenant_id=TENANT, greenhouse_id=GH, path="upload",
         channel="temperature", detector="statistical", onset_ts=T0,
@@ -313,6 +319,7 @@ async def test_live_upsert_does_not_take_over_upload_row(factory, caplog) -> Non
     async with factory() as s:
         s.add(AnomalyEpisodeRecord(**seeded))
         await s.commit()
+    before = await _row_as_dict(factory, "up-1")
 
     caplog.set_level(logging.INFO, logger="src.live.episode_store")
     sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
@@ -322,6 +329,7 @@ async def test_live_upsert_does_not_take_over_upload_row(factory, caplog) -> Non
     )
     sink.closed("seq-1", T0 + timedelta(seconds=180))
     await sink.aclose()
+    assert await _row_as_dict(factory, "up-1") == before
 
     (row,) = await _rows(factory)
     assert row.id == "up-1" and row.path == "upload"
@@ -342,7 +350,7 @@ async def test_aclose_propagates_caller_cancellation() -> None:
     never = asyncio.Event()
     cancelled_once = asyncio.Event()
 
-    async def stubborn(_values: dict) -> bool:
+    async def stubborn(_values: dict[str, Any]) -> bool:
         try:
             await never.wait()
         except asyncio.CancelledError:
