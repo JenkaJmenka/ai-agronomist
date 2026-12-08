@@ -235,8 +235,8 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -265,8 +265,8 @@
       "base_ref": "agent/T2",
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
