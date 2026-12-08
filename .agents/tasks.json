@@ -211,8 +211,8 @@
       ],
       "assignee": "frontend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
