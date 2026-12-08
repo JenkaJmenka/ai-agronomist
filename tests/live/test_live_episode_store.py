@@ -222,11 +222,45 @@ async def test_unattributed_channel_and_rules_detector_defaults(factory) -> None
 
 @pytest.mark.asyncio
 async def test_default_sink_persists_and_waits_for_explain_run_on_sqlite(factory) -> None:
-    """ADR-022: PR #213 CI parity failure. An upsert that overlapped the scope's
-    explain run made SQLite answer "database is locked" to the explain run. The
-    default sink, built as runtime_builder builds it (no ``episodes``), must
-    still persist, and on SQLite must not write while an explain run is in
-    flight.
+    """ADR-022: PR #213 CI parity failure. The default sink, built as
+    runtime_builder builds it (no ``episodes``), must still persist, and on
+    SQLite must not write while an explain run is in flight.
+
+    Root cause: ``opened()`` starts the sink's upsert just before the explain
+    run is spawned, and both write the same SQLite file. In
+    ``ComprehensiveInferencePipeline._save_trackers``
+    (src/api/services/comprehensive_pipeline.py:2509) the explain run opens a
+    transaction with ``begin_nested()`` (SAVEPOINT), reads ``learning_states``
+    and so holds SHARED, then tries to INSERT (needs RESERVED). If the sink has
+    run its INSERT but not yet committed (it holds RESERVED and waits for
+    EXCLUSIVE), SQLite does not wait the busy timeout: it fails the explain run
+    at once with "database is locked" to avoid a deadlock. The INSERT INTO
+    incidents then fails the same way, and src/live/enrichment.py:252-256
+    swallows it, so no anomaly-detail is published: 'enrichment': {'ran':
+    false}. Locally the sink commits within about 2 ms, long before the
+    SAVEPOINT about 50 ms later. A slow CI worker (4 xdist workers, torch
+    threads) delays the sink's commit into that window.
+
+    Reproduction: this widens the gap between the sink's INSERT and its COMMIT
+    to 0.3 s and changes nothing else. Run from the repo root. It fails on
+    b5ac86d (noise is among the failures) and passes with this fix::
+
+        ACCURACY_SEEDED=1 scripts/agents/venv-python.sh - <<'EOF'
+        import asyncio, sys, pytest
+        from sqlalchemy.ext.asyncio import AsyncSession
+        ex, co = AsyncSession.execute, AsyncSession.commit
+        async def execute(self, stmt, *a, **k):
+            if "anomaly_episodes" in str(getattr(stmt, "table", "")):
+                self.info["ep"] = True
+            return await ex(self, stmt, *a, **k)
+        async def commit(self):
+            if self.info.pop("ep", False):
+                await asyncio.sleep(0.3)
+            return await co(self)
+        AsyncSession.execute, AsyncSession.commit = execute, commit
+        sys.exit(pytest.main(["-p", "no:randomly", "-q", "-W", "ignore",
+                              "tests/parity/test_scoring_parity.py"]))
+        EOF
     """
     enrichment = _Enrichment()
     hub = _Hub()
