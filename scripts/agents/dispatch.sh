@@ -180,6 +180,14 @@ if $DRY_RUN; then
   exit 0
 fi
 
+# Fail fast if the agent CLI cannot authenticate (e.g. a cloud session without
+# CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY): otherwise the run dies in the
+# background and leaves only a "no done signal" file. See docs/agents/ORCHESTRATION.md.
+if ! claude auth status 2>/dev/null | grep -q '"loggedIn": *true' \
+   && [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -z "${ANTHROPIC_API_KEY:-}" ]]; then
+  die "the claude CLI is not signed in here. Run 'claude auth login', or set CLAUDE_CODE_OAUTH_TOKEN (from 'claude setup-token') or ANTHROPIC_API_KEY in this environment's settings."
+fi
+
 if [[ "$ROLE" == "worker" && ! -d "$WORKTREE" ]]; then
   git fetch origin main --quiet
   BASE_REF="$("${TASKTOOL[@]}" show "$TASK_ID" base_ref)"

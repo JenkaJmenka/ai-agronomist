@@ -103,6 +103,18 @@ tests. `scripts/agents/eval-replay.sh <id|all>` replays them with the current
 orchestration. Watch `false_pass` (verifier PASS, reference tests red) — it
 should be 0. Re-run after changing agents, templates, hooks or dispatch.
 
+## Running in a Claude Code cloud session
+
+The host session's own login is not available to child `claude` processes.
+Give the environment a credential once, in its settings (never in chat):
+
+1. On your machine: `claude setup-token` (uses your subscription), or create an
+   API key in the Console (API billing).
+2. In the cloud environment's settings, add the environment variable
+   `CLAUDE_CODE_OAUTH_TOKEN=<token>` (or `ANTHROPIC_API_KEY=<key>`).
+3. Start a new session in that environment. `claude auth status` should show
+   `"loggedIn": true`; `dispatch.sh` refuses to start an agent until it does.
+
 ## Known limits
 
 - The Stop gate needs the main checkout's `venv/`; without it a Python change

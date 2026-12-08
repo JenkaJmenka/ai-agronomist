@@ -6,3 +6,4 @@ the bottom. Decisions go to ADRs, not here. Use `scripts/agents/progress.sh`.
 Format: `- YYYY-MM-DD | task | result | next step`
 
 - 2026-12-08 | orchestration-v2 | orchestration model v2 landed (verifier, tasks.json, hooks, dispatch.sh, runs.jsonl, evals) | first real task through scripts/agents/dispatch.sh
+- 2026-12-08 | orchestration-v2 / first real loop | PR #207 green; dispatch.sh now refuses to start when the claude CLI is not signed in | after CLAUDE_CODE_OAUTH_TOKEN is set in the cloud environment: dispatch.sh architect --goal 'Pin FastAPI and pydantic in requirements.txt so a fresh install reproduces the committed web/openapi.json (today a cache-busting change to requirements*.txt makes openapi-drift fail with Format: binary on upload bodies)' -> worker -> verifier -> PR
