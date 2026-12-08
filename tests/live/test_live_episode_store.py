@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, AsyncIterator, Iterable, List, Optional
 from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.db.models import AnomalyEpisodeRecord
 from src.config import RULE_EPISODE_QUIET_TICKS, SENSOR_NAMES, SEQ_LEN
 from src.live.enrichment import RuleDecision
 from src.live.episode_store import LiveEpisodeSink
@@ -22,7 +24,11 @@ T0 = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
 TENANT, GH = "t-ep", "gh-ep"
 
 
-def _decision(anomaly: bool, sensors=("temperature",), detectors=("statistical",)) -> RuleDecision:
+def _decision(
+    anomaly: bool,
+    sensors: Iterable[str] = ("temperature",),
+    detectors: Iterable[str] = ("statistical",),
+) -> RuleDecision:
     return RuleDecision(
         is_anomaly=anomaly, fault_type="temp_band_high" if anomaly else None,
         affected_sensors=tuple(sensors) if anomaly else (),
@@ -62,8 +68,8 @@ class _Enrichment:
 
 
 @pytest_asyncio.fixture
-async def factory(tmp_path: Path):
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+async def factory(tmp_path: Path) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
     from src.db.models import Base
@@ -77,8 +83,7 @@ async def factory(tmp_path: Path):
     await engine.dispose()
 
 
-async def _rows(sm) -> list:
-    from src.db.models import AnomalyEpisodeRecord
+async def _rows(sm: async_sessionmaker[AsyncSession]) -> list[AnomalyEpisodeRecord]:
 
     async with sm() as s:
         return list((await s.execute(select(AnomalyEpisodeRecord))).scalars())
@@ -291,3 +296,70 @@ async def test_default_sink_persists_and_waits_for_explain_run_on_sqlite(factory
     (row,) = await _rows(factory)
     assert row.path == "live"
     assert row.id == [e for k, e in hub.events if k == "anomaly"][0].seq
+
+
+@pytest.mark.asyncio
+async def test_live_upsert_does_not_take_over_upload_row(factory, caplog) -> None:
+    import logging
+
+
+    seeded = dict(
+        id="up-1", tenant_id=TENANT, greenhouse_id=GH, path="upload",
+        channel="temperature", detector="statistical", onset_ts=T0,
+        detected_ts=T0, end_ts=T0 + timedelta(seconds=60), duration_seconds=60,
+        fault_type="unknown", severity="warning", channels=["temperature"],
+        detectors=["statistical"], peak_score=None, is_ongoing=False,
+    )
+    async with factory() as s:
+        s.add(AnomalyEpisodeRecord(**seeded))
+        await s.commit()
+
+    caplog.set_level(logging.INFO, logger="src.live.episode_store")
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    sink.opened("seq-1", T0, _decision(True), 0.9)
+    sink.extended(
+        "seq-1", T0 + timedelta(seconds=120), _decision(True, ("humidity",), ("physics",)), 0.95,
+    )
+    sink.closed("seq-1", T0 + timedelta(seconds=180))
+    await sink.aclose()
+
+    (row,) = await _rows(factory)
+    assert row.id == "up-1" and row.path == "upload"
+    assert row.tenant_id == TENANT and row.greenhouse_id == GH
+    assert row.channel == "temperature" and row.detector == "statistical"
+    assert row.onset_ts.replace(tzinfo=None) == T0.replace(tzinfo=None)
+    assert row.end_ts.replace(tzinfo=None) == (T0 + timedelta(seconds=60)).replace(tzinfo=None)
+    assert row.fault_type == "unknown" and row.severity == "warning"
+    assert row.channels == ["temperature"] and row.detectors == ["statistical"]
+    assert row.peak_score is None and row.is_ongoing is False
+    lines = [m for m in caplog.messages if "not persisted" in m and "seq-1" in m]
+    assert len(lines) == 1
+
+
+@pytest.mark.asyncio
+async def test_aclose_propagates_caller_cancellation() -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    never = asyncio.Event()
+    cancelled_once = asyncio.Event()
+
+    async def stubborn(_values: dict) -> bool:
+        try:
+            await never.wait()
+        except asyncio.CancelledError:
+            cancelled_once.set()
+            await never.wait()  # ignores the first cancellation
+        return True
+
+    sink._write = stubborn  # type: ignore[method-assign]
+    try:
+        with patch("src.live.episode_store._DRAIN_TIMEOUT_SECONDS", 0.05):
+            sink.opened("seq-1", T0, _decision(True), None)
+            closer = asyncio.get_running_loop().create_task(sink.aclose())
+            await asyncio.wait_for(cancelled_once.wait(), timeout=2)
+            closer.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(closer, timeout=2)
+    finally:
+        never.set()
+        if sink._task is not None:
+            await asyncio.wait_for(asyncio.gather(sink._task, return_exceptions=True), timeout=2)
