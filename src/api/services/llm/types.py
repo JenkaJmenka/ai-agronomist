@@ -1,0 +1,201 @@
+"""Provider-neutral LLM types and the typed EvidencePack (ADR-018 §3.1, §4.1).
+
+Nothing Anthropic-specific lives here. The EvidencePack is the only thing a
+builder may fill; ``extra='forbid'`` rejects any other key.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal, Protocol, runtime_checkable
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from src.api.services.llm.errors import LlmConfigError
+from src.api.services.llm.settings import LlmSettings
+
+LlmTask = Literal["f1_explain", "f2_map", "f4_chat"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Item(_Strict):
+    """An evidence item. ``ref`` is its stable local reference (ev1, ev2, ...)."""
+
+    ref: str = Field(pattern=r"^ev[0-9]+$")
+
+
+# --- §4.1 allowlist -------------------------------------------------------
+
+
+class EpisodeEvidence(_Item):
+    path: Literal["upload", "live"]
+    detector_ids: list[str]
+    fault_label: str | None = None
+    channels: list[str]
+    onset: datetime
+    end: datetime | None = None
+    duration_minutes: float
+    ongoing: bool
+    severity: str | None = None
+    peak_score: float | None = None
+
+
+class RuleHit(_Item):
+    detector_id: str
+    rule_id: str
+    channel: str | None = None
+    hit_count: int
+    first_offset_min: float
+    last_offset_min: float
+    reasoning: str
+
+
+class LstmEvidence(_Item):
+    peak_score: float | None = None
+    mean_score: float | None = None
+    threshold: float | None = None
+    skip_reason: str | None = None  # no_model | missing_channels:...
+
+
+class WindowStats(_Strict):
+    min: float | None = None
+    max: float | None = None
+    mean: float | None = None
+    slope_per_hour: float | None = None
+    count: int = 0
+
+
+class ChannelWindow(_Item):
+    channel: str
+    baseline: WindowStats | None = None
+    episode: WindowStats | None = None
+
+
+class SiteEvidence(_Item):
+    crop: str | None = None
+    greenhouse_type: str | None = None
+
+
+class InventoryItem(_Item):
+    channel_key: str
+    role: str | None = None
+    quantity: str | None = None
+    unit: str | None = None
+    location: str | None = None
+    status: str | None = None
+
+
+class InactiveDetector(_Item):
+    detector_id: str
+    reason: str
+
+
+class UnwatchedFault(_Item):
+    fault: str
+
+
+class Inventory(_Strict):
+    items: list[InventoryItem] = Field(default_factory=list)
+    inactive_detectors: list[InactiveDetector] = Field(default_factory=list)
+    unwatched_faults: list[UnwatchedFault] = Field(default_factory=list)
+
+
+class Setpoint(_Item):
+    channel: str
+    setpoint: float | None = None
+    band_low: float | None = None
+    band_high: float | None = None
+    unit: str | None = None
+
+
+class BaselineHypothesis(_Item):
+    cause_code: str
+    confidence: float | None = None
+    evidence: list[str] = Field(default_factory=list)
+
+
+class EvidencePack(_Strict):
+    episode: EpisodeEvidence
+    rule_hits: list[RuleHit] = Field(default_factory=list)
+    lstm: LstmEvidence | None = None
+    channel_windows: list[ChannelWindow] = Field(default_factory=list)
+    site: SiteEvidence | None = None
+    inventory: Inventory = Field(default_factory=Inventory)
+    setpoints: list[Setpoint] = Field(default_factory=list)
+    weather: list[ChannelWindow] = Field(default_factory=list)
+    baseline_hypothesis: BaselineHypothesis | None = None
+
+    def _items(self) -> list[_Item]:
+        out: list[_Item] = [self.episode, *self.rule_hits, *self.channel_windows, *self.setpoints, *self.weather]
+        out += [x for x in (self.lstm, self.site, self.baseline_hypothesis) if x is not None]
+        out += [*self.inventory.items, *self.inventory.inactive_detectors, *self.inventory.unwatched_faults]
+        return out
+
+    def refs(self) -> list[str]:
+        return [i.ref for i in self._items()]
+
+    @model_validator(mode="after")
+    def _refs_unique(self) -> "EvidencePack":
+        refs = self.refs()
+        if len(refs) != len(set(refs)):
+            raise ValueError("evidence refs must be unique within a pack")
+        return self
+
+    def to_json(self) -> str:
+        """Canonical serialisation: sorted keys, no whitespace. Done once per call."""
+        import json
+
+        return json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+# --- request / response / provider ---------------------------------------
+
+
+@dataclass(frozen=True)
+class LlmRequest:
+    task: LlmTask
+    system: str
+    evidence: EvidencePack
+    output_schema: type[BaseModel]
+    max_output_tokens: int
+    timeout_s: float
+    tools: list | None = None
+    # Set by the gateway: the exact guarded bytes (as text) every attempt sends.
+    payload_json: str | None = None
+
+
+@dataclass(frozen=True)
+class LlmResponse:
+    parsed: BaseModel | None
+    raw_text: str
+    provider: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+    finish_reason: str | None = None
+
+
+@runtime_checkable
+class LlmProvider(Protocol):
+    name: str
+
+    async def complete(self, req: LlmRequest) -> LlmResponse: ...
+
+
+def evidence_hash(payload_json: str) -> str:
+    return hashlib.sha256(payload_json.encode("utf-8")).hexdigest()[:16]
+
+
+def pseudonym(tenant_id: Any, greenhouse_id: Any, *, key: str | None = None, length: int = 24) -> str:
+    """Truncated HMAC-SHA256(LLM_PSEUDONYM_KEY, tenant_id|greenhouse_id), hex."""
+    secret = key if key is not None else LlmSettings.from_env().pseudonym_key
+    if not secret:
+        raise LlmConfigError("LLM_PSEUDONYM_KEY is not set")
+    msg = f"{tenant_id}|{greenhouse_id}".encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:length]
