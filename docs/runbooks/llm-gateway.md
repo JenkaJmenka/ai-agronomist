@@ -40,7 +40,9 @@ commands are not available to agents; a human with access does this.
 | `LLM_LIVE_SETTLE_SECONDS` | `300` | worker | Settle time before a live episode is explained. |
 
 Empty values count as unset. Non-numeric values for the integer and float
-variables raise at start-up; fix the value rather than the code.
+variables raise when the worker first reads the settings, which can be after
+start-up (when the gateway is built or when F1 builds a request); fix the
+value rather than the code.
 
 **Which service.** F1 (the root-cause explainer) runs in the **worker**, so the
 worker carries every variable above. The **API** needs no key until F4 (chat).
@@ -101,7 +103,7 @@ llm call provider=anthropic model=<model> input_tokens=<n> output_tokens=<n> lat
 | `model` | Model that answered (the configured one when no answer came back). |
 | `input_tokens`, `output_tokens` | Billed tokens; `None` when no answer came back. |
 | `latency_ms` | Time from the guard to the end of the call, retries included. |
-| `outcome` | `ok`, `schema_error`, an exception class name (for example `LlmTimeout`, `LlmHttpError`), or `EgressViolation:<rule>`. |
+| `outcome` | `ok`, an exception class name (for example `LlmTimeout`, `LlmHttpError`), or `EgressViolation:<rule>`. A schema failure has two forms: `schema_error` when the gateway's own parse of the answer fails, and `LlmSchemaError` when the provider returns no tool-use block (model and tokens come from the exception). |
 | `evidence_hash` | Hash of the serialised evidence. Same hash means the same evidence. |
 
 Retries write a separate WARNING line, `llm call retry provider=... attempt=<n>
@@ -177,8 +179,11 @@ What you see in the worker logs:
    `status=failed` with the error.
 
 Other HTTP errors (for example 401, 400) are not retried and fail at once.
-A schema failure (`outcome=schema_error`) is also not retried: the answer is
-stored as `unknown` with the raw output, not sent to the DLQ.
+A schema failure is also not retried: the answer is
+stored as `unknown` with the raw output, not sent to the DLQ. It logs in one of
+two forms, `outcome=schema_error` (the gateway's own parse failed) or
+`outcome=LlmSchemaError` (the provider returned no tool-use block); counting
+schema failures means counting both.
 
 **Detection is unaffected.** Uploads and live scoring do not call the gateway.
 
