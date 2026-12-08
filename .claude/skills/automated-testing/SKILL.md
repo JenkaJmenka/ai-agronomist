@@ -1,3 +1,8 @@
+---
+name: automated-testing
+description: Capability to implement robust unit and integration tests and verify coverage gates
+---
+
 # Automated Testing Skill
 skill_id: "automated-testing"
 name: "Automated Testing"

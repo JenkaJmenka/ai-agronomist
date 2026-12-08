@@ -1,3 +1,7 @@
+> **Frozen 2026-12-08 (orchestration v2).** Read-only archive. Agents do not read or write this file.
+> Current state: `.agents/progress.md` (sessions), `.agents/lessons.md` (rules), ADRs in `docs/architecture/` (decisions).
+> Figures in this file are dated snapshots, never baselines.
+
 # Agent Memory
 
 ## Task -- accuracy harness hardening -- PARTIAL (2026-11-16)

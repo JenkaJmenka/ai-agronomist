@@ -1,0 +1,53 @@
+name: agent-orchestration
+
+# Deterministic checks for the agent workflow (docs/agents/ORCHESTRATION.md):
+#   * .agents/tasks.json schema and field rules (only the architect may change
+#     anything but status / passes / attempts)
+#   * bug-only ruff rules on the Python files a PR changes — the same rules the
+#     PostToolUse hook applies locally, so CI and agents agree
+# Stdlib + ruff only: no project venv needed, so this job is fast.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: agent-orchestration-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: tasks.json rules + ruff (changed files)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check .agents/tasks.json
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
+          # An architect-authored plan arrives in a PR whose commits carry the
+          # "agent-role: architect" trailer; every other PR may only move
+          # status / passes / attempts.
+        run: |
+          if git log --format=%B "$BASE_REF..HEAD" 2>/dev/null | grep -qi '^agent-role: architect$'; then
+            export AGENT_ROLE=architect
+          fi
+          python3 scripts/agents/check-tasks.py --base "$BASE_REF"
+
+      - name: Ruff (bug rules) on changed Python files
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
+        run: |
+          pip install --quiet 'ruff>=0.6'
+          mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$BASE_REF...HEAD" -- '*.py' 2>/dev/null || git diff --name-only HEAD~1 -- '*.py')
+          if [ "${#files[@]}" -eq 0 ]; then echo "no changed Python files"; exit 0; fi
+          # New findings only: some files already break these rules.
+          python3 scripts/agents/ruff-new.py --base "$BASE_REF" "${files[@]}"

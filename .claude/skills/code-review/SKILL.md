@@ -1,3 +1,8 @@
+---
+name: code-review
+description: Capability to review code for quality, architecture, and best practices
+---
+
 # Code Review Skill
 skill_id: "code-review"
 name: "Code Review"
