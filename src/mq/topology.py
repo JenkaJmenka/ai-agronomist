@@ -20,6 +20,7 @@ UPLOAD_PORTIONS_QUEUE = "upload.portions"
 UPLOAD_FINALIZE_QUEUE = "upload.finalize"
 TRAINING_ONLINE_QUEUE = "training.online"
 TRAINING_RETRAIN_QUEUE = "training.retrain"
+LLM_EXPLAIN_QUEUE = "llm.explain"
 
 MAIN_QUEUES = (
     UPLOAD_PREPARE_QUEUE,      # NEW — declared first
@@ -27,6 +28,7 @@ MAIN_QUEUES = (
     UPLOAD_FINALIZE_QUEUE,
     TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
+    LLM_EXPLAIN_QUEUE,
 )
 
 ATTEMPT_HEADER = "x-attempt"
