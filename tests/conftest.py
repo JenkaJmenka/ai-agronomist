@@ -97,6 +97,33 @@ def _restore_root_logger_handlers():
     root.setLevel(original_level)
 
 
+@pytest.fixture(autouse=True)
+def _no_pending_enrichment_task(request, monkeypatch):
+    """Fail a test that leaves an ``EnrichmentRunner`` task pending (ADR-018).
+
+    Registers every runner built during the test (wrapped ``__init__``), and
+    at teardown fails with the test nodeid, the runner's tenant/greenhouse and
+    the task's coroutine name if any runner task is not ``done()``. Uses a
+    runner registry rather than ``asyncio.all_tasks()``, which cannot see
+    private or already-closed loops. Imports ``src.live.enrichment`` lazily.
+    """
+    from tests import enrichment_leak_guard as guard
+
+    guard.reset()
+    guard.install(monkeypatch)
+    yield
+    pending = guard.pending_enrichment_tasks()
+    guard.reset()
+    message = (
+        guard.format_leak_report(request.node.nodeid, pending) if pending else None
+    )
+    # Drop the task references before failing: pytest keeps this frame alive
+    # in the failure traceback, which would pin the orphaned task until exit.
+    del pending
+    if message is not None:
+        pytest.fail(message, pytrace=False)
+
+
 @pytest.fixture
 def device() -> str:
     """Returns the primary target device for model testing.

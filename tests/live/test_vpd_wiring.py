@@ -277,6 +277,9 @@ class TestScoringUnaffectedByExtraChannels:
                         if result.anomaly_score is not None:
                             scores.append(result.anomaly_score)
             finally:
+                # Cancel and await any enrichment task before the private
+                # loop closes; otherwise it is left pending (ADR-018).
+                loop.run_until_complete(scorer.close())
                 loop.close()
             return scores
 
