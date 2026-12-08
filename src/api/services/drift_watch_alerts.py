@@ -333,6 +333,7 @@ async def write_drift_alerts(
                     greenhouse_id=greenhouse_id,
                     channel=ep.target_channel,
                     detector=ALERT_DETECTOR,
+                    path=ALERT_DETECTOR,
                     fault_type=ALERT_FAULT_TYPE,
                     onset_ts=onset,
                     end_ts=last,
@@ -353,6 +354,7 @@ async def write_drift_alerts(
             existing.trigger_value = float(ep.offset_robust)
             existing.is_ongoing = ongoing
             existing.severity = ALERT_SEVERITY
+            existing.path = ALERT_DETECTOR
         touched += 1
     await db.flush()
     return touched
