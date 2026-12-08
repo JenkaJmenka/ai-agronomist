@@ -14,8 +14,10 @@ import {
 import { DriftInfoSection } from "@/features/anomalies/components/DriftInfoSection";
 import { EpisodeSampleRow } from "@/features/anomalies/components/EpisodeSampleRow";
 import { EpisodeSummary } from "@/features/anomalies/components/EpisodeSummary";
+import { ExplanationPanel } from "@/features/anomalies/components/ExplanationPanel";
 import { useAnomalyEpisodes } from "@/features/anomalies/hooks/useAnomalyEpisodes";
 import { useDriftWatchHref } from "@/features/anomalies/hooks/useDriftWatchHref";
+import { useOpenExplanation } from "@/features/anomalies/hooks/useOpenExplanation";
 import { fetchErrorHint } from "@/features/anomalies/lib/classifyFetchError";
 import type { Setpoints } from "@/features/monitoring/hooks/useSetpoints";
 import { windowFromSelectedTimestamps } from "@/lib/selectionWindow";
@@ -119,6 +121,7 @@ export function EpisodeTable({
   });
 
   const driftWatchHref = useDriftWatchHref();
+  const [openRecordId, setOpenRecordId] = useOpenExplanation();
   const [pageIndex, setPageIndex] = useState(0);
   useEffect(() => {
     setPageIndex(0);
@@ -153,6 +156,9 @@ export function EpisodeTable({
           No anomaly episodes in this window.
         </p>
         <DriftInfoSection items={state.driftInfoItems} />
+        {openRecordId ? (
+          <ExplanationPanel recordId={openRecordId} onClose={() => setOpenRecordId(null)} />
+        ) : null}
       </div>
     );
   }
@@ -167,7 +173,7 @@ export function EpisodeTable({
   const isCapped = state.episodes.length >= ANOMALY_EPISODE_MAX;
 
   return (
-    <div className="space-y-3" data-testid="episode-table">
+    <div className={`space-y-3 ${openRecordId ? "md:pr-[29rem]" : ""}`} data-testid="episode-table">
       <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted tabular-nums">
         <span>
           {state.episodes.length.toLocaleString()} episode
@@ -205,6 +211,7 @@ export function EpisodeTable({
             <EpisodeSummary
               episode={episode}
               setpoints={setpoints}
+              onOpenExplanation={(id) => setOpenRecordId(id)}
               onZoomToSpan={
                 onWindowSelect
                   ? () => {
@@ -256,6 +263,9 @@ export function EpisodeTable({
       {/* Drift info items are NOT alerts. Rendered in a separate collapsible
           section below episodes so alert scanning is uninterrupted. */}
       <DriftInfoSection items={state.driftInfoItems} />
+      {openRecordId ? (
+        <ExplanationPanel recordId={openRecordId} onClose={() => setOpenRecordId(null)} />
+      ) : null}
     </div>
   );
 }
