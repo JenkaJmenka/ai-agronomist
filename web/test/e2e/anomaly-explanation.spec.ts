@@ -139,10 +139,26 @@ test("clicking the line does not toggle the episode; Esc closes the dialog", asy
 
 test("reloading with the URL param reopens the same dialog", async ({ page }) => {
   await openDetail(page);
-  expect(page.url()).toContain(`explanation=${RECORD_ID}`);
+  await expect(page).toHaveURL(new RegExp(`explanation=${RECORD_ID}`));
   await page.reload();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByTestId("explanation-hypotheses")).toContainText("Vent stuck closed");
+});
+
+test("the dialog opens from the URL while the episode list is still loading", async ({ page }) => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/bff/anomalies/episodes?**", async (r) => {
+    await gate;
+    await r.fulfill({ json: EPISODES });
+  });
+  await page.goto(`/anomalies?tenant=tenant_e2e&gh=gh_e2e&explanation=${RECORD_ID}`);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByTestId("explanation-hypotheses")).toContainText("Vent stuck closed");
+  await expect(page.getByTestId("episode-table")).toHaveCount(0);
+  release();
 });
 
 test("the explanation request carries the URL scope", async ({ page }) => {
