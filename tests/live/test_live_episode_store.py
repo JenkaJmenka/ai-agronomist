@@ -363,3 +363,76 @@ async def test_aclose_propagates_caller_cancellation() -> None:
         never.set()
         if sink._task is not None:
             await asyncio.wait_for(asyncio.gather(sink._task, return_exceptions=True), timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_end_ts_is_last_anomalous_tick(factory) -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    rig = _Rig(sink)
+    await rig.warm_up()
+    for _ in range(3):
+        last = await rig.tick(_decision(True))
+    for _ in range(RULE_EPISODE_QUIET_TICKS):
+        await rig.tick(_decision(False))
+    await rig.scorer.close()
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    assert rows[0].end_ts.replace(tzinfo=None) == last.timestamp.replace(tzinfo=None)
+    assert rows[0].duration_seconds == 20
+    assert rows[0].is_ongoing is False
+
+
+@pytest.mark.asyncio
+async def test_scorer_close_keeps_last_anomalous_tick(factory) -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    rig = _Rig(sink)
+    await rig.warm_up()
+    ev = await rig.tick(_decision(True))
+    assert sink.open_seqs
+    await rig.scorer.close()
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    assert rows[0].end_ts.replace(tzinfo=None) == ev.timestamp.replace(tzinfo=None)
+
+
+@pytest.mark.asyncio
+async def test_channels_between_reemits_are_kept(factory) -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    rig = _Rig(sink)
+    await rig.warm_up()
+    await rig.tick(_decision(True, ("temperature",), ("statistical",)))
+    await rig.tick(_decision(True, ("humidity",), ("physics",)))  # no forced re-emit
+    for _ in range(RULE_EPISODE_QUIET_TICKS):
+        await rig.tick(_decision(False))
+    await rig.scorer.close()
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    assert "humidity" in rows[0].channels
+    assert "physics" in rows[0].detectors
+
+
+@pytest.mark.asyncio
+async def test_observed_keeps_peak_without_write(factory) -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    real_write = sink._write
+    calls: list[dict] = []
+
+    async def counting(values: dict) -> bool:
+        calls.append(values)
+        return await real_write(values)
+
+    sink._write = counting  # type: ignore[method-assign]
+    sink.opened("s", T0, _decision(True), 0.5)
+    sink.observed("s", T0 + timedelta(seconds=10), _decision(True), 0.9)
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        if calls:
+            break
+    await asyncio.sleep(0.05)
+    assert len(calls) == 1
+    sink.closed("s", T0 + timedelta(seconds=60))
+    await sink.aclose()
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    assert rows[0].peak_score == pytest.approx(0.9)
+    assert rows[0].end_ts.replace(tzinfo=None) == (T0 + timedelta(seconds=10)).replace(tzinfo=None)
