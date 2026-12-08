@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import typing
 from functools import lru_cache
@@ -12,6 +13,12 @@ from pydantic import BaseModel
 from src.api.services.llm.errors import EgressViolation
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import EvidencePack
+
+# Ids of at least this length match inside a string when no letter/digit touches them;
+# shorter ids match only a whole key or value.
+MIN_EMBEDDED_ID_LEN = 4
+# Route defaults that are ordinary words, never an identifying value.
+GENERIC_IDS = frozenset({"default"})
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 
@@ -42,18 +49,59 @@ def allowed_keys() -> frozenset[str]:
     return frozenset(keys)
 
 
-def _walk(node: Any, allowed: frozenset[str], max_len: int) -> None:
+def _numeric_leaves(node: Any) -> int:
+    """Count numeric-like leaves of a list: numbers, numeric strings, recursively nested lists."""
+    n = 0
+    for x in node:
+        if isinstance(x, list):
+            n += _numeric_leaves(x)
+        elif isinstance(x, (int, float)) and not isinstance(x, bool):
+            n += 1
+        elif isinstance(x, str):
+            try:
+                if math.isfinite(float(x.strip())):
+                    n += 1
+            except ValueError:
+                pass
+    return n
+
+
+def _check_series(node: list, max_len: int) -> None:
+    count = _numeric_leaves(node)
+    if count > max_len:
+        raise EgressViolation("numeric_array", f"{count} > {max_len}")
+
+
+def _walk(node: Any, allowed: frozenset[str], max_len: int, ids: list[tuple[str, str]]) -> None:
     if isinstance(node, dict):
         for k, v in node.items():
             if k not in allowed:
                 raise EgressViolation("unknown_key", f"key {k!r}")
-            _walk(v, allowed, max_len)
+            _check_ids(k, ids)
+            _walk(v, allowed, max_len, ids)
     elif isinstance(node, list):
-        numeric = [x for x in node if isinstance(x, (int, float)) and not isinstance(x, bool)]
-        if len(node) > max_len and len(numeric) == len(node):
-            raise EgressViolation("numeric_array", f"{len(node)} > {max_len}")
+        _check_series(node, max_len)
         for v in node:
-            _walk(v, allowed, max_len)
+            _walk(v, allowed, max_len, ids)
+    elif isinstance(node, str):
+        _check_ids(node, ids)
+        if node.startswith("["):
+            try:
+                inner = json.loads(node)
+            except ValueError:
+                inner = None
+            if isinstance(inner, list):
+                _check_series(inner, max_len)
+
+
+def _check_ids(text: str, ids: list[tuple[str, str]]) -> None:
+    folded = text.casefold()
+    for label, ident in ids:
+        if len(ident) < MIN_EMBEDDED_ID_LEN:
+            if folded == ident:
+                raise EgressViolation("real_id", label)
+        elif re.search(rf"(?<![0-9a-z]){re.escape(ident)}(?![0-9a-z])", folded):
+            raise EgressViolation("real_id", label)
 
 
 def check_egress(
@@ -66,16 +114,18 @@ def check_egress(
     """Raise EgressViolation when the payload breaks a §4.3 rule. Never logs the payload."""
     limit = LlmSettings.from_env().max_series_len if max_series_len is None else max_series_len
 
-    for label, value in (("tenant_id", tenant_id), ("greenhouse_id", greenhouse_id)):
-        text = "" if value is None else str(value)
-        if text and text in serialized_payload:
-            raise EgressViolation("real_id", label)
-
-    if _EMAIL.search(serialized_payload):
-        raise EgressViolation("email")
-
     try:
         data = json.loads(serialized_payload)
     except ValueError as exc:
         raise EgressViolation("not_json") from exc
-    _walk(data, allowed_keys(), limit)
+
+    ids: list[tuple[str, str]] = []
+    for label, value in (("tenant_id", tenant_id), ("greenhouse_id", greenhouse_id)):
+        text = "" if value is None else str(value).casefold()
+        if text and text not in GENERIC_IDS:
+            ids.append((label, text))
+
+    if _EMAIL.search(serialized_payload):
+        raise EgressViolation("email")
+
+    _walk(data, allowed_keys(), limit, ids)

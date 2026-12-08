@@ -128,3 +128,23 @@ def test_evidence_pack_forbids_extra_and_dup_refs():
         EvidencePack(**{**base, "site": SiteEvidence(ref="ev1")})
     with pytest.raises(ValidationError):
         SiteEvidence(ref="x1")
+
+
+async def test_schema_error_carries_raw_text_and_metadata(make_gateway):
+    bad = LlmResponse(None, '{"nope":1}', "anthropic", "m", 1, 1, 1, "end_turn")
+    fake = FakeProvider([bad] * 5)
+    with pytest.raises(LlmSchemaError) as e:
+        await _run(make_gateway(fake))
+    exc = e.value
+    assert (exc.raw_text, exc.model, exc.input_tokens, exc.output_tokens) == ('{"nope":1}', "m", 1, 1)
+    assert exc.provider == "anthropic" and exc.latency_ms == 1
+    assert fake.calls == 1
+
+
+async def test_schema_error_text_not_in_message_or_logs(make_gateway, caplog):
+    bad = LlmResponse(None, '{"secret_answer":1}', "anthropic", "m", 1, 1, 1, "end_turn")
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(LlmSchemaError) as e:
+        await _run(make_gateway(FakeProvider([bad])))
+    assert "secret_answer" not in str(e.value)
+    assert "secret_answer" not in caplog.text
