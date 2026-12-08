@@ -76,8 +76,8 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -112,9 +112,9 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "failed",
-      "passes": false,
-      "attempts": 0
+      "status": "done",
+      "passes": true,
+      "attempts": 1
     },
     {
       "id": "T5",
@@ -341,8 +341,8 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -363,8 +363,8 @@
       "depends_on": [],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
