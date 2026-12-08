@@ -1,0 +1,434 @@
+# ADR-018: LLM layer (explain, map, talk; never detect)
+
+**Status:** Proposed (2026-12-08). Product decisions below are Eugene's; the technical decisions wait for his acceptance.
+**Date:** 2026-12-08
+**Deciders:** architect (for Eugene)
+**Scope:** a new LLM gateway and explainer under `src/api/services/llm/`, persisted episodes for every path
+(`src/api/services/anomaly_episode_writer.py`, `src/live/`), a new table `episode_explanations` (`src/db/`, `alembic/`),
+a new queue `llm.explain` (`src/mq/`, `src/workers/`), and the anomaly UI (`web/features/anomalies/`).
+**Related:** ADR-P01 decision 6 (product brief; it is not in this repository), ADR-014 (one scoring path, LSTM
+score only, B9), ADR-016 (channel inventory `site_channels`, P1b), ADR-017 (pinned FastAPI/pydantic),
+ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
+**Tasks:** T1–T9 in `.agents/tasks.json`. Section 11 lists the F1 tasks that are not in the plan yet, and says why.
+
+## 0. Product decisions (given, not reopened here)
+
+1. **The LLM never detects.** Rules and the LSTM-VAE score detect (ADR-014). The LLM explains, maps and talks.
+   Its output never sets or changes an alert, an episode, a severity, a fault label or a detector state.
+2. Priority: **F1** root-cause explainer, **F2** sensor mapping assistant (needs ADR-016 P1), **F4** "ask your
+   greenhouse" chat. **F3** alert triage and **F5** weekly report get one paragraph each (§9).
+3. **One gateway.** Anthropic is the default. OpenAI and Gemini are fallbacks behind the same interface.
+4. **Only summaries leave the system** (§4). The LLM works only with the sensors the site has. If the evidence is
+   not enough, it answers *unknown*. It never invents a cause or a sensor.
+5. Eugene, 2026-12-08:
+   - (1) Store **all** episodes, live and every upload detector, before F1. This is a separate small backend
+     task. Mind the `src/live/scoring.py` area that ADR-016 P2b will change.
+   - (2) Store explanations in a new table `episode_explanations`, keyed by episode id, not on `Incident`. The
+     anomaly UI is responsive and minimal by default, with detail on demand (§8).
+   - (3) Build F1 after ADR-016 P1b (`site_channels`) merges. The P1 estimate is about 1–2 weeks.
+
+## 1. Current state (`main`, read 2026-12-08)
+
+- **No LLM call exists.** Nothing in `src/` imports an LLM SDK. `requirements.txt` lists none (`httpx>=0.25` at
+  line 47 is the only HTTP client).
+- **Two docstrings claim one does.** `src/live/enrichment.py:5` ("LLM reasoning + `Incident` persistence") and
+  `src/live/scoring.py:529-530` ("Explain (`Incident`, LLM)"). The enrichment run calls
+  `ComprehensiveInferencePipeline.run` (`enrichment.py:220-227`). That pipeline's text comes from the
+  deterministic `RootCauseAnalyzer`. Task T1 fixes both docstrings.
+- **The deterministic baseline.** `RootCauseAnalyzer.analyze` (`src/models/root_cause_analyzer.py:88`) maps
+  `(pattern_type, sensors)` to a cause through `DIAGNOSIS_RULES` (`src/models/diagnosis_rules.py`). The pipeline
+  calls it at `comprehensive_pipeline.py:1585` and writes `Incident.root_cause`, `root_cause_confidence` and
+  `root_cause_details` (`src/db/models.py:252-258`). F1 keeps this baseline and shows it to the LLM as a
+  rule-based hypothesis (§5.2). F1 does not replace it.
+- **Rules-only episodes get no `Incident`.** `Incident` needs LSTM output: `anomaly_score`, `embedding` and
+  `embedding_uncertainty` are `NOT NULL` (`src/db/models.py:239-247`). The explain run needs a model: the scorer
+  passes `explain=reason is None` (`scoring.py:316-319`) and spawns enrichment only then (`scoring.py:558-566`).
+  `_run_enrichment` returns when the resolver gives no detector (`enrichment.py:205-207`). So a site with no
+  model, or with a missing channel, gets episodes and no explanation at all. This is why F1 keys on episodes,
+  not on `Incident`.
+- **Live episodes are not stored.** A live episode is in memory: `_in_episode`, `_episode_id = uuid4().hex`
+  (`scoring.py:553-556`), closed after `RULE_EPISODE_QUIET_TICKS` quiet ticks (`scoring.py:572-577`). Only the
+  `anomaly` hub event carries it (`scoring.py:594-610`, `seq=self._episode_id`).
+- **Upload stores stuck-fault episodes only.** `persist_stuck_fault_episodes`
+  (`src/api/services/anomaly_episode_writer.py:183-264`) is called at `cold_run_upload.py:340-346` and
+  `upload_consumer.py:574-582`. `finalize_scores` already groups **every** detector's alerts into episodes
+  (`upload_portions.py:718-725`, keyed by `(channel, detector)`, `src/models/episode_grouper.py:8-10`). They go
+  into `response.episodes` and are then dropped. Drift watch also writes `anomaly_episodes`
+  (`src/api/services/drift_watch_alerts.py:319-330`).
+- **The table already exists and is general.** `anomaly_episodes` (migration 026, `AnomalyEpisodeRecord`,
+  `src/db/models.py:684-830`) is detector-agnostic by design. Its upsert key is
+  `(tenant_id, greenhouse_id, channel, detector, onset_ts)`.
+- **The UI.** The anomalies page leads with episodes (`web/features/anomalies/AnomaliesView.tsx:205-246`). Each
+  episode is a native `<details>` row (`EpisodeTable.tsx:200-245`) with `EpisodeSummary` as the `<summary>`
+  (`EpisodeSummary.tsx:53-75`). The rows come from `GET /api/anomalies/episodes`
+  (`src/api/routes/anomalies.py:119-196`). That endpoint groups flagged `sensor_readings` at query time, and it
+  joins persisted stuck-fault rows by `(channel, onset_ts)` (`anomaly_episode_service.py:230-310`). The
+  response is Redis-cached (`anomalies.py:120`).
+- **Async attach point.** The worker binds queues in `build_bindings` (`src/workers/main.py:84-153`) with
+  retry and DLQ per queue (`src/mq/topology.py:43-69`). Publishing uses `publish_json` (`src/mq/publisher.py:61`).
+
+## 2. Decision summary
+
+1. One **LLM gateway** in `src/api/services/llm/`: a thin adapter of our own over the official provider SDKs.
+   LiteLLM is not used (§3).
+2. Every request is built from a typed **evidence pack** of summaries. An **egress guard** checks the serialised
+   payload before any provider call (§4).
+3. Every answer is **validated against the evidence pack**. If any reference fails, the stored result is
+   `unknown`, never a repaired guess (§5.3).
+4. **All episodes are persisted** in `anomaly_episodes`, for upload (every rule detector) and for live, before
+   F1 (§6).
+5. Explanations go into **`episode_explanations`**, one current row per episode id (§7).
+6. F1 runs **asynchronously** from a new queue `llm.explain`, consumed by the worker. A message is published
+   only after the episode row is committed. No LLM call ever runs in the API process for F1 (§7.3).
+7. The UI is **minimal by default**: one cause line per episode row. Detail opens on demand, as a full-screen
+   sheet on mobile and a side panel on desktop (§8).
+
+## 3. Gateway: LiteLLM or a thin adapter of our own
+
+| Criterion | LiteLLM (SDK or proxy) | Thin adapter of our own (chosen) |
+|---|---|---|
+| Providers needed | 3 | 3 |
+| Call shapes needed | One: a structured JSON answer from a system prompt and an evidence pack. F4 adds tool use | Same |
+| Code we write | Less glue; fallbacks, retries and cost tracking are built in | About one protocol, three provider classes and a fallback chain |
+| Dependency surface | Large and fast-moving. It pulls in many transitive packages. ADR-017 shows what an unpinned schema-relevant dependency costs us | Three official SDKs, pinned `==`, imported lazily in the worker only |
+| Provider features | Normalised to the OpenAI request format. Anthropic structured output (tool use / JSON schema) and prompt caching go through a translation layer | Each provider class uses its native structured-output feature directly |
+| Data policy | Must be ours either way. LiteLLM callbacks and logging integrations are extra egress paths to switch off and audit | The egress guard is the single choke point in front of every provider class |
+| Failure analysis | Errors pass through a translation layer | Our code, our exceptions |
+| Proxy mode | A separate service on Railway: more cost and another component to secure | None |
+
+**Recommendation: the thin adapter.** We need three providers and one call shape. The data policy must sit at our
+boundary in either case, and LiteLLM's main strengths (100+ providers, a proxy with budgets) solve problems we do
+not have. Revisit this if we need more than three providers or a central cross-service proxy.
+
+### 3.1 Interface (backend-engineer, `src/api/services/llm/`)
+
+```
+class LlmProvider(Protocol):
+    name: str                       # "anthropic" | "openai" | "gemini"
+    async def complete(self, req: LlmRequest) -> LlmResponse
+
+LlmRequest:  task ("f1_explain" | "f2_map" | "f4_chat"), system: str, evidence: EvidencePack (typed, §4),
+             output_schema: type[BaseModel], max_output_tokens: int, timeout_s: float, tools: list | None
+LlmResponse: parsed: BaseModel | None, raw_text: str, provider, model, input_tokens, output_tokens,
+             latency_ms, finish_reason
+LlmGateway.complete(req) -> LlmResponse     # egress guard -> provider chain -> schema parse
+```
+
+- **Chain.** `LLM_PROVIDER_ORDER`, default `anthropic`. A provider is in the chain only when its key and model
+  env vars are set. The gateway falls back to the next provider on a timeout, a connection error, HTTP 429 or a
+  5xx after `LLM_MAX_RETRIES` retries. It never falls back on a schema or validation failure: a second model
+  is not a fix for an ungrounded answer.
+- **Same input to every provider.** The evidence pack is serialised once, guarded once, and the same bytes go
+  to whichever provider answers.
+- **Configuration** is read from the environment in `src/api/services/llm/settings.py`. It does not go in
+  `src/config.py`, which holds detector constants owned by ml-engineer. Variables: `LLM_ENABLED` (kill switch,
+  default off), `LLM_PROVIDER_ORDER`, `ANTHROPIC_API_KEY`, `LLM_ANTHROPIC_MODEL` (default
+  `claude-sonnet-5-5`), `OPENAI_API_KEY`, `LLM_OPENAI_MODEL`, `GEMINI_API_KEY`, `LLM_GEMINI_MODEL`. The
+  fallback models have no default, so a fallback stays off until someone configures it. Also
+  `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_DAILY_CALLS_PER_TENANT`,
+  `LLM_EXPLAIN_MAX_PER_UPLOAD` and `LLM_PSEUDONYM_KEY` (§4.3).
+- **Accounting.** Every call logs provider, model, tokens, latency and outcome, with the evidence hash only.
+  Prompts and answers are never logged in plain text. The stored row (§7) is the audit record.
+
+## 4. Data policy
+
+### 4.1 What may leave the system (allowlist)
+
+An `EvidencePack` is a pydantic model with typed fields only. A builder may fill these fields and nothing else:
+
+| Field | Content |
+|---|---|
+| `episode` | Path (upload or live), detector ids, fault label, channels, onset and end, duration, ongoing flag, severity, peak score |
+| `rule_hits` | Per detector: rule id, channel, count of hits, first and last offset in minutes from onset, the rule's own reasoning string (built from our templates) |
+| `lstm` | Peak and mean score over the episode, threshold, or `null` with the skip reason (`no_model`, `missing_channels:...`) |
+| `channel_windows` | Per channel the site has: `min`, `max`, `mean`, `slope_per_hour` and `count`, for a pre-episode baseline window and for the episode window |
+| `site` | Crop and greenhouse type where configured. No names, no address |
+| `inventory` | ADR-016 descriptors: `channel_key`, role, quantity, unit, location, status. Coverage: inactive detectors with their reason, and faults not watched |
+| `setpoints` | Effective setpoints and bands for the window |
+| `weather` | Aggregates of `exogenous_weather` channels, same statistics as `channel_windows` |
+| `baseline_hypothesis` | `RootCauseAnalyzer` result when an `Incident` exists: cause code, confidence, evidence strings |
+
+Each item gets a stable local reference (`ev1`, `ev2`, …). The model must cite these references (§5).
+
+### 4.2 What never leaves
+
+Raw rows or any per-sample series; customer, grower or user names; emails; real tenant or greenhouse ids;
+API keys; file names; free-text operator notes (`Incident.notes`). F2 sends a vendor field name (it is part of the
+inventory) only after the guard has passed it (§9.2).
+
+### 4.3 Enforcement
+
+- **Typed build.** The builder writes only into `EvidencePack`. No DB row or `dict` is forwarded as is.
+- **Opaque ids.** The pack has no tenant or greenhouse id. When a reference is needed (F4 conversation), it is
+  `HMAC-SHA256(LLM_PSEUDONYM_KEY, tenant_id|greenhouse_id)`, truncated. It is stable, cannot be reversed
+  without the key, and is mapped back on our side only.
+- **Egress guard** (`guard.py`, inside `LlmGateway.complete`, before any provider call). It rejects the payload
+  and raises `EgressViolation` (no call is made) when the serialised text contains:
+  - the real tenant id or greenhouse id of the request;
+  - an email pattern;
+  - a key outside the `EvidencePack` schema;
+  - a numeric array longer than `LLM_MAX_SERIES_LEN` (default 8). This catches a raw series even inside an
+    allowed field.
+- **Prompt injection.** Channel keys and vendor fields come from customer files, so they are untrusted text. They
+  travel only as JSON data fields, never inside instructions. The output schema only allows references and
+  enumerated codes, and the UI renders the answer as plain text (no HTML, no links).
+- **Provider terms.** Use each provider's no-training / zero-retention option where the account offers it.
+  Enabling OpenAI or Gemini means a new data processor. Eugene decides this (open question 1). Until he does,
+  their model env vars stay unset in production.
+
+## 5. Grounding: only what the site has, otherwise "unknown"
+
+### 5.1 Output contract (F1)
+
+```
+F1Explanation:
+  status: "explained" | "unknown"
+  likely_cause: { code, label, confidence: "low" | "medium" | "high" } | null   # null iff unknown
+  hypotheses: [ { code, label, confidence, supports: [evN], contradicts: [evN] } ]   # ranked, max 3
+  missing_data: [ { what: role/quantity, why: str } ]     # sensors that would separate the hypotheses
+  checks: [ { step: str, kind: "inspect" | "verify_sensor" | "compare" | "ask_grower" } ]  # never approved, never executed
+  unknown_reason: str | null
+```
+
+Confidence is categorical. A model's number is not calibrated, and the UI must not show a fake percentage.
+
+### 5.2 Prompt rules (versioned, `prompt_version` stored per row)
+
+- Use only the evidence items. Cite every claim with `evN`.
+- Name a sensor only if it is in `inventory` with status `measured`. A sensor that is absent goes into
+  `missing_data`, never into the cause.
+- Choose `code` from the allowed vocabulary: the root-cause codes of `DIAGNOSIS_RULES`
+  (`src/models/diagnosis_rules.py`), plus `sensor_fault`, `actuator_or_control`, `external_weather` and
+  `other_unlisted`. `other_unlisted` requires a hypothesis label and evidence references.
+- When no hypothesis has at least one supporting item and no contradicting item that is stronger, answer
+  `status: unknown`.
+- Show `baseline_hypothesis` as one hypothesis among others, labelled rule-based. Do not copy it as the answer.
+
+### 5.3 Validation (deterministic, ours, after every response)
+
+The result is stored as `unknown` (with `unknown_reason="ungrounded_output:<rule>"`) when any of these holds:
+
+- schema parse failure;
+- a reference that is not in the pack;
+- a channel or quantity named in a hypothesis or check that is not `measured` in the inventory;
+- a `code` outside the vocabulary;
+- `explained` with an empty `supports` on the likely cause.
+
+The raw answer is kept in the row for review. A validator failure is never retried on another provider (§3.1).
+
+## 6. Store all episodes (Eugene decision 1)
+
+- **Schema.** One migration on `anomaly_episodes`, with additive, nullable or defaulted columns:
+  - `path` (`upload` | `live` | `drift_watch`, NOT NULL, server default `upload`);
+  - `channels` (JSON, every affected channel);
+  - `detectors` (JSON, every rule that voted);
+  - `peak_score` (Float, nullable).
+
+  The `channel` and `detector` columns keep the primary (precedence-winning) values, so the upsert key and every
+  existing reader are unchanged. Drift-watch rows are back-filled with `path='drift_watch'` in the same
+  migration.
+- **Upload (T2).** A new writer function stores every rule-detector episode of `response.episodes`
+  (`upload_portions.py:723-725`), skipping `stuck_fault` (the existing writer keeps it) and `lstm` (score only
+  since ADR-014 B9). `fault_type` comes from `_fault_type_from_detector`
+  (`src/api/services/fault_classification.py:189-209`), or `unknown`. It is called next to
+  `persist_stuck_fault_episodes` at both call sites, with the same `persist_db` / `persist_data` gating.
+- **Live (T3).** A new `LiveEpisodeSink` in `src/live/episode_store.py` is a DI seam like `EnrichmentRunner`.
+  `LiveScorer` calls it at three points of `_handle_rule_episode`: open (`scoring.py:553-557`), debounced re-emit
+  (`:567-569`) and close (`:574-576`), plus on `close()`. The sink queues the change and returns at once. One
+  background task per sink upserts the row with its own session, then logs and swallows errors, so a tick never
+  waits for the DB. The row `id` is the live `seq` (`uuid4().hex`, 32 characters), so the hub event, the episode
+  row and the explanation share one id. Severity is `unclassified`, the vocabulary
+  `AnomalyEpisodeSummary.severity` already uses for "no detector severity" (`src/api/schemas/anomaly_episodes.py:51-59`).
+  The live path has no severity and none is invented.
+- **Keep the `scoring.py` diff small.** ADR-016 P2b rewrites the measured-channels path in `src/live/scoring.py`.
+  T3 adds only the sink parameter and the call lines there; all logic lives in `episode_store.py`. If P2b is in
+  flight, the later of the two rebases.
+- **Single replica.** Live rows are keyed on the tick timestamp. N replicas would write N episodes. This is the
+  same constraint as `CLAUDE.md` "Deployment constraint" and changes nothing there.
+- **Known gap.** A process that dies mid-episode leaves `is_ongoing=True`. T3 closes open episodes on
+  `LiveScorer.close()`. A boot-time sweep is deferred to BACKLOG-7 (replicas and resume).
+- **Migration numbers.** ADR-016 names migration 033 for `site_channels`. The numbers are taken when a PR
+  merges: each migration task uses the next free revision on `origin/main`, and `alembic heads` must show a
+  single head.
+
+## 7. `episode_explanations` and the async pipeline (Eugene decision 2)
+
+### 7.1 Table (T4)
+
+| Column | Type | Note |
+|---|---|---|
+| `episode_id` | String(36), PK, FK `anomaly_episodes.id` ON DELETE CASCADE | One current explanation per episode |
+| `tenant_id`, `greenhouse_id` | String(255), NOT NULL | Every query filters `tenant_id` |
+| `status` | String(16), NOT NULL, CHECK in (`pending`, `explained`, `unknown`, `failed`) | |
+| `likely_cause_code`, `likely_cause_label` | String, nullable | Set only when `explained` |
+| `confidence` | String(8), nullable, CHECK in (`low`, `medium`, `high`) | |
+| `result` | JSON, nullable | Validated `F1Explanation` |
+| `raw_output` | Text, nullable | Kept for review when validation failed |
+| `evidence` | JSON, nullable | The exact pack sent (summaries only) |
+| `evidence_hash` | String(64), nullable | Skips a duplicate run |
+| `unknown_reason`, `error` | String, nullable | |
+| `provider`, `model`, `prompt_version` | String, nullable | |
+| `input_tokens`, `output_tokens`, `latency_ms` | Integer, nullable | |
+| `created_at`, `updated_at` | DateTime(tz) | |
+
+Index `(tenant_id, greenhouse_id, updated_at)`. Explanation history is not kept in v1. A re-run overwrites the
+row, and the evidence hash shows whether its input changed.
+
+### 7.2 Read API (T4)
+
+- `GET /api/anomalies/episodes/{episode_id}/explanation?tenant_id=…` returns the full row without `raw_output`
+  (404 when there is none). It is not cached, so a pending explanation becomes visible as soon as it lands.
+- `AnomalyEpisodeSummary` gains `record_id` (the persisted `anomaly_episodes.id`, or `null`),
+  `explanation_status`, `likely_cause_label` and `explanation_confidence`. The list joins persisted rows to
+  query-time episodes like this: same tenant and greenhouse, the record's `channel` equals the episode channel
+  or is listed in its `channels`, and the spans overlap; the earliest `onset_ts` wins. This generalises the
+  stuck-fault join (`anomaly_episode_service.py:230-310`). The list stays Redis-cached, so it can show
+  `pending` for up to the cache TTL. The detail endpoint is the fresh source.
+- The schema change needs `web/openapi.json` regenerated in the same PR (`openapi-drift.yml`). T5
+  (frontend-engineer) does it on top of the T4 branch (`base_ref`), and the pair merges as one PR.
+
+### 7.3 Flow (F1, after ADR-016 P1b and the `src/mq/` owner decision, §11)
+
+1. The episode writer commits the row: upload at the end of finalize, live in the sink's background task.
+2. If `LLM_ENABLED` is set and the caps allow it, the writer inserts an `episode_explanations` row with
+   `status=pending` and publishes `LlmExplainMessage{episode_id, tenant_id, greenhouse_id, reason}` to
+   `llm.explain`.
+   - Upload: at most `LLM_EXPLAIN_MAX_PER_UPLOAD` episodes, the most severe first. The rest get no row, and the UI
+     shows nothing for them.
+   - Live: one message at episode open. The worker waits until the episode is at least
+     `LLM_LIVE_SETTLE_SECONDS` old (default 300) by re-publishing to the retry queue, so the evidence covers
+     more than one tick.
+3. The worker consumer builds the evidence pack from the DB, calls the gateway, validates the answer and
+   upserts the row (`explained`, `unknown` or `failed`). It is idempotent on `(episode_id, evidence_hash)`.
+4. A failure after the retries ends in the DLQ, and the terminal hook sets `status=failed` with the error.
+5. Nothing in this flow runs inside the API request path or the live tick loop. The live sink publishes from
+   its own background task after its commit.
+
+## 8. UI (Eugene decision 2)
+
+Review of today's page: an episode row already carries span, duration, samples, score chip and zoom
+(`EpisodeSummary.tsx:53-75`). Expanding it shows samples and the drift card (`EpisodeTable.tsx:217-244`). On a
+phone this row already wraps to two lines. Adding the explanation inline would push the samples far down.
+
+- **Row (default).** One extra line in `EpisodeSummary`, with one of four states:
+  - `explained`: the likely cause label and a confidence chip (low, medium, high);
+  - `unknown` or `failed`: "Cause unknown";
+  - `pending`: "Explanation pending";
+  - no row: nothing.
+
+  Tapping the line opens the detail. It does not toggle the `<details>`.
+- **Detail (on demand).** It loads from the detail endpoint and has four sections:
+  - Hypotheses: ranked, each with its confidence chip and the evidence it cites, in plain words.
+  - Evidence: the cited items.
+  - Missing data: "A vent position sensor would tell these apart".
+  - Suggested checks: shown under the heading **"Suggested checks — not approved"**. No button acts on them.
+
+  For `unknown`, the detail gives the reason and the missing data. Footer: provider/model and "AI-generated from
+  summaries of your data".
+- **Responsive.** Below the `md` breakpoint the detail is a full-screen sheet. From `md` up it is a side panel
+  and the list stays visible. Focus is trapped while it is open, Esc closes it, and it has a close button. The
+  open episode id is in the URL (nuqs), so a reload reopens it (`web/AGENTS.md` "URL is the state").
+- **Rules from `web/AGENTS.md`.** Loading, error and empty states. Zod at the BFF boundary. One component per
+  file, at most 300 lines. Any new colour token goes into `globals.css` in the same task (lesson 22).
+
+## 9. Features
+
+### 9.1 F1 root-cause explainer
+
+§4–§8. Input: one persisted episode. Output: `F1Explanation`. It works without a model and without `Incident`:
+`lstm` is `null` with its skip reason, and `baseline_hypothesis` is absent.
+
+### 9.2 F2 sensor mapping assistant (after ADR-016 P1a/P1b/P3)
+
+Input: channels with status `unclassified`. For each one: vendor field, unit hint, the §2.2 metrics of
+`site_channels.metrics` (coverage, resolution, noise floor, and daily-cycle correlation with light and outdoor
+temperature as aggregates), and the vendor map entries for similar fields. Output: a proposed `role`,
+`quantity`, `unit` and `location`, with confidence, evidence references and "cannot tell" as a legal answer.
+The proposal is **never applied automatically**. The operator confirms it through the ADR-016 P3 write endpoint,
+which records `declared_by='operator'`. Runs on demand (a button in the coverage panel) through a worker queue.
+It does not use F1's queue. Tasks are planned when P1b and P3 have merged.
+
+### 9.3 F4 "ask your greenhouse" chat (after F1)
+
+The model gets tools, not data. Each tool returns an `EvidencePack`-style summary for one scope:
+`list_episodes(window)`, `get_explanation(episode)`, `channel_summary(channel, window)`, `coverage()`,
+`setpoints()` and `weather_summary(window)`. No SQL, no raw rows. Each tool result passes the egress guard. Answers
+must cite tool results. "I don't know from the data this greenhouse has" is the required answer when the tools
+return nothing relevant. Transport: an API endpoint that streams over SSE through the BFF. The LLM call is
+async I/O in the API process. It is the only feature allowed there, because it is interactive and has a
+per-tenant rate limit and a timeout. Conversations are stored per user with a retention limit (open question 3).
+Tasks are planned after F1 ships.
+
+### 9.4 F3 alert triage (one paragraph)
+
+An optional ordering aid over open episodes. The LLM groups related episodes (one heater fault giving T and RH
+episodes) and drafts an "attend first" order with reasons, from the same summaries. It never suppresses,
+silences or downgrades an alert. The alert budget and severity stay rule-owned (ADR-014 §8, ADR-016 §4.4). This
+is the feature closest to "detecting", so it ships last, if at all, and shows its output as a suggestion next to
+the unchanged list.
+
+### 9.5 F5 weekly report (one paragraph)
+
+A scheduled worker job per greenhouse writes a short grower-facing summary of the week: episode counts by cause,
+open items, coverage changes (sensors added or suspect, ADR-016 §2.4) and setpoint excursions. The input is
+aggregate tables only, with the same guard and validator. The text cites counts we computed; the model never
+computes numbers. Delivery (email or in-app) is a product decision for later.
+
+## 10. Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Explanation fields on `Incident` | Rules-only episodes have no `Incident` (`models.py:239-247`). Eugene chose a separate table |
+| LLM call inside `EnrichmentRunner` (API process) | Puts provider latency and failures in the live process. Decision 6 says async |
+| Replace `RootCauseAnalyzer` with the LLM | Loses a deterministic, testable baseline, and the LLM would become the only cause source |
+| Send raw windows "for accuracy" | Breaks the data policy. Aggregates plus slope are enough for the causes in the vocabulary |
+| LiteLLM | §3 |
+| Free-text answers | Cannot be validated against the evidence. "Unknown" would not be enforceable |
+
+## 11. Plan and the blocker
+
+**In `.agents/tasks.json` now:**
+
+| Task | Owner | Depends on | What |
+|---|---|---|---|
+| T1 | backend-engineer | — | Fix the LLM docstrings (`enrichment.py:5`, `scoring.py:529-530`) |
+| T2 | backend-engineer | — | `anomaly_episodes` columns + upload writer for every rule detector (§6) |
+| T3 | backend-engineer | T2 | Live episode persistence through `LiveEpisodeSink` (§6) |
+| T4 | backend-engineer | T2 | `episode_explanations` table, detail endpoint, summary fields (§7.1–7.2) |
+| T5 | frontend-engineer | (T4, through `base_ref`) | Regenerate `web/openapi.json` and `api-types.gen.ts` on the T4 branch |
+| T6 | backend-engineer | — | Gateway core, Anthropic provider, egress guard, settings (§3–§4) |
+| T7 | backend-engineer | T6 | OpenAI and Gemini providers behind the same interface |
+| T8 | frontend-engineer | T4, T5 | Explanation row and detail sheet/panel (§8) |
+| T9 | devops-lead | T7 | Runbook `docs/runbooks/llm-gateway.md` |
+
+**Blocked: `src/mq/` has no owner** in the `CLAUDE.md` ownership table. F1 needs `LLM_EXPLAIN_QUEUE` in
+`MAIN_QUEUES` (`src/mq/topology.py:18-30`) and an `LlmExplainMessage` in `src/mq/schemas.py`. Backend-engineer
+has edited `src/mq/schemas.py` before, and it owns `src/workers/`, the only consumer. Recommendation: add
+`src/mq/` to backend-engineer's row. The F1 tasks below are planned once that is decided **and** ADR-016 P1b has
+merged (Eugene decision 3), because the evidence builder reads `site_channels`:
+
+- F1-a (owner of `src/mq/`): queue constant, message schema, topology test.
+- F1-b backend-engineer: evidence builder `src/api/services/llm/evidence.py` (§4.1), with opaque ids.
+- F1-c backend-engineer: F1 prompt, output schema and validator (§5); consumer `src/workers/llm_explain_consumer.py`
+  and its binding in `src/workers/main.py`; `pending` rows and publishing from the upload writer and the live
+  sink (§7.3).
+- F1-d qa-engineer: egress tests end to end (a planted tenant id, email and raw series never reach a fake
+  provider), "unknown" behaviour on thin evidence, and a fixture of golden evidence packs.
+
+## 12. Consequences
+
+- Every episode has a durable id on both paths. Explanations, feedback and F4 can refer to it.
+- `anomaly_episodes` grows with every upload and live episode. The upload year at tenant_1 produces tens of
+  rule episodes (ADR-016 A.3), and live adds a few per clean week (ADR-016 A.4). Indexes from migration 026
+  cover the reads.
+- New runtime dependencies (provider SDKs) and secrets on the worker service. The API service needs no key
+  until F4.
+- Cost is bounded by `LLM_ENABLED`, the per-upload cap and the per-tenant daily cap.
+
+## 13. Open questions (for Eugene)
+
+1. May OpenAI and Gemini receive the evidence pack as fallback processors? Until you answer, their model vars stay
+   unset in production and the chain is Anthropic only.
+2. `src/mq/` owner (§11). Recommendation: backend-engineer.
+3. F4 conversation retention: how long, and per user or per greenhouse?
+4. Should "suggested checks" ever become approvable actions? This ADR keeps them read-only, with no approval flow.

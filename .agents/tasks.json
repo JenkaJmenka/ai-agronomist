@@ -1,5 +1,228 @@
 {
   "version": 1,
-  "goal": "",
-  "tasks": []
+  "goal": "ADR-018 LLM layer, first slice: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, and build the LLM gateway (Anthropic default, OpenAI/Gemini fallback) with the egress guard; the F1 explainer wiring waits for the src/mq/ owner decision and ADR-016 P1b.",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Remove the false LLM claims from the live enrichment docstrings",
+      "spec": "No LLM call exists anywhere in src/ (ADR-018 §1), but two docstrings claim one. (1) src/live/enrichment.py:5 says each enrichment task 'runs the comprehensive inference pipeline (LLM reasoning + ``Incident`` persistence)'. The task really calls ComprehensiveInferencePipeline.run (enrichment.py:220-227), whose reasoning comes from the deterministic RootCauseAnalyzer (src/models/root_cause_analyzer.py:88, called at src/api/services/comprehensive_pipeline.py:1585). Reword it to say that: deterministic rule-based root cause + Incident persistence, and no LLM. (2) src/live/scoring.py:529-530 says 'Explain (``Incident``, LLM) starts with the episode'. Reword it to 'Explain (rule-based root cause, ``Incident``) starts with the episode, and only when the LSTM scored the tick (see ``explain``)'. Change docstrings and comments only. Do not change code. Keep the diff in scoring.py to those lines: ADR-016 P2b will rewrite nearby code.",
+      "acceptance": [
+        "`grep -n 'LLM' src/live/enrichment.py src/live/scoring.py` prints nothing (exit code 1)",
+        "`git diff origin/main --stat` lists only src/live/enrichment.py and src/live/scoring.py",
+        "`git diff origin/main -U0 -- src/live/enrichment.py src/live/scoring.py` shows changed lines only inside docstrings or comments (no statement added, removed or changed)",
+        "`scripts/agents/venv-python.sh -m pytest tests/live/test_scoring.py tests/live/test_rules_every_tick_b4.py -q` passes"
+      ],
+      "files_scope": [
+        "src/live/enrichment.py",
+        "src/live/scoring.py"
+      ],
+      "depends_on": [],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T2",
+      "title": "Persist every upload rule-detector episode in anomaly_episodes",
+      "spec": "Eugene decision 1 (ADR-018 §6): store all episodes before F1. Upload already groups every detector's alerts into episodes (src/api/services/upload_portions.py:718-725, keyed by (channel, detector), src/models/episode_grouper.py:8-10) and puts them in response.episodes, but only stuck faults are persisted (persist_stuck_fault_episodes, src/api/services/anomaly_episode_writer.py:183-264; called at src/api/services/cold_run_upload.py:340-346 and src/workers/upload_consumer.py:574-582). (a) Migration: add the next free revision on origin/main (latest today is 032; ADR-016 reserves a number for site_channels, but whichever PR merges second renumbers; `alembic heads` must show one head). It adds four columns to anomaly_episodes: `path` String(16) NOT NULL server_default 'upload'; `channels` JSON nullable; `detectors` JSON nullable; `peak_score` Float nullable. In the same upgrade, set path='drift_watch' on rows whose detector is the drift-watch alert detector (the ALERT_DETECTOR value written at src/api/services/drift_watch_alerts.py:319-330). Downgrade drops the four columns. Follow migration 026's SQLite/Postgres conventions (alembic/versions/026_add_anomaly_episodes.py). Add the four mapped columns to AnomalyEpisodeRecord (src/db/models.py:684+) with docstrings, and do not change the upsert key. (b) Writer: add `persist_upload_episodes(db, *, tenant_id, greenhouse_id, episodes: list[AnomalyEpisodeSchema], high_anomalies)` in anomaly_episode_writer.py. It upserts one row per episode, skipping detector 'stuck_fault' (the existing writer owns it) and 'lstm' (score only since ADR-014 B9). Fields: channel and detector from the episode; channels=[channel]; detectors=[detector]; fault_type from `_fault_type_from_detector` (src/api/services/fault_classification.py:189-209) or 'unknown'; onset_ts=start_ts; end_ts; detected_ts=end_ts unless the episode carries detected_ts; duration_seconds; severity from the episode; peak_score; is_ongoing; path='upload'; source via the existing `_synthetic_source_for_window`. The conflict key is the same as `_EPISODE_CONFLICT_COLS`, so a re-upload is idempotent. Call it next to persist_stuck_fault_episodes at both call sites, under the same gating (persist_db is not None / payload persist_data). The existing stuck-fault writer also sets path='upload' (the server default does this already; do not change its other fields).",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m alembic heads` prints exactly one revision, and it is the new migration",
+        "New tests/db/test_anomaly_episodes_path_migration.py passes and contains test_upgrade_adds_columns_and_backfills_drift_watch (seeds a drift-watch row and a stuck_fault row before upgrade; asserts path values 'drift_watch' and 'upload' after) and test_downgrade_removes_columns (pattern: tests/db/test_drift_alert_policy_migration.py)",
+        "New tests/api/test_upload_episode_persistence.py passes and contains: test_every_rule_detector_episode_is_persisted (sync run_cold_run_upload with persist_db on a tests/fixtures CSV; the test first asserts that response.episodes contains at least one episode whose detector is neither stuck_fault nor lstm, then asserts one anomaly_episodes row with path='upload' per such (channel, detector, start_ts)); test_reupload_is_idempotent (same file twice, row count unchanged); test_async_finalize_matches_sync (handle_upload_finalize writes the same (channel, detector, onset_ts) set as the sync path for the same file); test_no_rows_without_persist (persist_db=None writes no rows)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_episode_record_keying.py tests/api/test_anomaly_episodes.py tests/api/test_anomaly_episode_ongoing.py tests/api/test_anomaly_episode_source_marker.py tests/api/test_drift_info_cards.py -q` passes",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "alembic/versions/",
+        "src/db/models.py",
+        "src/api/services/anomaly_episode_writer.py",
+        "src/api/services/cold_run_upload.py",
+        "src/workers/upload_consumer.py",
+        "tests/db/test_anomaly_episodes_path_migration.py",
+        "tests/api/test_upload_episode_persistence.py"
+      ],
+      "depends_on": [],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T3",
+      "title": "Persist live episodes through a LiveEpisodeSink",
+      "spec": "Eugene decision 1 (ADR-018 §6). Live episodes exist only in memory: opened at src/live/scoring.py:553-557 (`_episode_id = uuid.uuid4().hex`), re-emitted at :567-569 and closed after RULE_EPISODE_QUIET_TICKS at :572-577. Only the hub `anomaly` event carries them (:594-610). Add src/live/episode_store.py with `LiveEpisodeSink` (a DI seam like EnrichmentRunner, src/live/enrichment.py:62-82) and the methods opened(seq, timestamp, decision, lstm_score), extended(seq, timestamp, decision, lstm_score), closed(seq, timestamp) and aclose(). Each method enqueues and returns without awaiting the DB. One background asyncio task per sink drains the queue and upserts anomaly_episodes with its own AsyncSessionLocal session, keyed by the existing conflict columns. Every exception is logged and swallowed. Row values: id=seq; path='live'; channel = first entry of decision.affected_sensors that is in CHANNEL_ORDER, else 'unattributed'; detector = first entry of decision.detectors, else 'rules'; channels and detectors = the union over every opened/extended call; fault_type = decision.fault_type or 'unknown'; onset_ts = detected_ts = the open tick's timestamp; end_ts = the latest tick timestamp; duration_seconds from end_ts - onset_ts; severity='unclassified' (vocabulary of src/api/schemas/anomaly_episodes.py:51-59, because live has no severity and none is invented); peak_score = max LSTM score seen or NULL; is_ongoing True until closed; release_ts NULL. In scoring.py, add only: an optional `episodes: Optional[LiveEpisodeSink] = None` constructor parameter (default builds the real sink for the scope); calls at open (:553-557), debounced re-emit (:567-569) and quiet close (:574-576) in `_handle_rule_episode`; and in close() (:322-324), close an open episode and then `await self._episodes.aclose()`. Do not touch the legacy `_handle_episode` path, `_score_measured` or vector extraction (ADR-016 P2b will rewrite them). Requires T2's `path`, `channels`, `detectors` and `peak_score` columns.",
+      "acceptance": [
+        "New tests/live/test_live_episode_store.py passes and contains: test_open_extend_close_writes_one_row (row id == the published event seq, path='live', is_ongoing True after open and False after close, end_ts advances, channels/detectors are the union); test_db_failure_does_not_break_scoring (the sink's writer raises; LiveScorer.score keeps returning and the hub still receives the anomaly event); test_tick_does_not_wait_for_db (the DB write is blocked on an unresolved future; score() still completes); test_scorer_close_closes_open_episode",
+        "`git diff origin/main -- src/live/scoring.py` touches only the import block, __init__, close() and _handle_rule_episode",
+        "`scripts/agents/venv-python.sh -m pytest tests/live -q` passes",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/live/episode_store.py",
+        "src/live/scoring.py",
+        "tests/live/test_live_episode_store.py"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T4",
+      "title": "Add the episode_explanations table, its detail endpoint and the episode summary fields",
+      "spec": "Eugene decision 2 (ADR-018 §7.1-7.2). (a) Migration (next free revision after T2's, one head): table episode_explanations with the columns of ADR-018 §7.1. episode_id String(36) PK and FK to anomaly_episodes.id ON DELETE CASCADE. status CHECK in ('pending','explained','unknown','failed'). confidence CHECK in ('low','medium','high') or NULL. Index (tenant_id, greenhouse_id, updated_at). Add an ORM model EpisodeExplanation to src/db/models.py. (b) Schemas in new src/api/schemas/episode_explanations.py: EpisodeExplanationResponse (every column except raw_output; result is a JSON object or null). (c) Service src/api/services/episode_explanation_service.py: get_explanation(db, tenant_id, greenhouse_id, episode_id), and a batch lookup used by the list. (d) Route in src/api/routes/anomalies.py (router prefix /api/anomalies, :30): GET /episodes/{episode_id}/explanation with query tenant_id and greenhouse_id, enforce_tenant_access as in get_anomaly_episodes (:159), 404 when no row, no @cache decorator. (e) Extend AnomalyEpisodeSummary (src/api/schemas/anomaly_episodes.py:21-124) with optional fields record_id, explanation_status, likely_cause_label and explanation_confidence, all default None. Fill them in anomaly_episode_service.py by joining persisted anomaly_episodes rows to the query-time episodes: same tenant/greenhouse, record.channel equals the episode channel or is in record.channels, spans overlap, earliest onset_ts wins. This generalises the stuck-fault join at anomaly_episode_service.py:230-310, which must keep its current behaviour. Then left-join episode_explanations on record_id. This branch alone fails openapi-drift by design: T5 regenerates web/openapi.json on top of this branch and the two merge as one PR.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m alembic heads` prints exactly one revision, and it is the new migration",
+        "New tests/db/test_episode_explanations_migration.py passes, including test_cascade_delete (deleting the anomaly_episodes row deletes its explanation) and test_status_check_rejects_unknown_value",
+        "New tests/api/test_episode_explanations_api.py passes and contains: test_detail_returns_row_without_raw_output; test_detail_404_when_absent; test_detail_enforces_tenant (a key bound to another tenant is refused the same way get_anomaly_episodes refuses it); test_summary_carries_record_id_and_status (an upload row and a live-path row, path='live', with explanations appear in GET /api/anomalies/episodes with record_id, explanation_status and likely_cause_label set); test_summary_fields_null_without_record",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_anomaly_episodes.py tests/api/test_episode_record_keying.py tests/api/test_episode_view_parity.py tests/api/test_anomaly_episode_drift_fields.py -q` passes",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "alembic/versions/",
+        "src/db/models.py",
+        "src/api/schemas/anomaly_episodes.py",
+        "src/api/schemas/episode_explanations.py",
+        "src/api/services/anomaly_episode_service.py",
+        "src/api/services/episode_explanation_service.py",
+        "src/api/routes/anomalies.py",
+        "tests/db/test_episode_explanations_migration.py",
+        "tests/api/test_episode_explanations_api.py"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T5",
+      "title": "Regenerate the OpenAPI snapshot and API types for T4",
+      "spec": "T4 changes the API schema (new endpoint GET /api/anomalies/episodes/{episode_id}/explanation, new optional fields on AnomalyEpisodeSummary), and .github/workflows/openapi-drift.yml fails any PR whose web/openapi.json differs from scripts/dump_openapi.py output. web/ is frontend-engineer's, so this task runs on top of T4's branch (base_ref agent/T4) and the PR from this branch carries both. The orchestrator dispatches it only after T4 has a verifier PASS. This is not in depends_on because T4 can only merge together with this task. Regenerate, never hand-edit (web/AGENTS.md:21-29): `scripts/agents/venv-python.sh scripts/dump_openapi.py` (writes web/openapi.json, scripts/dump_openapi.py:28-36), then `corepack pnpm --dir web gen:api`. Change no other web/ file. If typecheck fails because of the new optional fields, stop and report: no UI change belongs in this task.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh scripts/dump_openapi.py && git diff --exit-code web/openapi.json` exits 0 after the commit",
+        "`corepack pnpm --dir web gen:api && git diff --exit-code web/lib/api-types.gen.ts` exits 0 after the commit",
+        "`grep -c '/api/anomalies/episodes/{episode_id}/explanation' web/openapi.json` prints a number of at least 1",
+        "`corepack pnpm --dir web typecheck` passes",
+        "`git diff agent/T4 --stat` lists only web/openapi.json and web/lib/api-types.gen.ts"
+      ],
+      "files_scope": [
+        "web/openapi.json",
+        "web/lib/api-types.gen.ts"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/T4",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T6",
+      "title": "Build the LLM gateway core: Anthropic provider, egress guard, settings",
+      "spec": "ADR-018 §3-§4. The thin adapter of our own was chosen over LiteLLM (§3). Precondition: ADR-017's pins are on origin/main (`grep -E '^(fastapi|pydantic)==' requirements.txt` prints two lines); otherwise stop and report. New package src/api/services/llm/ with no callers yet: (1) settings.py reads the env vars of ADR-018 §3.1 (LLM_ENABLED default false, LLM_PROVIDER_ORDER default 'anthropic', ANTHROPIC_API_KEY, LLM_ANTHROPIC_MODEL default 'claude-sonnet-5-5', LLM_TIMEOUT_SECONDS, LLM_MAX_RETRIES, LLM_MAX_OUTPUT_TOKENS, LLM_MAX_SERIES_LEN default 8, LLM_PSEUDONYM_KEY, LLM_DAILY_CALLS_PER_TENANT, LLM_EXPLAIN_MAX_PER_UPLOAD, LLM_LIVE_SETTLE_SECONDS default 300); not in src/config.py, which belongs to ml-engineer. (2) types.py defines LlmRequest, LlmResponse, the LlmProvider Protocol (§3.1) and the typed EvidencePack with the fields of §4.1 (pydantic, extra='forbid', every evidence item has a ref 'evN'), plus pseudonym(tenant_id, greenhouse_id) = truncated HMAC-SHA256 with LLM_PSEUDONYM_KEY. (3) guard.py: check_egress(serialized_payload, *, tenant_id, greenhouse_id) raises EgressViolation on the four rules of §4.3 (real tenant/greenhouse id substring, email pattern, key outside the EvidencePack schema, numeric array longer than LLM_MAX_SERIES_LEN). (4) gateway.py: LlmGateway.complete(req, *, tenant_id, greenhouse_id) serialises the pack once, runs the guard, walks the provider chain with fallback only on timeout, connection error, 429 or 5xx after LLM_MAX_RETRIES (never on a schema failure), and parses into req.output_schema. It raises LlmDisabled when LLM_ENABLED is false. It logs provider/model/tokens/latency/outcome and the evidence hash only, never prompt or answer text. (5) providers/anthropic.py uses the official anthropic SDK with native structured output (tool use or JSON schema), imported lazily inside the provider so `import src.api.main` never loads it. Add `anthropic==<version>` to requirements.txt with a comment in the style of the existing pins (requirements.txt:32-34): it must resolve together with the pinned fastapi/pydantic. Install it into the shared venv to run the tests. Tests use fake providers and httpx mocking (respx, already a dev dependency, requirements.txt:67), and make no network calls.",
+      "acceptance": [
+        "`grep -cE '^anthropic==' requirements.txt` prints 1",
+        "`scripts/agents/venv-python.sh -m pip check` exits 0",
+        "`scripts/agents/venv-python.sh -c \"import sys, src.api.main; assert 'anthropic' not in sys.modules\"` exits 0",
+        "New tests under tests/api/llm/ pass with `scripts/agents/venv-python.sh -m pytest tests/api/llm -q`, including: test_guard_rejects_tenant_id, test_guard_rejects_greenhouse_id, test_guard_rejects_email, test_guard_rejects_unknown_key, test_guard_rejects_long_numeric_array, test_guard_passes_valid_pack, test_no_provider_call_when_guard_fails (fake provider call count is 0), test_disabled_by_default (LLM_ENABLED unset: LlmDisabled and no call), test_fallback_on_timeout_and_5xx, test_no_fallback_on_schema_failure, test_same_payload_bytes_to_every_provider, test_anthropic_provider_parses_structured_output (respx-mocked Messages API), test_logs_contain_no_prompt_text (caplog)",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/llm/",
+        "requirements.txt",
+        "tests/api/llm/"
+      ],
+      "depends_on": [],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T7",
+      "title": "Add OpenAI and Gemini fallback providers behind the gateway interface",
+      "spec": "ADR-018 §3.1: OpenAI and Gemini sit behind the same LlmProvider Protocol as the T6 Anthropic provider. Add providers/openai.py (official openai SDK, native structured output) and providers/gemini.py (official google-genai SDK, import google.genai, native response schema). Both are imported lazily. Extend settings.py with OPENAI_API_KEY, LLM_OPENAI_MODEL, GEMINI_API_KEY and LLM_GEMINI_MODEL. The model vars have no default, and a provider joins the chain only when both its key and its model are set (open question 1 of ADR-018: fallbacks stay off in production until Eugene approves them). The chain order follows LLM_PROVIDER_ORDER. Pin both SDKs `==` in requirements.txt with comments; they must resolve with the existing pins. Tests use respx mocks and make no network calls.",
+      "acceptance": [
+        "`grep -cE '^(openai|google-genai)==' requirements.txt` prints 2",
+        "`scripts/agents/venv-python.sh -m pip check` exits 0",
+        "`scripts/agents/venv-python.sh -c \"import sys, src.api.main; assert not {'openai','google.genai','anthropic'} & set(sys.modules)\"` exits 0",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm -q` passes, including new test_openai_provider_parses_structured_output, test_gemini_provider_parses_structured_output, test_provider_absent_without_model_env, test_chain_order_from_env, test_fallback_reaches_openai_when_anthropic_times_out",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/llm/",
+        "requirements.txt",
+        "tests/api/llm/"
+      ],
+      "depends_on": [
+        "T6"
+      ],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T8",
+      "title": "Show explanations on anomaly episodes: one line by default, detail in a sheet or side panel",
+      "spec": "ADR-018 §8 (Eugene decision 2). Today each episode is a <details> row (web/features/anomalies/components/EpisodeTable.tsx:200-245) with EpisodeSummary as the <summary> (EpisodeSummary.tsx:53-75). (1) New ExplanationLine component, rendered by EpisodeSummary from the new AnomalyEpisodeSummary fields (record_id, explanation_status, likely_cause_label, explanation_confidence; types from the regenerated web/lib/api-types.gen.ts). It shows one of: 'explained' = cause label + confidence Chip (low/medium/high); 'unknown' or 'failed' = 'Cause unknown'; 'pending' = 'Explanation pending'; no status = render nothing. Clicking it opens the detail and must not toggle the <details> (preventDefault + stopPropagation, as the zoom button does at EpisodeSummary.tsx:76-80). (2) New ExplanationDetail component, plus a fetch in features/anomalies/api/ with a Zod loose() schema, throwing on !res.ok (web/AGENTS.md conventions). It calls GET /api/bff/anomalies/episodes/{record_id}/explanation and has these sections: Hypotheses (ranked, confidence chip, cited evidence in words), Evidence, Missing data, and 'Suggested checks — not approved' (a plain list with no button or link in it). The unknown case shows the reason and missing data. Footer: provider/model and 'AI-generated from summaries of your data'. It has loading, error and empty states. (3) Container: a full-screen sheet below the md breakpoint and a side panel from md up, with the episode list still visible. role=dialog, focus trapped, Esc and a close button close it. The open record id is in the URL via nuqs, so a reload reopens it. One component per file, at most 300 lines, no any. If a new Tailwind colour is needed, add its token to web/app/globals.css in the same change (lesson 22). Put the e2e mocks in a new spec. Do not touch perf.spec.ts budgets.",
+      "acceptance": [
+        "`corepack pnpm --dir web lint` passes",
+        "`corepack pnpm --dir web typecheck` passes",
+        "`corepack pnpm --dir web test` passes, including new vitest files ExplanationLine.test.tsx (one case each for explained+chip, unknown, failed, pending, absent renders nothing, click does not toggle the parent details) and ExplanationDetail.test.tsx (hypotheses, missing data, a heading with the exact text 'Suggested checks — not approved' whose section contains no button or link elements, loading/error/empty states)",
+        "`corepack pnpm --dir web build && corepack pnpm --dir web exec playwright test` passes, including new web/test/e2e/anomaly-explanation.spec.ts: at viewport 390x844 the dialog's bounding box equals the viewport; at 1280x800 the dialog and the episode list are both visible; reloading the page with the URL param reopens the same dialog; perf.spec.ts budgets still pass"
+      ],
+      "files_scope": [
+        "web/features/anomalies/",
+        "web/app/globals.css",
+        "web/test/e2e/anomaly-explanation.spec.ts"
+      ],
+      "depends_on": [
+        "T4",
+        "T5"
+      ],
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "T9",
+      "title": "Write the LLM gateway runbook",
+      "spec": "ADR-018 §3.1, §4.3 and §12. New docs/runbooks/llm-gateway.md, linked from docs/runbooks/README.md. It covers: every env var that T6/T7 read (names and defaults taken from src/api/services/llm/settings.py on origin/main, not from the ADR) and which Railway service needs it (the worker for F1; the API needs no key until F4); the kill switch LLM_ENABLED; key rotation; how to check spend (per-call log fields: provider, model, tokens, outcome, evidence hash); what the egress guard blocks and what an EgressViolation log line means; that OpenAI/Gemini model vars stay unset in production until Eugene approves the processors (ADR-018 open question 1); and the single-replica note from CLAUDE.md. No secrets or real tenant ids in the document.",
+      "acceptance": [
+        "docs/runbooks/llm-gateway.md exists and `grep -c 'LLM_ENABLED' docs/runbooks/llm-gateway.md` prints at least 1",
+        "Every variable name in the runbook's env table appears in src/api/services/llm/settings.py (check with grep for each name), and every os.environ name read in that file appears in the runbook",
+        "`grep -n 'llm-gateway.md' docs/runbooks/README.md` prints one line",
+        "`git diff origin/main --stat` lists only docs/runbooks/llm-gateway.md and docs/runbooks/README.md"
+      ],
+      "files_scope": [
+        "docs/runbooks/llm-gateway.md",
+        "docs/runbooks/README.md"
+      ],
+      "depends_on": [
+        "T7"
+      ],
+      "assignee": "devops-lead",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    }
+  ]
 }
