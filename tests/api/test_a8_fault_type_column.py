@@ -33,6 +33,15 @@ from tests.api._episode_view_fixtures import (  # noqa: F401
 
 GOLDEN = Path(__file__).parent / "golden" / "a8_fault_labels.json"
 
+# ADR-022: AnomalyEpisodeSummary fields added after the golden was recorded
+# (T4). record_id is a per-run UUID; the golden predates all four.
+_POST_GOLDEN_EPISODE_KEYS = (
+    "record_id",
+    "explanation_status",
+    "explanation_confidence",
+    "likely_cause_label",
+)
+
 
 def _snapshot(views: BothViews) -> dict[str, Any]:
     async def override_get_db() -> AsyncIterator[AsyncSession]:
@@ -62,6 +71,9 @@ def _snapshot(views: BothViews) -> dict[str, Any]:
                 snap[name] = resp.json()
     finally:
         app.dependency_overrides.clear()
+    for item in snap["episodes"]["episodes"]:
+        for key in _POST_GOLDEN_EPISODE_KEYS:
+            item.pop(key, None)
     return json.loads(json.dumps(snap, sort_keys=True))
 
 
