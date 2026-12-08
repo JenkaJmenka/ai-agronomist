@@ -46,3 +46,62 @@ def test_guard_rejects_long_numeric_array():
 def test_guard_allows_numeric_array_at_limit_and_long_string_array():
     _ok('{"episode":{"ref":"ev1","peak_score":[1,2,3,4,5,6,7,8]}}')
     _ok('{"episode":{"channels":["a","b","c","d","e","f","g","h","i"]}}')
+
+
+def _chk(payload, tenant=TENANT, greenhouse=GREENHOUSE):
+    check_egress(payload, tenant_id=tenant, greenhouse_id=greenhouse, max_series_len=8)
+
+
+def _rule(payload, **kw):
+    with pytest.raises(EgressViolation) as e:
+        _chk(payload, **kw)
+    return e.value.rule
+
+
+def test_guard_default_greenhouse_allows_word_default():
+    _chk(make_pack(fault_label="default setpoint", channels=["default_air"]).to_json(), greenhouse="default")
+
+
+def test_guard_short_id_not_matched_inside_token():
+    _chk(make_pack(channels=["t1_air"]).to_json(), tenant="t1")
+
+
+def test_guard_short_id_rejected_as_whole_value():
+    assert _rule(make_pack(channels=["t1"]).to_json(), tenant="t1") == "real_id"
+
+
+def test_guard_rejects_id_case_insensitive():
+    assert _rule(make_pack(fault_label=f"x {TENANT.upper()} y").to_json()) == "real_id"
+
+
+def test_guard_long_id_needs_boundary():
+    _chk(make_pack(fault_label="gh_north_420").to_json(), greenhouse="gh_north_42")
+    assert _rule(make_pack(fault_label="x-gh_north_42-y").to_json(), greenhouse="gh_north_42") == "real_id"
+
+
+def test_guard_rejects_escaped_id():
+    tid = "tenant_ñandú"
+    payload = make_pack(fault_label=f"a {tid} b").to_json()
+    assert "ñ" not in payload
+    assert _rule(payload, tenant=tid) == "real_id"
+
+
+def test_guard_rejects_nested_numeric_array():
+    assert _rule('{"episode":{"ref":"ev1","peak_score":[[1,2],[3,4],[5,6],[7,8],[9,10]]}}') == "numeric_array"
+
+
+def test_guard_rejects_numeric_strings_in_list():
+    nums = [str(i) for i in range(9)]
+    assert _rule(make_pack(detector_ids=nums).to_json()) == "numeric_array"
+
+
+def test_guard_rejects_mixed_array():
+    assert _rule('{"episode":{"ref":"ev1","peak_score":["a",1,2,3,4,5,6,7,8,9]}}') == "numeric_array"
+
+
+def test_guard_rejects_string_encoded_array():
+    assert _rule(make_pack(fault_label="[1,2,3,4,5,6,7,8,9]").to_json()) == "numeric_array"
+
+
+def test_guard_allows_short_nested_array():
+    _chk('{"episode":{"ref":"ev1","peak_score":[[1,2,3,4],[5,6,7,8]]}}')
