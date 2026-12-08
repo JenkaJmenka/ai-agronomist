@@ -595,9 +595,9 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "in_progress",
-      "passes": false,
-      "attempts": 1
+      "status": "done",
+      "passes": true,
+      "attempts": 2
     },
     {
       "id": "T18",
