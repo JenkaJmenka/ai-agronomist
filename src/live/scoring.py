@@ -607,6 +607,8 @@ class LiveScorer:
                     self._last_anomaly_emit = now
                     self._episodes.extended(self._episode_id, event.timestamp, decision, lstm_score)
                     await self._publish_rule_anomaly(event, lstm_score, decision)
+                else:
+                    self._episodes.observed(self._episode_id, event.timestamp, decision, lstm_score)
                 return
 
             if self._in_episode:
