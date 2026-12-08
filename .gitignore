@@ -58,6 +58,8 @@ docs/architecture/drafts/
 # are the phase-1 audit and phase-2 runbook, committed as the audit trail for
 # d76ca19. Other working notes under docs/security/ stay local.
 !docs/security/
+# docs/agents/ documents the agent orchestration (model, audit, history).
+!docs/agents/
 docs/security/*
 !docs/security/auth-audit-phase1.md
 !docs/security/deploy-runbook-phase2.md
@@ -113,8 +115,9 @@ models/detect_cust_*/
 models/patterns_cust_*/
 models/test_customer/
 
-# Agent orchestration (local only)
-.agents/
+# Agent orchestration: .agents/ is shared state and tracked (tasks.json,
+# progress.md, lessons.md, rules/, templates/, evals/). Only the per-machine
+# run log and WIP notes stay local (see the end of this file).
 
 # Claude Code worktrees (nested repos)
 .claude/worktrees/
@@ -130,3 +133,9 @@ models/test_customer/
 
 # Root-level data exports (keep datasets out of the repo; tests/fixtures/ stays tracked)
 /*.csv
+
+# Agent orchestration: per-dispatch run log and per-task WIP notes (per machine)
+.agents/runs.jsonl
+.agents/wip/
+.agents/.tasks.lock
+.agents/.tasks.*.tmp

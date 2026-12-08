@@ -62,9 +62,18 @@ fi
 RESUME_MESSAGE="$PHASE_HEADER
 Results:
 $AGENT_RESULTS
-Read tasks/orchestrator_state.json. Proceed to next phase."
+Read the done files above, check each task with scripts/agents/tasktool.py show <id>, append to .agents/progress.md, then follow the loop in CLAUDE.md."
 
 echo "[watcher] $(date -u +%FT%TZ) resuming orchestrator session $SESSION_ID"
-claude --resume "$SESSION_ID" --print --dangerously-skip-permissions "$RESUME_MESSAGE"
+# No permission bypass: the orchestrator only plans and dispatches, so it gets
+# exactly the tools that needs. AGENT_ROLE=orchestrator skips the Stop test gate.
+ORCHESTRATOR_TOOLS=(
+  "Read" "Grep" "Glob" "Edit" "Write"
+  "Bash(scripts/agents/*)" "Bash(bash scripts/agents/*)" "Bash(python3 scripts/agents/*)"
+  "Bash(nohup bash scripts/agent-watcher.sh *)"
+  "Bash(git *)" "Bash(gh *)" "Bash(cat *)" "Bash(echo *)" "Bash(mkdir *)" "Bash(ls *)" "Bash(date *)"
+)
+AGENT_ROLE=orchestrator claude --resume "$SESSION_ID" --print \
+  --permission-mode acceptEdits --allowedTools "${ORCHESTRATOR_TOOLS[@]}" -- "$RESUME_MESSAGE"
 RESUME_EXIT_CODE=$?
 echo "[watcher] $(date -u +%FT%TZ) done (claude exit code $RESUME_EXIT_CODE)"

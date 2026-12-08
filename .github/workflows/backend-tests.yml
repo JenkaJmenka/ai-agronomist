@@ -109,6 +109,20 @@ jobs:
           EOF
           )
           echo "Total tests from junitxml: ${count:-0}"
+          # The baseline lives here now, not in a hand-edited CLAUDE.md line
+          # (#86 and #106 landed without updating it). Read the latest main
+          # run's summary for the current figure.
+          python3 - << 'EOF' >> "$GITHUB_STEP_SUMMARY" || true
+          import os, xml.etree.ElementTree as ET
+          root = ET.parse("junit.xml").getroot()
+          suites = root.findall("testsuite") if root.tag == "testsuites" else [root]
+          total = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
+          passed = total["tests"] - total["failures"] - total["errors"] - total["skipped"]
+          print("### Test baseline (pytest unit + integration)")
+          print(f"`{passed} passed, {total['skipped']} skipped or xfailed, {total['failures']} failed, {total['errors']} errors` "
+                f"on `{os.environ.get('GITHUB_SHA', '')[:9]}` ({os.environ.get('GITHUB_REF_NAME', '')})")
+          print("junit counts xfail as skipped; the pytest log line above splits them.")
+          EOF
           if [ "${count:-0}" -lt 2500 ]; then
             echo "Expected at least 2500 tests, got ${count:-0}"
             echo "This may indicate a silent import or collection failure."
