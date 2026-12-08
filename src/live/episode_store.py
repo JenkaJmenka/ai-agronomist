@@ -14,7 +14,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncContextManager, Callable, Dict, List, Optional
 
 from src.live.attribution import CHANNEL_ORDER
 from src.live.enrichment import RuleDecision
@@ -49,7 +49,16 @@ def _merge(into: List[str], items: Any) -> None:
 class LiveEpisodeSink:
     """Non-blocking, failure-isolated writer of live episodes for one scope."""
 
-    def __init__(self, *, tenant_id: str, greenhouse_id: str) -> None:
+    def __init__(
+        self,
+        *,
+        tenant_id: str,
+        greenhouse_id: str,
+        write_guard: Optional[Callable[[], AsyncContextManager[Any]]] = None,
+    ) -> None:
+        # ``write_guard`` serialises a write with the scope's other database
+        # users. It is entered only on SQLite (see ``_write``).
+        self._write_guard = write_guard
         self._tenant_id = tenant_id
         self._greenhouse_id = greenhouse_id
         self._episodes: Dict[str, _Episode] = {}
@@ -214,5 +223,15 @@ class LiveEpisodeSink:
                     )
                 },
             )
+            # SQLite has one writer per file and fails a competing session at
+            # once ("database is locked"), so an upsert that overlaps the
+            # scope's explain run or rule tick silently kills that run. Take
+            # the scope's pipeline lock there. PostgreSQL needs no guard, and
+            # skipping it keeps a stalled database from ever stalling a tick.
+            if dialect == "sqlite" and self._write_guard is not None:
+                async with self._write_guard():
+                    await session.execute(stmt)
+                    await session.commit()
+                return
             await session.execute(stmt)
             await session.commit()

@@ -218,3 +218,42 @@ async def test_unattributed_channel_and_rules_detector_defaults(factory) -> None
     (row,) = await _rows(factory)
     assert row.channel == "unattributed" and row.detector == "rules"
     assert row.peak_score is None
+
+
+@pytest.mark.asyncio
+async def test_default_sink_persists_and_waits_for_explain_run_on_sqlite(factory) -> None:
+    """ADR-022: PR #213 CI parity failure. An upsert that overlapped the scope's
+    explain run made SQLite answer "database is locked" to the explain run. The
+    default sink, built as runtime_builder builds it (no ``episodes``), must
+    still persist, and on SQLite must not write while an explain run is in
+    flight.
+    """
+    enrichment = _Enrichment()
+    hub = _Hub()
+    scorer = LiveScorer(
+        tenant_id=TENANT, greenhouse_id=GH, hub=hub, resolver=_Resolver(),
+        enrichment=enrichment,
+    )
+
+    async def tick(n: int, decision: RuleDecision) -> None:
+        enrichment.script.append(decision)
+        await scorer.score(LiveReadingEvent(
+            seq=f"r{n}", timestamp=T0 + timedelta(seconds=10 * n),
+            tenant_id=TENANT, greenhouse_id=GH,
+            channels={k: 20.0 for k in SENSOR_NAMES}, sources={k: "t" for k in SENSOR_NAMES},
+        ))
+
+    enrichment.script.clear()
+    for n in range(SEQ_LEN - 1):  # warm-up ticks are not evaluated
+        await tick(n, _decision(False))
+        enrichment.script.clear()
+    explain = asyncio.get_running_loop().create_future()
+    enrichment.tasks = {explain}  # an explain run is in flight
+    await tick(SEQ_LEN - 1, _decision(True))
+    await asyncio.sleep(0.2)
+    assert await _rows(factory) == []
+    enrichment.tasks = set()  # the explain run finished
+    await scorer.close()
+    (row,) = await _rows(factory)
+    assert row.path == "live"
+    assert row.id == [e for k, e in hub.events if k == "anomaly"][0].seq
