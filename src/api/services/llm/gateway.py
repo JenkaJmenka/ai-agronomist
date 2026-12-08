@@ -8,10 +8,11 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from src.api.services.llm.errors import (
     LlmConfigError,
+    EgressViolation,
     LlmDisabled,
     LlmError,
     LlmHttpError,
@@ -57,6 +58,8 @@ class LlmGateway:
         self._settings = settings or LlmSettings.from_env()
         if self._settings.provider not in PROVIDER_REGISTRY:
             raise LlmConfigError(f"unsupported LLM_PROVIDER {self._settings.provider!r}; only 'anthropic' is allowed")
+        if self._settings.max_retries < 0:
+            raise LlmConfigError(f"LLM_MAX_RETRIES must be >= 0, got {self._settings.max_retries}")
         self._provider = provider
         self._sleep = sleep
         self._backoff_base_s = backoff_base_s
@@ -66,18 +69,23 @@ class LlmGateway:
             self._provider = PROVIDER_REGISTRY[self._settings.provider](self._settings)
         return self._provider
 
-    async def complete(self, req: LlmRequest, *, tenant_id: Any, greenhouse_id: Any) -> LlmResponse:
+    async def complete(self, req: LlmRequest, *, tenant_id: str, greenhouse_id: str) -> LlmResponse:
         s = self._settings
         if not s.enabled:
             raise LlmDisabled("LLM_ENABLED is false")
 
         payload = req.evidence.to_json()  # serialised once
-        check_egress(payload, tenant_id=tenant_id, greenhouse_id=greenhouse_id, max_series_len=s.max_series_len)
-        guarded = dataclasses.replace(req, payload_json=payload)  # same bytes on every attempt
         ev_hash = evidence_hash(payload)
+        started = time.monotonic()
+        try:
+            check_egress(payload, tenant_id=tenant_id, greenhouse_id=greenhouse_id, max_series_len=s.max_series_len)
+        except EgressViolation as exc:
+            # exc.rule only: str(exc) can carry a key name.
+            self._log(s.provider, None, started, f"EgressViolation:{exc.rule}", ev_hash)
+            raise
+        guarded = dataclasses.replace(req, payload_json=payload)  # same bytes on every attempt
         provider = self._get_provider()
 
-        started = time.monotonic()
         attempts = s.max_retries + 1
         for attempt in range(attempts):
             try:
@@ -90,15 +98,24 @@ class LlmGateway:
                     )
                     await self._sleep(self._backoff_base_s * (2**attempt))
                     continue
+                if isinstance(exc, LlmSchemaError):
+                    self._log(
+                        provider.name, None, started, type(exc).__name__, ev_hash,
+                        model=exc.model, input_tokens=exc.input_tokens, output_tokens=exc.output_tokens,
+                    )
+                else:
+                    self._log(provider.name, None, started, type(exc).__name__, ev_hash)
+                raise
+            except Exception as exc:  # not BaseException: CancelledError passes through
                 self._log(provider.name, None, started, type(exc).__name__, ev_hash)
                 raise
-            schema_failed = False
+            parsed: BaseModel | None = None
             try:
                 parsed = req.output_schema.model_validate_json(resp.raw_text)
             except ValidationError:
                 # Record only; raising here would chain pydantic's error text (it carries the answer).
-                schema_failed = True
-            if schema_failed:
+                pass
+            if parsed is None:
                 self._log(provider.name, resp, started, "schema_error", ev_hash)
                 raise LlmSchemaError(
                     f"answer does not match {req.output_schema.__name__}",
@@ -113,13 +130,26 @@ class LlmGateway:
             return dataclasses.replace(resp, parsed=parsed)
         raise AssertionError("unreachable")  # pragma: no cover
 
-    def _log(self, provider: str, resp: LlmResponse | None, started: float, outcome: str, ev_hash: str) -> None:
+    def _log(
+        self,
+        provider: str,
+        resp: LlmResponse | None,
+        started: float,
+        outcome: str,
+        ev_hash: str,
+        *,
+        model: str | None = None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+    ) -> None:
+        if resp is not None:
+            model, input_tokens, output_tokens = resp.model, resp.input_tokens, resp.output_tokens
         logger.info(
             "llm call provider=%s model=%s input_tokens=%s output_tokens=%s latency_ms=%d outcome=%s evidence_hash=%s",
             provider,
-            resp.model if resp else self._settings.anthropic_model,
-            resp.input_tokens if resp else None,
-            resp.output_tokens if resp else None,
+            model or self._settings.anthropic_model,
+            input_tokens,
+            output_tokens,
             int((time.monotonic() - started) * 1000),
             outcome,
             ev_hash,

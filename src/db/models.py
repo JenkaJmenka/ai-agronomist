@@ -867,12 +867,13 @@ class AnomalyEpisodeRecord(Base):
     path: Mapped[str] = mapped_column(
         String(16), nullable=False, default="upload", server_default="upload",
         doc="Pipeline that wrote the row: 'upload' (upload rule detectors, "
-            "incl. stuck_fault) or 'drift_watch' (ADR-013 alerts)")
-    channels: Mapped[Optional[list]] = mapped_column(
+            "incl. stuck_fault), 'live' (live scorer, ADR-018 §6) or "
+            "'drift_watch' (ADR-013 alerts)")
+    channels: Mapped[Optional[list[str]]] = mapped_column(
         JSON, nullable=True,
         doc="Channels the episode spans, e.g. ['temperature']. NULL for rows "
             "written before migration 033")
-    detectors: Mapped[Optional[list]] = mapped_column(
+    detectors: Mapped[Optional[list[str]]] = mapped_column(
         JSON, nullable=True,
         doc="Detectors that contributed, e.g. ['statistical']. NULL for "
             "rows written before migration 033")

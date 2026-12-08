@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+from typing import Any
 
 from src.api.services.llm.errors import LlmConfigError, LlmConnectionError, LlmHttpError, LlmSchemaError, LlmTimeout
 from src.api.services.llm.types import LlmRequest, LlmResponse
@@ -17,7 +18,7 @@ _TOOL_NAME = "answer"
 class AnthropicProvider:
     name = "anthropic"
 
-    def __init__(self, *, api_key: str | None, model: str, client=None) -> None:
+    def __init__(self, *, api_key: str | None, model: str, client: Any = None) -> None:
         import anthropic  # lazy: `import src.api.main` must not load the SDK
 
         self._sdk = anthropic

@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import BaseModel
 
-from src.api.services.llm.errors import LlmHttpError
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import EpisodeEvidence, EvidencePack, LlmRequest, LlmResponse
@@ -72,5 +71,3 @@ def make_gateway(settings):
         return LlmGateway(s, provider=provider, sleep=_nosleep)
     return _make
 
-
-__all__ = ["LlmHttpError"]

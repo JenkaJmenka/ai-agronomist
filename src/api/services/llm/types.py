@@ -164,7 +164,7 @@ class LlmRequest:
     output_schema: type[BaseModel]
     max_output_tokens: int
     timeout_s: float
-    tools: list | None = None
+    tools: list[dict[str, Any]] | None = None
     # Set by the gateway: the exact guarded bytes (as text) every attempt sends.
     payload_json: str | None = None
 
@@ -192,7 +192,7 @@ def evidence_hash(payload_json: str) -> str:
     return hashlib.sha256(payload_json.encode("utf-8")).hexdigest()[:16]
 
 
-def pseudonym(tenant_id: Any, greenhouse_id: Any, *, key: str | None = None, length: int = 24) -> str:
+def pseudonym(tenant_id: object, greenhouse_id: object, *, key: str | None = None, length: int = 24) -> str:
     """Truncated HMAC-SHA256(LLM_PSEUDONYM_KEY, tenant_id|greenhouse_id), hex."""
     secret = key if key is not None else LlmSettings.from_env().pseudonym_key
     if not secret:
