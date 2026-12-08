@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Generator
+from typing import Any, AsyncIterator, Generator
 
 import pytest
 import pytest_asyncio
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.api.auth import clear_test_api_keys, register_test_api_key
 from src.api.main import app
-from src.db.models import AnomalyEpisodeRecord, Base, SensorReading
+from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, SensorReading
 from src.db.session import get_db
 
 TENANT = "tenant_x"
@@ -41,7 +41,7 @@ def _record(
     )
 
 
-def _readings(detector: str = "statistical", count: int = 4):
+def _readings(detector: str = "statistical", count: int = 4) -> list[SensorReading]:
     return [
         SensorReading(
             tenant_id=TENANT, greenhouse_id=GH,
@@ -56,7 +56,7 @@ def _readings(detector: str = "statistical", count: int = 4):
 
 
 @pytest_asyncio.fixture
-async def session() -> AsyncSession:
+async def session() -> AsyncIterator[AsyncSession]:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -67,7 +67,9 @@ async def session() -> AsyncSession:
 
 
 @pytest.fixture
-def client(session, monkeypatch) -> Generator[TestClient, None, None]:
+def client(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> Generator[TestClient, None, None]:
     async def override_get_db():
         yield session
 
@@ -82,7 +84,10 @@ def client(session, monkeypatch) -> Generator[TestClient, None, None]:
     clear_test_api_keys()
 
 
-async def _episode(session, client, readings, records) -> dict:
+async def _episode(
+    session: AsyncSession, client: TestClient, readings: list[SensorReading],
+    records: list[AnomalyEpisodeRecord],
+) -> dict[str, Any]:
     session.add_all(readings)
     session.add_all(records)
     await session.commit()
@@ -124,11 +129,11 @@ async def test_matching_detector_preferred_over_earlier_other_detector(session, 
 @pytest.mark.asyncio
 async def test_earliest_onset_wins_among_matching_detector(session, client) -> None:
     rows = [
-        _record("late", onset=T0 + dt.timedelta(minutes=5)),
-        _record("early", onset=T0),
+        _record("a-late", onset=T0 + dt.timedelta(minutes=5)),
+        _record("z-early", onset=T0),
     ]
     ep = await _episode(session, client, _readings(), rows)
-    assert ep["record_id"] == "early"
+    assert ep["record_id"] == "z-early"
 
 
 @pytest.mark.asyncio
@@ -146,3 +151,63 @@ async def test_lstm_statistical_episode_matches_statistical_row(session, client)
     ep = await _episode(session, client, _readings("lstm+statistical"), rows)
     assert ep["detector"] == "lstm+statistical"
     assert ep["record_id"] == "z-stat"
+
+
+OTHER_TENANT = "tenant_other"
+OTHER_GH = "gh_other"
+
+
+def _explanation(
+    episode_id: str, *, tenant_id: str = TENANT, greenhouse_id: str = GH,
+) -> EpisodeExplanation:
+    return EpisodeExplanation(
+        episode_id=episode_id, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+        status="explained", likely_cause_label="Vent stuck open", confidence="medium",
+    )
+
+
+@pytest.mark.asyncio
+async def test_drift_episode_carries_record_id_and_explanation(session, client) -> None:
+    drift = _record("drift-1", detector="drift_watch", path="drift_watch", minutes=30)
+    session.add_all([drift, _explanation("drift-1")])
+    await session.commit()
+    r = client.get("/api/anomalies/episodes", params=WINDOW, headers=KEY)
+    assert r.status_code == 200
+    drifts = [e for e in r.json()["episodes"] if e["detector"] == "drift_watch"]
+    assert [e["episode_id"] for e in drifts] == ["drift_watch:drift-1"]
+    ep = drifts[0]
+    assert ep["record_id"] == "drift-1"
+    assert ep["explanation_status"] == "explained"
+    assert ep["likely_cause_label"] == "Vent stuck open"
+    assert ep["explanation_confidence"] == "medium"
+
+
+@pytest.mark.asyncio
+async def test_other_tenant_record_not_attached(session, client) -> None:
+    foreign = _record("other-tenant-1")
+    foreign.tenant_id = OTHER_TENANT  # same greenhouse id, channel and span
+    session.add(_explanation("other-tenant-1", tenant_id=OTHER_TENANT))
+    ep = await _episode(session, client, _readings(), [foreign])
+    assert ep["record_id"] is None
+    assert ep["explanation_status"] is None
+    assert ep["likely_cause_label"] is None and ep["explanation_confidence"] is None
+
+
+@pytest.mark.asyncio
+async def test_other_greenhouse_record_not_attached(session, client) -> None:
+    foreign = _record("other-gh-1")
+    foreign.greenhouse_id = OTHER_GH  # same tenant, channel and span
+    session.add(_explanation("other-gh-1", greenhouse_id=OTHER_GH))
+    ep = await _episode(session, client, _readings(), [foreign])
+    assert ep["record_id"] is None
+    assert ep["explanation_status"] is None
+    assert ep["likely_cause_label"] is None and ep["explanation_confidence"] is None
+
+
+@pytest.mark.asyncio
+async def test_foreign_explanation_not_attached(session, client) -> None:
+    session.add(_explanation("own-1", tenant_id=OTHER_TENANT))
+    ep = await _episode(session, client, _readings(), [_record("own-1")])
+    assert ep["record_id"] == "own-1"
+    assert ep["explanation_status"] is None
+    assert ep["likely_cause_label"] is None and ep["explanation_confidence"] is None
