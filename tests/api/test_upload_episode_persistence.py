@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -209,7 +209,7 @@ async def test_reupload_rewrites_update_columns_but_not_fault_type_or_path() -> 
             id="seeded-id", tenant_id=TENANT, greenhouse_id=GH_ID, channel="temperature",
             detector="spike_mad", fault_type="seeded", onset_ts=onset,
             end_ts=datetime(2026, 1, 1, 0, 1, tzinfo=timezone.utc), detected_ts=onset,
-            duration_seconds=60, severity="warning", is_ongoing=False, path="live",
+            duration_seconds=60, severity="warning", is_ongoing=False, path="upload",
         ))
         await db.commit()
         rows = await _persist(db, [_ep("spike_mad", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00")])
@@ -217,4 +217,57 @@ async def test_reupload_rewrites_update_columns_but_not_fault_type_or_path() -> 
         r = rows[0]
         assert r.id == "seeded-id"
         assert r.end_ts.replace(tzinfo=None) == datetime(2026, 1, 1, 0, 10)
-        assert r.fault_type == "seeded" and r.path == "live"
+        assert r.fault_type == "seeded" and r.path == "upload"
+
+
+def _as_dict(r: AnomalyEpisodeRecord) -> dict:
+    return {c.name: getattr(r, c.name) for c in AnomalyEpisodeRecord.__table__.columns}
+
+
+async def test_reupload_does_not_touch_live_row() -> None:
+    async with _Db() as db:
+        onset = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+        db.add(AnomalyEpisodeRecord(
+            id="live-id", tenant_id=TENANT, greenhouse_id=GH_ID, channel="temperature",
+            detector="spike_mad", fault_type="seeded", onset_ts=onset,
+            end_ts=datetime(2026, 1, 1, 0, 1, tzinfo=timezone.utc),
+            detected_ts=datetime(2026, 1, 1, 0, 0, 30, tzinfo=timezone.utc),
+            duration_seconds=60, severity="unclassified", peak_score=0.123, is_ongoing=True,
+            source=None, channels=["temperature", "humidity"], detectors=["spike_mad", "x"],
+            path="live",
+        ))
+        await db.commit()
+        before = _as_dict((await _rows(db))[0])
+        rows = await _persist(db, [_ep("spike_mad", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00",
+                                       severity="critical", peak=0.9, detected="2026-01-01T00:05:00+00:00")])
+        assert len(rows) == 1
+        assert _as_dict(rows[0]) == before
+        assert before["path"] == "live" and before["severity"] == "unclassified"
+
+
+async def test_stuck_writer_does_not_touch_live_row() -> None:
+    fixture = Path("tests/fixtures/native_dec_stuck_fault.csv")
+    async with _Db() as db:
+        await _sync_upload(db, fixture)
+        stuck = [r for r in await _rows(db) if r.detector == "stuck_fault"]
+        assert stuck
+        count = len(stuck)
+        target = stuck[0]
+        target_id = target.id
+        target.path = "live"
+        target.end_ts = target.onset_ts + timedelta(seconds=1)
+        target.severity = "unclassified"
+        target.is_ongoing = True
+        target.release_ts = None  # CHECK: release_ts must be NULL while ongoing
+        await db.commit()
+        expected_end = target.end_ts
+
+        await _sync_upload(db, fixture)
+        db.expire_all()
+        after = [r for r in await _rows(db) if r.detector == "stuck_fault"]
+        assert len(after) == count
+        row = next(r for r in after if r.id == target_id)
+        assert row.path == "live"
+        assert row.end_ts == expected_end
+        assert row.severity == "unclassified"
+        assert row.is_ongoing is True
