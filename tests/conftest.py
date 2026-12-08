@@ -97,6 +97,45 @@ def _restore_root_logger_handlers():
     root.setLevel(original_level)
 
 
+@pytest.fixture(autouse=True)
+def _no_pending_enrichment_task(request, monkeypatch):
+    """Fail a test that leaks an ``EnrichmentRunner`` task (ADR-018).
+
+    Wraps ``EnrichmentRunner.__init__``, ``spawn`` and ``close`` for the test.
+    At teardown it fails with the test nodeid and the runner's
+    tenant/greenhouse if either rule fires:
+
+    * 3a: a registered runner holds a task that is not ``done()`` (message
+      names the task's coroutine, ``_run_enrichment``);
+    * 3b: a runner's real ``spawn`` returned and its ``close()`` never
+      completed (message: ``spawned but never closed``). Deterministic even
+      when pytest-asyncio already cancelled the task on its own loop.
+
+    Uses a runner registry rather than ``asyncio.all_tasks()``, which cannot
+    see private or already-closed loops. Imports ``src.live.enrichment``
+    lazily.
+    """
+    from tests import enrichment_leak_guard as guard
+
+    guard.reset()
+    guard.install(monkeypatch)
+    yield
+    pending = guard.pending_enrichment_tasks()
+    unclosed = guard.unclosed_spawned_runners()
+    guard.reset()
+    parts = []
+    if pending:
+        parts.append(guard.format_leak_report(request.node.nodeid, pending))
+    if unclosed:
+        parts.append(guard.format_unclosed_report(request.node.nodeid, unclosed))
+    message = "\n".join(parts) if parts else None
+    # Drop the runner and task references before failing: pytest keeps this
+    # frame alive in the failure traceback, which would pin them until exit.
+    del pending, unclosed
+    if message is not None:
+        pytest.fail(message, pytrace=False)
+
+
 @pytest.fixture
 def device() -> str:
     """Returns the primary target device for model testing.
