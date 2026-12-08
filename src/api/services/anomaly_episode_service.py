@@ -101,7 +101,6 @@ from src.config import (
     EPISODE_GAP_SECONDS,
     RECOVERY_KNOCKON_WINDOW_HOURS,
 )
-from src.api.services.episode_explanation_service import get_explanation_summaries
 from src.api.services.drift_watch_alerts import (
     ALERT_DETECTOR as _DRIFT_WATCH_DETECTOR,
     build_drift_alert_message,
@@ -112,6 +111,7 @@ from src.db.models import (
     AnomalyEpisodeRecord,
     DriftWatchEpisode,
     DriftWatchInput,
+    EpisodeExplanation,
 )
 from src.models.drift_watch import DriftInputSpec, InputKind
 from src.models.episode_grouper import _parse_iso
@@ -159,15 +159,15 @@ async def fetch_anomaly_episodes(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
         start=start, end=end, limit=episode_max,
     )
-    # ADR-018 §7.2: join persisted rows to the reading episodes. A drift
-    # episode IS its persisted row, so it only carries its own id (no query;
-    # tests/api/test_anomaly_episode_drift_fields.py pins the query count).
-    await _attach_record_and_explanation(
-        db, reading_episodes, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-    )
+    # ADR-018 §7.2: one record/explanation join for the whole page. A drift
+    # episode IS its persisted row, so it matches by its own id.
+    episodes = reading_episodes + drift_episodes
     for episode in drift_episodes:
         episode["record_id"] = episode["episode_id"].removeprefix("drift_watch:")
-    return reading_episodes + drift_episodes
+    await _attach_record_and_explanation(
+        db, episodes, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+    )
+    return episodes
 
 
 async def _attach_record_and_explanation(
@@ -184,7 +184,8 @@ async def _attach_record_and_explanation(
     ``channels``, and the spans overlap. The earliest ``onset_ts`` wins (ties
     broken by id). Sets ``record_id``, ``explanation_status``,
     ``likely_cause_label`` and ``explanation_confidence`` (None without a match).
-    Two queries at most; none when there are no episodes.
+    Drift episodes already carry their own ``record_id`` and match on it.
+    One statement (records left-joined to explanations); none without episodes.
     """
     for episode in episodes:
         episode.setdefault("record_id", None)
@@ -205,6 +206,14 @@ async def _attach_record_and_explanation(
         AnomalyEpisodeRecord.channels,
         AnomalyEpisodeRecord.onset_ts,
         AnomalyEpisodeRecord.end_ts,
+        EpisodeExplanation.status,
+        EpisodeExplanation.likely_cause_label,
+        EpisodeExplanation.confidence,
+    ).outerjoin(
+        EpisodeExplanation,
+        (EpisodeExplanation.episode_id == AnomalyEpisodeRecord.id)
+        & (EpisodeExplanation.tenant_id == tenant_id)
+        & (EpisodeExplanation.greenhouse_id == greenhouse_id),
     ).where(
         AnomalyEpisodeRecord.tenant_id == tenant_id,
         AnomalyEpisodeRecord.greenhouse_id == greenhouse_id,
@@ -212,36 +221,38 @@ async def _attach_record_and_explanation(
         AnomalyEpisodeRecord.end_ts >= win_start,
     )
     records = [
-        (r.id, r.channel, set(r.channels or ()), _as_utc(r.onset_ts), _as_utc(r.end_ts))
+        (
+            r.id, r.channel, set(r.channels or ()), _as_utc(r.onset_ts),
+            _as_utc(r.end_ts), (r.status, r.likely_cause_label, r.confidence),
+        )
         for r in (await db.execute(stmt)).all()
     ]
     records.sort(key=lambda r: (r[3], r[0]))  # earliest onset first
+    by_id = {r[0]: r for r in records}
 
-    matched: dict[int, str] = {}
     for idx, (ep_start, ep_end) in enumerate(spans):
-        channel = episodes[idx]["channel"]
-        for rec_id, rec_channel, rec_channels, onset, rec_end in records:
-            if onset > ep_end or rec_end < ep_start:
-                continue
-            if rec_channel == channel or channel in rec_channels:
-                matched[idx] = rec_id
-                break
-    if not matched:
-        return
-
-    summaries = await get_explanation_summaries(
-        db, tenant_id, greenhouse_id, matched.values()
-    )
-    for idx, rec_id in matched.items():
         episode = episodes[idx]
-        episode["record_id"] = rec_id
-        summary = summaries.get(rec_id)
-        if summary is not None:
+        hit = None
+        if episode["record_id"] is not None:  # drift alert: its own row
+            hit = by_id.get(episode["record_id"])
+        else:
+            channel = episode["channel"]
+            for rec in records:
+                _id, rec_channel, rec_channels, onset, rec_end, _summary = rec
+                if onset > ep_end or rec_end < ep_start:
+                    continue
+                if rec_channel == channel or channel in rec_channels:
+                    hit = rec
+                    break
+        if hit is None:
+            continue
+        episode["record_id"] = hit[0]
+        if hit[5][0] is not None:
             (
                 episode["explanation_status"],
                 episode["likely_cause_label"],
                 episode["explanation_confidence"],
-            ) = summary
+            ) = hit[5]
 
 
 async def _build_reading_episodes(
