@@ -10,7 +10,8 @@ a new queue `llm.explain` (`src/mq/`, `src/workers/`), and the anomaly UI (`web/
 **Related:** ADR-P01 decision 6 (product brief; it is not in this repository), ADR-014 (one scoring path, LSTM
 score only, B9), ADR-016 (channel inventory `site_channels`, P1b), ADR-017 (pinned FastAPI/pydantic),
 ADR-009 §0.3 and `CLAUDE.md` (API runs as a single replica).
-**Tasks:** T1–T6, T8, T9, T10 and F1-a–F1-d in `.agents/tasks.json` (§11). T7 (OpenAI and Gemini providers) was removed
+**Tasks:** T1–T6, T8, T9, T10 and F1-a–F1-d in `.agents/tasks.json` (§11). T11 (drift-watch rows get
+`path='drift_watch'`, repair migration) is decided in ADR-019. T7 (OpenAI and Gemini providers) was removed
 by decision §0.6 (2).
 
 ## 0. Product decisions (given, not reopened here)

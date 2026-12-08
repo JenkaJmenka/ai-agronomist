@@ -103,7 +103,8 @@
         "tests/api/test_episode_explanations_api.py"
       ],
       "depends_on": [
-        "T2"
+        "T2",
+        "T11"
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
@@ -239,6 +240,36 @@
       "attempts": 0
     },
     {
+      "id": "T11",
+      "title": "Write path='drift_watch' on drift-watch episodes and repair the rows written since migration 033",
+      "spec": "ADR-019; code review docs/review/claude-project-thread-x2tyku.md finding N1 and section 'Required before T4 / F1-b read path'; Eugene approved 2026-12-08. This task starts from branch agent/T2 (base_ref) and ships in PR #210 together with T2. T2 added anomaly_episodes.path (alembic/versions/033_anomaly_episodes_path.py:33-41; ORM column src/db/models.py:867-870 with default='upload'), but write_drift_alerts (src/api/services/drift_watch_alerts.py:275-358) builds AnomalyEpisodeRecord(...) at :329-347 without path, so every drift-watch row written after 033 is stored as path='upload'. (1) Writer, src/api/services/drift_watch_alerts.py: in the insert at :329-347 add path=ALERT_DETECTOR (the constant at :49; do not add a new literal). In the update branch (:348-355) add existing.path = ALERT_DETECTOR; that branch only reaches rows selected by detector == ALERT_DETECTOR (:319-325). Change nothing else in the file. (2) New migration alembic/versions/034_anomaly_episodes_drift_watch_path_repair.py: revision '034', down_revision '033'. upgrade() runs op.execute(sa.text(\"UPDATE anomaly_episodes SET path = 'drift_watch' WHERE detector = 'drift_watch' AND path <> 'drift_watch'\")); inline the literal, import no app code (as 033 does). downgrade() is a no-op (pass) and its docstring says why: the repair cannot be undone faithfully, and 'drift_watch' is the correct value at revision 033 too (ADR-019 §2). The module docstring cites ADR-019 and review N1. No schema change. If `alembic heads` on your base shows a head other than 033, stop and report instead of picking a number. (3) Tests. In the existing tests/api/test_drift_watch_alert_writer.py add, next to test_writer_robust_offset_limit_and_recency (:345) and using its empty_db fixture (:303-311), _ep (:314-326) and _alerts helpers: test_writer_sets_path_drift_watch (one qualifying episode written by write_drift_alerts gives one row with path == 'drift_watch'); test_writer_update_repairs_upload_path (seed through the ORM a row with detector ALERT_DETECTOR, the same tenant/greenhouse/channel and detected_ts equal to the episode's first_detected_ts, and path='upload'; call write_drift_alerts for that episode; the row count stays 1 and path is now 'drift_watch'). Do not change existing tests in that file. New tests/db/test_anomaly_episodes_path_repair_migration.py, following tests/db/test_anomaly_episodes_path_migration.py (alembic_config from tests/api/_alembic_chain, SQLite file in tmp_path, engines disposed in try/finally): test_repair_sets_drift_watch_path (upgrade to 033; insert a drift_watch row with path 'upload', a drift_watch row with path 'drift_watch', and a stuck_fault row and a statistical row with path 'upload'; upgrade to 034; both drift_watch rows have path 'drift_watch' and the other two still 'upload'); test_repair_is_idempotent (after upgrade to 034, downgrade to 033 and upgrade to 034 again: the same path per id as after the first upgrade, and no row count change); test_downgrade_is_clean (the anomaly_episodes column set is the same at 034 and after downgrade to 033, the path values are unchanged by the downgrade, and upgrade to head afterwards succeeds).",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m alembic heads` prints exactly one revision, and it is 034",
+        "`scripts/agents/venv-python.sh -m pytest tests/db/test_anomaly_episodes_path_repair_migration.py tests/db/test_anomaly_episodes_path_migration.py -v` passes and lists test_repair_sets_drift_watch_path, test_repair_is_idempotent and test_downgrade_is_clean",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_drift_watch_alert_writer.py -v` passes and lists test_writer_sets_path_drift_watch and test_writer_update_repairs_upload_path",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_anomaly_episode_persistence.py tests/api/test_upload_episode_persistence.py tests/api/test_drift_info_cards.py -q` passes",
+        "`grep -n 'path=ALERT_DETECTOR' src/api/services/drift_watch_alerts.py` prints one line, and `grep -n 'existing.path = ALERT_DETECTOR' src/api/services/drift_watch_alerts.py` prints one line",
+        "Mutation check by the verifier: removing path=ALERT_DETECTOR from the insert makes test_writer_sets_path_drift_watch fail; removing the update-branch assignment makes test_writer_update_repairs_upload_path fail; replacing the body of upgrade() in migration 034 with `pass` makes test_repair_sets_drift_watch_path fail (revert each afterwards)",
+        "`git diff agent/T2 --stat` lists only files in files_scope",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/drift_watch_alerts.py",
+        "alembic/versions/034_anomaly_episodes_drift_watch_path_repair.py",
+        "tests/api/test_drift_watch_alert_writer.py",
+        "tests/db/test_anomaly_episodes_path_repair_migration.py"
+      ],
+      "depends_on": [
+        "T2"
+      ],
+      "base_ref": "agent/T2",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-sonnet-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
       "id": "F1-a",
       "title": "Add the llm.explain queue and the LlmExplainMessage contract",
       "spec": "ADR-018 §7.3 and §11 (F1-a). src/mq/ is backend-engineer's since Eugene's decision of 2026-12-08 (ADR-018 §0.6 (1)). This task does not need ADR-016 P1b. (1) src/mq/topology.py: add `LLM_EXPLAIN_QUEUE = \"llm.explain\"` next to the other queue constants (:18-22) and append it as the LAST entry of MAIN_QUEUES (:24-30), so declare_topology (:43-69) declares `llm.explain`, `llm.explain.retry` (TTL MQ_RETRY_DELAY_MS, dead-letters back to llm.explain) and `llm.explain.dlq` exactly like the other queues. Do not change the order or arguments of the existing queues. (2) src/mq/schemas.py: add `class LlmExplainMessage(BaseModel)` with a docstring (what it asks for: explain one persisted anomaly_episodes row; the row is committed before publish, ADR-018 §7.3) and fields: episode_id: str (min_length 1, max_length 36; anomaly_episodes.id is String(36)); tenant_id: str; greenhouse_id: str; reason: Literal['upload', 'live']; schema_version: int = 1. It carries ids only: no evidence, no sensor values. (3) No binding in src/workers/main.py and no publisher yet: F1-c adds both. tests/workers/test_worker_main.py::TestBuildBindings::test_all_queues_bound (:48-57) must keep passing unchanged, because build_bindings is not touched.",
@@ -281,7 +312,8 @@
       "depends_on": [
         "T2",
         "T6",
-        "T10"
+        "T10",
+        "T11"
       ],
       "external_prerequisites": [
         "ADR-016 P1b (site_channels, site_channel_events, inventory service and read API) merged into origin/main. Not a task in this file yet; when it becomes one, the architect moves it into depends_on."
