@@ -773,7 +773,7 @@
       "notes": "No depends_on: T8 and T21 are on the PR #216 branch, not on origin/main (ADR-025 §5.1, §7). Line references read on claude/project-thread-x2tyku on 2026-12-08. W1 and W3 take the fix option (ADR-025 §7). W5 has no mutation check (ADR-025 §7). W7 is note-only, W8 is done in ADR-025, W6 is the mutation-check rule in ADR-025 §7.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "in_progress",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     }
