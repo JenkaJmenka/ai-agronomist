@@ -2055,8 +2055,8 @@
       "notes": "Effort: S. Gate task (ADR-030 §12): passes only with 'go' on a passed stop rule. Re-worded 2026-12-09 after RR-8 (ADR-033 §8): the verdict source is relation_spike_v2.json, and the row records the humidity-only, shadow-only go with the two-week re-decision. RR-5 is independent of the verdict and is not awaited. Dispatch with `--decision` and Eugene's words (PR-0, ADR-030 §15.2), for the worker and for the verifier. Lands on main, not on the release branch (ADR-030 §15.1).",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
