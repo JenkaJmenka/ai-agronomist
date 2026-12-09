@@ -2,14 +2,17 @@
 
 Reads one persisted ``AnomalyEpisodeRecord`` and its site context and fills an
 ``EvidencePack``. Nothing else leaves: no raw series, no tenant or greenhouse id,
-no file name, no free text. Every query filters ``tenant_id`` and
-``greenhouse_id``. The inventory is read only through ``list_site_channels``
-(ADR-026 §6). No DB writes.
+no file name. The only free text in the pack (rule-hit reasoning, baseline
+hypothesis evidence) is written from fixed templates whose slots hold
+identifier tokens only (ADR-018 §4.3 amendment). Every query filters
+``tenant_id`` and ``greenhouse_id``. The inventory is read only through
+``list_site_channels`` (ADR-026 §6). No DB writes.
 """
 from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -33,8 +36,7 @@ from src.db.models import AnomalyEpisodeRecord, Incident, OperationalConfig, Raw
 from src.models.cold_run_detector import is_exogenous_weather_column
 
 BASELINE_CAP = dt.timedelta(hours=24)
-MAX_EVIDENCE_STRING = 300
-_HYPOTHESIS_TEXT_KEYS = ("reasoning", "pattern_explanation")
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 
 
 class EpisodeNotFound(LookupError):
@@ -127,20 +129,44 @@ def _is_day(cfg: dict[str, Any], onset: dt.datetime) -> bool:
     return True
 
 
-def _evidence_strings(details: Any) -> list[str]:
+def _is_token(v: Any) -> bool:
+    return isinstance(v, str) and _TOKEN.fullmatch(v) is not None
+
+
+def _tokens(v: Any, cap: int) -> list[str]:
+    if not isinstance(v, list):
+        return []
+    return [s for s in v if _is_token(s)][:cap]
+
+
+def _baseline_evidence(details: Any, cap: int) -> list[str]:
+    """Template-only evidence strings from ``root_cause_details`` (ADR-018 §4.3).
+
+    Reads only ``pattern_type``, ``fault_type``, ``rule_votes`` and
+    ``affected_sensors``; every formatted value must be an identifier token.
+    Free-text keys (reasoning, explanations, peak values) quote raw sensor
+    values and are never read.
+    """
     if not isinstance(details, dict):
         return []
     out: list[str] = []
-    ev = details.get("evidence")
-    if isinstance(ev, list):
-        out += [s for s in ev if isinstance(s, str) and s.strip()]
-    elif isinstance(ev, str) and ev.strip():
-        out.append(ev)
-    for key in _HYPOTHESIS_TEXT_KEYS:
-        v = details.get(key)
-        if isinstance(v, str) and v.strip():
-            out.append(v)
-    return [s.strip()[:MAX_EVIDENCE_STRING] for s in out]
+    pattern_type = details.get("pattern_type")
+    if _is_token(pattern_type):
+        out.append(f"Rule-based pattern: {pattern_type}")
+    fault_type = details.get("fault_type")
+    if _is_token(fault_type):
+        out.append(f"Rule-based fault type: {fault_type}")
+    votes = details.get("rule_votes")
+    if isinstance(votes, dict):
+        for rule, sensors in votes.items():
+            if not _is_token(rule):
+                continue
+            toks = _tokens(sensors, cap)
+            out.append(f"Rule {rule} fired on: {', '.join(toks)}" if toks else f"Rule {rule} fired")
+    affected = _tokens(details.get("affected_sensors"), cap)
+    if affected:
+        out.append(f"Affected sensors: {', '.join(affected)}")
+    return out
 
 
 async def build_f1_evidence(
@@ -161,7 +187,7 @@ async def build_f1_evidence(
 
     refs = _Refs()
     onset = _utc(rec.onset_ts)
-    end = _utc(rec.end_ts) if rec.end_ts is not None else onset
+    end = _utc(rec.end_ts)  # anomaly_episodes.end_ts is NOT NULL (src/db/models.py)
     span = max(end - onset, dt.timedelta(0))
     detectors = list(rec.detectors) if rec.detectors else [rec.detector]
     channels = list(rec.channels) if rec.channels else [rec.channel]
@@ -174,11 +200,12 @@ async def build_f1_evidence(
     )
 
     # No persisted per-tick source: count and offsets stay null, never invented.
-    hit_channel = ",".join(channels)
+    # rule_id is the detector id: no per-rule id is persisted. A multi-channel
+    # episode has no single channel key, so channel is None there.
+    hit_channel = channels[0] if len(channels) == 1 else None
     rule_hits = [
-        RuleHit.model_construct(
-            ref=refs.next(), detector_id=d, rule_id=rec.fault_type or d, channel=hit_channel,
-            hit_count=None, first_offset_min=None, last_offset_min=None,
+        RuleHit(
+            ref=refs.next(), detector_id=d, rule_id=d, channel=hit_channel,
             reasoning=f"Detector {d} contributed to this episode",
         )
         for d in detectors[:cap]
@@ -219,7 +246,7 @@ async def build_f1_evidence(
         reading_rows = [(_utc(t), d) for t, d in res.all() if isinstance(d, dict)]
 
     def windows(chans: list[str]) -> list[ChannelWindow]:
-        out = []
+        out: list[ChannelWindow] = []
         for ch in chans[:cap]:
             out.append(
                 ChannelWindow(
@@ -267,7 +294,7 @@ async def build_f1_evidence(
     if inc is not None:
         baseline = BaselineHypothesis(
             ref=refs.next(), cause_code=inc.root_cause, confidence=_num(inc.root_cause_confidence),
-            evidence=_evidence_strings(inc.root_cause_details)[:cap],
+            evidence=_baseline_evidence(inc.root_cause_details, cap)[:cap],
         )
 
     return EvidencePack(
