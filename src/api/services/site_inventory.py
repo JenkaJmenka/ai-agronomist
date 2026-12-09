@@ -240,11 +240,17 @@ async def refresh_site_inventory(
     span_end: dt.datetime,
     trigger: str,
     imputed_channels: Iterable[str] = (),
+    raise_on_error: bool = False,
 ) -> list[tuple[str, str | None, str]]:
     """Declare, measure and classify the channels of a greenhouse over a span.
 
     Returns (channel_key, old_status, new_status) per written event. Never
-    raises and never commits: the caller owns the transaction.
+    commits: the caller owns the transaction. With the default
+    ``raise_on_error=False`` it never raises: a failure is logged at WARNING,
+    the SAVEPOINT rolls back and ``[]`` is returned (the upload call sites rely
+    on this). With ``raise_on_error=True`` the exception is re-raised after the
+    WARNING and the rollback, so the caller can count the failure; the daily
+    run sets the flag (ADR-028 §3, review N5).
     """
     try:
         if not SiteInventorySettings.from_env().enabled:
@@ -271,6 +277,8 @@ async def refresh_site_inventory(
             trigger,
             exc_info=True,
         )
+        if raise_on_error:
+            raise
         return []
 
 
