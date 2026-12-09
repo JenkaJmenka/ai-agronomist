@@ -220,6 +220,29 @@ The work is idempotent: a second runner (a restart, or a future second replica) 
 writes an event only on a change. Two refreshes of one greenhouse at the same moment could write one transition
 twice; that is accepted, and noted for BACKLOG-7.
 
+**The timer restarts on deploy.** The task lives in the API process, so every deploy or restart starts the
+clock again: the job runs `SITE_INVENTORY_DAILY_FIRST_DELAY_SECONDS` after each boot, then every interval from that
+boot. It does not run at a fixed time of day. A day with several deploys runs it several times, and a crash loop
+runs it on every boot that lives past the first delay. Because of the idempotence above, a double run only repeats
+work (reads and recomputes one window per greenhouse); it changes no status a single run would not.
+
+#### Future options (not built)
+
+Eugene's decision (2026-12-09): keep the lifespan task. The options below are recorded so a later switch starts
+from a known design. None is planned; none has a task. Owners follow the `CLAUDE.md` ownership table as of
+2026-12-09.
+
+| # | Option | Switch to it when | What it needs | Owner |
+|---|---|---|---|---|
+| 1 | **Railway cron service** that calls a CLI (or an internal endpoint) at a fixed time | The run must happen at a fixed time of day (e.g. after the nightly export), or deploy churn makes the restart-relative timer run too often or too irregularly | A CLI entry that runs the same loop once and exits (`src/api/scripts/`, next to `generate_api_key.py`), or an internal endpoint behind `require_api_key`; a cron service with `cronSchedule` and a start command; the lifespan task disabled by setting when cron is on, so both never run | backend-engineer (CLI or endpoint, setting); devops-lead (`docker/` start script, `docs/deployment/`). **`.railway/railway.ts` has no row in the ownership table**: an owner must be assigned before this is built |
+| 2 | **Dedicated single-replica scheduler service** | More timed jobs appear (inventory plus others), or a timed job grows heavy enough to compete with API requests for CPU | A long-running process with the timer loop moved out of `src/api/main.py`, its own Dockerfile/start script, and a one-replica rule like the API's, written down in `CLAUDE.md` "Deployment constraint" | backend-engineer (process code, e.g. under `src/workers/`); devops-lead (`docker/`, `docs/deployment/`); orchestrator (`CLAUDE.md` rule). Same unowned `.railway/railway.ts` gap as option 1 |
+| 3 | **Leader lock** (Postgres advisory lock, `pg_try_advisory_lock` on a fixed key per job) so N API replicas run the job once | **Required before BACKLOG-7 lifts the single-replica rule**, if the job is still in the API lifespan then | Each tick tries the lock in its own session and skips when another replica holds it; the lock is released at the end of the run (session-level lock, so a dead replica frees it). SQLite has no advisory lock: the code needs a no-op path for SQLite, and the "only one runner" behaviour needs a test that runs on Postgres, which the SQLite CI suite cannot exercise today | backend-engineer (`src/api/services/site_inventory.py`, `src/api/main.py`); qa-engineer (Postgres test under `tests/`). The BACKLOG-7 decision itself is Eugene's |
+| 4 | **Timer that enqueues a job on an MQ queue**, consumed by one worker | The job grows heavy enough to belong with the worker's CPU work, or retries/dead-lettering per greenhouse are wanted | A new queue in `MAIN_QUEUES` (`src/mq/topology.py:25-32`) with its retry queue; a consumer in `src/workers/`; still exactly one timer process (the API lifespan or option 1/2) to publish. Worker replicas are competing consumers (`docs/deployment/railway.md:94-97`), so one message runs once without a lock. Adding a queue moves the last entry of `MAIN_QUEUES`, which F1-a's test and F1-c's binding test pin to `llm.explain`: those tests change in the same plan | backend-engineer (`src/mq/`, `src/workers/`); qa-engineer (the pinned tests under `tests/`) |
+
+Options 1, 2 and 4 remove the restart-on-deploy behaviour only for the part that moves out of the API; option 3
+keeps it. Options 1 and 4 combine well (cron publishes, a worker consumes). Whichever is chosen, the refresh
+function of §5 stays the one entry point, so only the trigger moves.
+
 ### 5.4 Settings and kill switch
 
 Env settings in `src/api/services/site_inventory_settings.py` (backend, not `src/config.py`, as T6 did for the LLM
