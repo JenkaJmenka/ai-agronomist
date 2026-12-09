@@ -71,27 +71,34 @@ def _variant(
     constant: dict[str, str] | None = None,
     extra: dict[str, str] | None = None,
     keep: list[str] | None = None,
+    rows: int | None = None,
 ) -> Path:
-    """Write a variant of the fixture: shifted, columns frozen, added or kept."""
-    header, rows = _read_fixture()
+    """Write a variant of the fixture: shifted, columns frozen, added or kept.
+
+    ``rows`` keeps only the first N data rows of the fixture.
+    """
+    header, data = _read_fixture()
+    if rows is not None:
+        assert 0 < rows <= len(data), rows
+        data = data[:rows]
     for prefix, value in (constant or {}).items():
         idx = _col(header, prefix)
-        for r in rows:
+        for r in data:
             r[idx] = value
     if shift_days:
         delta = dt.timedelta(days=shift_days)
-        for r in rows:
+        for r in data:
             r[0] = (dt.datetime.strptime(r[0], TS_FMT) + delta).strftime(TS_FMT)
     for col, value in (extra or {}).items():
         header = header + [col]
-        rows = [r + [value] for r in rows]
+        data = [r + [value] for r in data]
     if keep is not None:
         idxs = [0] + [_col(header, p) for p in keep]
         header = [header[i] for i in idxs]
-        rows = [[r[i] for i in idxs] for r in rows]
+        data = [[r[i] for i in idxs] for r in data]
     path = tmp_path / name
     path.write_text(
-        "\n".join([";".join(header)] + [";".join(r) for r in rows]) + "\n",
+        "\n".join([";".join(header)] + [";".join(r) for r in data]) + "\n",
         encoding="utf-8",
     )
     return path
@@ -191,6 +198,42 @@ async def _event_count(factory) -> int:
 
 def _status_map(channels: dict[str, dict[str, Any]]) -> dict[str, tuple[Any, Any]]:
     return {k: (c["status"], c["status_reason"]) for k, c in channels.items()}
+
+
+def _assert_only_first_declaration(
+    events: list[dict[str, Any]], channel_key: str, status: str
+) -> None:
+    """The channel's history is exactly its first declaration from an upload."""
+    assert len(events) == 1, events
+    (event,) = events
+    assert event["channel_key"] == channel_key
+    assert event["trigger"] == "upload"
+    assert event["old_status"] is None
+    assert event["new_status"] == status
+
+
+async def _insert_temperature_only_rows(factory, now: dt.datetime) -> int:
+    """26 h of non-synthetic raw rows at 5 min ending at ``now``, temperature only."""
+    step = dt.timedelta(minutes=5)
+    ts = now - dt.timedelta(hours=26) + step
+    rows = []
+    i = 0
+    while ts <= now:
+        rows.append(
+            RawReading(
+                tenant_id=TENANT,
+                greenhouse_id=GH,
+                timestamp=ts,
+                source="csv_upload",
+                data={"temperature": 18.0 + (i % 37) * 0.1},
+            )
+        )
+        ts += step
+        i += 1
+    async with factory() as db:
+        db.add_all(rows)
+        await db.commit()
+    return len(rows)
 
 
 # --------------------------------------------------------------------------- #
@@ -318,6 +361,10 @@ async def test_daily_refresh_flags_silent_channel(factory, client) -> None:
     assert [e["trigger"] for e in temp_events] == ["upload"]
     assert await _event_count(factory) > events_before
 
+    # ADR-028 §2: an absent ``imputed`` channel is not touched by the daily run.
+    assert ch["co2"]["status"] == "imputed"
+    _assert_only_first_declaration(await _events(client, "co2"), "co2", "imputed")
+
 
 async def test_daily_refresh_ignores_upload_only_site(factory, client) -> None:
     await _upload(factory, FIXTURE)
@@ -386,3 +433,74 @@ async def test_partial_file_leaves_other_channels(factory, client, tmp_path) -> 
     # The partial upload did reach the inventory for the channels it carries.
     assert after["temperature"]["last_seen"] != before["temperature"]["last_seen"]
     assert after["temperature"]["status"] == "measured"
+
+
+async def test_one_day_file_is_decided_via_api(factory, client, tmp_path) -> None:
+    """ADR-028 §1: 288 rows at 5 min span 24.0 h, so the first upload decides."""
+    one_day = _variant(tmp_path, "one_day.csv", rows=288)
+    data_lines = one_day.read_text(encoding="utf-8").splitlines()[1:]
+    assert len(data_lines) == 288
+    assert data_lines[0].startswith(FIXTURE_START.strftime(TS_FMT))
+    assert data_lines[-1].startswith(
+        (FIXTURE_START + dt.timedelta(minutes=5 * 287)).strftime(TS_FMT)
+    )
+
+    await _upload(factory, one_day)
+    ch = await _channels(client)
+    assert ch["temperature"]["status"] == "measured"
+    assert ch["humidity"]["status"] == "measured"
+    assert ch["co2"]["status"] == "imputed"
+    for key in ("temperature", "humidity", "co2"):
+        assert ch[key]["status"] != "calibrating", (key, ch[key])
+    _assert_only_first_declaration(
+        await _events(client, "temperature"), "temperature", "measured"
+    )
+
+
+async def test_one_day_placeholder_co2_via_api(factory, client, tmp_path) -> None:
+    """ADR-016 §5.1 C6a for a site that exports one day at a time (ADR-028 §1)."""
+    path = _variant(tmp_path, "one_day_co2_400.csv", rows=288, extra={"CO2 (ppm)": "400"})
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0].endswith(";CO2 (ppm)") and len(lines) == 289
+
+    await _upload(factory, path)
+    ch = await _channels(client)
+    assert ch["co2"]["status"] == "placeholder"
+    assert ch["co2"]["metrics"]["distinct_values"] == 1
+    assert ch["co2"]["metrics"]["mode_value"] == 400.0
+    assert ch["temperature"]["status"] == "measured"
+    _assert_only_first_declaration(await _events(client, "co2"), "co2", "placeholder")
+
+
+async def test_daily_refresh_keeps_imputed_channel(factory, client, tmp_path) -> None:
+    """ADR-028 §2: daily runs and later uploads leave an absent imputed channel alone."""
+
+    async def check_untouched(step: str) -> None:
+        ch = await _channels(client)
+        assert ch["co2"]["status"] == "imputed", (step, ch["co2"])
+        _assert_only_first_declaration(await _events(client, "co2"), "co2", "imputed")
+        daily = [
+            e
+            for e in await _events(client)
+            if e["trigger"] == "daily" and e["channel_key"] in ("co2", "light")
+        ]
+        assert daily == [], (step, daily)
+
+    await _upload(factory, FIXTURE)
+    before = await _channels(client)
+    assert before["light"]["status"] == "unclassified"
+    await check_untouched("upload")
+
+    now = dt.datetime(2026, 8, 1, 12, 0, tzinfo=dt.timezone.utc)
+    assert await _insert_temperature_only_rows(factory, now) == 26 * 12
+    events_before = await _event_count(factory)
+    assert await daily_mod.run_daily_refresh_once(now) == 1
+    # The daily run did act on this scope: humidity (measured, absent) is flagged.
+    after_daily = await _channels(client)
+    assert after_daily["humidity"]["status"] == "suspect"
+    assert await _event_count(factory) > events_before
+    assert after_daily["light"]["status"] == "unclassified"
+    await check_untouched("daily")
+
+    await _upload(factory, _variant(tmp_path, "shifted.csv", shift_days=7))
+    await check_untouched("second upload")
