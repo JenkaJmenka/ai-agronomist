@@ -2,11 +2,21 @@
 # dispatch.sh — the only way the orchestrator starts an agent.
 #
 # Usage:
-#   scripts/agents/dispatch.sh worker        <task-id> [--model M] [--dry-run]
-#   scripts/agents/dispatch.sh verifier      <task-id> [--dry-run]
+#   scripts/agents/dispatch.sh worker        <task-id> [--model M] [--decision "quote"] [--dry-run]
+#   scripts/agents/dispatch.sh verifier      <task-id> [--decision "quote"] [--dry-run]
 #   scripts/agents/dispatch.sh architect     --goal "text"  [--dry-run]
 #   scripts/agents/dispatch.sh code-reviewer --target NAME  [--dry-run]
 #   scripts/agents/dispatch.sh tech-lead     --target NAME --brief FILE [--dry-run]
+#
+# Environment:
+#   AGENT_BASE_REF  base ref when the task has no base_ref field (default
+#                   origin/main). A task's base_ref (worker/verifier) wins over
+#                   it. The one effective ref is used for the dependency check,
+#                   the new worktree, the code-reviewer diff, the verifier's
+#                   diff base, and is exported to the agent as AGENT_BASE_REF.
+#   --decision      worker/verifier only: appends, after one blank line, the
+#                   line "Orchestrator brief: decision by Eugene: <quote>" to
+#                   the rendered brief, verbatim. Goes nowhere else.
 #
 # What it does, so the orchestrator never improvises it:
 #   * renders the brief from .agents/templates/ and .agents/tasks.json
@@ -40,6 +50,7 @@ die() { echo "dispatch: $*" >&2; exit 1; }
 ROLE="${1:-}"; shift || true
 [[ -n "$ROLE" ]] || die "usage: see header of $0"
 TASK_ID=""; MODEL_OVERRIDE=""; GOAL=""; TARGET=""; BRIEF_FILE=""; DRY_RUN=false
+DECISION=""; DECISION_SET=false
 if [[ "$ROLE" == "worker" || "$ROLE" == "verifier" ]]; then
   TASK_ID="${1:-}"; shift || true
   [[ -n "$TASK_ID" ]] || die "$ROLE needs a task id"
@@ -50,10 +61,18 @@ while [[ $# -gt 0 ]]; do
     --goal)   GOAL="$2"; shift 2 ;;
     --target) TARGET="$2"; shift 2 ;;
     --brief)  BRIEF_FILE="$2"; shift 2 ;;
+    --decision)
+      [[ $# -ge 2 ]] || die "--decision needs a quote"
+      DECISION="$2"; DECISION_SET=true; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
     *) die "unknown argument: $1" ;;
   esac
 done
+if $DECISION_SET; then
+  [[ "$ROLE" == "worker" || "$ROLE" == "verifier" ]] \
+    || die "--decision is accepted for the roles worker and verifier only, not $ROLE"
+  [[ -n "$DECISION" ]] || die "--decision needs a non-empty quote"
+fi
 
 agent_field() {  # agent_field <agent> <frontmatter key>
   awk -F': ' -v key="$2" '/^---/{c++; next} c==1 && $1==key {print $2}' \
@@ -66,7 +85,24 @@ agent_tools() {  # comma-separated tool list from the frontmatter
 agent_body() { awk '/^---/{c++; next} c>=2' ".claude/agents/$1.md"; }
 
 mkdir -p "$DONE_DIR" "$LOG_DIR"
-AGENT_BASE_REF="origin/main"
+
+# The one effective base ref, resolved before anything uses it: the task's
+# base_ref (worker/verifier only; '', 'None', 'null' = not set), else a
+# non-empty AGENT_BASE_REF from the environment, else origin/main.
+TASK_BASE=""
+if [[ "$ROLE" == "worker" || "$ROLE" == "verifier" ]]; then
+  "${TASKTOOL[@]}" show "$TASK_ID" >/dev/null
+  TASK_BASE="$("${TASKTOOL[@]}" show "$TASK_ID" base_ref)"
+  [[ "$TASK_BASE" == "None" || "$TASK_BASE" == "null" ]] && TASK_BASE=""
+fi
+if [[ -n "$TASK_BASE" ]]; then
+  BASE_REF="$TASK_BASE"
+elif [[ -n "${AGENT_BASE_REF:-}" ]]; then
+  BASE_REF="$AGENT_BASE_REF"
+else
+  BASE_REF="origin/main"
+fi
+AGENT_BASE_REF="$BASE_REF"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 WORKDIR="$REPO_ROOT"
 ATTEMPT=0
@@ -92,19 +128,21 @@ case "$ROLE" in
         die "$TASK_ID failed verification $ATTEMPT times on $TASK_MODEL — rerun with --model <stronger model> or escalate to Eugene."
       fi
       DEPENDS="$("${TASKTOOL[@]}" show "$TASK_ID" depends_on)"
-      python3 - "$DEPENDS" <<'PY' || die "a dependency of $TASK_ID has not passed"
+      python3 - "$DEPENDS" "$BASE_REF" <<'PY' || die "a dependency of $TASK_ID has not passed or is not merged into $BASE_REF"
 import json, sys, subprocess
 deps = json.loads(sys.argv[1])
+base_ref = sys.argv[2]
 for dep in deps:
     passes = subprocess.run([sys.executable, "scripts/agents/tasktool.py", "show", dep, "passes"],
                             capture_output=True, text=True).stdout.strip()
     if passes != "true":
         print(f"dispatch: dependency {dep} has passes={passes}", file=sys.stderr)
         sys.exit(1)
-    # A dependent task starts from origin/main, so its dependency must be merged.
-    merged = subprocess.run(["git", "merge-base", "--is-ancestor", f"agent/{dep}", "origin/main"]).returncode == 0
+    # A dependent task starts from the base ref, so its dependency must be merged into it.
+    merged = subprocess.run(["git", "merge-base", "--is-ancestor", f"agent/{dep}", base_ref],
+                            capture_output=True).returncode == 0
     if not merged:
-        print(f"dispatch: dependency {dep} passed but agent/{dep} is not merged into origin/main yet", file=sys.stderr)
+        print(f"dispatch: dependency {dep} passed but agent/{dep} is not merged into {base_ref} yet", file=sys.stderr)
         sys.exit(1)
 PY
       SCOPE="$(python3 -c 'import json,sys; print(":".join(json.loads(sys.argv[1])))' \
@@ -118,18 +156,20 @@ PY
       fi
       BRIEF="$("${TASKTOOL[@]}" render worker "$TASK_ID" --worktree "$WORKTREE" \
         --branch "$BRANCH" --done-file "$DONE_FILE" --attempt "$ATTEMPT" \
-        --model "$MODEL" "${EVIDENCE_ARGS[@]}")"
+        --model "$MODEL" --base "$BASE_REF" "${EVIDENCE_ARGS[@]}")"
     else
       AGENT="verifier"
       MODEL="${MODEL_OVERRIDE:-$(agent_field verifier model)}"
       [[ -d "$WORKTREE" ]] || die "no worktree for $TASK_ID — dispatch the worker first"
       SCOPE="$DONE_FILE"
       BRIEF="$("${TASKTOOL[@]}" render verifier "$TASK_ID" --worktree "$WORKTREE" \
-        --branch "$BRANCH" --done-file "$DONE_FILE")"
+        --branch "$BRANCH" --done-file "$DONE_FILE" --base "$BASE_REF")"
+    fi
+    if $DECISION_SET; then
+      # Appended after rendering, verbatim: no template substitution, no expansion.
+      BRIEF="$BRIEF"$'\n\n'"Orchestrator brief: decision by Eugene: $DECISION"
     fi
     WORKDIR="$WORKTREE"
-    TASK_BASE="$("${TASKTOOL[@]}" show "$TASK_ID" base_ref)"
-    [[ -n "$TASK_BASE" && "$TASK_BASE" != "null" ]] && AGENT_BASE_REF="$TASK_BASE"
     ;;
   architect)
     [[ -n "$GOAL" ]] || die "architect needs --goal"
@@ -151,8 +191,8 @@ If blocked, write {\"agent\":\"architect\",\"status\":\"blocked\",\"reason\":\".
     if [[ "$ROLE" == "code-reviewer" ]]; then
       SCOPE="docs/review/:$DONE_FILE"
       REVIEW_DIFF="$LOG_DIR/review-$SAFE_TARGET.diff"
-      $DRY_RUN || git diff "origin/main...$TARGET" > "$REVIEW_DIFF"
-      BRIEF="Review the change on branch $TARGET. The full diff against origin/main is in $REVIEW_DIFF (read it; read any file it touches). Write docs/review/$SAFE_TARGET.md.
+      $DRY_RUN || git diff "$BASE_REF...$TARGET" > "$REVIEW_DIFF"
+      BRIEF="Review the change on branch $TARGET. The full diff against $BASE_REF is in $REVIEW_DIFF (read it; read any file it touches). Write docs/review/$SAFE_TARGET.md.
 Then write {\"agent\":\"code-reviewer\",\"status\":\"done\",\"verdict\":\"PASS|PASS WITH NOTES|NEEDS FIXES\",\"output\":\"docs/review/$SAFE_TARGET.md\"} to $DONE_FILE."
     else
       [[ -n "$BRIEF_FILE" && -f "$BRIEF_FILE" ]] || die "tech-lead needs --brief FILE"
@@ -173,10 +213,11 @@ LOG_FILE="$LOG_DIR/$SIGNAL-$STAMP.json"
 if $DRY_RUN; then
   echo "== dispatch dry run: role=$ROLE agent=$AGENT model=$MODEL attempt=$ATTEMPT"
   echo "== workdir=$WORKDIR"
+  echo "== base ref=$BASE_REF"
   echo "== tools=$TOOLS"
   echo "== AGENT_FILES_SCOPE=$SCOPE"
   echo "== done signal=$DONE_FILE (watcher name: $SIGNAL)"
-  echo "== brief:"; echo "$BRIEF"
+  echo "== brief:"; printf '%s\n' "$BRIEF"
   exit 0
 fi
 
@@ -189,9 +230,11 @@ if ! claude auth status 2>/dev/null | grep -q '"loggedIn": *true' \
 fi
 
 if [[ "$ROLE" == "worker" && ! -d "$WORKTREE" ]]; then
-  git fetch origin main --quiet
-  BASE_REF="$("${TASKTOOL[@]}" show "$TASK_ID" base_ref)"
-  [[ -z "$BASE_REF" || "$BASE_REF" == "None" || "$BASE_REF" == "null" ]] && BASE_REF="origin/main"
+  # Fetch the base ref's own branch when it is a remote-tracking ref; a local
+  # branch or a commit id needs no fetch.
+  if [[ "$BASE_REF" == origin/* ]]; then
+    git fetch origin "${BASE_REF#origin/}" --quiet
+  fi
   if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
     git worktree add "$WORKTREE" "$BRANCH" >/dev/null
   else
@@ -253,4 +296,4 @@ run_agent() {
 run_agent > "$LOG_DIR/$SIGNAL-$STAMP.wrapper.log" 2>&1 &
 AGENT_PID=$!
 disown "$AGENT_PID" 2>/dev/null || true
-echo "Dispatched $AGENT as $ROLE for $TASK_ID (PID $AGENT_PID) on $MODEL — signal: $SIGNAL"
+echo "Dispatched $AGENT as $ROLE for $TASK_ID (PID $AGENT_PID) on $MODEL, base ref $BASE_REF — signal: $SIGNAL"

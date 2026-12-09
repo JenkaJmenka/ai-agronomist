@@ -251,6 +251,13 @@ F4 history has a short, user-controlled retention (§9.3).
   - **No exception chain on guard errors** (U1). `too_deep` and `not_json` are raised after their `except`
     blocks, so their `__cause__` and `__context__` are empty, the same rule ADR-020 §2.1 set for the gateway. A
     chained `RecursionError` or `JSONDecodeError` holds parts of the rejected payload.
+  **Amendment 3, 2026-12-09 (review-f1 S2, S3, S7, N1; ADR-031 §5, §6; tasks F1R-EV1, F1R-EV2).**
+  - `RuleHit.hit_count`, `first_offset_min` and `last_offset_min` are nullable in the type; the builder never
+    uses `model_construct`. `rule_id` is the detector id.
+  - `BaselineHypothesis.evidence` is written from fixed templates over identifier tokens only. No text of
+    `root_cause_details` is copied. This is what the first amendment required; the F1-b brief had allowed copying.
+  - Window statistics cover at most 24 h before the onset and the first 24 h of the episode; `WindowStats`
+    carries `span_minutes`.
 - **Prompt injection.** Channel keys and vendor fields come from customer files, so they are untrusted text. They
   travel only as JSON data fields, never inside instructions. The output schema only allows references and
   enumerated codes, and the UI renders the answer as plain text (no HTML, no links).
@@ -298,6 +305,10 @@ The result is stored as `unknown` (with `unknown_reason="ungrounded_output:<rule
 - `explained` with an empty `supports` on the likely cause.
 
 The raw answer is kept in the row for review. A validator failure is never retried (§3.1).
+
+*Amendment 2026-12-09 (review-f1 B2; ADR-031 §2; task F1R-B2):* the third rule also covers a sensor that is
+absent from the inventory. The validator holds a closed vocabulary of quantities and their terms; a hypothesis or
+check that names a term of a quantity the site does not measure is `ungrounded_output:unmeasured_channel`.
 
 ## 6. Store all episodes (Eugene decision 1)
 
@@ -431,6 +442,17 @@ row, and the evidence hash shows whether its input changed.
 4. A failure after the retries ends in the DLQ, and the terminal hook sets `status=failed` with the error.
 5. Nothing in this flow runs inside the API request path or the live tick loop. The live sink publishes from
    its own background task after its commit.
+
+*Amendment 2026-12-09 (review-f1; ADR-031):*
+- Step 2, settle: the settle re-publish carries attempt 0, not the message's attempt count. The handler does not
+  receive the attempt, and the settle check runs before any provider call (ADR-031 §10, N4).
+- Step 2, caps: `LLM_DAILY_CALLS_PER_TENANT` counts provider calls in `llm_daily_usage`, reserved atomically by
+  the consumer; the enqueue only filters (ADR-031 §4). A row refused by the cap ends `failed`/`daily_cap`.
+- Step 2, isolation: the enqueue works in a savepoint and never rolls back its caller's session; the upload call
+  sites commit before it (ADR-031 §1). Publishing has one time budget per call (ADR-031 §3).
+- Step 5: the live sink runs the enqueue in a task of its own, not inside its writer loop (ADR-031 §8).
+- A `pending` row older than `LLM_PENDING_MAX_AGE_SECONDS` is set to `failed`/`stale_pending` by a task of the
+  API lifespan; a late message still explains it (ADR-031 §9).
 
 ## 8. UI (Eugene decision 2)
 
