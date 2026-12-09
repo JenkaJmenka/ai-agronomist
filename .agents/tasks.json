@@ -1093,7 +1093,7 @@
       "notes": "Dispatch gate (ADR-029 §7): tests/ is qa-engineer's row in CLAUDE.md. The goal assigns this spike to ml-engineer in a tests/ research area; Eugene or the orchestrator confirms that as an ownership row before this task is dispatched.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
