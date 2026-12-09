@@ -2945,3 +2945,20 @@ SHADOW_RUN_ID_FORMAT: str = "%Y%m%dT%H%M%SZ"
 # Key inside a shadow checkpoint dict that carries its provenance (tenant,
 # greenhouse, rows, seed, Pass-1 metrics, artifact key). Loaders ignore it.
 SHADOW_METADATA_KEY: str = "shadow_metadata"
+
+# =============================================================================
+# Site channel inventory (ADR-016 §2.2/§2.4, ADR-026 §4.3, phase P1b)
+# =============================================================================
+# Minimal defaults chosen in ADR-026, NOT calibrated values. These are
+# uncalibrated P1b defaults owned by P1c, which calibrates them; do not tune
+# them here. Plain constants, no environment override (the backend reads them
+# as is).
+
+# A channel whose span of finite samples (last - first + its median sample
+# interval) is shorter than this stays 'calibrating'. ADR-016 §2.2 says
+# placeholder, imputed, duplicate and flatline are decidable in 1 day.
+SITE_INVENTORY_MIN_DECISION_SPAN_HOURS: float = 24.0
+
+# Trailing window of the daily inventory refresh: the 24 h decision span plus
+# 2 h slack for edge samples and a late run.
+SITE_INVENTORY_DAILY_WINDOW_HOURS: float = 26.0
