@@ -2296,8 +2296,8 @@
       "notes": "Migration number: ADR-018 §6 rule, the next free revision with a single head. PR-3 (ADR-030, todo) also adds a migration; whichever task runs second takes the next number.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 1
     },
     {
@@ -2367,8 +2367,8 @@
       "base_ref": "agent/F1R-S5",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 1
     },
     {
@@ -2439,8 +2439,8 @@
       "notes": "ADR-031 §11.3: red on purpose in the named tests until F1R-QA-pack. ADR-031 §5: _is_day and _pick_band are private names of an ml-engineer module, imported on purpose and not changed.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -2462,8 +2462,8 @@
       "notes": "ADR-031 §11.3: red on purpose in one test until F1R-QA-validator. The orchestrator does not open a PR from this branch alone.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
