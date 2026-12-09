@@ -49,9 +49,9 @@ class RuleHit(_Item):
     detector_id: str
     rule_id: str
     channel: str | None = None
-    hit_count: int
-    first_offset_min: float
-    last_offset_min: float
+    hit_count: int | None = None
+    first_offset_min: float | None = None
+    last_offset_min: float | None = None
     reasoning: str
 
 
@@ -68,6 +68,7 @@ class WindowStats(_Strict):
     mean: float | None = None
     slope_per_hour: float | None = None
     count: int = 0
+    span_minutes: float | None = None
 
 
 class ChannelWindow(_Item):

@@ -83,16 +83,6 @@ def _assert_ungrounded(row, answer: str) -> None:
     assert row.error is None and row.evidence and row.evidence_hash
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "DEFECT, ADR-018 §5.3 bullet 3 ('a channel or quantity named in a hypothesis or check that is not "
-        "measured in the inventory'): validate_f1 flags only names present in the inventory with a non-measured "
-        "status (_unmeasured_names in src/api/services/llm/f1.py); a sensor absent from the inventory passes "
-        "and the row is stored 'explained'"
-    ),
-)
 async def test_answer_citing_absent_sensor_is_stored_unknown(factory, monkeypatch):
     """The inventory holds air_temp only; the answer names a vent position sensor (§5.3 bullet 3).
 
@@ -104,6 +94,7 @@ async def test_answer_citing_absent_sensor_is_stored_unknown(factory, monkeypatc
     sent = json.loads(provider.payloads[0])
     assert [(i["channel_key"], i["status"]) for i in sent["inventory"]["items"]] == [("air_temp", "measured")]
     _assert_ungrounded(row, VENT_ANSWER)
+    assert row.unknown_reason == "ungrounded_output:unmeasured_channel"  # ADR-031 §2 vocabulary check
 
 
 async def test_answer_citing_unmeasured_inventory_sensor_is_stored_unknown(tmp_path, monkeypatch):

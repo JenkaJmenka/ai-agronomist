@@ -1,6 +1,8 @@
+import dataclasses
 import json
 import subprocess
 import sys
+import types
 
 import httpx
 import pytest
@@ -41,7 +43,8 @@ async def test_anthropic_provider_parses_structured_output():
     assert resp.parsed == Answer(cause_code="heater_fail", refs=["ev1"])
     assert (resp.provider, resp.input_tokens, resp.output_tokens) == ("anthropic", 11, 7)
     body = json.loads(route.calls[0].request.content)
-    assert body["tool_choice"] == {"type": "tool", "name": "answer"}
+    assert body["tool_choice"] == {"type": "auto"}
+    assert body["system"].startswith("sys") and "`answer` tool" in body["system"][len("sys"):]
     assert body["messages"][0]["content"] == make_req().evidence.to_json()
     assert route.calls[0].request.headers["x-api-key"] == "test-key"
 
@@ -108,3 +111,63 @@ async def test_missing_tool_block_without_text_gives_empty_raw_text():
     with pytest.raises(LlmSchemaError) as e:
         await _gw().complete(make_req(), tenant_id=TENANT, greenhouse_id=GREENHOUSE)
     assert e.value.raw_text == ""
+
+
+class _FakeClient:
+    """Records messages.create kwargs and returns a canned message object."""
+
+    def __init__(self, content, *, stop_reason="tool_use"):
+        ns = types.SimpleNamespace
+        self.kwargs: dict = {}
+        self._msg = ns(content=content, usage=ns(input_tokens=13, output_tokens=5),
+                       model="claude-test", stop_reason=stop_reason)
+        self.messages = ns(create=self._create)
+
+    async def _create(self, **kwargs):
+        self.kwargs = kwargs
+        return self._msg
+
+
+def _guarded_req():
+    return dataclasses.replace(make_req(), payload_json=make_req().evidence.to_json())
+
+
+def _tool_block(name="answer", input=None):
+    return types.SimpleNamespace(type="tool_use", id="t1", name=name,
+                                 input=input if input is not None else {"cause_code": "c", "refs": []})
+
+
+async def test_request_never_forces_tool_choice():
+    fake = _FakeClient([_tool_block()])
+    req = _guarded_req()
+    await AnthropicProvider(api_key=None, model="m", client=fake).complete(req)
+    kw = fake.kwargs
+    assert kw["tool_choice"] == {"type": "auto"}
+    assert len(kw["tools"]) == 1
+    assert kw["tools"][0]["name"] == "answer"
+    assert kw["tools"][0]["input_schema"] == Answer.model_json_schema()
+    assert kw["messages"] == [{"role": "user", "content": req.payload_json}]
+    system = make_req().system
+    assert kw["system"].startswith(system)
+    rest = kw["system"][len(system):]
+    assert "calling the `answer` tool" in rest
+    assert "Do not write any text outside the tool call." in rest
+
+
+async def test_text_only_response_raises_schema_error():
+    fake = _FakeClient([types.SimpleNamespace(type="text", text="I cannot.")], stop_reason="end_turn")
+    with pytest.raises(LlmSchemaError) as e:
+        await AnthropicProvider(api_key=None, model="m", client=fake).complete(_guarded_req())
+    assert e.value.raw_text == "I cannot."
+    assert (e.value.provider, e.value.model) == ("anthropic", "claude-test")
+
+
+async def test_tool_use_response_parses():
+    answer = {"cause_code": "heater_fail", "refs": ["ev1"]}
+    fake = _FakeClient([types.SimpleNamespace(type="text", text="Here it is."), _tool_block(input=answer)])
+    resp = await AnthropicProvider(api_key=None, model="m", client=fake).complete(_guarded_req())
+    assert json.loads(resp.raw_text) == answer
+    assert resp.provider == "anthropic"
+    assert resp.model == "claude-test"
+    assert (resp.input_tokens, resp.output_tokens) == (13, 5)
+    assert resp.finish_reason == "tool_use"

@@ -179,6 +179,25 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             daily_refresh_loop(), name="site_inventory_daily"
         )
 
+    # Stale pending explanation reaper (ADR-031 §9): a background task of this
+    # single-replica API process. An invalid LLM_* value must not stop boot.
+    app.state.llm_reaper_task = None
+    try:
+        from src.api.services.llm.settings import LlmSettings
+
+        llm_enabled = LlmSettings.from_env().enabled
+    except Exception as exc:
+        logger.error(
+            "Invalid LLM settings — stale pending explanation reaper not started: %s", exc
+        )
+        llm_enabled = False
+    if llm_enabled:
+        from src.api.services.llm.pending_reaper import pending_reaper_loop
+
+        app.state.llm_reaper_task = asyncio.create_task(
+            pending_reaper_loop(), name="llm_pending_reaper"
+        )
+
     yield
 
     logger.info("Shutting down FastAPI application...")
@@ -193,6 +212,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             pass
         except Exception as exc:
             logger.error("Site inventory task ended with error: %s", exc, exc_info=True)
+
+    # Stop the stale pending reaper for the same reason.
+    reaper_task = getattr(app.state, "llm_reaper_task", None)
+    if reaper_task is not None:
+        reaper_task.cancel()
+        try:
+            await reaper_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.error("LLM pending reaper task ended with error: %s", exc, exc_info=True)
 
     # Stop live runtime before MQ / DB teardown so the final batcher flush
     # can still reach the database.

@@ -3,6 +3,14 @@
 The only place an LLM call runs. The provider is reached only through
 ``LlmGateway.complete``; ``LlmRequest.payload_json`` is never set here (the
 gateway sets it after the egress guard).
+
+Daily cap (ADR-031 §4): this consumer is the enforcement point. Before the
+provider call it takes one slot of the tenant's per-day counter with
+``reserve_call`` and commits it, so the unit counts even when the call later
+fails. When the cap is reached the row ends ``failed`` / ``daily_cap`` with no
+provider call and no retry. The slot is given back only when the gateway made
+no provider call (``LlmDisabled``, ``EgressViolation``). A settle re-publish, a
+missing row or episode, and an evidence-hash skip reserve nothing.
 """
 from __future__ import annotations
 
@@ -19,6 +27,7 @@ from src.api.services.llm.f1 import F1Explanation, F1_SYSTEM_PROMPT, PROMPT_VERS
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import LlmRequest, evidence_hash
+from src.api.services.llm.usage import release_call, reserve_call
 from src.db.models import AnomalyEpisodeRecord, EpisodeExplanation
 from src.mq.publisher import publish_json
 from src.mq.schemas import LlmExplainMessage
@@ -95,6 +104,14 @@ async def handle_llm_explain(
         return
     evidence = pack.model_dump(mode="json")
 
+    # One provider-call slot per attempt, taken and committed before the call
+    # (ADR-031 §4): a failed or retried call keeps its unit.
+    now = dt.datetime.now(dt.timezone.utc)
+    if not await reserve_call(db, tenant_id=msg.tenant_id, cap=settings.daily_calls_per_tenant, now=now):
+        await _save(db, msg, status="failed", error="daily_cap")  # no provider call, no retry
+        return
+    await db.commit()
+
     request = LlmRequest(
         task="f1_explain",
         system=F1_SYSTEM_PROMPT,
@@ -120,6 +137,8 @@ async def handle_llm_explain(
         schema_error = exc  # never retried (ADR-018 §3.1); the raw answer is kept (§5.3)
 
     if failure is not None:
+        # No provider call was made: give the slot back.
+        await release_call(db, tenant_id=msg.tenant_id, now=now)
         await _save(db, msg, status="failed", error=failure)
         return
 

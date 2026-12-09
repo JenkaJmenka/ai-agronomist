@@ -1,7 +1,10 @@
 """Anthropic provider: the only module that touches the anthropic SDK (ADR-018 §3.1).
 
-Native structured output via a forced tool call whose input schema is the
-requested output schema. The SDK's own retries are off: the gateway retries.
+Structured output via a single tool whose input schema is the requested output
+schema. tool_choice is "auto" (ADR-032: some models reject type "tool"/"any");
+the system prompt is extended with an instruction to answer only through the
+tool. A response without that tool_use block is an LlmSchemaError. The SDK's own
+retries are off: the gateway retries.
 """
 from __future__ import annotations
 
@@ -13,6 +16,11 @@ from src.api.services.llm.errors import LlmConfigError, LlmConnectionError, LlmH
 from src.api.services.llm.types import LlmRequest, LlmResponse
 
 _TOOL_NAME = "answer"
+_TOOL_INSTRUCTION = (
+    f"Give your answer only by calling the `{_TOOL_NAME}` tool, exactly once. "
+    "The tool input is the answer object described above. "
+    "Do not write any text outside the tool call."
+)
 
 
 class AnthropicProvider:
@@ -37,7 +45,7 @@ class AnthropicProvider:
         sdk = self._sdk
         tool = {
             "name": _TOOL_NAME,
-            "description": "Return the answer in this exact structure.",
+            "description": "Give the answer by calling this tool, with the input in this exact structure.",
             "input_schema": req.output_schema.model_json_schema(),
         }
         started = time.monotonic()
@@ -45,10 +53,10 @@ class AnthropicProvider:
             msg = await self._client.messages.create(
                 model=self._model,
                 max_tokens=req.max_output_tokens,
-                system=req.system,
+                system=req.system + "\n\n" + _TOOL_INSTRUCTION,
                 messages=[{"role": "user", "content": req.payload_json}],
                 tools=[tool],
-                tool_choice={"type": "tool", "name": _TOOL_NAME},
+                tool_choice={"type": "auto"},
                 timeout=req.timeout_s,
             )
         except sdk.APITimeoutError as exc:

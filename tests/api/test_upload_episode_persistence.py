@@ -137,7 +137,7 @@ def _ep(detector: str, start: str, end: str, *, severity: str = "warning", peak:
 
 
 async def _persist(db: AsyncSession, episodes: list[AnomalyEpisodeSchema]) -> list[AnomalyEpisodeRecord]:
-    await persist_upload_episodes(db, tenant_id=TENANT, greenhouse_id=GH_ID, episodes=episodes, high_anomalies=[])
+    await persist_upload_episodes(db, tenant_id=TENANT, greenhouse_id=GH_ID, episodes=episodes)
     await db.commit()
     return await _rows(db)
 
@@ -244,7 +244,7 @@ async def test_reupload_does_not_touch_live_row() -> None:
         db.expire_all()
         before = _as_dict((await _rows(db))[0])
         await persist_upload_episodes(
-            db, tenant_id=TENANT, greenhouse_id=GH_ID, high_anomalies=[],
+            db, tenant_id=TENANT, greenhouse_id=GH_ID,
             episodes=[_ep("spike_mad", "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00",
                           severity="critical", peak=0.9, detected="2026-01-01T00:05:00+00:00")],
         )

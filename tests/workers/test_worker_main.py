@@ -1,6 +1,8 @@
 """Tests for the worker message loop: bindings, dispatch, retry/DLQ routing."""
 
+import inspect
 import json
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -45,8 +47,27 @@ def _binding(handler, on_terminal_failure=None) -> QueueBinding:
     )
 
 
+# Every LLM_* variable LlmSettings.from_env parses as a number: a malformed
+# value in any of them makes from_env raise ValueError.
+_LLM_NUMERIC_ENV = (
+    "LLM_TIMEOUT_SECONDS",
+    "LLM_MAX_RETRIES",
+    "LLM_MAX_OUTPUT_TOKENS",
+    "LLM_MAX_SERIES_LEN",
+    "LLM_DAILY_CALLS_PER_TENANT",
+    "LLM_EXPLAIN_MAX_PER_UPLOAD",
+    "LLM_LIVE_SETTLE_SECONDS",
+)
+
+
+def _clear_llm_numeric_env(monkeypatch) -> None:
+    for name in _LLM_NUMERIC_ENV:
+        monkeypatch.delenv(name, raising=False)
+
+
 class TestBuildBindings:
-    def test_all_queues_bound(self):
+    def test_all_queues_bound(self, monkeypatch):
+        _clear_llm_numeric_env(monkeypatch)
         bindings = build_bindings()
         names = [b.queue_name for b in bindings]
         assert names == [
@@ -58,13 +79,77 @@ class TestBuildBindings:
             LLM_EXPLAIN_QUEUE,
         ]
 
-    def test_llm_explain_handler_timeout_covers_retries_and_backoff(self):
+    def test_llm_explain_handler_timeout_covers_retries_and_backoff(self, monkeypatch):
+        from src.api.services.llm import gateway
+        from src.api.services.llm.settings import LlmSettings
+        from src.config import MQ_HANDLER_TIMEOUT_SECONDS
+        from src.workers.main import LLM_EXPLAIN_HANDLER_MARGIN_SECONDS
+
+        _clear_llm_numeric_env(monkeypatch)
+        # Non-default values whose worst case exceeds MQ_HANDLER_TIMEOUT_SECONDS,
+        # so a binding that ignores the environment gets a different deadline.
+        monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "250")
+        monkeypatch.setenv("LLM_MAX_RETRIES", "3")
+
+        s = LlmSettings.from_env()
+        assert (s.timeout_seconds, s.max_retries) == (250.0, 3)
+        worst = s.timeout_seconds * (s.max_retries + 1) + gateway.DEFAULT_BACKOFF_BASE_S * (
+            2**s.max_retries - 1
+        )
+        # Precondition: the environment decides the deadline, not the floor.
+        assert worst + LLM_EXPLAIN_HANDLER_MARGIN_SECONDS > MQ_HANDLER_TIMEOUT_SECONDS
+        defaults = LlmSettings()
+        default_worst = defaults.timeout_seconds * (
+            defaults.max_retries + 1
+        ) + gateway.DEFAULT_BACKOFF_BASE_S * (2**defaults.max_retries - 1)
+        assert worst != default_worst
+
+        by_name = {b.queue_name: b for b in build_bindings()}
+        assert LLM_EXPLAIN_QUEUE in by_name
+        assert by_name[LLM_EXPLAIN_QUEUE].handler_timeout == max(
+            MQ_HANDLER_TIMEOUT_SECONDS, worst + LLM_EXPLAIN_HANDLER_MARGIN_SECONDS
+        )
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("LLM_TIMEOUT_SECONDS", "abc"),
+            ("LLM_MAX_RETRIES", "x"),
+            ("LLM_MAX_SERIES_LEN", "1.5"),
+        ],
+    )
+    def test_invalid_llm_setting_skips_only_the_llm_binding(
+        self, monkeypatch, caplog, name, value
+    ):
+        """ADR-031 §7: one malformed LLM_* setting drops llm.explain only; the
+        upload/training consumers still start, and the skip is logged."""
+        _clear_llm_numeric_env(monkeypatch)
+        monkeypatch.setenv(name, value)
+
+        with caplog.at_level(logging.WARNING, logger="worker.main"):
+            bindings = build_bindings()
+
+        assert [b.queue_name for b in bindings] == [
+            UPLOAD_PORTIONS_QUEUE,
+            UPLOAD_FINALIZE_QUEUE,
+            TRAINING_ONLINE_QUEUE,
+            TRAINING_RETRAIN_QUEUE,
+            UPLOAD_PREPARE_QUEUE,
+        ]
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert errors[0].name == "worker.main"
+        assert LLM_EXPLAIN_QUEUE in errors[0].getMessage()
+
+    def test_gateway_default_backoff_is_the_shared_constant(self):
+        from src.api.services.llm import gateway
         from src.api.services.llm.settings import LlmSettings
 
-        s = LlmSettings()
-        worst = s.timeout_seconds * (s.max_retries + 1) + 0.5 * (2**s.max_retries - 1)
-        by_name = {b.queue_name: b for b in build_bindings()}
-        assert by_name[LLM_EXPLAIN_QUEUE].handler_timeout > worst
+        param = inspect.signature(gateway.LlmGateway.__init__).parameters["backoff_base_s"]
+        assert param.default is not inspect.Parameter.empty
+        assert param.default == gateway.DEFAULT_BACKOFF_BASE_S
+        gw = gateway.LlmGateway(LlmSettings())
+        assert gw._backoff_base_s == gateway.DEFAULT_BACKOFF_BASE_S
 
     def test_retrain_uses_prefetch_one(self):
         by_name = {b.queue_name: b for b in build_bindings()}
