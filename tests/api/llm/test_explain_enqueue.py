@@ -15,7 +15,7 @@ from src.api.schemas.sensor_data import AnomalyEpisodeSchema
 from src.api.services.anomaly_episode_writer import persist_upload_episodes
 from src.api.services.llm import explain_enqueue
 from src.api.services.llm.explain_enqueue import enqueue_explanations
-from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, SiteChannel
+from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, LlmDailyUsage, SiteChannel
 from src.mq.schemas import LlmExplainMessage
 from src.mq.topology import LLM_EXPLAIN_QUEUE
 
@@ -346,3 +346,30 @@ async def test_db_guard_wraps_db_phases_not_publish(db, factory, llm_on, monkeyp
     rows = await _explanations(factory)
     assert (rows["e2"].status, rows["e2"].error) == ("failed", "publish_failed")
     assert rows["e3"].status == "pending"
+
+
+# --- ADR-031 §4: the enqueue filter is today's counted calls plus pending rows ---
+
+
+async def test_enqueue_filters_by_calls_plus_pending(db, factory, pub, llm_on, monkeypatch):
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "3")
+    today = datetime.now(timezone.utc).date()
+    await _seed(
+        db,
+        _episode("p0"), _episode("n1", onset_min=1), _episode("n2", onset_min=2), _episode("n3", onset_min=3),
+        _episode("o1", tenant=OTHER), _episode("o2", tenant=OTHER, onset_min=1),
+        _episode("o3", tenant=OTHER, onset_min=2),
+        LlmDailyUsage(tenant_id=TENANT, day=today, calls=1),
+    )
+    await _seed(db, EpisodeExplanation(episode_id="p0", tenant_id=TENANT, greenhouse_id=GH, status="pending"))
+
+    # 3 - (1 counted call + 1 pending row) leaves exactly one slot.
+    await _enqueue(db, ["n1", "n2", "n3"])
+    rows = await _explanations(factory)
+    assert set(rows) == {"p0", "n1"}
+    assert rows["n1"].status == "pending"
+    assert [m.episode_id for _, m in pub.calls] == ["n1"]
+
+    # Another tenant has no calls and no pending rows: all three fit.
+    await _enqueue(db, ["o1", "o2", "o3"], tenant=OTHER)
+    assert set(await _explanations(factory)) == {"p0", "n1", "o1", "o2", "o3"}

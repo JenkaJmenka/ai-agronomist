@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -14,7 +14,8 @@ from src.api.services.llm.errors import LlmConnectionError
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import LlmResponse
-from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, SiteChannel
+from src.api.services.llm.usage import calls_today
+from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, LlmDailyUsage, SiteChannel
 from src.mq.schemas import LlmExplainMessage
 from src.mq.topology import LLM_EXPLAIN_QUEUE, retry_queue
 from src.workers import llm_explain_consumer
@@ -228,3 +229,97 @@ async def test_request_uses_settings_limits(db, factory, monkeypatch):
     await handle_llm_explain(_msg(), db, gateway=_gateway(provider))
     req = provider.requests[0]
     assert req.max_output_tokens == 321 and req.timeout_s == 12.5
+
+
+# --- ADR-031 §4: the consumer counts provider calls against the tenant's daily cap ---
+
+
+async def _calls(factory) -> int:
+    async with factory() as s:
+        return await calls_today(s, tenant_id=TENANT)
+
+
+async def _set_episode(factory, **values) -> None:
+    async with factory() as s:
+        await s.execute(update(AnomalyEpisodeRecord).where(AnomalyEpisodeRecord.id == "ep-1").values(**values))
+        await s.commit()
+
+
+async def test_cap_reached_marks_failed_without_provider_call(db, factory, monkeypatch):
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "1")
+    await _seed(db)
+    db.add(LlmDailyUsage(tenant_id=TENANT, day=datetime.now(timezone.utc).date(), calls=1))
+    await db.commit()
+    provider = FakeProvider(GROUNDED)
+    await handle_llm_explain(_msg(), db, gateway=_gateway(provider))  # must not raise
+    row = await _row(factory)
+    assert (row.status, row.error) == ("failed", "daily_cap")
+    assert provider.calls == 0
+    assert await _calls(factory) == 1
+
+
+async def test_provider_call_is_counted(db, factory):
+    await _seed(db)
+    assert await _calls(factory) == 0
+    provider = FakeProvider(GROUNDED)
+    await handle_llm_explain(_msg(), db, gateway=_gateway(provider))
+    assert (await _row(factory)).status == "explained"
+    assert provider.calls == 1
+    assert await _calls(factory) == 1
+
+
+async def test_changed_evidence_rerun_is_counted_again(db, factory):
+    await _seed(db)
+    provider = FakeProvider(GROUNDED, GROUNDED)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    first_hash = (await _row(factory)).evidence_hash
+    assert await _calls(factory) == 1
+    await _set_episode(factory, end_ts=ONSET + timedelta(hours=3))
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    row = await _row(factory)
+    assert row.status == "explained" and row.evidence_hash != first_hash
+    assert provider.calls == 2
+    assert await _calls(factory) == 2
+
+
+async def test_hash_skip_and_settle_wait_count_nothing(db, factory, published):
+    await _seed(db, onset=datetime.now(timezone.utc) - timedelta(seconds=10))
+    provider = FakeProvider(GROUNDED, GROUNDED)
+    gw = _gateway(provider)
+    # A live episode younger than the settle time is re-published: no slot.
+    await handle_llm_explain(_msg("live"), db, gateway=gw)
+    assert len(published) == 1 and provider.calls == 0
+    assert await _calls(factory) == 0
+    # One counted call, then the same evidence is skipped: still one slot.
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    assert provider.calls == 1 and await _calls(factory) == 1
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    assert provider.calls == 1
+    assert await _calls(factory) == 1
+
+
+async def test_disabled_and_egress_violation_release_the_unit(db, factory):
+    await _seed(db)
+    provider = FakeProvider(GROUNDED)
+    disabled = LlmGateway(LlmSettings(enabled=False), provider=provider, sleep=_nosleep)
+    await handle_llm_explain(_msg(), db, gateway=disabled)
+    row = await _row(factory)
+    assert (row.status, row.error) == ("failed", "llm_disabled")
+    assert await _calls(factory) == 0
+
+    await _set_episode(factory, channel="owner@farm.example", channels=["owner@farm.example"])
+    await handle_llm_explain(_msg(), db, gateway=_gateway(provider))
+    row = await _row(factory)
+    assert (row.status, row.error) == ("failed", "egress_violation")
+    assert provider.calls == 0
+    assert await _calls(factory) == 0
+
+
+async def test_transport_error_keeps_the_unit(db, factory):
+    await _seed(db)
+    provider = FakeProvider(*[LlmConnectionError("down")] * 3)
+    with pytest.raises(LlmConnectionError):
+        await handle_llm_explain(_msg(), db, gateway=_gateway(provider, max_retries=2))
+    assert provider.calls == 3
+    assert await _calls(factory) == 1
