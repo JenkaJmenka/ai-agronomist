@@ -61,6 +61,7 @@ from src.api.routes import (
     operational_config,
     readings,
     seasonal_baselines,
+    site_channels,
     upload,
 )
 
@@ -379,6 +380,7 @@ app.include_router(operational_config.router)
 app.include_router(seasonal_baselines.router)
 app.include_router(backfill.router)
 app.include_router(drift_watch.router)
+app.include_router(site_channels.router)
 
 
 @app.get("/metrics", include_in_schema=False)
