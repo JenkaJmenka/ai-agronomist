@@ -994,7 +994,7 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "failed",
+      "status": "in_review",
       "passes": false,
       "attempts": 1
     },
