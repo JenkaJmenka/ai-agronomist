@@ -1410,8 +1410,8 @@
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3. To measure the production artifact itself, Eugene supplies a local copy and sets RR_ACTIVE_CHECKPOINT; without it the task measures a stand-in.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
