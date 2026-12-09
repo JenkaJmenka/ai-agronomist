@@ -409,8 +409,12 @@ def _range(blocks: list[dict]) -> str:
 
 
 def _budget_text(b: dict) -> str:
+    from tests.research.lstm.score_detector import BUDGET_MEDIAN_MAX, BUDGET_P90_MAX
+
     t = b["total"]
-    return f"median {_num(t['median'], 3)}, p90 {_num(t['p90'], 3)}, max {t['max']}, sum {t['sum']}"
+    kept = t["median"] <= BUDGET_MEDIAN_MAX and t["p90"] <= BUDGET_P90_MAX
+    return (f"median {_num(t['median'], 3)}, p90 {_num(t['p90'], 3)}, max {t['max']}, sum {t['sum']}: "
+            + ("kept" if kept else "**exceeded**"))
 
 
 def render_markdown(report: dict, baseline: dict | None) -> str:
@@ -483,6 +487,8 @@ def render_markdown(report: dict, baseline: dict | None) -> str:
     if baseline:
         bb = baseline["budget"]
         lines.append(f"| rules | – | – | {_budget_text(bb['calibration'])} | {_budget_text(bb['test'])} | – |")
+    lines += ["", "The threshold is fixed on the calibration weeks; the test-week budget is what it gives on weeks it was not "
+              "chosen on (the models did train on them; episodes per clean week, all LSTM alerts as one detector)."]
     if "A" in arms and any("live_level" in m for m in arms["A"]["models"].values()):
         lines += ["", f"Arm A at the shipped live flag level `LIVE_ANOMALY_THRESHOLD` = "
                   f"{report['definitions']['live_level']} (information only; {a_label}):", "",
