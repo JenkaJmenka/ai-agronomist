@@ -1520,7 +1520,7 @@
       "notes": "Effort: S. Built on release/detection-v2 (ADR-030 §15): dispatch with AGENT_BASE_REF=origin/release/detection-v2, which needs PR-0. Alternatives rejected: ADR-030 §13 table. Side effect to expect: these channels can now reach status 'measured', so the F1 evidence pack (F1-b) may carry windows for them, inside its existing item cap.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
