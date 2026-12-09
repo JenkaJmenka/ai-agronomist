@@ -32,8 +32,11 @@ def report() -> dict:
 
 
 def _check_interval(interval, hits: int, n: int) -> None:
+    # RR-1's wilson_interval leaves float residue (about 1e-17) at hits == 0.
     lo, hi = interval
-    assert 0.0 <= lo <= hits / n <= hi <= 1.0
+    p = hits / n
+    assert 0.0 <= lo <= p + 1e-12 and p - 1e-12 <= hi <= 1.0
+    assert hi - lo > 0.01, "a 95 % interval on at most 26 events cannot be this narrow"
 
 
 def test_baseline_report_is_complete(report) -> None:
