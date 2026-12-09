@@ -2244,8 +2244,8 @@
       "notes": "ADR-031 §11.2: PR-6, PR-17 and PR-23 edit cold_run_upload.py and upload_consumer.py too; the orchestrator does not run them in parallel with this task.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -2414,8 +2414,8 @@
       "notes": "ADR-031 §11.3: this branch is red on purpose in the named tests until F1R-QA-pack. The orchestrator does not open a PR from this branch alone.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -2486,8 +2486,8 @@
       "depends_on": [],
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -2507,8 +2507,8 @@
       "depends_on": [],
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
