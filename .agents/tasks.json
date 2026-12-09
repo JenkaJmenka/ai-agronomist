@@ -816,7 +816,7 @@
       "depends_on": [],
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -841,7 +841,7 @@
       "depends_on": [],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -861,7 +861,7 @@
       "depends_on": [],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
