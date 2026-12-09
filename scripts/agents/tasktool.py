@@ -6,7 +6,7 @@ Subcommands:
   show   TASK_ID [FIELD]        print a task (JSON) or one field
   update TASK_ID KEY=VALUE...   change status / passes / attempts only
   render worker|verifier TASK_ID --worktree P --branch B --done-file F
-         [--attempt N] [--model M] [--evidence FILE]
+         [--attempt N] [--model M] [--evidence FILE] [--base REF]
                                 print a brief rendered from .agents/templates/
 
 Field rule: only AGENT_ROLE=architect may add or remove tasks or change any
@@ -255,7 +255,7 @@ def command_render(args: argparse.Namespace) -> None:
         "retry_evidence": evidence,
         "done_file": args.done_file,
         "main": str(REPO_ROOT),
-        "base": task.get("base_ref") or "origin/main",
+        "base": args.base or task.get("base_ref") or "origin/main",
     }
     for key, value in values.items():
         template = template.replace("{{" + key + "}}", value)
@@ -289,6 +289,7 @@ def main() -> None:
     render.add_argument("--attempt", type=int, default=0)
     render.add_argument("--model", default=None)
     render.add_argument("--evidence", default=None)
+    render.add_argument("--base", default=None, help="diff base for {{base}} (dispatch.sh passes its effective base ref)")
     render.set_defaults(func=command_render)
 
     args = parser.parse_args()
