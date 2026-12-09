@@ -79,18 +79,24 @@ Commit an architect plan with the trailer `agent-role: architect` — CI's
 
 | Agent | Model | Note |
 |---|---|---|
-| architect | claude-opus-5-5 | Plans and writes tasks; co-runs final reviews (Eugene). Must be Opus |
+| architect | claude-fable-5-2 | Plans and writes tasks; co-runs final reviews (Eugene). Fable since 2026-12-09 (extended plan) |
 | tech-lead | claude-opus-5-5 | Refactor analysis; co-runs final reviews (Eugene). Must be Opus |
-| verifier | claude-opus-5-5 | Fresh context: spec + acceptance + diff only |
+| verifier | claude-fable-5-2 | Fresh context: spec + acceptance + diff only. Fable since 2026-12-09: must be at least as strong as the worker |
 | ml-engineer | claude-opus-5-5 | PyTorch, detectors |
 | qa-engineer | claude-opus-5-5 | Never Sonnet (Eugene) |
 | code-reviewer | claude-opus-5-5 | Security / correctness |
-| backend-engineer | claude-sonnet-5-5 | |
-| devops-lead | claude-sonnet-5-5 | |
-| frontend-engineer | claude-sonnet-5-5 | Follows `web/AGENTS.md` |
+| backend-engineer | claude-opus-5-5 | Opus since 2026-12-09 (extended plan) |
+| devops-lead | claude-opus-5-5 | Opus since 2026-12-09 (extended plan) |
+| frontend-engineer | claude-opus-5-5 | Follows `web/AGENTS.md`. Opus since 2026-12-09 (extended plan) |
 
 Claude agents only — no Ollama/Gemma. Change a model in the agent file's
 frontmatter; `dispatch.sh` reads it from there.
+
+**Extended-plan models (2026-12-09 to about 2027-01-09):** Eugene has one month
+of extended plan, so Sonnet workers moved to Opus and architect/verifier to
+Fable. Revisit when the month ends: compare `scripts/agents/report.sh` figures
+per model and move back where results are equal. Before changing any model,
+run `scripts/agents/eval-replay.sh`; keep a model only if `false_pass` stays 0.
 
 ## File ownership
 

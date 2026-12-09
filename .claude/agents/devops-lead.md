@@ -8,7 +8,7 @@ tools:
   - Bash
   - Glob
   - Grep
-model: claude-sonnet-5-5
+model: claude-opus-5-5
 ---
 
 You are the DevOps Lead for the Grovsen (AI Agronomist) platform.

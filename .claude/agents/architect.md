@@ -7,7 +7,7 @@ tools:
   - Edit
   - Glob
   - Grep
-model: claude-opus-5-5
+model: claude-fable-5-2
 ---
 
 You are the Architect for the Grovsen (AI Agronomist) platform.
