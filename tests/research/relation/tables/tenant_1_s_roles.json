@@ -1,0 +1,21 @@
+{
+  "name": "S-roles",
+  "site": "tenant_1",
+  "header": "tests/fixtures/native_july_clearsky.csv:1",
+  "note": "Roles of ADR-016 §2.1 for the Connext header, as P1a would declare them (ADR-029 §2.1). Statuses are assumed, not measured. The humidity deficit is marked derived from temperature and humidity.",
+  "channels": [
+    {"channel_key": "temperature", "role": "indoor_sensor", "quantity": "air_temperature", "status": "measured"},
+    {"channel_key": "humidity", "role": "indoor_sensor", "quantity": "relative_humidity", "status": "measured"},
+    {"channel_key": "measured_plant_temp", "role": "indoor_sensor", "quantity": "canopy_temperature", "status": "measured"},
+    {"channel_key": "measured_hd", "role": "derived", "quantity": "humidity_deficit", "status": "derived", "sources": ["temperature", "humidity"]},
+    {"channel_key": "measured_pipe_1_temp", "role": "heating_circuit", "quantity": "pipe_temperature", "status": "measured"},
+    {"channel_key": "measured_pipe_2_temp", "role": "heating_circuit", "quantity": "pipe_temperature", "status": "measured"},
+    {"channel_key": "calculated_heating_temp", "role": "setpoint", "quantity": "heating_temperature_setpoint", "status": "measured"},
+    {"channel_key": "measured_screen_1", "role": "actuator_state", "quantity": "screen_position", "status": "measured"},
+    {"channel_key": "measured_leeward_vent_2", "role": "actuator_state", "quantity": "vent_position", "status": "measured"},
+    {"channel_key": "light", "role": "exogenous_weather", "quantity": "global_radiation", "status": "measured"},
+    {"channel_key": "rain", "role": "exogenous_weather", "quantity": "rain", "status": "measured"},
+    {"channel_key": "outdoor_temp", "role": "exogenous_weather", "quantity": "outdoor_temperature", "status": "measured"},
+    {"channel_key": "wind_speed", "role": "exogenous_weather", "quantity": "wind_speed", "status": "measured"}
+  ]
+}
