@@ -145,6 +145,9 @@ LlmGateway.complete(req) -> LlmResponse     # egress guard -> provider (with ret
   worker retry (review F2, `docs/review/claude-project-thread-x2tyku.md`; task T10).
 - **Same bytes on every attempt.** The evidence pack is serialised once and guarded once. Each retry sends the
   same bytes.
+- **Structured output (amendment 2026-12-09, ADR-032).** The Anthropic provider offers one `answer` tool with
+  `tool_choice` `auto` and tells the model in the system text to answer only through it; the default model
+  rejects a forced tool choice with HTTP 400. A response without that tool call is an `LlmSchemaError`.
 - **Configuration** is read from the environment in `src/api/services/llm/settings.py`. It does not go in
   `src/config.py`, which holds detector constants owned by ml-engineer. Variables: `LLM_ENABLED` (kill switch,
   default off), `LLM_PROVIDER` (default and only allowed value `anthropic`), `ANTHROPIC_API_KEY`,
