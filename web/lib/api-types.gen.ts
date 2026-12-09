@@ -1987,6 +1987,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/greenhouses/{greenhouse_id}/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Site Channels
+         * @description The channels of one greenhouse; an unknown greenhouse gives an empty list.
+         */
+        get: operations["get_site_channels_api_greenhouses__greenhouse_id__channels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/greenhouses/{greenhouse_id}/channels/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Site Channel Events
+         * @description Status changes of a greenhouse's channels, newest first.
+         */
+        get: operations["get_site_channel_events_api_greenhouses__greenhouse_id__channels_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4361,6 +4401,98 @@ export interface components {
              * @description [lo, hi] night band, or null
              */
             night?: number[] | null;
+        };
+        /**
+         * SiteChannelEventItem
+         * @description One status change of a site channel.
+         */
+        SiteChannelEventItem: {
+            /** Id */
+            id: number;
+            /** Channel Key */
+            channel_key: string;
+            /** Old Status */
+            old_status?: string | null;
+            /** New Status */
+            new_status: string;
+            /** Reason */
+            reason?: string | null;
+            /** Trigger */
+            trigger: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
+        /**
+         * SiteChannelEventsResponse
+         * @description Status changes of a greenhouse's channels, newest first.
+         */
+        SiteChannelEventsResponse: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Greenhouse Id */
+            greenhouse_id: string;
+            /** Events */
+            events: components["schemas"]["SiteChannelEventItem"][];
+        };
+        /**
+         * SiteChannelItem
+         * @description One ``site_channels`` row, without tenant or greenhouse id.
+         */
+        SiteChannelItem: {
+            /** Channel Key */
+            channel_key: string;
+            /** Role */
+            role: string;
+            /** Quantity */
+            quantity?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Vendor Field */
+            vendor_field?: string | null;
+            /** Declared By */
+            declared_by: string;
+            /** Status */
+            status: string;
+            /** Status Reason */
+            status_reason?: string | null;
+            /** Metrics */
+            metrics?: {
+                [key: string]: unknown;
+            } | null;
+            /** First Seen */
+            first_seen?: string | null;
+            /** Last Seen */
+            last_seen?: string | null;
+            /** Calibrated From */
+            calibrated_from?: string | null;
+            /** Calibrated To */
+            calibrated_to?: string | null;
+            /** Operator Override */
+            operator_override?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * SiteChannelsResponse
+         * @description All channels of one greenhouse, ordered by channel key.
+         */
+        SiteChannelsResponse: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Greenhouse Id */
+            greenhouse_id: string;
+            /** Channels */
+            channels: components["schemas"]["SiteChannelItem"][];
         };
         /**
          * StatisticalAnomalyDetail
@@ -7915,6 +8047,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DriftWatchSeriesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_channels_api_greenhouses__greenhouse_id__channels_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteChannelsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_channel_events_api_greenhouses__greenhouse_id__channels_events_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                channel_key?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteChannelEventsResponse"];
                 };
             };
             /** @description Validation Error */
