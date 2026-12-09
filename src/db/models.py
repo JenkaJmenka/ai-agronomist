@@ -6,6 +6,7 @@ import datetime
 import uuid
 from typing import Any, ClassVar, Dict, List, Optional
 from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func, text
+from sqlalchemy import ForeignKeyConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from src.config import LATENT_DIM
@@ -1243,4 +1244,144 @@ class DriftWatchEpisode(Base):
             f" input_id={self.input_id!r},"
             f" episode_id={self.episode_id!r},"
             f" direction={self.direction!r})>"
+        )
+
+
+# ADR-026 section 1: status vocabulary of a site channel and the triggers that
+# write a status-change event. Migration 036 hard-codes the same literals.
+SITE_CHANNEL_STATUSES = (
+    "measured",
+    "placeholder",
+    "flatlined",
+    "sparse",
+    "duplicate",
+    "derived",
+    "imputed",
+    "unclassified",
+    "absent",
+    "calibrating",
+    "suspect",
+)
+SITE_CHANNEL_EVENT_TRIGGERS = ("upload", "live_connect", "daily", "operator")
+
+
+def _in_list(column: str, values: tuple) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+class SiteChannel(Base):
+    """One channel of one greenhouse site: its role, units and current status.
+
+    Primary key is (tenant_id, greenhouse_id, channel_key). ``declared_by``
+    says whether the adapter or an operator set the classification.
+
+    Migration: 036_site_channels.py (ADR-026 section 1, ADR-016 section 2.3)
+    """
+
+    __tablename__ = "site_channels"
+
+    tenant_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    channel_key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    role: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="unclassified", server_default="unclassified"
+    )
+    quantity: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    unit: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    location: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    vendor_field: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    declared_by: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="adapter", server_default="adapter"
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    metrics: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    first_seen: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_seen: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    calibrated_from: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    calibrated_to: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    operator_override: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            _in_list("declared_by", ("adapter", "operator")),
+            name="ck_site_channels_declared_by",
+        ),
+        CheckConstraint(
+            _in_list("status", SITE_CHANNEL_STATUSES),
+            name="ck_site_channels_status",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<SiteChannel(tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r},"
+            f" channel_key={self.channel_key!r},"
+            f" status={self.status!r})>"
+        )
+
+
+class SiteChannelEvent(Base):
+    """One status change of a site channel. Deleted with its channel (CASCADE).
+
+    Migration: 036_site_channels.py (ADR-026 section 1, ADR-016 section 2.3)
+    """
+
+    __tablename__ = "site_channel_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    channel_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    old_status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    new_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    trigger: Mapped[str] = mapped_column(String(16), nullable=False)
+    occurred_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "greenhouse_id", "channel_key"],
+            [
+                "site_channels.tenant_id",
+                "site_channels.greenhouse_id",
+                "site_channels.channel_key",
+            ],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            _in_list("trigger", SITE_CHANNEL_EVENT_TRIGGERS),
+            name="ck_site_channel_events_trigger",
+        ),
+        Index(
+            "ix_site_channel_events_tenant_gh_occurred",
+            "tenant_id",
+            "greenhouse_id",
+            "occurred_at",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<SiteChannelEvent(tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r},"
+            f" channel_key={self.channel_key!r},"
+            f" {self.old_status!r}->{self.new_status!r})>"
         )
