@@ -1,0 +1,54 @@
+"use client";
+
+import { type CSSProperties, useRef } from "react";
+
+import { ExplanationDetail } from "@/features/anomalies/components/ExplanationDetail";
+import { useFocusTrap } from "@/features/anomalies/hooks/useFocusTrap";
+import { usePanelTop } from "@/features/anomalies/hooks/usePanelTop";
+
+/**
+ * Full-screen sheet below `md`, right-hand side panel from `md` up (the list
+ * stays visible beside it); from `md` up it starts below the page's controls row
+ * so the view tabs stay clickable. Focus is trapped; Esc and the close button close it.
+ */
+export function ExplanationPanel({
+  recordId,
+  onClose,
+}: {
+  readonly recordId: string;
+  readonly onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, onClose);
+  const panelTop = usePanelTop();
+
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="explanation-title"
+      tabIndex={-1}
+      data-testid="explanation-panel"
+      style={{ "--explanation-panel-top": `${panelTop}px` } as CSSProperties}
+      className="fixed inset-0 z-50 flex flex-col overflow-hidden border-border bg-bg-elevated md:top-(--explanation-panel-top) md:left-auto md:w-[28rem] md:border-l md:shadow-lg"
+    >
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <h2 id="explanation-title" className="text-base font-semibold">
+          Why did this happen?
+        </h2>
+        <button
+          type="button"
+          data-testid="explanation-close"
+          onClick={onClose}
+          className="rounded-[var(--radius-control)] border border-border px-2 py-0.5 text-sm text-text-muted hover:border-accent hover:text-accent"
+        >
+          Close
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 py-3">
+        <ExplanationDetail recordId={recordId} />
+      </div>
+    </div>
+  );
+}

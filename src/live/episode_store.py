@@ -104,13 +104,34 @@ class LiveEpisodeSink:
         except Exception:
             logger.warning("Live episode extend failed for %s", seq, exc_info=True)
 
+    def observed(
+        self, seq: str, timestamp: datetime, decision: RuleDecision,
+        lstm_score: Optional[float],
+    ) -> None:
+        """Absorb an anomalous tick between re-emits; enqueues no write.
+
+        The next re-emit or close write carries the absorbed peak, channels,
+        detectors and end_ts.
+        """
+        try:
+            ep = self._episodes.get(seq)
+            if ep is None:
+                return
+            self._absorb(ep, timestamp, decision, lstm_score)
+        except Exception:
+            logger.warning("Live episode observe failed for %s", seq, exc_info=True)
+
     def closed(self, seq: str, timestamp: datetime) -> None:
+        """Close the episode; ``end_ts`` stays at the latest absorbed tick.
+
+        ``timestamp`` is the closing tick (or the last window at scorer close),
+        which comes RULE_EPISODE_QUIET_TICKS clean ticks after the last
+        anomalous tick, so it no longer moves ``end_ts``.
+        """
         try:
             ep = self._episodes.pop(seq, None)
             if ep is None:
                 return
-            if timestamp > ep.end_ts:
-                ep.end_ts = timestamp
             ep.is_ongoing = False
             self._enqueue(seq, ep)
         except Exception:

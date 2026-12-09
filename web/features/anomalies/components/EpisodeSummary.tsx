@@ -1,6 +1,7 @@
 import { Chip } from "@/components/ui/Chip";
 import type { AnomalyEpisode } from "@/features/anomalies/api/episodes";
 import { isDriftWatchEpisode } from "@/features/anomalies/components/DriftAlertCard";
+import { ExplanationLine } from "@/features/anomalies/components/ExplanationLine";
 import {
   channelUnit,
   directionArrow,
@@ -25,6 +26,7 @@ export function EpisodeSummary({
   episode,
   onZoomToSpan,
   setpoints,
+  onOpenExplanation,
 }: {
   readonly episode: AnomalyEpisode;
   /**
@@ -35,6 +37,8 @@ export function EpisodeSummary({
   readonly onZoomToSpan?: () => void;
   /** Effective setpoints for inline setpoint context alongside detector reasoning. */
   readonly setpoints?: Setpoints;
+  /** Opens the explanation detail for a record id. Absent → the line is static. */
+  readonly onOpenExplanation?: (recordId: string) => void;
 }) {
   const unit = channelUnit(episode.channel);
   const severity = asSeverity(episode.severity);
@@ -115,6 +119,7 @@ export function EpisodeSummary({
           <span data-testid="episode-setpoint-context">{setpointLine}</span>
         </div>
       ) : null}
+      <ExplanationLine episode={episode} onOpen={onOpenExplanation} />
     </summary>
   );
 }

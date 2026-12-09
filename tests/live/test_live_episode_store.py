@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Iterable, List, Optional
@@ -298,11 +299,16 @@ async def test_default_sink_persists_and_waits_for_explain_run_on_sqlite(factory
     assert row.id == [e for k, e in hub.events if k == "anomaly"][0].seq
 
 
+async def _row_as_dict(factory: async_sessionmaker[AsyncSession], row_id: str) -> dict[str, Any]:
+    """Every column of one anomaly_episodes row, read in a fresh session."""
+    async with factory() as s:
+        r = await s.get(AnomalyEpisodeRecord, row_id)
+        assert r is not None
+        return {c.name: getattr(r, c.name) for c in AnomalyEpisodeRecord.__table__.columns}
+
+
 @pytest.mark.asyncio
 async def test_live_upsert_does_not_take_over_upload_row(factory, caplog) -> None:
-    import logging
-
-
     seeded = dict(
         id="up-1", tenant_id=TENANT, greenhouse_id=GH, path="upload",
         channel="temperature", detector="statistical", onset_ts=T0,
@@ -313,6 +319,7 @@ async def test_live_upsert_does_not_take_over_upload_row(factory, caplog) -> Non
     async with factory() as s:
         s.add(AnomalyEpisodeRecord(**seeded))
         await s.commit()
+    before = await _row_as_dict(factory, "up-1")
 
     caplog.set_level(logging.INFO, logger="src.live.episode_store")
     sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
@@ -322,6 +329,7 @@ async def test_live_upsert_does_not_take_over_upload_row(factory, caplog) -> Non
     )
     sink.closed("seq-1", T0 + timedelta(seconds=180))
     await sink.aclose()
+    assert await _row_as_dict(factory, "up-1") == before
 
     (row,) = await _rows(factory)
     assert row.id == "up-1" and row.path == "upload"
@@ -342,7 +350,7 @@ async def test_aclose_propagates_caller_cancellation() -> None:
     never = asyncio.Event()
     cancelled_once = asyncio.Event()
 
-    async def stubborn(_values: dict) -> bool:
+    async def stubborn(_values: dict[str, Any]) -> bool:
         try:
             await never.wait()
         except asyncio.CancelledError:
@@ -363,3 +371,82 @@ async def test_aclose_propagates_caller_cancellation() -> None:
         never.set()
         if sink._task is not None:
             await asyncio.wait_for(asyncio.gather(sink._task, return_exceptions=True), timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_end_ts_is_last_anomalous_tick(factory) -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    rig = _Rig(sink)
+    await rig.warm_up()
+    for _ in range(3):
+        last = await rig.tick(_decision(True))
+    for _ in range(RULE_EPISODE_QUIET_TICKS):
+        await rig.tick(_decision(False))
+    await rig.scorer.close()
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    assert rows[0].end_ts.replace(tzinfo=None) == last.timestamp.replace(tzinfo=None)
+    assert rows[0].duration_seconds == 20
+    assert rows[0].is_ongoing is False
+
+
+@pytest.mark.asyncio
+async def test_scorer_close_keeps_last_anomalous_tick(factory) -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    rig = _Rig(sink)
+    await rig.warm_up()
+    ev = await rig.tick(_decision(True))
+    # One clean tick (fewer than RULE_EPISODE_QUIET_TICKS) keeps the episode
+    # open but makes close()'s last-window timestamp later than the anomalous
+    # tick, so a closed() that moved end_ts would be caught.
+    assert RULE_EPISODE_QUIET_TICKS > 1
+    close_ev = await rig.tick(_decision(False))
+    assert close_ev.timestamp > ev.timestamp
+    assert sink.open_seqs
+    await rig.scorer.close()
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    assert rows[0].end_ts.replace(tzinfo=None) == ev.timestamp.replace(tzinfo=None)
+
+
+@pytest.mark.asyncio
+async def test_channels_between_reemits_are_kept(factory) -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    rig = _Rig(sink)
+    await rig.warm_up()
+    await rig.tick(_decision(True, ("temperature",), ("statistical",)))
+    await rig.tick(_decision(True, ("humidity",), ("physics",)))  # no forced re-emit
+    for _ in range(RULE_EPISODE_QUIET_TICKS):
+        await rig.tick(_decision(False))
+    await rig.scorer.close()
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    assert "humidity" in rows[0].channels
+    assert "physics" in rows[0].detectors
+
+
+@pytest.mark.asyncio
+async def test_observed_keeps_peak_without_write(factory) -> None:
+    sink = LiveEpisodeSink(tenant_id=TENANT, greenhouse_id=GH)
+    real_write = sink._write
+    calls: list[dict[str, Any]] = []
+
+    async def counting(values: dict[str, Any]) -> bool:
+        calls.append(values)
+        return await real_write(values)
+
+    sink._write = counting  # type: ignore[method-assign]
+    # opened() and observed() are synchronous and the drain task cannot run
+    # before the next await, so the queue depth here is exact: the open write
+    # only, none from observed().
+    sink.opened("s", T0, _decision(True), 0.5)
+    sink.observed("s", T0 + timedelta(seconds=10), _decision(True), 0.9)
+    assert sink._queue is not None
+    assert sink._queue.qsize() == 1
+    sink.closed("s", T0 + timedelta(seconds=60))
+    await sink.aclose()
+    assert len(calls) == 2
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    assert rows[0].peak_score == pytest.approx(0.9)
+    assert rows[0].end_ts.replace(tzinfo=None) == (T0 + timedelta(seconds=10)).replace(tzinfo=None)

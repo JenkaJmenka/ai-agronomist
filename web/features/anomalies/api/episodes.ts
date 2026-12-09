@@ -112,6 +112,15 @@ const episodeSchema = z.object({
     .nullish()
     .transform((value) => value ?? null)
     .optional(),
+  /**
+   * ADR-018 explanation summary. All absent when the episode has no
+   * explanation row (or the response predates the fields) — the row then
+   * renders no explanation line.
+   */
+  record_id: z.string().nullish().optional(),
+  explanation_status: z.enum(["pending", "explained", "unknown", "failed"]).nullish().optional(),
+  likely_cause_label: z.string().nullish().optional(),
+  explanation_confidence: z.enum(["low", "medium", "high"]).nullish().optional(),
 });
 
 export type AnomalyEpisode = z.infer<typeof episodeSchema>;
