@@ -2815,8 +2815,8 @@
       "notes": "Effort: S. Production fix (ADR-034). No test file in scope by the goal brief: F1-FIX-ROLES-QA is stacked on this branch and both merge as one PR, so CI never sees this branch alone (ADR-031 §11.3 known-red rule). The known-red list was found by reading, not by a run. After deploy the production inventory changes only on the next upload that covers these keys (or a daily run with rows in its window), and stored 'unknown' explanations are not re-driven (ADR-034 §6, §7). Interim: P1a replaces the two tables.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -2866,8 +2866,8 @@
       "notes": "Effort: S. Independent of F1-FIX-ROLES and F1-FIX-ROLES-QA (disjoint files); can run in parallel with F1-FIX-ROLES. No qa task: the test file is in scope under the CLAUDE.md rule that a worker may include the tests for its own change, and the goal brief asks for it (ADR-034 §8). The line is the tool for ADR-034 §7 question 1 and for seeing which validator rules remain after the role fix.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
