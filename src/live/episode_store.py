@@ -66,7 +66,10 @@ class LiveEpisodeSink:
         self._task: "asyncio.Task[None] | None" = None
         # Seqs already logged as not persisted (once per seq).
         self._unpersisted: Set[str] = set()
-        # Seqs whose ``opened`` write has not been drained yet (explain enqueue).
+        # Seqs whose ``opened`` write has not persisted yet (explain enqueue).
+        # A seq leaves the set once a write of it returned (True or False) or
+        # its closed item was drained; a write that raised keeps it, so the
+        # next write of that seq that returns True enqueues the explanation.
         self._awaiting_open_write: Set[str] = set()
 
     # ------------------------------------------------------------------
@@ -218,9 +221,18 @@ class LiveEpisodeSink:
                 return
             try:
                 seq = item["id"]
+                closing = not item["is_ongoing"]
                 opened_write = seq in self._awaiting_open_write
+                try:
+                    written = await self._write(item)
+                finally:
+                    # A closed item ends the seq: drop it even if the write
+                    # raised, so the set cannot grow.
+                    if closing:
+                        self._awaiting_open_write.discard(seq)
+                # The write returned: with True the explanation is enqueued
+                # below, with False the row belongs to another path (ADR-024 §2).
                 self._awaiting_open_write.discard(seq)
-                written = await self._write(item)
                 if written is False:
                     if seq not in self._unpersisted:
                         self._unpersisted.add(seq)
