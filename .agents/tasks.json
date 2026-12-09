@@ -944,8 +944,8 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "failed",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 1
     },
     {
@@ -967,7 +967,7 @@
       "base_ref": "agent/P1b-g",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
