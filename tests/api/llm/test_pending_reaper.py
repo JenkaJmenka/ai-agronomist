@@ -190,3 +190,30 @@ async def test_loop_survives_a_failing_run(monkeypatch, caplog):
     failures = [r for r in caplog.records if "reap run failed" in r.getMessage()]
     assert len(failures) == 1
     assert failures[0].exc_info and "db down" in str(failures[0].exc_info[1])
+
+
+async def test_failing_tenant_does_not_stop_the_others(sm, caplog):
+    await _add(sm, "a1")
+    await _add(sm, "b1", tenant=OTHER)
+    opened = 0
+
+    def flaky_factory():
+        # Session 1 lists the tenants; session 2 is the first tenant's UPDATE: its commit fails.
+        nonlocal opened
+        opened += 1
+        session = sm()
+        if opened == 2:
+            async def boom():
+                raise RuntimeError("commit failed")
+            session.commit = boom
+        return session
+
+    with patch("src.db.session.AsyncSessionLocal", flaky_factory), \
+            caplog.at_level(logging.ERROR, logger=pending_reaper.logger.name):
+        assert await reap_stale_pending() == 1
+    assert opened == 3
+    rows = await _rows(sm)
+    assert sorted((rows[e].status, rows[e].error) for e in ("a1", "b1")) == [
+        ("failed", STALE_PENDING_ERROR), ("pending", None),
+    ]
+    assert any("Stale pending reap failed for tenant" in r.getMessage() for r in caplog.records)
