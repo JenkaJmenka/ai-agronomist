@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5); the PR #216 review pass 2 notes W1-W5 are T23 (ADR-025 §7); the md+ explanation panel covering the view tabs is T24 (ADR-025 §8); ADR-016 phase P1b (site_channels and site_channel_events in migration 036, the inventory service run on upload, live connect and a daily API task, and a read API), the blocker of F1-b..F1-d, is P1b-a..P1b-i (ADR-026); every note of the P1b code review (docs/review/review-p1b.md, N1-N8 and its type-hint and test-quality remarks) is fixed by P1bR-N1, P1bR-N2, P1bR-N378, P1bR-N5, P1bR-N4 and the qa tasks P1bR-QA-upload, P1bR-QA-service, P1bR-QA-live, P1bR-QA-hygiene and P1bR-QA-e2e (ADR-028).; the offline, research-only spike for a per-site relation-residual detector (injection harness with cross-sensor fault families, baseline of today's rules, ridge and boosted-tree relation models with a stop rule, one time-boxed pretrained-model comparison, and the LSTM-VAE re-measurement with elbo_sum and an hour-of-day input; no change to src/, upload or live) is RR-1..RR-7 (ADR-029).",
+  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5); the PR #216 review pass 2 notes W1-W5 are T23 (ADR-025 §7); the md+ explanation panel covering the view tabs is T24 (ADR-025 §8); ADR-016 phase P1b (site_channels and site_channel_events in migration 036, the inventory service run on upload, live connect and a daily API task, and a read API), the blocker of F1-b..F1-d, is P1b-a..P1b-i (ADR-026); every note of the P1b code review (docs/review/review-p1b.md, N1-N8 and its type-hint and test-quality remarks) is fixed by P1bR-N1, P1bR-N2, P1bR-N378, P1bR-N5, P1bR-N4 and the qa tasks P1bR-QA-upload, P1bR-QA-service, P1bR-QA-live, P1bR-QA-hygiene and P1bR-QA-e2e (ADR-028).; the offline, research-only spike for a per-site relation-residual detector (injection harness with cross-sensor fault families, baseline of today's rules, ridge and boosted-tree relation models with a stop rule, one time-boxed pretrained-model comparison, and the LSTM-VAE re-measurement with elbo_sum and an hour-of-day input; no change to src/, upload or live) is RR-1..RR-7 (ADR-029); the product plan for better detection (a per-site detector layer run on stored readings after uploads and on a timer for live sites, with a jitter-tolerant stuck check on every measured channel, psychrometric, air-vs-canopy and redundant-pair checks where the channels exist, the per-site relation-residual detector in shadow first and gated on the ADR-029 spike result, F1 explanations for these alerts, and the LSTM-VAE kept as a score with a keep-or-retire decision after RR-6) is the gates PR-G0..PR-G4 and the tasks PR-1..PR-21 (ADR-030); Eugene's answers of 2026-12-09 to the three open questions of ADR-030 §13 add PR-22 (the upload panel says that a preview ran no per-site checks) and PR-23 (a Connext-only channel role map, gated on PR-G1), while gate PR-G0 stays open.",
   "tasks": [
     {
       "id": "T1",
@@ -1321,8 +1321,8 @@
       "notes": "Dispatch gate (ADR-029 §7): tests/ is qa-engineer's row in CLAUDE.md. The goal assigns this spike to ml-engineer in a tests/ research area; Eugene or the orchestrator confirms that as an ownership row before this task is dispatched.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -1351,7 +1351,7 @@
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3. After this task the architect records the stop-rule outcome in ADR-029; a pass needs a new plan (ADR-029 §8), a fail closes the ADR as not adopted.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -1410,8 +1410,8 @@
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3. To measure the production artifact itself, Eugene supplies a local copy and sets RR_ACTIVE_CHECKPOINT; without it the task measures a stand-in.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -1437,6 +1437,784 @@
       ],
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3.",
       "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-G0",
+      "title": "Gate: record Eugene's review of the ADR-030 plan",
+      "spec": "ADR-030 §12. No product task of ADR-030 may start before Eugene has reviewed the plan (goal brief, 2026-12-09). This task only records that review. Edit the row 'PR-G0' of the gate table in docs/architecture/ADR-030-detection-product-plan.md §12: set the Decision cell to `go` or `no-go`, the next cell to `Eugene, YYYY-MM-DD`, and put any change Eugene asked for in the Note cell. Write the row ONLY from a decision by Eugene that the orchestrator quotes in your brief; if the brief carries no such decision, write status blocked and change nothing. If Eugene answered the open questions of ADR-030 §13, record each answer under them with the date. If his review changes the plan (a task dropped, an order changed), stop after recording it and report that a re-plan is needed. Change nothing else in the ADR and no other file.",
+      "acceptance": [
+        "`grep -cE '^\\| PR-G0 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|' docs/architecture/ADR-030-detection-product-plan.md` prints 1. A row with `no-go` or `open` does not pass this task",
+        "The orchestrator's brief for this task quotes Eugene's decision, and the recorded row matches the quote (the verifier compares the brief with the row)",
+        "`git diff origin/main --name-only` lists only docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "files_scope": [
+        "docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "depends_on": [],
+      "notes": "Effort: S. Gate task (ADR-030 §12): passes only with 'go'. Assignee is the architect, the owner of docs/architecture/; if dispatch.sh worker does not take that assignee, dispatch with `dispatch.sh architect --goal` and verify the result (ADR-030 §13, note 2).",
+      "assignee": "architect",
+      "assignee_model": "claude-fable-5-2",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-1",
+      "title": "Declare roles for the channels the alias tuples already name",
+      "spec": "ADR-030 §4 (honest limit) and §7. The pair checks bind by role and quantity, but the interim declarer gives a scorable role only to temperature, humidity and co2 (src/vendors/channel_roles.py:45-51); a plant-temperature or measured-HD column is 'unclassified' and therefore never scored (ADR-016 decision 3). The code already names these columns in alias tuples (src/config.py:1220-1268), which the setpoint stage and drift watch use as an informal capability rule (src/models/scoring/window_stages.py:780-786, build_specs at src/api/services/drift_watch_service.py:94). Make the declarer agree with them, as data, not as new substring logic: in declare_interim (channel_roles.py:54-77), after the INTERIM_ROLE_MAP lookup and before the gas / weather helpers, map an exact key (case-insensitive) that is in one of these tuples: PLANT_TEMP_COLUMN_ALIASES -> indoor_sensor / canopy_temperature / °C; MEASURED_HD_COLUMN_ALIASES -> indoor_sensor / humidity_deficit / g/m³; SETPOINT_COLUMN_ALIASES -> setpoint / heating_setpoint / °C; VENTILATION_SETPOINT_COLUMN_ALIASES -> setpoint / ventilation_setpoint / °C; OUTDOOR_TEMP_COLUMN_ALIASES -> exogenous_weather / air_temperature / °C / location 'meteo'. Read the tuples from src.config; do not copy their values. Do NOT map SOLAR_COLUMN_ALIASES: 'light' stays unclassified (ADR-026 §3) and the other solar names are ambiguous. INTERIM_ROLE_MAP keeps priority, and a row with declared_by 'operator' is still never overwritten (ADR-026 §3). Pipe temperatures, screen, vent and rain stay unclassified: that is ADR-016 P1a, not this task. Update tests/vendors/test_channel_roles.py for the new entries; if an existing test there pins one of these keys as unclassified, change that expectation and say so in the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/vendors/test_channel_roles.py -q` passes and contains: test_plant_temp_alias_is_canopy_temperature (every key of PLANT_TEMP_COLUMN_ALIASES gives role indoor_sensor and quantity canopy_temperature); test_measured_hd_alias_is_humidity_deficit; test_setpoint_aliases_have_role_setpoint; test_outdoor_temp_alias_is_weather_air_temperature (role exogenous_weather, location meteo); test_light_stays_unclassified; test_pipe_temperature_stays_unclassified (key 'measured_pipe_1_temp'); test_interim_map_wins_over_alias (key 'temperature' is still indoor_sensor / air_temperature)",
+        "`scripts/agents/venv-python.sh -c \"from src.vendors.channel_roles import declare_interim as d; from src.config import PLANT_TEMP_COLUMN_ALIASES as P; assert all(x.quantity == 'canopy_temperature' for x in d(P))\"` exits 0",
+        "Mutation check by the verifier (revert afterwards): removing the alias lookup makes test_plant_temp_alias_is_canopy_temperature fail",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_service.py tests/api/test_site_inventory_upload_hooks.py -q` passes",
+        "`git diff origin/main --name-only` lists only src/vendors/channel_roles.py and tests/vendors/test_channel_roles.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/vendors/channel_roles.py",
+        "tests/vendors/test_channel_roles.py"
+      ],
+      "depends_on": [
+        "PR-G0"
+      ],
+      "notes": "Effort: S. Alternatives rejected: ADR-030 §13 table. Side effect to expect: these channels can now reach status 'measured', so the F1 evidence pack (F1-b) may carry windows for them, inside its existing item cap.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-2",
+      "title": "Add the site-detector protocol, channel binding, registry, budget helpers and constants",
+      "spec": "ADR-030 §4, §5 and §9.1. New package src/models/site_detection/ with no caller yet and no behaviour change. It must not import src.api, src.db, src.live or src.vendors, and reads no clock. (1) contracts.py: frozen dataclasses ChannelBinding(channel_key, role, quantity, unit, location, status) (plain strings; vocabulary of ADR-016 §2.1-§2.2), Bound(binding_key, channels: tuple[str, ...]), Inactive(binding_key, reason), Episode(channel, channels, onset, detected, end, ongoing, evidence: dict); STATES = ('inactive', 'calibrating', 'shadow', 'alerting', 'suspended'); a typing.Protocol SiteDetector with: detector_id: str; lookback_hours: float; plan(bindings) -> list[Bound | Inactive]; calibrate(bound, clean_frames_by_week) -> dict; detect(bound, frame, params) -> list[Episode]. A frame is a pandas DataFrame indexed by UTC timestamp with one float column per channel key. params and evidence must be JSON values: add assert_json_value(obj) that raises on NaN, inf, numpy scalars, or any list longer than SITE_DETECTOR_EVIDENCE_MAX_LIST, and say in the docstrings that evidence holds aggregates only, never a series (ADR-030 §4). calibrate takes clean frames only: the signature has no parameter through which fault data could enter. (2) selection.py: usable(bindings) = status in SITE_DETECTOR_USABLE_STATUSES; scorable(bindings) = usable and role in SITE_DETECTOR_SCORABLE_ROLES; by_quantity(bindings, role, quantity); reason helpers that give the ADR-016 §3.2 wording ('missing: <role>/<quantity>', 'channel <key> is <status>'). No function takes or compares a channel name. (3) budget.py: episodes_per_week(episodes, weeks) -> counts; budget_stats(counts) -> {median, p90, max, weeks}; meets_budget(stats) using the two budget constants; merge_runs(timestamps, gap_minutes) (maximal runs, runs less than the gap apart are one episode, ADR-029 §2.3 item 5). (4) registry.py: registered_detectors() -> tuple of SiteDetector instances; empty in this task. (5) src/config.py, one new block with a comment citing ADR-030: SITE_DETECTOR_BUDGET_MEDIAN = 1.0 and SITE_DETECTOR_BUDGET_P90 = 3.0 (ADR-016 §4.4); SITE_DETECTOR_MIN_CLEAN_WEEKS = 4 and SITE_DETECTOR_TARGET_CLEAN_WEEKS = 8 (ADR-016 §4.2); SITE_DETECTOR_SCORABLE_ROLES = ('indoor_sensor', 'heating_circuit') (ADR-016 §4.1); SITE_DETECTOR_USABLE_STATUSES = ('measured', 'suspect'); SITE_DETECTOR_EPISODE_GAP_MINUTES = 60; SITE_DETECTOR_EVIDENCE_MAX_LIST = 8 (the LLM_MAX_SERIES_LEN default, ADR-018 §4.3); SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE = 0.9 (a default, not a calibrated value: say so in the comment); SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {} with the comment that every detector id is added with False by its own task, that a True needs a recorded gate (ADR-030 §9, §12), and that it has no env override (convention of src/config.py:2779-2795).",
+      "acceptance": [
+        "New tests/models/test_site_detection_contracts.py passes with `scripts/agents/venv-python.sh -m pytest tests/models/test_site_detection_contracts.py -q` and contains: test_registry_is_empty; test_scorable_needs_role_and_status (an 'unclassified', an 'imputed' and a 'placeholder' binding are not scorable; a 'suspect' indoor_sensor is); test_by_quantity_ignores_channel_name (two bindings with swapped, misleading keys are selected by quantity only); test_missing_reason_wording; test_assert_json_value_rejects_nan_numpy_and_long_list; test_merge_runs_gap_under_60_minutes; test_budget_stats_median_and_p90; test_meets_budget_boundary (median 1 and p90 3 passes; median 1.5 fails; p90 3.1 fails); test_fake_detector_satisfies_protocol (isinstance against the runtime-checkable Protocol)",
+        "`scripts/agents/venv-python.sh -c \"import sys, src.models.site_detection as m; bad = [k for k in sys.modules if k.startswith(('src.api', 'src.db', 'src.live', 'src.vendors'))]; assert not bad, bad\"` exits 0",
+        "`scripts/agents/venv-python.sh -c \"from src.config import SITE_DETECTOR_ALERTING_ENABLED as E; assert E == {}\"` exits 0",
+        "`grep -rnE \"['\\\"](temperature|humidity|light|co2)['\\\"]\" src/models/site_detection --include='*.py'` prints nothing (exit code 1)",
+        "`git diff origin/main --name-only` lists only files under src/models/site_detection/, src/config.py and tests/models/test_site_detection_contracts.py; `git diff origin/main -U0 -- src/config.py` shows only added lines",
+        "`scripts/agents/venv-python.sh -m pytest tests/models/test_scoring_profiles.py tests/parity -q` passes",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/models/site_detection/",
+        "src/config.py",
+        "tests/models/test_site_detection_contracts.py"
+      ],
+      "depends_on": [
+        "PR-G0"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §3.2 (wait for ADR-016 P2a) and §13 table.",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-3",
+      "title": "Add the site_detectors, site_detector_events and site_detector_episodes tables and their store",
+      "spec": "ADR-030 §5. (a) Migration: the next free revision on origin/main (latest in this tree: alembic/versions/036_site_channels.py; `alembic heads` must show one head; if another migration merged first, renumber). Tables: site_detectors with PK (tenant_id, greenhouse_id, detector_id, binding_key) (String(255), String(255), String(64), String(255)), channels JSON, state String(16) NOT NULL with a CHECK in the five values of src.models.site_detection.contracts.STATES (PR-2), state_reason Text, params JSON, calibrated_from / calibrated_to DateTime(tz), clean_weeks_used Integer, budget JSON, evaluated_to DateTime(tz), created_at / updated_at with server default now. site_detector_events: id Integer PK autoincrement, the four key columns with an FK to site_detectors ON DELETE CASCADE, old_state nullable, new_state NOT NULL, reason Text, occurred_at server default now; index (tenant_id, greenhouse_id, occurred_at). site_detector_episodes: id String(36) PK, the four key columns, channel String(255), channels JSON, mode String(8) CHECK in ('shadow', 'alert'), onset_ts / detected_ts / end_ts DateTime(tz), is_ongoing Boolean, evidence JSON, trigger String(8) CHECK in ('upload', 'timer'), anomaly_episode_id String(36) nullable, created_at / updated_at; UNIQUE (tenant_id, greenhouse_id, detector_id, binding_key, onset_ts); index (tenant_id, greenhouse_id, onset_ts). Follow the SQLite/Postgres conventions of 036_site_channels.py. Downgrade drops the three tables. (b) ORM models SiteDetector, SiteDetectorEvent, SiteDetectorEpisode in src/db/models.py with docstrings. (c) New src/api/services/site_detector_store.py, every query filtered by tenant_id and greenhouse_id: get_detector_states(db, *, tenant_id, greenhouse_id); upsert_detector_state(db, ..., state, reason, channels, params=None, budget=None, calibrated_from=None, calibrated_to=None, clean_weeks_used=None) which writes a site_detector_events row only when the state changes (old_state NULL on the first row); set_evaluated_to(...); upsert_episodes(db, ..., episodes, mode, trigger) keyed by the UNIQUE columns, updating end_ts, is_ongoing, evidence and detected_ts on conflict and never changing mode, id or anomaly_episode_id of an existing row; list_episodes(db, ..., detector_id=None, mode=None, since=None, limit=100). No pickled or binary value is stored anywhere (ADR-030 §5). (d) src/api/services/tenant_data_wipe.py: in wipe_tenant_data (:126), next to the existing delete statements (:139-185), delete the tenant's rows of the three tables (episodes and events before site_detectors); do not change the live-only wipe further down (:249-256).",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m alembic heads` prints exactly one revision, and it is the new migration",
+        "New tests/db/test_site_detectors_migration.py passes and contains: test_upgrade_creates_three_tables; test_state_check_rejects_unknown_value; test_mode_check_rejects_unknown_value; test_episode_unique_key; test_event_cascade_on_detector_delete; test_downgrade_drops_tables (pattern: tests/db/test_drift_alert_policy_migration.py; every engine disposed in try/finally)",
+        "New tests/api/test_site_detector_store.py passes and contains: test_first_upsert_writes_event_with_null_old_state; test_same_state_writes_no_event; test_state_change_writes_one_event; test_episode_upsert_is_idempotent (same episodes twice: row count unchanged); test_episode_upsert_extends_end_and_keeps_mode_and_id; test_other_tenant_rows_invisible; test_wipe_removes_detector_rows_of_that_tenant_only",
+        "Mutation check by the verifier (revert afterwards): letting upsert_episodes overwrite mode on conflict makes test_episode_upsert_extends_end_and_keeps_mode_and_id fail",
+        "`git diff origin/main --name-only` lists only files in files_scope",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "alembic/versions/",
+        "src/db/models.py",
+        "src/api/services/site_detector_store.py",
+        "src/api/services/tenant_data_wipe.py",
+        "tests/db/test_site_detectors_migration.py",
+        "tests/api/test_site_detector_store.py"
+      ],
+      "depends_on": [
+        "PR-2"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §9 (a mode flag on anomaly_episodes) and §13 table (reuse drift_watch tables).",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-4",
+      "title": "Load channel frames from raw_readings and select a site's clean weeks",
+      "spec": "ADR-030 §3.1 and §5 (clean weeks). New src/api/services/site_detection_data.py, read-only. (1) `async def load_channel_frame(db, *, tenant_id, greenhouse_id, since, until, channel_keys) -> pd.DataFrame`: rows of raw_readings in [since, until) for the scope, non-synthetic only through non_synthetic_source (src/db/provenance.py:44, as used at src/api/services/site_inventory.py:303 and drift_watch_service.py:220), one float column per requested key from RawReading.data, index = UTC timestamp, stored cadence (NO resampling: load_hourly_frame at drift_watch_service.py:185 resamples to hours and is not used here). A value that is missing, non-numeric, NaN or inf is NaN; duplicate timestamps keep the first row. The frame building runs in asyncio.to_thread. (2) `async def select_clean_weeks(db, *, tenant_id, greenhouse_id, channel_keys, until, max_weeks) -> list[tuple[datetime, datetime]]`: UTC weeks starting Monday 00:00 that end at or before `until`, newest first up to max_weeks, in which (a) each requested channel has finite samples for at least SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE (src/config.py, PR-2) of the week's expected samples, the expected count taken from the week's own median sample interval; (b) no anomaly_episodes row of the scope overlaps the week (onset_ts to end_ts; an ongoing row overlaps from its onset); (c) no site_detector_episodes row with mode 'alert' overlaps it; (d) no site_channel_events row for one of the requested channels with new_status 'suspect' falls in it. Shadow episodes do not make a week unclean. (3) `async def newest_raw_timestamp(db, *, tenant_id, greenhouse_id)` and `async def scopes_with_rows_after(db, *, after_by_scope)` for the timer of PR-6 (non-synthetic rows only). Read anomaly episodes and events with one query per call, not per week.",
+      "acceptance": [
+        "New tests/api/test_site_detection_data.py passes with `scripts/agents/venv-python.sh -m pytest tests/api/test_site_detection_data.py -q` and contains: test_frame_keeps_stored_cadence (rows at 5-minute steps come back at 5-minute steps); test_frame_excludes_synthetic_rows; test_frame_has_nan_for_missing_or_non_numeric; test_frame_other_tenant_ignored; test_clean_week_needs_coverage; test_week_with_anomaly_episode_is_not_clean; test_week_with_alert_mode_detector_episode_is_not_clean; test_week_with_shadow_episode_stays_clean; test_week_with_suspect_event_is_not_clean; test_weeks_start_monday_utc_and_end_before_until; test_max_weeks_newest_first",
+        "Mutation check by the verifier (revert afterwards): dropping condition (b) makes test_week_with_anomaly_episode_is_not_clean fail; counting shadow episodes in (c) makes test_week_with_shadow_episode_stays_clean fail",
+        "`git diff origin/main --name-only` lists only src/api/services/site_detection_data.py and tests/api/test_site_detection_data.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/site_detection_data.py",
+        "tests/api/test_site_detection_data.py"
+      ],
+      "depends_on": [
+        "PR-2",
+        "PR-3"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §5 table (operator-marked clean periods; Pass-1 clean rows) and §13 table (drift watch's hourly loader).",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-5",
+      "title": "Build run_site_detectors: binding, calibration, detection and the shadow lifecycle",
+      "spec": "ADR-030 §3.1, §4 and §5 (lifecycle). New src/api/services/site_detection_runner.py. No trigger calls it yet (PR-6), so no product behaviour changes. (1) bindings_from_inventory(rows) -> list[ChannelBinding] from the SiteChannel rows of list_site_channels (src/api/services/site_inventory.py:483); the inventory is read only through that function. (2) `async def calibrate_site_detectors(db, *, tenant_id, greenhouse_id, until, detectors=None, clean_weeks=None)`: for each detector of registered_detectors() (or the given list, a test seam) call plan(bindings). An Inactive result is stored as state 'inactive' with its reason. For each Bound: if a bound channel has status 'suspect' the state is 'suspended' with reason 'suspended: channel <key> suspect'. Otherwise take the clean weeks from select_clean_weeks (PR-4) for the bound channels, or the explicit `clean_weeks` list of (start, end) spans when given (the harness of PR-12 passes its calibration weeks). Fewer than SITE_DETECTOR_MIN_CLEAN_WEEKS: state 'calibrating', reason 'calibrating: n of m clean weeks', no params. Otherwise: params = detector.calibrate(bound, frames by week); then the out-of-fold budget: for each clean week, calibrate on the other weeks, detect on that week, count episodes; store budget_stats in `budget` and params, calibrated_from/to and clean_weeks_used through upsert_detector_state (PR-3). State after calibration: 'alerting' only when BOTH SITE_DETECTOR_ALERTING_ENABLED.get(detector_id) is True AND meets_budget holds for the detector kind in total over its bindings at this site (sum the per-week counts of the kind's bindings before budget_stats); otherwise 'shadow' (reason 'shadow: budget not yet met' or 'shadow: alerting not enabled'). A binding is recalibrated only when it has no params or when SITE_DETECTOR_MIN_CLEAN_WEEKS more clean weeks exist than clean_weeks_used. (3) `async def run_site_detectors(db, *, tenant_id, greenhouse_id, span_start, span_end, trigger, calibrate=True, detectors=None) -> int` (episodes written): with calibrate=True call (2) first with until=span_end. Load one frame for [span_start - max lookback_hours, span_end] with load_channel_frame for the union of bound channels. For each binding in state 'shadow' or 'alerting': episodes = detector.detect(bound, frame, params); keep those whose end is at or after span_start; upsert with mode 'alert' when the state is 'alerting', else 'shadow' (upsert_episodes, PR-3; an existing row keeps its mode). Then set_evaluated_to(span_end) for every binding of the scope. Demotion: when a binding is 'alerting' and its alert-mode episodes exceed SITE_DETECTOR_BUDGET_P90 in each of the two newest clean weeks, set 'shadow' with reason 'shadow: over budget' (an event is written by the store). (4) All detector calls (plan, calibrate, detect) run in asyncio.to_thread. All writes happen inside one SAVEPOINT (db.begin_nested()); any exception is logged at WARNING and swallowed unless raise_on_error=True is passed, so a caller's transaction is never broken (the pattern of refresh_site_inventory, site_inventory.py:234, and run_drift_watch_shadow, drift_watch_service.py:253). Validate every params and evidence value with assert_json_value (PR-2) before writing; a detector that returns an invalid value fails only itself. (5) Nothing in this module keeps state between calls (ADR-030 §3.2, single replica: a second run over the same rows must write nothing new).",
+      "acceptance": [
+        "New tests/api/test_site_detection_runner.py passes with `scripts/agents/venv-python.sh -m pytest tests/api/test_site_detection_runner.py -q`, uses fake detectors passed through the `detectors` seam, and contains: test_inactive_plan_is_stored_with_reason; test_fewer_than_min_clean_weeks_is_calibrating_and_writes_no_episode; test_calibrated_binding_is_shadow_when_switch_off; test_alerting_needs_switch_and_budget (switch on + budget met gives 'alerting'; switch on + budget failed gives 'shadow'; switch off + budget met gives 'shadow'); test_budget_is_summed_over_the_kinds_bindings; test_out_of_fold_budget_never_detects_on_a_week_it_calibrated_on (the fake detector records the weeks it was calibrated with and detected on); test_explicit_clean_weeks_override_is_used; test_suspect_channel_suspends_binding; test_shadow_state_writes_shadow_mode_and_alerting_writes_alert_mode; test_second_run_over_same_span_writes_nothing_new; test_lookback_rows_are_loaded_before_span_start; test_episode_ending_before_span_start_is_not_written; test_detector_exception_does_not_break_caller_transaction (the caller's own pending row is still committed); test_invalid_evidence_fails_only_that_detector; test_demotion_after_two_weeks_over_p90; test_recalibration_only_after_enough_new_clean_weeks",
+        "Mutation checks by the verifier (revert each afterwards): removing the switch condition makes test_alerting_needs_switch_and_budget fail; calibrating the out-of-fold run on all weeks makes test_out_of_fold_budget_never_detects_on_a_week_it_calibrated_on fail",
+        "`grep -nE 'site_channels|SiteChannel\\b' src/api/services/site_detection_runner.py | grep -v list_site_channels` prints no query on the table (reading the output: the module only calls list_site_channels)",
+        "`git diff origin/main --name-only` lists only src/api/services/site_detection_runner.py and tests/api/test_site_detection_runner.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/site_detection_runner.py",
+        "tests/api/test_site_detection_runner.py"
+      ],
+      "depends_on": [
+        "PR-3",
+        "PR-4"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §3.2 (stream stage + live tick; extend drift watch) and §13 table (lifecycle inside each detector).",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-6",
+      "title": "Trigger the site-detector run after uploads and on a timer for live sites",
+      "spec": "ADR-030 §3.1 and §3.2. (1) New src/api/services/site_detection_settings.py (env settings, the pattern of site_inventory_settings.py): SITE_DETECTORS_ENABLED (default true; false makes every trigger return at once), SITE_DETECTOR_TIMER_SECONDS (default 900), SITE_DETECTOR_TIMER_FIRST_DELAY_SECONDS (default 300). (2) Upload: on both upload paths call run_site_detectors (PR-5) with trigger='upload' directly after the refresh_site_inventory call, under the same persistence gate and with the same span that call gets: src/api/services/cold_run_upload.py:407 and src/workers/upload_consumer.py:686 (the drift-watch calls before them are at :394 and :669; if the calls moved, find them by name). The run sees the inventory this upload just refreshed. It must never fail or delay-fail an upload: run_site_detectors already swallows its errors; keep the call inside the same try/guard structure as the two calls before it. A preview upload (no persistence) runs nothing: that is accepted in ADR-030 §3.2. (3) Timer: new src/api/services/site_detection_timer.py with `async def site_detection_timer_loop()` and `async def run_timer_once() -> int`. Each tick: read evaluated_to per scope from site_detectors (minimum over the scope's bindings), list the scopes that have a non-synthetic raw_readings row later than it (scopes_with_rows_after, PR-4; a scope with no detector row yet counts when it has any row in the trailing 7 days), and for each, in its own AsyncSessionLocal session, call run_site_detectors with trigger='timer', span_start = evaluated_to (or the oldest row in the trailing 7 days) and span_end = the newest row's timestamp, then commit. One scope's failure is logged and the loop goes on; the tick logs one summary line. (4) src/api/main.py: start the loop as a background task in the lifespan next to the site inventory task (:170-180) when SITE_DETECTORS_ENABLED is true, and cancel it at shutdown before the DB is closed, next to the inventory task's cancel (:186-195). (5) Single replica (CLAUDE.md, ADR-009 §0.3): the timer keeps no state in the process; a second runner would only repeat reads, because the episode upsert is idempotent. Do not add a lock, and do not propose a second replica. With an empty registry (until PR-7 merges) both triggers do nothing but read the inventory.",
+      "acceptance": [
+        "New tests/api/test_site_detection_triggers.py passes with `scripts/agents/venv-python.sh -m pytest tests/api/test_site_detection_triggers.py -q` and contains: test_sync_upload_calls_run_with_upload_trigger_after_inventory_refresh (spies record the call order refresh_site_inventory then run_site_detectors, same span); test_async_finalize_calls_run_with_upload_trigger; test_preview_upload_does_not_call_run (persist_db=None); test_run_failure_does_not_fail_upload (run_site_detectors patched to raise: the upload response is still returned and its rows are committed); test_disabled_setting_skips_upload_trigger_and_timer; test_timer_runs_only_scopes_with_new_rows; test_timer_span_is_evaluated_to_until_newest_row; test_timer_continues_after_one_scope_fails; test_timer_twice_without_new_rows_runs_nothing",
+        "New test in tests/api/test_site_detection_triggers.py: test_lifespan_starts_and_cancels_timer (with SITE_DETECTORS_ENABLED true the app state holds the task during the lifespan and it is cancelled after shutdown; with false no task is created)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_upload_hooks.py tests/api/test_upload_episode_persistence.py tests/workers/test_stuck_async_parity.py -q` passes",
+        "`git diff origin/main --name-only` lists only files in files_scope",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/site_detection_settings.py",
+        "src/api/services/site_detection_timer.py",
+        "src/api/services/cold_run_upload.py",
+        "src/workers/upload_consumer.py",
+        "src/api/main.py",
+        "tests/api/test_site_detection_triggers.py"
+      ],
+      "depends_on": [
+        "PR-5"
+      ],
+      "notes": "Effort: M. Alternatives rejected: a timer in the worker, a cron service, an MQ queue (weighed in ADR-026 §5.3 for the same kind of job); ADR-030 §3.2.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-7",
+      "title": "Write the jitter-tolerant stuck detector (stuck_tolerant) for any measured channel",
+      "spec": "ADR-030 §6. Today a jittered freeze is not found: the wall-clock stuck gate compares each sample with the frozen value inside a fixed epsilon of 0.01 (src/models/stuck_fault_detector.py:1008, :1021; src/config.py:1112-1117), on three named channels (src/config.py:1121), on upload only (src/config.py:2649-2653). RR-2 measured it (tests/research/results/baseline_rules.md, 2026-12-09, 432ee57, test weeks): humidity stuck 8 h exact 17 of 24, with jitter sigma 0.1 to 0.5 %RH 2 of 24. Do not change that detector or its constants. New src/models/site_detection/stuck_tolerant.py: class StuckTolerantDetector implementing the SiteDetector protocol (PR-2), detector_id 'stuck_tolerant', registered in registry.py. (1) plan: one Bound per scorable binding (selection.scorable), binding_key = channel_key; nothing else is bound, and no channel name appears in the module. (2) detect(bound, frame, params): over a trailing wall-clock window of params['min_hours'] that holds at least params['min_samples'] finite samples, the channel's robust spread (state which statistic you chose, e.g. the 5th-95th percentile range, and why) is at or below params['tolerance']; a run at one of params['dwell_values'] (within tolerance) is not a fault. NaN samples neither extend nor break a run (as stuck_fault_detector.py:1004-1005). One Episode per maximal run, merged with merge_runs at SITE_DETECTOR_EPISODE_GAP_MINUTES: onset = the first sample of the flat window, detected = the first timestamp at which the test held, end = the last flat sample, ongoing when the run reaches the frame's end. Evidence (aggregates only): frozen level (median), spread in the window, the clean spread quantiles for the same window length from params, duration_hours, sample_count. Event time only: no wall clock. The result must not depend on how the frame is cut: detecting on [a, c] gives the same episodes as on [a, b] then [b - lookback, c] merged by onset (lookback_hours = the largest min_hours of the grid). (3) calibrate(bound, clean_frames_by_week): from clean data only. Noise floor = robust std of first differences and the smallest non-zero step of the channel. Candidate grid from two new src/config.py constants: STUCK_TOLERANT_MIN_HOURS_GRID = (2.0, 4.0, 6.0, 12.0) and STUCK_TOLERANT_TOLERANCE_FACTORS = (0.0, 1.0, 2.0, 4.0, 8.0) (tolerance = factor x noise floor, with factor 0.0 meaning half the smallest step; these are search grids, not thresholds: say so in the comment). Dwell values: values at which the clean data itself rests within the candidate tolerance for at least the candidate duration in at least two clean weeks. Choose the pair that meets the budget (meets_budget on the per-week episode counts of this channel over the given clean weeks), preferring the shortest min_hours and then the largest tolerance; if no pair meets it, return params with 'usable': False and the reason, and detect then returns nothing. min_samples comes from the clean cadence (at least half the expected samples of min_hours). Return the chosen pair, the noise floor, the dwell values (at most SITE_DETECTOR_EVIDENCE_MAX_LIST, the most frequent first) and the clean spread quantiles. No number is typed per quantity, per unit or per vendor. (4) If the spread alone cannot separate jitter from quiet clean periods in your synthetic tests, you may add ONE second statistic inside the same test (for example the ratio of the window's standard deviation to that of its first differences) and must say so in the report; do not tune it to a harness number: the tenant measurement is PR-12, not this task. (5) Add 'stuck_tolerant': False to SITE_DETECTOR_ALERTING_ENABLED. Unit tests use simulated channels built in the tests (5-minute data, several weeks, diurnal signal plus noise, quantised to a step): no tenant data.",
+      "acceptance": [
+        "New tests/models/test_site_detection_stuck_tolerant.py passes with `scripts/agents/venv-python.sh -m pytest tests/models/test_site_detection_stuck_tolerant.py -q` and contains: test_exact_freeze_is_detected; test_freeze_with_jitter_is_detected (hold plus N(0, sigma) rounded to the channel step, sigma twice the simulated noise floor: the test first asserts that WallclockStuckDetector with its default epsilon raises no alert on the same series, then that this detector's episode overlaps the fault window); test_clean_weeks_meet_budget_at_calibrated_params; test_calibration_prefers_shortest_duration_then_largest_tolerance; test_no_pair_meets_budget_gives_unusable_params_and_no_episode; test_dwell_value_is_not_a_fault (a channel that rests at 0 every night in the clean weeks: a night at 0 gives no episode, a freeze at another level does); test_gap_does_not_extend_or_break_run; test_detected_is_after_onset_by_min_hours; test_frame_cut_does_not_change_episodes; test_channel_of_any_unit_works (the same test series scaled by 1000 and by 0.001 gives episodes at the same times); test_plan_binds_only_scorable_channels; test_evidence_is_json_and_has_no_series (assert_json_value passes); test_calibrate_signature_has_no_fault_input",
+        "Mutation checks by the verifier (revert each afterwards): setting the tolerance to 0 in detect makes test_freeze_with_jitter_is_detected fail; ignoring dwell_values makes test_dwell_value_is_not_a_fault fail",
+        "`scripts/agents/venv-python.sh -c \"from src.models.site_detection.registry import registered_detectors as r; assert [d.detector_id for d in r()] == ['stuck_tolerant']\"` exits 0, and `scripts/agents/venv-python.sh -c \"from src.config import SITE_DETECTOR_ALERTING_ENABLED as E; assert E == {'stuck_tolerant': False}\"` exits 0",
+        "`grep -nE \"['\\\"](temperature|humidity|light|co2)['\\\"]\" src/models/site_detection/stuck_tolerant.py` prints nothing (exit code 1)",
+        "`git diff origin/main --name-only` lists only src/models/site_detection/stuck_tolerant.py, src/models/site_detection/registry.py, src/config.py and tests/models/test_site_detection_stuck_tolerant.py; `git diff origin/main --stat -- src/models/stuck_fault_detector.py` prints nothing",
+        "`scripts/agents/venv-python.sh -m pytest tests/models/test_stuck_fault_detector.py tests/models/test_site_detection_contracts.py -q` passes",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/models/site_detection/stuck_tolerant.py",
+        "src/models/site_detection/registry.py",
+        "src/config.py",
+        "tests/models/test_site_detection_stuck_tolerant.py",
+        "tests/models/test_site_detection_contracts.py"
+      ],
+      "depends_on": [
+        "PR-2"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §6 table. tests/models/test_site_detection_contracts.py is in scope only to change test_registry_is_empty into a check of the registered ids. Not gated on the ADR-029 spike.",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-8",
+      "title": "Write the shared persistent-residual rule and the response test (product library)",
+      "spec": "ADR-030 §7 (first paragraph) and ADR-029 §2.3-§2.4. The pair checks (PR-9) and, if the spike passes, the relation detector (PR-19) share one alert rule. The research version lives under tests/research/relation/ (RR-3) and must never be imported by src/ (CLAUDE.md ownership row); write the product version from the ADR text, not by importing or copying a file whose task has not passed. New files, no caller yet: (1) src/models/site_detection/residual_rule.py: hour_scale(clean_residuals_by_week) -> per hour-of-day bucket a robust centre (median) and scale (1.4826 x MAD) with a floor so no bucket divides by zero, plus out_of_fold_z(clean_residuals_by_week) (each week standardised by the other weeks); standardise(residual, scale) -> z; persistent_alerts(z, *, k, window_minutes, share) -> boolean per sample: |z| >= k in at least `share` of the finite samples of the trailing window, and the window holds at least half its expected samples (a single large residual is not an alert); episodes_from_alerts(...) using merge_runs (PR-2) at SITE_DETECTOR_EPISODE_GAP_MINUTES; calibrate_k(clean_z_by_week_list, *, window_minutes, share, k_grid) -> the smallest k of the grid whose per-week episode counts, summed over the given series, meet the budget (meets_budget, PR-2), or None when no k of the grid meets it. calibrate_k takes clean data only. Constants in src/config.py: RESIDUAL_RULE_WINDOW_MINUTES = (60, 180, 360), RESIDUAL_RULE_SHARE = 0.8 (ADR-029 §2.3), RESIDUAL_RULE_K_GRID (2.0 to 8.0 in steps of 0.5). (2) src/models/site_detection/response.py: response_verdict(observed, predicted, *, clean_noise_floor, clean_gain_band) -> one of 'stuck', 'offset', 'undefined', 'other' over a window: the gain of the observed changes on the predicted changes; 'undefined' when the prediction moved less than the clean noise floor; 'stuck' when the gain is near 0 while the prediction moved; 'offset' when the gain is inside the clean band, the residual mean is shifted and the residual spread is unchanged. The levels come from clean data passed in, not from typed numbers. Unit tests on simulated series built in the tests.",
+      "acceptance": [
+        "New tests/models/test_site_detection_residual_rule.py passes with `scripts/agents/venv-python.sh -m pytest tests/models/test_site_detection_residual_rule.py -q` and contains: test_scale_is_per_hour_bucket (a residual that is large for the night bucket and normal for the noon bucket alerts only at night); test_out_of_fold_z_excludes_own_week; test_single_large_residual_is_not_an_alert; test_persistent_residual_alerts_after_share_of_window; test_sparse_window_does_not_alert; test_calibrate_k_is_smallest_k_meeting_budget (budget met at the returned k and not at the next lower grid value); test_calibrate_k_returns_none_when_grid_fails; test_calibrate_k_signature_has_no_fault_input; test_response_stuck_with_jitter (observed = constant plus white noise while the prediction moves: 'stuck'); test_response_offset (observed = prediction + constant: 'offset'); test_response_undefined_when_prediction_still; test_response_other",
+        "Mutation checks by the verifier (revert each afterwards): replacing the per-hour scale by one global scale makes test_scale_is_per_hour_bucket fail; setting the required share to one sample makes test_single_large_residual_is_not_an_alert fail",
+        "`grep -rn 'tests.research\\|tests/research' src/models/site_detection` prints nothing (exit code 1)",
+        "`git diff origin/main --name-only` lists only src/models/site_detection/residual_rule.py, src/models/site_detection/response.py, src/config.py and tests/models/test_site_detection_residual_rule.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/models/site_detection/residual_rule.py",
+        "src/models/site_detection/response.py",
+        "src/config.py",
+        "tests/models/test_site_detection_residual_rule.py"
+      ],
+      "depends_on": [
+        "PR-2"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (importing RR-3's research code). Not gated on the ADR-029 spike: the pair checks need this rule whatever the spike says.",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-9",
+      "title": "Write the three pair checks: psychrometric, air vs canopy temperature, redundant pair",
+      "spec": "ADR-030 §7. New src/models/site_detection/pair_checks.py with three SiteDetector classes (PR-2), registered in registry.py after 'stuck_tolerant'. All three bind by role and quantity from the inventory (selection.by_quantity, usable statuses only) and name no channel; a missing channel gives Inactive with the ADR-016 §3.2 reason and never an error. All three use one residual form and the shared rule of PR-8: residual series -> per-hour scale from out-of-fold clean residuals -> persistent_alerts -> episodes; calibrate chooses, on clean data only, the window from RESIDUAL_RULE_WINDOW_MINUTES and k from calibrate_k (the shortest window for which a k meets the budget; if none, params 'usable': False with the reason). (1) 'pair_psychrometric': requires role indoor_sensor with quantities air_temperature, relative_humidity and humidity_deficit. Residual = measured humidity deficit - calculate_humidity_deficit(T, RH) (src/models/psychrometric_validator.py:57-87, vectorised; rows where it would raise are NaN). In calibrate, if the robust std of the clean residual is at or below DRIFT_WATCH_PHYSICS_DERIVED_SIGMA_CEIL (src/config.py:2409), the deficit is computed from the same two probes and the check has no power: return params 'usable': False, reason 'derived: humidity deficit is computed from temperature and humidity'. Do not change PSYCHROMETRIC_HD_TOLERANCE or validate_row (:90-119). (2) 'pair_air_canopy': requires indoor_sensor air_temperature and canopy_temperature; residual = canopy - air. Do not change THERMAL_DIVERGENCE (src/models/scoring/window_stages.py:836). (3) 'pair_redundant': one Bound per unordered pair of usable indoor_sensor channels that share quantity and location (location None equals None), binding_key = the two keys sorted and joined by '|'; residual = a - b. A site with fewer than two such channels gets one Inactive 'missing: second indoor_sensor of one quantity'. (4) Episode: channel = the first bound channel, channels = all bound channels; evidence: residual mean and its clean band for the same hours (median and scale), share of the window beyond k, k, window minutes, and the word 'pair' (the check cannot say which probe is wrong). lookback_hours = the longest window. (5) Add the three ids with False to SITE_DETECTOR_ALERTING_ENABLED. Unit tests on a simulated site built in the tests (air temperature, canopy temperature following it with an hour-dependent gap, RH, a deficit channel measured with its own noise, and a variant where the deficit is exactly the Tetens value).",
+      "acceptance": [
+        "New tests/models/test_site_detection_pair_checks.py passes with `scripts/agents/venv-python.sh -m pytest tests/models/test_site_detection_pair_checks.py -q` and contains: test_psychrometric_inactive_without_deficit_channel (reason starts 'missing: indoor_sensor/humidity_deficit'); test_psychrometric_unusable_when_deficit_is_derived; test_psychrometric_flags_rh_offset_when_deficit_is_independent (+10 %RH for 12 h: an episode overlaps the window, none in the same window of the clean series); test_air_canopy_inactive_without_canopy_channel; test_air_canopy_flags_offset_inside_each_channels_normal_range (the test first asserts every edited value lies inside the channel's clean 1st-99th percentile band for its hour, then that an episode overlaps the window); test_air_canopy_ignores_the_normal_hourly_gap (a clean day with the usual day/night gap gives no episode); test_redundant_pair_binds_same_quantity_and_location_only; test_redundant_pair_single_channel_is_inactive; test_unusable_status_channel_is_not_bound (an 'imputed' or 'placeholder' canopy channel gives Inactive 'channel <key> is <status>'); test_clean_weeks_meet_budget_at_calibrated_k; test_episode_lists_both_channels_and_says_pair; test_evidence_is_json_and_has_no_series; test_binding_ignores_channel_names (keys named misleadingly are bound by quantity)",
+        "Mutation checks by the verifier (revert each afterwards): removing the derived test makes test_psychrometric_unusable_when_deficit_is_derived fail; binding by a key substring instead of quantity makes test_binding_ignores_channel_names fail",
+        "`scripts/agents/venv-python.sh -c \"from src.models.site_detection.registry import registered_detectors as r; assert [d.detector_id for d in r()] == ['stuck_tolerant', 'pair_psychrometric', 'pair_air_canopy', 'pair_redundant']\"` exits 0, and every one of those ids is False in SITE_DETECTOR_ALERTING_ENABLED",
+        "`grep -nE \"['\\\"](temperature|humidity|light|co2|measured_[a-z_]+)['\\\"]\" src/models/site_detection/pair_checks.py` prints nothing (exit code 1)",
+        "`git diff origin/main --name-only` lists only src/models/site_detection/pair_checks.py, src/models/site_detection/registry.py, src/config.py, tests/models/test_site_detection_pair_checks.py and tests/models/test_site_detection_contracts.py; `git diff origin/main --stat -- src/models/psychrometric_validator.py src/models/physics_validator.py src/models/scoring/` prints nothing",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/models/site_detection/pair_checks.py",
+        "src/models/site_detection/registry.py",
+        "src/config.py",
+        "tests/models/test_site_detection_pair_checks.py",
+        "tests/models/test_site_detection_contracts.py"
+      ],
+      "depends_on": [
+        "PR-8",
+        "PR-7"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §7 table. Depends on PR-7 only because both tasks edit registry.py and src/config.py. tests/models/test_site_detection_contracts.py is in scope only to update its check of the registered ids. Not gated on the ADR-029 spike.",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-10",
+      "title": "Add the read API for detector states and site-detector episodes",
+      "spec": "ADR-030 §5 and §9: Eugene and the operator must be able to read shadow results before anything alerts. Extend the router of src/api/routes/site_channels.py (prefix /api/greenhouses, ADR-026 §6) with two endpoints, same auth as the two existing ones there (require_api_key + enforce_tenant_access), not cached: GET /api/greenhouses/{greenhouse_id}/detectors?tenant_id=... -> {tenant_id, greenhouse_id, detectors: [...]} with one item per site_detectors row ordered by (detector_id, binding_key): detector_id, binding_key, channels, state, state_reason, calibrated_from, calibrated_to, clean_weeks_used, budget, evaluated_to, updated_at, and alerting_enabled (the kind's value in SITE_DETECTOR_ALERTING_ENABLED). `params` is NOT returned (it can be large and is internal). An unknown greenhouse gives an empty list, not 404. GET /api/greenhouses/{greenhouse_id}/detectors/episodes?tenant_id=...&detector_id=...&mode=shadow|alert&since=...&limit=... (limit default 100, 1-1000), newest onset first: id, detector_id, binding_key, channel, channels, mode, onset_ts, detected_ts, end_ts, is_ongoing, evidence, trigger, anomaly_episode_id. Pydantic response schemas in new src/api/schemas/site_detectors.py. Read only through site_detector_store (PR-3). This branch alone fails the openapi-drift check by design: PR-11 regenerates web/openapi.json on top of this branch and the two merge as one PR (the T4/T5 pattern).",
+      "acceptance": [
+        "New tests/api/test_site_detectors_api.py passes with `scripts/agents/venv-python.sh -m pytest tests/api/test_site_detectors_api.py -q` and contains: test_detectors_lists_states_without_params; test_detectors_unknown_greenhouse_is_empty_list; test_detectors_enforces_tenant (a key bound to another tenant is refused as the channels endpoint refuses it); test_episodes_filter_by_mode_and_detector; test_episodes_newest_first_and_limit; test_episodes_limit_out_of_range_is_422; test_alerting_enabled_reflects_config",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_channels_api.py -q` passes",
+        "`git diff origin/main --name-only` lists only src/api/routes/site_channels.py, src/api/schemas/site_detectors.py and tests/api/test_site_detectors_api.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/routes/site_channels.py",
+        "src/api/schemas/site_detectors.py",
+        "tests/api/test_site_detectors_api.py"
+      ],
+      "depends_on": [
+        "PR-3"
+      ],
+      "notes": "Effort: S. No web UI is planned in ADR-030; the coverage panel is ADR-016 P3. Merges only together with PR-11.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-11",
+      "title": "Regenerate the OpenAPI snapshot and API types for PR-10",
+      "spec": "PR-10 adds two endpoints, and .github/workflows/openapi-drift.yml fails any PR whose web/openapi.json differs from scripts/dump_openapi.py output. web/ is frontend-engineer's, so this task runs on top of PR-10's branch (base_ref agent/PR-10) and the PR carries both; the orchestrator dispatches it only after PR-10 has a verifier PASS (it is not in depends_on because PR-10 can only merge together with this task; the T4/T5 pattern). Regenerate, never hand-edit (web/AGENTS.md): `scripts/agents/venv-python.sh scripts/dump_openapi.py`, then `corepack pnpm --dir web gen:api`. Change no other web/ file. If typecheck fails, stop and report: no UI change belongs in this task.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh scripts/dump_openapi.py && git diff --exit-code web/openapi.json` exits 0 after the commit",
+        "`corepack pnpm --dir web gen:api && git diff --exit-code web/lib/api-types.gen.ts` exits 0 after the commit",
+        "`grep -c '/api/greenhouses/{greenhouse_id}/detectors' web/openapi.json` prints a number of at least 1",
+        "`corepack pnpm --dir web typecheck` passes",
+        "`git diff agent/PR-10 --stat` lists only web/openapi.json and web/lib/api-types.gen.ts"
+      ],
+      "files_scope": [
+        "web/openapi.json",
+        "web/lib/api-types.gen.ts"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/PR-10",
+      "notes": "Effort: S.",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-12",
+      "title": "Measure stuck_tolerant on the RR-1 harness through the product path",
+      "spec": "ADR-030 §9.2 and §6 (risk). Test and research code only, under tests/research/product/ (add __init__.py): change nothing under src/. Reuse the RR-1 harness (tests/research/injection/: weeks.py, faults.py, metrics.py, detector_api.py evaluate()) and the RR-2 baseline (tests/research/results/baseline_rules.json) as they are; do not edit them. (1) tests/research/product/site_run_detector.py: SiteRunDetector(detector_ids), a Detector of detector_api (:41-46). Production path (lesson: reproduce the production path before trusting a harness number): it works on a scratch SQLite database outside the repository. prepare(clean_raw_frame): write the frame with corpus.write_raw_csv, upload it with run_cold_run_upload and persist_db (as ADR-016 A.1 did), so raw_readings, the inventory refresh and the upload trigger of PR-6 run as in production; then call calibrate_site_detectors (PR-5) with clean_weeks = the 13 calibration weeks as (start, end) spans from weeks.py, and freeze that calibration. alerts(raw_frame): bring the scratch raw_readings to the given frame (re-upload it, or replace only the rows that differ from the clean frame through the production persistence functions; say which you did and show with a test that both give the same raw_readings rows), delete the scope's site_detector_episodes, call run_site_detectors over the whole frame with calibrate=False, and return one Alert(channel, detected_ts) per site_detector_episodes row of the given detector ids, whatever its mode. Record, as information, how many clean weeks the product selector select_clean_weeks itself finds and how many of the 25 listed weeks it overlaps. (2) tests/research/product/product_faults.py: a separate registry PRODUCT_FAMILIES with the same FaultSpec shape and its own schedule/inject wrappers. Do NOT add anything to faults.FAMILIES: RR-4 to RR-7 loop over it and their committed reports are checked for completeness. Family 'channel_stuck': for every channel the scratch inventory binds for stuck_tolerant other than the two RR-1 already covers, hold the onset value for 8 h and for 24 h with jitter sigma of 0, 0.5 and 1.0 times that channel's clean robust std of first differences, rounded to the channel's smallest step. The channels come from the site_detectors rows, not from a typed list. (3) tests/research/product/run_product_stuck.py, runnable as `PASS1_TENANT_CSV=<file> scripts/agents/venv-python.sh -m tests.research.product.run_product_stuck --out tests/research/results/product_stuck.json [--only <family>:<variant>]`: evaluate() for RR-1's temperature_stuck and humidity_stuck (every variant) and for channel_stuck, runs one after another; write the JSON plus tests/research/results/product_stuck.md: the bindings and their state and calibrated params (min_hours, tolerance as a multiple of the noise floor, number of dwell values; no reading values), per family recall next to clean coincidence with Wilson intervals for test weeks and calibration weeks, next to the rules' figures for the same variant from baseline_rules.json, the budget of stuck_tolerant on the test weeks (median, p90, max), the median delay, the commit hash and date. State plainly which jitter levels are found and which are not; if a level is not found, say so and do not tune anything. If PASS1_TENANT_CSV is unset or the file is absent, commit parts (1) and (2) with their tests, stop and report blocked. If a full run is long, start it detached with an exit marker and wait for it in the foreground; never two runs at once.",
+      "acceptance": [
+        "`env -u PASS1_TENANT_CSV scripts/agents/venv-python.sh -m pytest tests/research/product -q` passes, collects more than 0 tests and does not skip: test_adapter_goes_through_upload_persistence_and_run_site_detectors (on a small simulated multi-week CSV in the RR-1 raw format with an injected freeze: spies show run_cold_run_upload with persist_db and run_site_detectors were called, and an Alert on the frozen channel is returned); test_calibration_uses_only_the_given_calibration_weeks; test_alerts_run_does_not_recalibrate; test_row_replacement_equals_full_reupload; test_product_families_are_not_in_rr1_families (set(PRODUCT_FAMILIES) is disjoint from set(FAMILIES) and FAMILIES is unchanged); test_channel_stuck_channels_come_from_detector_rows; test_adapter_leaves_no_scratch_file",
+        "tests/research/results/product_stuck.json exists and holds, for every variant of temperature_stuck, humidity_stuck and channel_stuck: events, hits, clean coincidence and both Wilson intervals for test and calibration weeks, the rules' figures copied from baseline_rules.json for the RR-1 variants, the budget, the bindings with state and params, and the commit hash; a test test_product_stuck_report_is_complete reads the committed file and passes without the tenant file",
+        "With PASS1_TENANT_CSV set to the tenant_1 file, `scripts/agents/venv-python.sh -m tests.research.product.run_product_stuck --only humidity_stuck:8h_sigma_0.3 --out /tmp/pr12-check.json` gives the same events, hits and clean coincidence for that variant as the committed JSON. A check made without the tenant file does not verify this criterion",
+        "tests/research/results/product_stuck.md shows recall next to clean coincidence for every variant, next to the rules' figures, states the budget on the test weeks, and names every jitter level that was not detected",
+        "The committed JSON and .md hold counts, rates, week numbers, settings and multiples of a noise floor only: no reading value and no row of the tenant file (reading the diff)",
+        "`git diff origin/main --stat -- src/ alembic/ web/ tests/research/injection/ tests/research/baseline/` prints nothing, and `git diff origin/main --name-only` lists only files under tests/research/product/ and tests/research/results/product_stuck.json and tests/research/results/product_stuck.md",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "tests/research/product/",
+        "tests/research/results/product_stuck.json",
+        "tests/research/results/product_stuck.md"
+      ],
+      "depends_on": [
+        "PR-6",
+        "PR-7",
+        "RR-1",
+        "RR-2"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (calling detect directly). Needs PASS1_TENANT_CSV on the machine. With the interim role map plus PR-1, few tenant_1 channels have a scorable role (ADR-030 §4); the report lists the bound channels so this is visible.",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-13",
+      "title": "Measure the pair checks on the harness through the product path",
+      "spec": "ADR-030 §7 and §9.2. Test and research code only, under tests/research/product/: change nothing under src/, tests/research/injection/ or tests/research/baseline/. Reuse SiteRunDetector and PRODUCT_FAMILIES of PR-12. PR-1 must be merged, so the scratch inventory gives the plant-temperature and humidity-deficit columns a role. (1) Add to product_faults.py (PRODUCT_FAMILIES only): 'canopy_offset' = the channel the scratch inventory gives quantity canopy_temperature, plus 2 and plus 3 °C for 12 h; 'deficit_offset' = the channel with quantity humidity_deficit, plus 1 and plus 2 g/m³ for 12 h. Channels are found by quantity in the site_channels rows, never by a typed column name. An edited value is clipped into the channel's clean per-hour 1st-99th percentile band (faults.clean_hour_band), the clipped count is reported, and an event with more than half its samples clipped is marked weakened (ADR-029 §3.1). (2) tests/research/product/run_product_pairs.py, runnable as `PASS1_TENANT_CSV=<file> scripts/agents/venv-python.sh -m tests.research.product.run_product_pairs --out tests/research/results/product_pairs.json [--only <family>:<variant>]`: evaluate() with SiteRunDetector(['pair_psychrometric', 'pair_air_canopy', 'pair_redundant']) for canopy_offset, deficit_offset and RR-1's level_shift, rh_offset, humidity_offset and decouple_temp_up (every variant). Report per detector id, not only in total. Write the JSON plus tests/research/results/product_pairs.md: each check's state at tenant_1 with its reason (a check that is inactive, or unusable because the deficit is derived, is a valid result: report it and its reason, and do not work around it), the calibrated window and k, per family recall next to clean coincidence with Wilson intervals (test and calibration weeks) next to the rules' figures from baseline_rules.json where the variant exists there, the budget per check on the test weeks, the median delay, commit hash and date. If PASS1_TENANT_CSV is unset or the file is absent, commit part (1) with its tests, stop and report blocked.",
+      "acceptance": [
+        "`env -u PASS1_TENANT_CSV scripts/agents/venv-python.sh -m pytest tests/research/product -q` passes and does not skip: test_pair_fault_channels_are_found_by_quantity (a simulated site whose canopy column has a misleading key is still edited); test_pair_fault_missing_quantity_gives_no_events_and_a_reason; test_pair_faults_clip_into_clean_hour_band; test_pair_families_are_not_in_rr1_families",
+        "tests/research/results/product_pairs.json exists and holds, per detector id: its state and reason at the site, params (window, k) when calibrated, and for every variant named in the spec events, hits, clean coincidence and both Wilson intervals for test and calibration weeks, plus the budget and the commit hash; a test test_product_pairs_report_is_complete reads the committed file and passes without the tenant file",
+        "With PASS1_TENANT_CSV set, `scripts/agents/venv-python.sh -m tests.research.product.run_product_pairs --only canopy_offset:plus_3 --out /tmp/pr13-check.json` gives the same events, hits and clean coincidence as the committed JSON (use the variant name your registry gives that case and name it in the report). A check made without the tenant file does not verify this criterion",
+        "tests/research/results/product_pairs.md states for each of the three checks whether it is active at tenant_1 and why, and shows recall next to clean coincidence for every family",
+        "The committed JSON and .md hold counts, rates, week numbers and settings only: no reading value and no row of the tenant file (reading the diff)",
+        "`git diff origin/main --stat -- src/ alembic/ web/ tests/research/injection/ tests/research/baseline/` prints nothing, and `git diff origin/main --name-only` lists only files under tests/research/product/ and tests/research/results/product_pairs.json and tests/research/results/product_pairs.md",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "tests/research/product/",
+        "tests/research/results/product_pairs.json",
+        "tests/research/results/product_pairs.md"
+      ],
+      "depends_on": [
+        "PR-12",
+        "PR-9",
+        "PR-1"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (adding the families to FAMILIES). Needs PASS1_TENANT_CSV on the machine.",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-14",
+      "title": "Test that upload and live agree, that channels are independent, and that a missing channel is skipped",
+      "spec": "ADR-030 §0 (principles 1-2), §3 and ADR-016 §5.2 (items 5 and 6). Tests only, runnable in CI without the tenant file; change no file under src/. If a test exposes a defect in src/, keep the test, mark it xfail(strict=True) with the reason and report the defect: do not fix it. Build one simulated site in a fixture (5-minute data, at least 6 clean weeks plus a fault week; air temperature, relative humidity, a canopy temperature, an independent humidity-deficit channel, one outdoor temperature, one channel with an unknown key) and store it as raw_readings rows through the production persistence. Use the real registry (stuck_tolerant and the three pair checks) and the real run_site_detectors / run_timer_once. New tests/api/test_site_detection_agreement.py: test_upload_and_timer_give_same_episodes (the same rows processed (a) by one run with trigger 'upload' over the whole span and (b) by run_timer_once after each of several increments give the same set of (detector_id, binding_key, channel, onset_ts), and equal end_ts once all rows are in); test_second_run_writes_nothing_new; test_out_of_order_upload_of_an_older_span_does_not_duplicate. New tests/api/test_site_detection_invariance.py: test_stuck_output_on_a_channel_is_unchanged_when_another_channel_is_removed (ADR-016 §5.2 item 5); test_removing_a_channel_never_adds_episodes_on_the_others (item 6); test_missing_canopy_channel_gives_inactive_reason_and_no_error (the state row is 'inactive' with a reason starting 'missing:', the run returns normally, the other detectors still run); test_unclassified_channel_is_never_bound (the unknown-key channel appears in no site_detectors row, also when it is frozen); test_imputed_channel_is_never_bound (an upload that reports co2 as imputed binds no co2 detector); test_site_with_one_measured_channel_has_stuck_only (pair checks inactive with reasons); test_shadow_episode_is_not_in_anomaly_episodes (with every switch False, a detected fault writes site_detector_episodes rows with mode 'shadow' and no anomaly_episodes row with one of the new detector ids); test_new_detectors_do_not_read_the_lstm_score (ADR-014 B9: run_site_detectors on a scope with and without a deployed model and with any anomaly score stored gives identical episodes; the module src/models/site_detection imports nothing from src.models.inference or src.models.lstm_vae).",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_detection_agreement.py tests/api/test_site_detection_invariance.py -v` passes and its output lists every test named in the spec; a test marked xfail(strict=True) is named in the worker's report with the defect it shows",
+        "Mutation checks by the verifier (revert each afterwards): making the episode upsert key include the trigger makes test_upload_and_timer_give_same_episodes or test_second_run_writes_nothing_new fail; making selection.scorable accept role 'unclassified' makes test_unclassified_channel_is_never_bound fail",
+        "`git diff origin/main --stat -- src/` prints nothing, and `git diff origin/main --name-only` lists only tests/api/test_site_detection_agreement.py and tests/api/test_site_detection_invariance.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "tests/api/test_site_detection_agreement.py",
+        "tests/api/test_site_detection_invariance.py"
+      ],
+      "depends_on": [
+        "PR-6",
+        "PR-7",
+        "PR-9"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (tenant-only checks).",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-15",
+      "title": "Write alert rows for alerting site detectors and show them in the episode list",
+      "spec": "ADR-030 §9.3. Inert until a switch is flipped (PR-16, PR-21): with every SITE_DETECTOR_ALERTING_ENABLED value False no binding is 'alerting', so no row is written. (1) New src/api/services/site_detection_alerts.py: `async def write_alert_rows(db, *, tenant_id, greenhouse_id, trigger) -> list[str]`: for each site_detector_episodes row of the scope with mode 'alert' and anomaly_episode_id NULL, upsert one anomaly_episodes row through the existing writer helpers of src/api/services/anomaly_episode_writer.py (same conflict columns as _EPISODE_CONFLICT_COLS, so a second run is idempotent): channel = the episode's channel, detector = the detector id, channels = the episode's channels, detectors = [detector id], onset_ts, detected_ts, end_ts, duration_seconds, is_ongoing, severity 'unclassified' (the vocabulary T3 uses for a writer that has no severity), peak_score NULL (the LSTM score is not an input, ADR-014 B9), path = 'upload' when trigger is 'upload' and 'live' when it is 'timer' (no new path value: every reader and the EvidencePack path Literal at src/api/services/llm/types.py:36 keep their vocabulary), fault_type = 'stuck_fault' for detector 'stuck_tolerant' and 'unknown' for every other id (the fallback anomaly_episode_writer.py:371 already uses; a better label needs both label tables and is not part of this task, ADR-030 §9.3). Then set anomaly_episode_id on the detector row. Rows that already have an anomaly_episode_id get end_ts, duration_seconds and is_ongoing updated on the linked row only when that row's detector is the same id. De-duplication: write NO alert row for a 'stuck_tolerant' episode when an anomaly_episodes row with detector 'stuck_fault' on the same channel overlaps it in time (the exact rule already told the grower); leave anomaly_episode_id NULL and record 'covered_by': 'stuck_fault' in nothing but the log. Return the ids of rows this call inserted. (2) Call it at the end of run_site_detectors (src/api/services/site_detection_runner.py), inside the same SAVEPOINT. (3) Episode list: in src/api/services/anomaly_episode_service.py add one fetch, modelled on _fetch_drift_alert_episodes (:480-557), that returns the anomaly_episodes rows whose detector is one of the registered site-detector ids as list episodes (episode id = the row id, record_id = the row id, channel, detector, onset, end, ongoing, fault_type), merged into fetch_anomaly_episodes (:127-170) so they take part in the record/explanation join. It is ONE additional statement per page, not one per row. tests/api/test_anomaly_episode_drift_fields.py::test_exactly_one_drift_query_per_page pins the number of statements per page (ADR-021): raise its expected count by exactly one and name the new query in the comment beside it; change nothing else in that file. Do not change the stuck-fault join or the drift-watch fetch.",
+      "acceptance": [
+        "New tests/api/test_site_detection_alerts.py passes with `scripts/agents/venv-python.sh -m pytest tests/api/test_site_detection_alerts.py -q` and contains: test_alert_mode_episode_gets_one_anomaly_row_and_link; test_shadow_mode_episode_gets_no_anomaly_row; test_second_call_is_idempotent; test_path_follows_trigger (upload -> 'upload', timer -> 'live'); test_fault_type_stuck_for_stuck_tolerant_and_unknown_for_pair; test_extending_episode_updates_end_on_linked_row; test_stuck_tolerant_covered_by_exact_stuck_writes_no_row; test_pair_episode_is_not_suppressed_by_exact_stuck; test_list_shows_site_detector_alert_with_record_id; test_list_does_not_show_shadow_episode; test_no_rows_written_while_every_switch_is_false (real registry and real config: a detected fault on a simulated site leaves anomaly_episodes without any of the new detector ids)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_anomaly_episode_drift_fields.py tests/api/test_anomaly_episodes.py tests/api/test_episode_explanations_api.py tests/api/test_site_detection_runner.py -q` passes, and `git diff origin/main -U0 -- tests/api/test_anomaly_episode_drift_fields.py` changes only the expected statement count (by one) and its comment in test_exactly_one_drift_query_per_page",
+        "Mutation checks by the verifier (revert each afterwards): running the new list fetch once per episode instead of once per page makes test_exactly_one_drift_query_per_page fail; removing the overlap check makes test_stuck_tolerant_covered_by_exact_stuck_writes_no_row fail",
+        "`git diff origin/main --name-only` lists only files in files_scope",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/site_detection_alerts.py",
+        "src/api/services/site_detection_runner.py",
+        "src/api/services/anomaly_episode_service.py",
+        "tests/api/test_site_detection_alerts.py",
+        "tests/api/test_anomaly_episode_drift_fields.py"
+      ],
+      "depends_on": [
+        "PR-6",
+        "PR-9"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §9 table (a mode column on anomaly_episodes; a new path value). If the episode list API schema changes, stop and report: that needs an OpenAPI regeneration task for frontend-engineer.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-G3",
+      "title": "Gate: record Eugene's go for alerting by stuck_tolerant and the pair checks",
+      "spec": "ADR-030 §9 and §12. Eugene decides after reading the two harness reports (tests/research/results/product_stuck.md from PR-12, product_pairs.md from PR-13) and the agreement tests of PR-14. Edit the row 'PR-G3' of the gate table in docs/architecture/ADR-030-detection-product-plan.md §12 ONLY from a decision by Eugene quoted in your brief; without one, write status blocked and change nothing. In the Note cell list the detector ids the go covers (any of stuck_tolerant, pair_psychrometric, pair_air_canopy, pair_redundant): Eugene may approve some and not others, and PR-16 flips only the listed ids. Below the table add a dated paragraph 'PR-G3 evidence' that copies, with file and commit, the test-week budget and the recall and clean coincidence per family from the two committed reports for the approved ids. Copy the figures; do not round them toward anything. Change no other file.",
+      "acceptance": [
+        "`grep -cE '^\\| PR-G3 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|' docs/architecture/ADR-030-detection-product-plan.md` prints 1, and the row's Note cell names at least one of the four detector ids. A row with `no-go` or `open` does not pass this task",
+        "The brief quotes Eugene's decision and the recorded row and id list match it (the verifier compares)",
+        "Every figure in the 'PR-G3 evidence' paragraph equals the value in tests/research/results/product_stuck.json or product_pairs.json on origin/main (the verifier checks each one)",
+        "`git diff origin/main --name-only` lists only docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "files_scope": [
+        "docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "depends_on": [
+        "PR-12",
+        "PR-13",
+        "PR-14"
+      ],
+      "notes": "Effort: S. Gate task (ADR-030 §12): passes only with 'go'. Dispatch as for PR-G0.",
+      "assignee": "architect",
+      "assignee_model": "claude-fable-5-2",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-16",
+      "title": "Switch on alerting for the detector ids Eugene approved in PR-G3",
+      "spec": "ADR-030 §9.1 and §12. First step: read the 'PR-G3' row of the gate table in docs/architecture/ADR-030-detection-product-plan.md on origin/main. If it is not `go`, write status blocked and stop. Set SITE_DETECTOR_ALERTING_ENABLED to True in src/config.py for exactly the detector ids listed in that row's Note cell and for no other id; 'relation_residual', if present, stays False (its gate is PR-G4). Add beside the dict a comment with the gate row's date and the two report files (tests/research/results/product_stuck.md, product_pairs.md). This is the kind switch only: a site still alerts only when its own out-of-fold budget is met (run_site_detectors, PR-5), and returns to shadow when it exceeds the budget. Change no threshold, grid or other constant, and no file but src/config.py and the test below.",
+      "acceptance": [
+        "`git show origin/main:docs/architecture/ADR-030-detection-product-plan.md | grep -cE '^\\| PR-G3 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|'` prints 1 (otherwise the worker must have stopped with status blocked)",
+        "New tests/models/test_site_detection_switch.py passes and contains test_enabled_ids_equal_the_gate_record: it parses the PR-G3 (and, when it is `go`, the PR-G4) row of the ADR's gate table and asserts that the set of ids with True in SITE_DETECTOR_ALERTING_ENABLED equals the ids those `go` rows list, and that every registered detector id is a key of the dict",
+        "`git diff origin/main -U0 -- src/config.py` changes only values inside SITE_DETECTOR_ALERTING_ENABLED and comment lines beside it",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_detection_alerts.py tests/api/test_site_detection_runner.py tests/api/test_site_detection_invariance.py -q` passes; a test there that assumed every switch is False and now fails is reported, not edited (tests/ outside this task's scope belongs to qa-engineer)",
+        "`git diff origin/main --name-only` lists only src/config.py and tests/models/test_site_detection_switch.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/config.py",
+        "tests/models/test_site_detection_switch.py"
+      ],
+      "depends_on": [
+        "PR-G3",
+        "PR-15"
+      ],
+      "notes": "Effort: S. Alternatives rejected: an env variable for the switch (ADR-030 §9 table). Explanations for these alerts need PR-17; if Eugene wants alerts only together with explanations, dispatch this task after PR-17 has merged.",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-17",
+      "title": "Explain site-detector alerts through F1: evidence templates and enqueue",
+      "spec": "ADR-030 §10 (reuse of ADR-018 F1; no new prompt, field or provider path). Builds on F1-b (src/api/services/llm/evidence.py build_f1_evidence, f1.py) and F1-c (src/api/services/llm/explain_enqueue.py enqueue_explanations), which must be on origin/main: first step `git fetch origin && git grep -n 'def build_f1_evidence' origin/main -- src/api/services/llm/evidence.py && git grep -n 'def enqueue_explanations' origin/main -- src/api/services/llm/explain_enqueue.py`; if either prints nothing, write status blocked and stop. (1) New src/api/services/llm/site_detector_reasoning.py: `reasoning_for(detector_id, evidence: dict) -> str`, one fixed template per detector family, filled only from the aggregate evidence the detector stored (ADR-030 §4): stuck_tolerant (level, spread in the window against the clean spread for those hours, duration); pair_* (the residual mean against its clean band, the share of the window beyond the level, the window length, and that a pair check cannot say which of the two channels is wrong); relation_residual (standardised residual, window, the response verdict stuck / offset / undefined / other, and the inputs that contributed most). Numbers are rounded to 3 significant digits. An unknown detector id or a missing key gives a generic sentence naming the detector id; it never raises. The string contains no tenant or greenhouse id, no file name and no list of values. (2) build_f1_evidence: when the episode row's detector is a registered site-detector id, load the site_detector_episodes row whose anomaly_episode_id is the episode id (tenant- and greenhouse-filtered, through site_detector_store) and fill the RuleHit for that detector (src/api/services/llm/types.py:48-55) with rule_id = the detector id, channel = the episode's channel, hit_count 1, first_offset_min 0, last_offset_min = the episode duration in minutes, and reasoning = reasoning_for(...). Every channel of the detector episode's `channels` is among the episode's own channels for the channel_windows ordering F1-b defines, inside its existing cap. Add no EvidencePack field and change no guard rule. (3) Enqueue: F1-c's rule is that the episode row is committed before anything is published, and write_alert_rows runs inside the run's SAVEPOINT, so it must not enqueue by itself. It already returns the inserted ids; call enqueue_explanations(db, tenant_id=..., greenhouse_id=..., episode_ids=<those ids>, reason='upload' or 'live' by trigger) from the two trigger sites of PR-6 after their commit (src/api/services/site_detection_timer.py after the scope's commit; for the upload paths, next to the existing enqueue call F1-c added in src/api/services/cold_run_upload.py and src/workers/upload_consumer.py). For that, run_site_detectors must hand the inserted alert ids to its caller: add them to its return value in src/api/services/site_detection_runner.py without changing the count it returns today (for example a small result object; update the callers in files_scope). Shadow episodes have no anomaly_episodes row and are never enqueued. Errors of the enqueue are logged and swallowed like the run's other errors.",
+      "acceptance": [
+        "The two `git grep` commands of the spec each print at least one line (otherwise the worker must have stopped with status blocked)",
+        "New tests/api/llm/test_f1_site_detector_evidence.py passes with `scripts/agents/venv-python.sh -m pytest tests/api/llm/test_f1_site_detector_evidence.py -q` and contains: test_stuck_tolerant_rule_hit_has_template_reasoning; test_pair_reasoning_says_it_cannot_name_the_faulty_channel; test_relation_reasoning_carries_response_verdict; test_unknown_detector_or_missing_key_gives_generic_sentence_without_raising; test_reasoning_has_no_ids_and_no_value_list; test_built_pack_passes_guard (check_egress accepts the serialised pack of a site-detector episode); test_pack_has_no_new_top_level_field (the pack's keys equal the EvidencePack fields on origin/main); test_other_tenant_detector_row_is_not_used",
+        "New tests/api/test_site_detection_enqueue.py passes and contains: test_alert_row_is_enqueued_once_after_commit (fake publisher sees the pending row in a fresh session); test_shadow_episode_is_never_enqueued; test_enqueue_reason_follows_trigger; test_enqueue_failure_does_not_break_run; test_llm_disabled_enqueues_nothing",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm tests/api/test_site_detection_runner.py tests/api/test_site_detection_triggers.py tests/api/test_site_detection_alerts.py -q` passes",
+        "`scripts/agents/venv-python.sh -c \"import sys, src.api.main; assert 'anthropic' not in sys.modules\"` exits 0",
+        "`git diff origin/main --stat -- src/api/services/llm/types.py src/api/services/llm/guard.py src/api/services/llm/f1.py` prints nothing, and `git diff origin/main --name-only` lists only files in files_scope",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/services/llm/site_detector_reasoning.py",
+        "src/api/services/llm/evidence.py",
+        "src/api/services/site_detection_alerts.py",
+        "src/api/services/site_detection_runner.py",
+        "src/api/services/site_detection_timer.py",
+        "src/api/services/cold_run_upload.py",
+        "src/workers/upload_consumer.py",
+        "tests/api/llm/test_f1_site_detector_evidence.py",
+        "tests/api/test_site_detection_enqueue.py",
+        "tests/api/test_site_detection_runner.py",
+        "tests/api/test_site_detection_triggers.py"
+      ],
+      "depends_on": [
+        "PR-15",
+        "F1-c"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §10 table (a new EvidencePack field; a second explainer). The relation template is written now from the evidence keys ADR-030 §8 names; if PR-19 later stores other keys, the generic sentence is used until the template is updated. The two existing test files are in scope only for the changed return value of run_site_detectors.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-18",
+      "title": "Test site-detector explanations end to end: egress, thin evidence, golden packs",
+      "spec": "ADR-030 §10; continues F1-d (ADR-018 §4, §5) for the new detectors. Tests only; change no file under src/. If a test exposes a defect in src/, keep the test, mark it xfail(strict=True) with the reason and report it. All tests go through the real path: a simulated site in raw_readings -> run_site_detectors with the kind switch patched to True for the test -> write_alert_rows -> enqueue_explanations -> handle_llm_explain (src/workers/llm_explain_consumer.py) -> build_f1_evidence -> LlmGateway -> a fake LlmProvider that records every payload. No network. (1) tests/api/llm/test_f1_site_detectors_e2e.py: test_stuck_tolerant_alert_reaches_provider_once_and_is_explained; test_pair_alert_reaches_provider_once; test_shadow_episode_never_reaches_provider (switch False: zero provider calls and no episode_explanations row); test_planted_tenant_id_in_channel_key_never_reaches_provider (a bound channel whose key equals the real tenant id: zero provider calls, row status 'failed' with error 'egress_violation'); test_payload_has_no_series (no numeric array longer than LLM_MAX_SERIES_LEN in any recorded payload); test_answer_citing_unmeasured_channel_is_stored_unknown (the fake provider blames a vent position sensor the site does not have: the row is 'unknown' with unknown_reason starting 'ungrounded_output:'); test_lstm_is_information_only (the pack's lstm field is null with a skip reason or a score, and no site-detector rule hit refers to it). (2) Golden fixtures in tests/fixtures/llm/site_detectors/: one JSON evidence pack per detector family that exists on origin/main when this task runs (stuck_tolerant, one pair check; relation_residual only if PR-19 has merged), each with a line in tests/fixtures/llm/site_detectors/README.md on how it was produced. tests/api/llm/test_f1_site_detector_golden_packs.py: test_golden_packs_are_reproducible (rebuild from the same seed, compare byte for byte) and test_golden_packs_pass_guard.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm/test_f1_site_detectors_e2e.py tests/api/llm/test_f1_site_detector_golden_packs.py -v` passes and its output lists every test named in the spec",
+        "`ls tests/fixtures/llm/site_detectors/*.json | wc -l` prints a number of at least 2",
+        "Mutation check by the verifier (revert afterwards): temporarily replacing the body of check_egress in src/api/services/llm/guard.py with `return` makes test_planted_tenant_id_in_channel_key_never_reaches_provider fail",
+        "`git diff origin/main --stat -- src/` prints nothing, and `git diff origin/main --name-only` lists only files in files_scope",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "tests/api/llm/test_f1_site_detectors_e2e.py",
+        "tests/api/llm/test_f1_site_detector_golden_packs.py",
+        "tests/fixtures/llm/site_detectors/"
+      ],
+      "depends_on": [
+        "PR-17",
+        "F1-d"
+      ],
+      "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (unit tests only).",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-G1",
+      "title": "Gate: record the ADR-029 spike outcome and Eugene's go for the relation product work",
+      "spec": "ADR-030 §8 and §12; ADR-029 §6 and §8; RR-4's note ('After this task the architect records the stop-rule outcome in ADR-029'). The relation-detector product tasks (PR-19 and after) must not start before Eugene has read the spike result. (1) In docs/architecture/ADR-029-relation-residual-layer-offline-spike.md add a section '## 10. Outcome' with: the stop-rule verdict and its three condition lines copied from tests/research/results/relation_spike.json (RR-4) with the commit of that file; the selected configuration (model family, window, share, channel set); the S-interim result beside the S-roles result; RR-5's result if its report exists, else 'not run'. Change the ADR's Status line to 'Adopted for product planning (date)' on a pass or 'Not adopted (date)' on a fail. Copy figures; adjust nothing. (2) If the verdict is fail: record it, set the 'PR-G1' row of the gate table in docs/architecture/ADR-030-detection-product-plan.md §12 to `no-go` with the date, write status blocked with reason 'ADR-029 stop rule failed: relation tasks PR-19..PR-21 and PR-G4 do not start', and stop. (3) If the verdict is pass: set the 'PR-G1' row to `go` ONLY from a decision by Eugene quoted in your brief (without one: record the outcome in ADR-029, leave the row `open`, write status blocked). In the Note cell record the model family and the channel set that passed. If the selected family is not ridge, the product cannot store it as JSON params (ADR-030 §5): say so in the Note and report that a storage decision is needed before PR-19. If the pass holds only on S-roles, record that the product inventory does not yet give those roles (ADR-016 P1a is unplanned, ADR-030 §13 question 2) and report it.",
+      "acceptance": [
+        "`grep -c '^## 10. Outcome' docs/architecture/ADR-029-relation-residual-layer-offline-spike.md` prints 1, and the verdict word in that section equals the verdict in tests/research/results/relation_spike.json on origin/main (the verifier reads both)",
+        "`grep -cE '^\\| PR-G1 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|' docs/architecture/ADR-030-detection-product-plan.md` prints 1, and the row's Note cell names the model family and the channel set. A row with `no-go` or `open` does not pass this task",
+        "The brief quotes Eugene's decision and the recorded row matches it; the verdict in tests/research/results/relation_spike.json is pass (a `go` on a failed stop rule does not pass this task)",
+        "Every figure in the Outcome section equals the value in the committed spike report (the verifier checks each one)",
+        "`git diff origin/main --name-only` lists only the two ADR files in files_scope"
+      ],
+      "files_scope": [
+        "docs/architecture/ADR-029-relation-residual-layer-offline-spike.md",
+        "docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "depends_on": [
+        "RR-4",
+        "PR-G0"
+      ],
+      "notes": "Effort: S. Gate task (ADR-030 §12): passes only with 'go' on a passed stop rule. RR-5 is independent of the verdict and is not awaited. Dispatch as for PR-G0.",
+      "assignee": "architect",
+      "assignee_model": "claude-fable-5-2",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-19",
+      "title": "Write the relation-residual detector as a product library (shadow only)",
+      "spec": "ADR-030 §8; ADR-029 §2 and §8 (read both in full, and ADR-029 §10 Outcome written by PR-G1). GATE: first step, read the 'PR-G1' row of the gate table in docs/architecture/ADR-030-detection-product-plan.md on origin/main; if it is not `go`, write status blocked and stop. The detector learns, per site and from that site's clean data only, how each target channel follows the other measured channels; no relation and no channel name is written into the code. The research code under tests/research/relation/ must never be imported by src/ (CLAUDE.md ownership row); you may read it and the committed report tests/research/results/relation_spike.md, and you write the product version in src/models/site_detection/. New files relation_features.py and relation_residual.py; class RelationResidualDetector implementing SiteDetector (PR-2), detector_id 'relation_residual', registered last in registry.py, 'relation_residual': False added to SITE_DETECTOR_ALERTING_ENABLED. (1) plan(bindings): targets = usable bindings with role indoor_sensor; predictors of a target = every other usable binding except one with status 'duplicate' or 'derived' or role 'derived' (usable statuses already exclude those; keep the rule explicit and tested); roles exogenous_weather, setpoint and actuator_state are covariates: inputs only, never targets. One Bound per target with binding_key = the target key and channels = target + inputs. A site with fewer than two usable channels gets Inactive 'missing: second measured channel'. (2) Features: inputs at the same time and at lags of 5, 15, 30 and 60 minutes, plus sine and cosine of the hour of day. NO lag of the target itself: a model that sees the target's past predicts a stuck or offset sensor perfectly (ADR-029 §2.2). There is no option to switch target lags on in the product code. (3) Model: the family, window and share that RR-4 selected and PR-G1 recorded; implement that one family only. params must be JSON (ADR-030 §5: no pickled model); for ridge that is the input standardisation and the coefficients per target. If the recorded family is not ridge, stop and report: the storage decision is the architect's. (4) calibrate(bound, clean_frames_by_week): fit on the given weeks; residual scale per hour of day from out-of-fold residuals (leave one week out) and k from calibrate_k, both from PR-8's residual_rule; the response-test levels (clean noise floor of the prediction's changes, clean gain band) from the same out-of-fold predictions. If no k meets the budget: params 'usable': False with the reason. (5) detect: residual = observed - predicted, standardise, persistent_alerts with the recorded window and share, episodes; per episode compute the response verdict (PR-8 response.py). Evidence holds exactly: the median standardised residual, the share of the window beyond k, k, the window, the response verdict, and the keys of the inputs with the largest absolute contribution (at most 3). Which other targets alerted at the same time is not known inside one binding's detect and is not stored. A window in which an input is missing gives no alert for that window (nothing is imputed). lookback_hours = the window plus the largest lag. (6) Unit tests on a simulated site built in the tests (diurnal light; temperature driven by lagged light and an outdoor temperature plus noise; humidity driven by temperature plus noise): no tenant data. The detector stays in shadow: this task flips no switch.",
+      "acceptance": [
+        "`git show origin/main:docs/architecture/ADR-030-detection-product-plan.md | grep -cE '^\\| PR-G1 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|'` prints 1 (otherwise the worker must have stopped with status blocked)",
+        "New tests/models/test_site_detection_relation.py passes with `scripts/agents/venv-python.sh -m pytest tests/models/test_site_detection_relation.py -q` and contains: test_no_target_lag_in_features (no feature is built from the target column, and the features function has no parameter that would add one); test_covariates_are_never_targets; test_duplicate_and_derived_channels_are_not_inputs; test_single_channel_site_is_inactive_with_reason; test_unclassified_channel_is_ignored; test_decoupled_light_and_temperature_is_flagged (light falls while temperature rises, every edited value inside the clean per-hour 1st-99th percentile band: the test first asserts a per-channel band check flags nothing, then that an episode overlaps the event window and none lies in the same window of the clean series); test_humidity_stuck_with_jitter_reads_stuck; test_humidity_offset_reads_offset; test_response_is_undefined_when_inputs_do_not_move; test_missing_input_gives_no_alert_and_no_imputation; test_clean_weeks_meet_budget_at_calibrated_k; test_params_are_json_and_round_trip (json.dumps then json.loads of params gives the same predictions); test_fit_is_deterministic; test_calibrate_signature_has_no_fault_input; test_evidence_is_json_and_has_no_series",
+        "Mutation checks by the verifier (revert each afterwards): adding the lagged target to the features makes test_humidity_stuck_with_jitter_reads_stuck fail; letting a covariate become a target makes test_covariates_are_never_targets fail",
+        "`grep -rnE \"['\\\"](temperature|humidity|light|co2)['\\\"]\" src/models/site_detection --include='*.py'` prints nothing (exit code 1), and `grep -rn 'tests.research\\|tests/research\\|import pickle\\|joblib' src/models/site_detection` prints nothing (exit code 1)",
+        "`scripts/agents/venv-python.sh -c \"from src.models.site_detection.registry import registered_detectors as r; from src.config import SITE_DETECTOR_ALERTING_ENABLED as E; ids = [d.detector_id for d in r()]; assert ids[-1] == 'relation_residual' and E['relation_residual'] is False\"` exits 0",
+        "`git diff origin/main --name-only | grep -E '^requirements'` prints nothing (exit code 1), and `git diff origin/main --name-only` lists only files in files_scope",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_detection_invariance.py tests/api/test_site_detection_agreement.py -q` passes, or a failure caused only by the new registered id is reported with its test name, not edited",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/models/site_detection/relation_features.py",
+        "src/models/site_detection/relation_residual.py",
+        "src/models/site_detection/registry.py",
+        "src/config.py",
+        "tests/models/test_site_detection_relation.py",
+        "tests/models/test_site_detection_contracts.py"
+      ],
+      "depends_on": [
+        "PR-G1",
+        "PR-8",
+        "PR-9",
+        "PR-23"
+      ],
+      "notes": "Effort: L. GATED on the ADR-029 spike result through PR-G1: cannot start before Eugene's go is recorded. Depends on PR-23 (ADR-030 §8, amendment 2026-12-09) so that the inventory already gives the Connext channels their roles when this detector first calibrates; the detector itself needs no change for that, it binds by role. Alternatives rejected: ADR-030 §13 table (shipping the research package) and ADR-029 §2.2 (grey-box balance, a neural network per site, Mahalanobis). Depends on PR-9 only for the shared registry.py and src/config.py; tests/models/test_site_detection_contracts.py is in scope only to update its check of the registered ids. Single replica: the fitted model is JSON in the database, loaded by whichever process runs the detector; no per-process state.",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-20",
+      "title": "Measure relation_residual on the harness through the product path and compare with the spike",
+      "spec": "ADR-030 §8 (last paragraph) and §9.2. Test and research code only, under tests/research/product/: change nothing under src/, tests/research/injection/, tests/research/baseline/ or tests/research/relation/. Reuse SiteRunDetector of PR-12 with detector id 'relation_residual' (calibration frozen on the 13 calibration weeks, production path as PR-12 describes). tests/research/product/run_product_relation.py, runnable as `PASS1_TENANT_CSV=<file> scripts/agents/venv-python.sh -m tests.research.product.run_product_relation --out tests/research/results/product_relation.json [--only <family>:<variant>]`: evaluate() over every family variant of RR-1's FAMILIES. Write the JSON plus tests/research/results/product_relation.md: the bindings (targets and their inputs by role and quantity), their state and reason, k and the window; per family recall next to clean coincidence with Wilson intervals (test weeks, then calibration weeks) for the product detector, next to the rules' figures from baseline_rules.json and next to the spike's figures for the configuration RR-4 selected from relation_spike.json; the budget on the test weeks; the median delay; the response verdict counts per family. Then two comparisons, each difference explained and nothing tuned: (a) product against the spike on the channel set the product inventory really gives at tenant_1 (the interim role map plus PR-1 and the Connext role map of PR-23): if the spike passed only on S-roles, the product run may see fewer channels; say exactly which channels were inputs and what that costs; (b) ADR-029 §6 re-read on the product figures: budget (median <= 1 and p90 <= 3 episodes per clean test week in total), beats the rules (lower Wilson bound above the rules' upper bound and above its own clean coincidence's upper bound for at least one of the four cross-sensor families), one line each with pass or fail. Report what you measure; if the product run fails where the spike passed, the report says fail. If PASS1_TENANT_CSV is unset or the file is absent, commit the runner with its tests, stop and report blocked.",
+      "acceptance": [
+        "`env -u PASS1_TENANT_CSV scripts/agents/venv-python.sh -m pytest tests/research/product -q` passes and does not skip: test_relation_runner_uses_site_run_detector_with_frozen_calibration; test_product_stop_rule_lines_fail_when_recall_equals_coincidence and test_product_stop_rule_lines_pass_with_separated_intervals_inside_budget (on made-up reports)",
+        "tests/research/results/product_relation.json exists and holds the RR-1 report for every family variant (test and calibration weeks, budget), the bindings with state and params summary, the copied rules and spike figures with their source commits, and the two stop-rule lines; a test test_product_relation_report_is_complete reads the committed file and passes without the tenant file, and a test test_committed_product_stop_rule_matches_figures recomputes the two lines from the committed figures",
+        "With PASS1_TENANT_CSV set, `scripts/agents/venv-python.sh -m tests.research.product.run_product_relation --only humidity_offset:+10_12h --out /tmp/pr20-check.json` gives the same events, hits and clean coincidence as the committed JSON. A check made without the tenant file does not verify this criterion",
+        "tests/research/results/product_relation.md states in its first section the two stop-rule lines on the product figures, lists the input channels of each target, and explains each difference from the spike's figures",
+        "The committed JSON and .md hold counts, rates, week numbers, channel roles and settings only: no reading value and no row of the tenant file (reading the diff)",
+        "`git diff origin/main --stat -- src/ alembic/ web/ tests/research/injection/ tests/research/baseline/ tests/research/relation/` prints nothing, and `git diff origin/main --name-only` lists only files under tests/research/product/ and tests/research/results/product_relation.json and tests/research/results/product_relation.md",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "tests/research/product/",
+        "tests/research/results/product_relation.json",
+        "tests/research/results/product_relation.md"
+      ],
+      "depends_on": [
+        "PR-19",
+        "PR-12",
+        "PR-23"
+      ],
+      "notes": "Effort: M. GATED on the ADR-029 spike result through PR-19 and PR-G1. Depends on PR-23 (ADR-030 §4.1, §8): the product channel set is then the spike's S-roles set without rain, and the report says what the missing rain channel costs. Alternatives rejected: ADR-030 §13 table (trusting the spike figures for the product code). Needs PASS1_TENANT_CSV on the machine.",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-G4",
+      "title": "Gate: record Eugene's go for alerting by relation_residual",
+      "spec": "ADR-030 §9 and §12. Eugene decides after reading tests/research/results/product_relation.md (PR-20) and the shadow episodes the detector wrote in production since PR-19 merged (read through GET /api/greenhouses/{greenhouse_id}/detectors/episodes?mode=shadow, PR-10; the orchestrator's brief carries what Eugene saw). Edit the row 'PR-G4' of the gate table in docs/architecture/ADR-030-detection-product-plan.md §12 ONLY from a decision by Eugene quoted in your brief; without one, write status blocked and change nothing. Below the table add a dated paragraph 'PR-G4 evidence' that copies, with file and commit, the two stop-rule lines and the test-week budget from product_relation.json, and the number of production shadow weeks and shadow episodes per week that the brief reports (marked as reported by the orchestrator, not measured by you). If the product stop-rule lines in product_relation.json are not both pass, a `go` does not pass this task: record what Eugene decided, leave the task blocked, and report. Change no other file.",
+      "acceptance": [
+        "`grep -cE '^\\| PR-G4 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|' docs/architecture/ADR-030-detection-product-plan.md` prints 1. A row with `no-go` or `open` does not pass this task",
+        "The brief quotes Eugene's decision and the recorded row matches it; both stop-rule lines in tests/research/results/product_relation.json on origin/main are pass",
+        "Every figure in the 'PR-G4 evidence' paragraph that comes from product_relation.json equals the committed value (the verifier checks each one)",
+        "`git diff origin/main --name-only` lists only docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "files_scope": [
+        "docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "depends_on": [
+        "PR-20"
+      ],
+      "notes": "Effort: S. Gate task (ADR-030 §12): passes only with 'go'. GATED on the spike through PR-20. Dispatch as for PR-G0.",
+      "assignee": "architect",
+      "assignee_model": "claude-fable-5-2",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-21",
+      "title": "Switch on alerting for relation_residual",
+      "spec": "ADR-030 §9.1 and §12. First step: read the 'PR-G4' row of the gate table in docs/architecture/ADR-030-detection-product-plan.md on origin/main. If it is not `go`, write status blocked and stop. Set SITE_DETECTOR_ALERTING_ENABLED['relation_residual'] to True in src/config.py and add beside it a comment with the gate row's date and the report file tests/research/results/product_relation.md. Change no other value of the dict and no other constant. This is the kind switch only: a site alerts only when its own out-of-fold budget is met, and returns to shadow when it exceeds the budget (run_site_detectors, PR-5). tests/models/test_site_detection_switch.py (PR-16) already checks the dict against the gate table; if PR-16 has not merged, create that test file as PR-16's spec describes it.",
+      "acceptance": [
+        "`git show origin/main:docs/architecture/ADR-030-detection-product-plan.md | grep -cE '^\\| PR-G4 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|'` prints 1 (otherwise the worker must have stopped with status blocked)",
+        "`scripts/agents/venv-python.sh -c \"from src.config import SITE_DETECTOR_ALERTING_ENABLED as E; assert E['relation_residual'] is True\"` exits 0",
+        "`scripts/agents/venv-python.sh -m pytest tests/models/test_site_detection_switch.py -q` passes, including test_enabled_ids_equal_the_gate_record",
+        "`git diff origin/main -U0 -- src/config.py` changes only the 'relation_residual' value inside SITE_DETECTOR_ALERTING_ENABLED and comment lines beside it",
+        "`git diff origin/main --name-only` lists only src/config.py and, when it had to be created, tests/models/test_site_detection_switch.py",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/config.py",
+        "tests/models/test_site_detection_switch.py"
+      ],
+      "depends_on": [
+        "PR-G4",
+        "PR-15"
+      ],
+      "notes": "Effort: S. GATED on the spike through PR-G4. Explanations for these alerts come from PR-17 (its relation template); dispatch after PR-17 has merged if alerts must never appear without an explanation.",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-G2",
+      "title": "Gate: record Eugene's keep-or-retire decision for the LSTM-VAE after RR-6",
+      "spec": "ADR-030 §11; ADR-014 B9 (score only); ADR-029 §5. The LSTM-VAE stays score only whatever is decided here (LEGACY_LSTM_ALERTS is False on every path, src/config.py:2767-2771); the question is whether to keep training and showing the score, or to retire the model. The decision depends on RR-6. In docs/architecture/ADR-030-detection-product-plan.md add a subsection '### 11.1 Decision record' with: per arm of RR-6 (A, B) and per seed, copied from tests/research/results/lstm_recall.json with its commit: whether arm A is the production artifact or a stand-in, the budget at the calibrated threshold on the test weeks, and for each fault family recall next to clean coincidence, next to the rules' figures from baseline_rules.json; one sentence per family saying whether the lower Wilson bound of the score's recall is above the upper bound of its clean coincidence (a recall near its coincidence is not a detection, ADR-016 A.1); RR-7's paired result from lstm_hour_input.json if that file exists on origin/main, else the words 'RR-7 not available at decision time'. Copy figures; adjust nothing; draw no conclusion beyond those sentences. Then set the 'PR-G2' row of the gate table (§12): Decision `go`, the date, and in the Note cell Eugene's choice in the words 'keep as score' or 'retire', ONLY from a decision by Eugene quoted in your brief; without one, add the decision record, leave the row `open` and write status blocked. Here `go` means the decision is made, whichever way. If the choice is 'retire', report that a separate plan is needed (training, the live skip reasons, the score in the UI and in the F1 pack) and that ADR-016 P7 is dropped; if 'keep as score', report that P7 may be planned. Change no file but this ADR.",
+      "acceptance": [
+        "`grep -c '^### 11.1 Decision record' docs/architecture/ADR-030-detection-product-plan.md` prints 1, and every figure in that subsection equals the value in tests/research/results/lstm_recall.json (and lstm_hour_input.json when cited) on origin/main (the verifier checks each one)",
+        "`grep -E '^\\| PR-G2 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|' docs/architecture/ADR-030-detection-product-plan.md | grep -cE 'keep as score|retire'` prints 1. A row left `open` does not pass this task",
+        "The brief quotes Eugene's decision and the recorded row matches it (the verifier compares)",
+        "`git diff origin/main --stat -- src/` prints nothing, and `git diff origin/main --name-only` lists only docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "files_scope": [
+        "docs/architecture/ADR-030-detection-product-plan.md"
+      ],
+      "depends_on": [
+        "RR-6"
+      ],
+      "notes": "Effort: S. Decision gate (ADR-030 §11, §12). No LSTM product task is planned before it passes. Dispatch as for PR-G0.",
+      "assignee": "architect",
+      "assignee_model": "claude-fable-5-2",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-22",
+      "title": "Say in the upload panel that a preview runs the quick checks only",
+      "spec": "ADR-030 §3.3 and §13 decision 1 (Eugene, 2026-12-09: preview uploads stay without the new detectors; the UI says that the deep checks run after the data is saved). The per-site detectors of ADR-030 run only on stored readings, after an ingest (PR-6). A preview upload, mode 'analyze' with the label 'Find anomalies (no persistence)' (web/features/operations/components/UploadPanel.tsx:9-13), runs today's rules only, and its result block shows only 'Analysis complete' with two counts (:142-153). A grower can read a clean preview as 'the deep checks found nothing'. Change web/features/operations/components/UploadPanel.tsx only (plus its new test file): (1) While the selected mode is 'analyze', show one line under the mode fieldset (:74-89) with data-testid 'upload-preview-note' that says a preview runs the quick checks only and that the per-site checks run after the data is ingested. (2) In the sync result block (:142-153), when outcome.result.data_persisted is not true, show one line with data-testid 'upload-deep-checks-note' that says the per-site checks did not run on this preview and that choosing 'Ingest data' runs them. Take the mode label from MODE_LABELS, do not repeat the string. (3) Nothing is added for the modes 'persist' and 'persist_train' or for the job result block (:154-163). Wording rules: say that the checks 'run', never that they alert or that they found nothing (until gate PR-G3 they write shadow results that the episode list does not show); name no detector and no fault type. Keep both texts as constants at the top of the file. No backend change and no API field: the browser already knows the mode it sends (web/features/operations/hooks/useCsvUpload.ts:45) and the sync response already carries data_persisted (src/api/schemas/sensor_data.py:454, parsed at web/features/operations/api/operations.ts:27-34). Do not touch web/openapi.json or web/lib/api-types.gen.ts. Use only classes the panel already uses for secondary text (text-sm text-text-muted): a class without its token in globals.css renders transparent. Read web/AGENTS.md first; the component stays one file of at most 300 lines. Tests: new web/features/operations/components/UploadPanel.test.tsx with vitest and @testing-library/react (pattern: web/features/monitoring/components/LiveToggle.test.tsx:1-40), mocking @/features/operations/hooks/useCsvUpload so each test sets the outcome it needs.",
+      "acceptance": [
+        "`corepack pnpm --dir web exec vitest run features/operations/components/UploadPanel.test.tsx` passes and its output lists: shows the preview note while the analyze mode is selected (the default mode); hides the preview note when 'Ingest data' is selected (the radio is clicked in the test); shows the deep-checks note after a sync outcome with data_persisted false; shows the deep-checks note after a sync outcome without a data_persisted key; hides the deep-checks note after a sync outcome with data_persisted true; shows no deep-checks note after a job outcome",
+        "Mutation check by the verifier (revert afterwards): rendering the 'upload-deep-checks-note' line without the data_persisted condition makes the test for data_persisted true fail; rendering the 'upload-preview-note' line for every mode makes the 'Ingest data' test fail",
+        "The verifier reads the two text constants at the top of web/features/operations/components/UploadPanel.tsx: both say that the per-site checks run on ingested data, neither says that the checks alert or that nothing was found, and neither names a detector or a fault type",
+        "`git diff origin/main --stat -- web/openapi.json web/lib/api-types.gen.ts src/` prints nothing",
+        "`corepack pnpm --dir web lint` and `corepack pnpm --dir web typecheck` pass",
+        "`git diff origin/main --name-only` lists only web/features/operations/components/UploadPanel.tsx and web/features/operations/components/UploadPanel.test.tsx",
+        "`wc -l < web/features/operations/components/UploadPanel.tsx` prints a number of at most 300"
+      ],
+      "files_scope": [
+        "web/features/operations/components/UploadPanel.tsx",
+        "web/features/operations/components/UploadPanel.test.tsx"
+      ],
+      "depends_on": [
+        "PR-6"
+      ],
+      "notes": "Effort: S. Alternatives rejected: ADR-030 §3.3 table (a new response field with a backend task and an OpenAPI regeneration; running the detectors on previews). Depends on PR-6 so the text is not shipped before the per-site checks really run after an ingest. The e2e suite is CI-only (web/AGENTS.md); this task adds no e2e test.",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-23",
+      "title": "Declare roles for the Connext CSV channels from the tagged header (P1a-lite)",
+      "spec": "ADR-030 §4.1 and §13 decision 2 (Eugene, 2026-12-09: option B, no vendor role map before the ADR-029 spike result; then a Connext-only map). GATE: first step, read the 'PR-G1' row of the gate table in docs/architecture/ADR-030-detection-product-plan.md on origin/main; if it is not `go`, write status blocked and stop. Why: the inventory declarer sees only cleaned channel keys. parse_raw_rows strips the vendor tag '[connext2:...]' (src/vendors/csv_adapter.py:364) and stores 'Light Intensity (W/m²) [connext2:METEO LIGHT SENSOR]' as 'light' (:394), and declare_interim (src/vendors/channel_roles.py:54-77) leaves light, the pipe temperatures, the screen and the vent 'unclassified', so no detector scores them and the relation detector cannot use them (ADR-016 decision 3). The spike's S-roles set gave them roles from the Connext header (ADR-029 §2.1). Give the product inventory those roles for a Connext CSV export only, from the ORIGINAL header, as data. (1) New src/vendors/connext_roles.py (no database or API import): CONNEXT_ROLE_RULES, a tuple of data rows (field pattern, tag condition, role, quantity, unit, location template), and `declare_connext(header_columns: Iterable[str]) -> dict[str, ChannelDescriptor]` keyed by channel key. Only a header that ends with a '[connext2:<tag>]' suffix is considered. The channel key is `_canonicalize_raw_column(_clean_col_name(header))`, imported from csv_adapter (:361-406): the same call parse_raw_rows makes (:505), so the key always equals the key in raw_readings.data; do not re-implement the cleaning. On a key collision the first header wins (as :511-513). Rows (ADR-016 §2.1 vocabulary; <n> is a number): field 'Light Intensity' with a tag that contains 'METEO' -> exogenous_weather / global_radiation / 'W/m²' / 'meteo'; field 'Measured Plant Temp' -> indoor_sensor / canopy_temperature / '°C' / 'compartment:<n>' with <n> from the tag ('Compartment 1'), location None when the tag has no number; field 'Measured Pipe <n> Temp' -> heating_circuit / pipe_temperature / '°C' / 'circuit:<n>'; field 'Measured Screen <n>' -> actuator_state / screen_position / '%' / 'compartment:<n>' from the tag; field 'Measured <words> Vent <n>' -> actuator_state / vent_position / '%' / 'compartment:<n>' from the tag. vendor_field = the original header, declared_by 'adapter'. A Connext header that matches no row is not returned (the interim declarer decides it). A 'Light Intensity' header whose tag does not contain 'METEO' is not returned: it stays unclassified (ADR-026 §3). (2) src/api/services/site_inventory.py: refresh_site_inventory (:234-282) and _refresh (:285-402) take a new keyword `header_columns: Iterable[str] = ()`, used only when trigger is 'upload' (read the iterable once, as :258-260 does for imputed_channels). In the loop at :340-348 the descriptor of a key is chosen in this order: an operator row (unchanged, :344-348); else declare_connext's descriptor for this upload's headers; else, when the existing row has a vendor_field that is not NULL, the row's stored descriptor unchanged (a refresh without headers, that is the daily trigger, an upload in another format or a job payload from an older worker, must not turn a declared channel back to 'unclassified'; today _apply_descriptor at :224-231 overwrites on every refresh); else declare_interim as today. classify (:140) gets the chosen descriptor. A declared key that is not among the refreshed keys writes nothing. declare_live_channels (:410) is not changed: no live source is Connext. (3) Hand the header to the refresh on both upload paths. Sync: the head pass already reads the header columns (src/api/services/cold_run_upload.py:227-230); pass them to the refresh_site_inventory call (:406-414). Async: src/api/services/upload_producer.py puts them into the job payload as 'header_columns' next to 'imputed_channels' (:90-99), and src/workers/upload_consumer.py passes `payload.get('header_columns', [])` to its refresh_site_inventory call (:685-693). _calibrate_ranges_from_head has two callers (cold_run_upload.py:277, upload_producer.py:86): if you change what it returns, update both; a small separate header reader is also fine. If the calls moved, find them by name. The header strings are column names, never readings. (4) Do NOT change: declare_interim and INTERIM_ROLE_MAP (src/vendors/channel_roles.py), src/vendors/csv_adapter.py (the 'rain' skip in _NON_DATA_PATTERNS at :358 and the outdoor fallback at :151-156 belong to the full ADR-016 P1a, which is not planned), src/config.py, any detector, any inventory threshold. (5) Agreement with the spike: RR-3 committed two channel tables as JSON under tests/research/relation/ (S-interim and S-roles; find the S-roles file there). Add a test that loads it and compares. If the table gives one of the channels of (1) another role or quantity, use the spike's value in CONNEXT_ROLE_RULES (the measured result rests on it), and name the difference in your report. Channels of S-roles that the product inventory does not declare the same way after this task go into an explicit list in the test, each with its reason; 'rain' is expected there (dropped by parse_raw_rows). (6) In your report, list the status the inventory gives each newly declared channel after an upload of tests/fixtures/native_july_clearsky.csv. A status other than 'measured' (for example 'flatlined' for a screen that does not move) is a result to report, not to fix.",
+      "acceptance": [
+        "`git show origin/main:docs/architecture/ADR-030-detection-product-plan.md | grep -cE '^\\| PR-G1 \\| go \\| Eugene, 20[0-9]{2}-[0-9]{2}-[0-9]{2} \\|'` prints 1 (otherwise the worker must have stopped with status blocked)",
+        "New tests/vendors/test_connext_roles.py passes with `scripts/agents/venv-python.sh -m pytest tests/vendors/test_connext_roles.py -q` and contains: test_july_fixture_header_roles (the header line of tests/fixtures/native_july_clearsky.csv gives exactly six descriptors: the meteo light as exogenous_weather / global_radiation / meteo, the plant temperature as indoor_sensor / canopy_temperature / compartment:1, pipe 1 and pipe 2 as heating_circuit / pipe_temperature with circuit:1 and circuit:2, screen 1 as actuator_state / screen_position, the leeward vent as actuator_state / vent_position; or the spike's value where part (5) of the spec applied, named in the report); test_keys_equal_parse_raw_rows_keys (every key declare_connext returns for that header is a column parse_raw_rows returns for the fixture's first rows); test_header_without_connext_tag_is_not_declared (input 'Measured Pipe 1 Temp (°C)' gives an empty dict); test_light_without_meteo_tag_is_not_declared (input 'Light Intensity (W/m²) [connext2:Compartment 1]'); test_unmatched_connext_header_is_not_declared (input 'Wind Speed (m/s) [connext2:METEO]'); test_vendor_field_is_the_original_header; test_first_header_wins_on_key_collision; test_rules_are_data_with_known_roles (CONNEXT_ROLE_RULES is a tuple and every role is in channel_roles.ROLES); test_map_agrees_with_spike_s_roles_table (not skipped: it fails when the S-roles file is not found)",
+        "New tests/api/test_site_inventory_connext_roles.py passes with `scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_connext_roles.py -q` and contains: test_sync_upload_of_connext_file_declares_roles (tests/fixtures/native_july_clearsky.csv through run_cold_run_upload with persist_db: the six site_channels rows have the role, quantity and location of the map and vendor_field equal to the original header, and none has status 'unclassified'); test_async_finalize_matches_sync (same rows through the producer and the consumer finalize, pattern tests/api/test_site_inventory_upload_hooks.py test_async_finalize_matches_sync); test_daily_refresh_keeps_connext_roles (after the upload, refresh_site_inventory with trigger 'daily' leaves role, quantity, location and vendor_field of the six rows unchanged and writes no event with new_status 'unclassified'); test_later_upload_without_tag_does_not_downgrade (the same file with the '[connext2:...]' suffixes removed from the header, uploaded to the same scope afterwards); test_untagged_file_in_fresh_scope_keeps_interim_roles (the suffix-free file in a new scope: 'light' and 'measured_pipe_1_temp' are 'unclassified'); test_operator_row_is_not_overwritten (a row with declared_by 'operator' keeps its role through a tagged upload); test_preview_upload_declares_nothing (persist_db None: no site_channels row); test_job_payload_without_header_columns_still_finalizes (an old payload: the finalize succeeds and roles are the interim ones)",
+        "Mutation checks by the verifier (revert each afterwards): removing the 'stored descriptor when vendor_field is set' branch makes test_daily_refresh_keeps_connext_roles fail; removing the METEO condition makes test_light_without_meteo_tag_is_not_declared fail; dropping the header_columns argument at the consumer's refresh call makes test_async_finalize_matches_sync fail",
+        "`scripts/agents/venv-python.sh -m pytest tests/vendors tests/api/test_site_inventory_service.py tests/api/test_site_inventory_upload_hooks.py tests/api/test_site_detection_triggers.py -q` passes",
+        "`git diff origin/main --stat -- src/vendors/channel_roles.py src/vendors/csv_adapter.py src/config.py src/models/` prints nothing, and `git diff origin/main --name-only` lists only files in files_scope",
+        "The worker's report lists, per newly declared channel, the inventory status after the upload of the July fixture, and every difference from the spike's S-roles table",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/vendors/connext_roles.py",
+        "src/api/services/site_inventory.py",
+        "src/api/services/cold_run_upload.py",
+        "src/api/services/upload_producer.py",
+        "src/workers/upload_consumer.py",
+        "tests/vendors/test_connext_roles.py",
+        "tests/api/test_site_inventory_connext_roles.py"
+      ],
+      "depends_on": [
+        "PR-G1",
+        "PR-1",
+        "PR-6"
+      ],
+      "notes": "Effort: M. GATED on the ADR-029 spike result through PR-G1 (Eugene's decision 2, ADR-030 §13): if the spike fails, this task never starts and these channels stay unscored. Alternatives rejected: ADR-030 §4.1 table (adding the cleaned keys to INTERIM_ROLE_MAP for every vendor; the full ADR-016 P1a now; operator-set roles). Depends on PR-1 because both declare the plant-temperature channel (after this task the Connext declaration adds its location and vendor_field), and on PR-6 only because both edit cold_run_upload.py and upload_consumer.py. PR-17 edits the same two files and has no dependency on this task: the orchestrator does not run the two in parallel. Side effects to expect: the new pipe-temperature channels get a stuck_tolerant binding (role heating_circuit is scorable) that calibrates and starts in shadow; more channels can reach status 'measured', so the F1 evidence pack may carry windows for them inside its existing cap. The full multi-vendor P1a stays unplanned (ADR-030 §13, follow-ups).",
+      "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
       "status": "todo",
       "passes": false,
