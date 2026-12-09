@@ -1472,7 +1472,7 @@
       "notes": "Time box (ADR-029 §9A.3, §9A.8): one task, one stop-rule read; a fail closes the relation layer as not adopted, also when a per-family reading passes. The acceptance criteria check that the result is measured and reported as specified, not that the stop rule passes: a committed 'fail' verdict passes this task. The two result paths are in tests/research/results/ as for RR-4..RR-7 (ADR-029 §7); the goal brief of 2026-12-09 names them for this task. Needs a machine with the tenant corpus (PASS1_TENANT_CSV). The architect read the RR-4 code and result in the RR-4 worktree; the main checkout it ran in did not yet hold them.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "failed",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
