@@ -243,6 +243,35 @@ class LiveRuntime:
                 name=f"seed_ring_{scope.tenant_id}_{scope.greenhouse_id}",
             )
 
+        # Fire-and-forget: declare the scope's source channels in the site
+        # inventory (ADR-026 §5.2).  A failure must not stop the scope.
+        try:
+            from src.api.services.site_inventory import (
+                SiteInventorySettings,
+                declare_live_channels,
+            )
+
+            if SiteInventorySettings.from_env().enabled:
+                _keys = {
+                    ch
+                    for connector in scope.connectors
+                    for ch in connector.config.channels
+                }
+                if "temperature" in _keys and "humidity" in _keys:
+                    _keys.add("vpd")
+                asyncio.create_task(
+                    declare_live_channels(
+                        scope.tenant_id, scope.greenhouse_id, sorted(_keys)
+                    ),
+                    name=f"declare_channels_{scope.tenant_id}_{scope.greenhouse_id}",
+                )
+        except Exception:
+            logger.warning(
+                "LiveRuntime: channel declaration for %s failed to start.",
+                prefix,
+                exc_info=True,
+            )
+
         return True
 
     async def _stop_scope_locked(self, tenant_id: str, greenhouse_id: str) -> bool:

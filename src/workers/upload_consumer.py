@@ -620,6 +620,17 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
                 _dw_start,
                 _dw_end,
             )
+            from src.api.services.site_inventory import refresh_site_inventory
+
+            await refresh_site_inventory(
+                db,
+                tenant_id=job.tenant_id,
+                greenhouse_id=job.greenhouse_id or "default",
+                span_start=_dw_start,
+                span_end=_dw_end,
+                trigger="upload",
+                imputed_channels=payload.get("imputed_channels", []),
+            )
         response = response.model_copy(
             update={
                 "data_persisted": True,
