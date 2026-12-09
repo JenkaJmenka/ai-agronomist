@@ -68,6 +68,7 @@ class WindowStats(_Strict):
     mean: float | None = None
     slope_per_hour: float | None = None
     count: int = 0
+    span_minutes: float | None = None
 
 
 class ChannelWindow(_Item):

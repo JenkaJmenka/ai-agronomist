@@ -33,9 +33,12 @@ from src.api.services.llm.types import (
 )
 from src.api.services.site_inventory import list_site_channels
 from src.db.models import AnomalyEpisodeRecord, Incident, OperationalConfig, RawReading
+from src.db.provenance import non_synthetic_source
+from src.models.band_breach_detector import _is_day, _pick_band
 from src.models.cold_run_detector import is_exogenous_weather_column
 
 BASELINE_CAP = dt.timedelta(hours=24)
+EPISODE_WINDOW_CAP = dt.timedelta(hours=24)
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 
 
@@ -53,10 +56,14 @@ def _num(x: Any) -> float | None:
     return float(x) if math.isfinite(x) else None
 
 
-def _stats(points: list[tuple[dt.datetime, float]]) -> WindowStats:
+def _minutes(span: dt.timedelta) -> float:
+    return round(span.total_seconds() / 60.0, 2)
+
+
+def _stats(points: list[tuple[dt.datetime, float]], span_minutes: float) -> WindowStats:
     n = len(points)
     if n == 0:
-        return WindowStats(count=0)
+        return WindowStats(count=0, span_minutes=span_minutes)
     vals = [v for _, v in points]
     slope: float | None = None
     if n >= 2:
@@ -69,12 +76,13 @@ def _stats(points: list[tuple[dt.datetime, float]]) -> WindowStats:
             slope = round(sum((x - mx) * (v - mv) for x, v in zip(xs, vals)) / den, 4)
     return WindowStats(
         min=round(min(vals), 4), max=round(max(vals), 4), mean=round(sum(vals) / n, 4),
-        slope_per_hour=slope, count=n,
+        slope_per_hour=slope, count=n, span_minutes=span_minutes,
     )
 
 
 def _window(
-    rows: list[tuple[dt.datetime, dict[str, Any]]], channel: str, lo: dt.datetime, hi: dt.datetime
+    rows: list[tuple[dt.datetime, dict[str, Any]]], channel: str, lo: dt.datetime, hi: dt.datetime,
+    span_minutes: float,
 ) -> WindowStats:
     pts: list[tuple[dt.datetime, float]] = []
     for ts, data in rows:
@@ -82,7 +90,7 @@ def _window(
             v = _num(data.get(channel))
             if v is not None:
                 pts.append((ts, v))
-    return _stats(pts)
+    return _stats(pts, span_minutes)
 
 
 class _Refs:
@@ -113,20 +121,6 @@ async def _load_setpoints(
         )
     ).scalar_one_or_none()
     return cfg if isinstance(cfg, dict) else None
-
-
-def _band(raw: Any) -> tuple[float | None, float | None]:
-    if isinstance(raw, (list, tuple)) and len(raw) == 2:
-        return _num(raw[0]), _num(raw[1])
-    return None, None
-
-
-def _is_day(cfg: dict[str, Any], onset: dt.datetime) -> bool:
-    win = cfg.get("day_window")
-    if isinstance(win, dict) and isinstance(win.get("start_hour"), int) and isinstance(win.get("end_hour"), int):
-        s, e, h = win["start_hour"], win["end_hour"], onset.hour
-        return s <= h < e if s < e else (h >= s or h < e)
-    return True
 
 
 def _is_token(v: Any) -> bool:
@@ -229,18 +223,30 @@ async def build_f1_evidence(
     unit_of = {c.channel_key: c.unit for c in site_rows}
 
     # Raw readings for baseline + episode, one tenant/greenhouse-scoped query.
-    base_len = min(span, BASELINE_CAP)
+    # ADR-031 §5 (S3): the episode window is capped like the baseline, so one
+    # long merged episode never loads days of raw rows. episode.end and
+    # duration_minutes above still describe the whole episode.
+    ep_len = min(span, EPISODE_WINDOW_CAP)
+    win_end = onset + ep_len
+    base_len = min(ep_len, BASELINE_CAP)
     base_lo = onset - base_len
+    ep_minutes = _minutes(ep_len)
+    base_minutes = _minutes(base_len)
     reading_rows: list[tuple[dt.datetime, dict[str, Any]]] = []
     if measured:
+        conds = [
+            RawReading.tenant_id == tenant_id,
+            RawReading.greenhouse_id == greenhouse_id,
+            RawReading.timestamp >= base_lo,
+            RawReading.timestamp <= win_end,
+        ]
+        # ADR-031 §5 (N3): a real episode reads only real rows; a synthetic
+        # episode (rec.source set) reads all rows, its injected ones included.
+        if rec.source is None:
+            conds.append(non_synthetic_source(RawReading.source))
         res = await db.execute(
             select(RawReading.timestamp, RawReading.data)
-            .where(
-                RawReading.tenant_id == tenant_id,
-                RawReading.greenhouse_id == greenhouse_id,
-                RawReading.timestamp >= base_lo,
-                RawReading.timestamp <= end,
-            )
+            .where(*conds)
             .order_by(RawReading.timestamp)
         )
         reading_rows = [(_utc(t), d) for t, d in res.all() if isinstance(d, dict)]
@@ -251,9 +257,11 @@ async def build_f1_evidence(
             out.append(
                 ChannelWindow(
                     ref=refs.next(), channel=ch,
-                    baseline=_window(reading_rows, ch, base_lo, onset - dt.timedelta(microseconds=1))
-                    if base_len > dt.timedelta(0) else WindowStats(count=0),
-                    episode=_window(reading_rows, ch, onset, end),
+                    baseline=_window(
+                        reading_rows, ch, base_lo, onset - dt.timedelta(microseconds=1), base_minutes
+                    )
+                    if base_len > dt.timedelta(0) else WindowStats(count=0, span_minutes=base_minutes),
+                    episode=_window(reading_rows, ch, onset, win_end, ep_minutes),
                 )
             )
         return out
@@ -266,12 +274,20 @@ async def build_f1_evidence(
     cfg = await _load_setpoints(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
     sp_cfg = cfg.get("setpoints") if cfg else None
     if isinstance(sp_cfg, dict):
-        day = _is_day(cfg, onset)
-        for ch in _ordered(channels, sorted(sp_cfg))[:cap]:
-            periods = sp_cfg.get(ch)
-            if not isinstance(periods, dict):
-                continue
-            lo, hi = _band(periods.get("day" if day else "night") or periods.get("day"))
+        # ADR-031 §5 (N2): the pack must show the band the detector used, so
+        # day/night and band validation come from the band-breach detector's
+        # own helpers (UTC hour, its default day window, finite lo < hi).
+        # A malformed config the helpers reject yields no setpoints at all.
+        try:
+            is_day = _is_day(onset.hour, cfg.get("day_window") or {})
+            picked: list[tuple[str, tuple[float, float]]] = []
+            for ch in _ordered(channels, sorted(sp_cfg)):
+                band = _pick_band(sp_cfg, ch, is_day=is_day)
+                if band is not None:
+                    picked.append((ch, band))
+        except (TypeError, ValueError):
+            picked = []
+        for ch, (lo, hi) in picked[:cap]:
             setpoints.append(
                 Setpoint(ref=refs.next(), channel=ch, band_low=lo, band_high=hi, unit=unit_of.get(ch))
             )
