@@ -25,6 +25,9 @@ from src.api.services.llm.types import LlmProvider, LlmRequest, LlmResponse, evi
 
 logger = logging.getLogger(__name__)
 
+# Base of the exponential backoff between provider retries: base * 2**attempt.
+DEFAULT_BACKOFF_BASE_S = 0.5
+
 
 def _build_anthropic(settings: LlmSettings) -> LlmProvider:
     # Lazy: importing the gateway must not load the anthropic SDK.
@@ -53,7 +56,7 @@ class LlmGateway:
         *,
         provider: LlmProvider | None = None,
         sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
-        backoff_base_s: float = 0.5,
+        backoff_base_s: float = DEFAULT_BACKOFF_BASE_S,
     ) -> None:
         self._settings = settings or LlmSettings.from_env()
         if self._settings.provider not in PROVIDER_REGISTRY:

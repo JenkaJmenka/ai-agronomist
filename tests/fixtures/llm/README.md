@@ -9,7 +9,14 @@ SQLite schema per seed). `test_golden_packs_are_reproducible` rebuilds each one 
 - `upload_rule_incident.json`: built from `_upload_rule_incident()`: an upload rule episode (`statistical` +
   `stuck_fault` on `air_temp`, `rh`, severity `high`, peak score 0.81), inventory `air_temp`, `rh`,
   `outside_temp` (weather) measured and `vent_position` placeholder, 4 h of readings, day/night setpoints, and
-  an `Incident` (`ventilation_failure`) inside the span that becomes `baseline_hypothesis`.
+  an `Incident` (`ventilation_failure`) inside the span that becomes `baseline_hypothesis`. The Incident's
+  details carry `pattern_type`, `fault_type`, `rule_votes` and `affected_sensors` next to free text
+  (`reasoning`, `evidence`); the pack's baseline evidence holds only the four template strings
+  (`Rule-based pattern: …`, `Rule-based fault type: …`, `Rule … fired on: …`, `Affected sensors: …`) and none
+  of the free text (ADR-031 §6). Its two rule hits have `channel: null` (two-channel episode).
+
+In every pack each rule hit has `rule_id` equal to its `detector_id` (no per-rule id is persisted), and each
+window's `baseline` and `episode` carry `span_minutes` (ADR-031 §5, §6).
 - `rules_only_no_model.json`: built from `_rules_only_no_model()`: an upload `stuck_fault` episode on `rh` with
   no LSTM score (`lstm.skip_reason = "no_model"`), no `Incident`, no operational config.
 - `live_episode.json`: built from `_live_episode()`: a live episode as `LiveEpisodeSink` writes it (uuid4-hex id,

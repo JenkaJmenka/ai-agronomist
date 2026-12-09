@@ -143,18 +143,44 @@ async def test_vendor_field_email_is_dropped_by_typed_build(factory, monkeypatch
 
 
 async def test_raw_series_never_reaches_provider(factory, monkeypatch):
-    """A raw series hidden in the Incident's evidence string (BaselineHypothesis.evidence)."""
+    """A raw series hidden in a site channel key (InventoryItem.channel_key), which the typed build carries."""
     series = [round(20.0 + k / 10, 1) for k in range(12)]
     assert len(series) > 8
-    await _clean_site(
-        factory,
-        incident(ONSET + dt.timedelta(minutes=30),
-                 details={"evidence": [json.dumps(series)]}),
-    )
+    planted = json.dumps(series)
+    await _clean_site(factory, chan(planted, status="placeholder"))
     payload = await _pack_json(factory)
-    assert json.loads(payload)["baseline_hypothesis"]["evidence"] == [json.dumps(series)]
+    assert planted in [i["channel_key"] for i in json.loads(payload)["inventory"]["items"]]
     assert _guard_rule(payload) == "numeric_array"
 
     provider = RecordingProvider()
     row = await run_pipeline(factory, monkeypatch, provider)
     _assert_blocked(row, provider)
+
+
+async def test_series_in_incident_text_is_dropped_by_the_builder(factory, monkeypatch):
+    """Series in the Incident's free-text keys never travel: the builder writes evidence from templates only."""
+    as_array = [round(517.31 + k * 3.07, 2) for k in range(12)]
+    as_prose = [round(913.57 + k * 2.13, 2) for k in range(12)]
+    prose = ", ".join(str(v) for v in as_prose)
+    await _clean_site(
+        factory,
+        incident(ONSET + dt.timedelta(minutes=30), details={
+            "pattern_type": "dependency", "fault_type": "temp_band_high",
+            "evidence": [json.dumps(as_array)],
+            "reasoning": f"Temperature read {prose}",
+            "pattern_explanation": f"Series {prose}",
+        }),
+    )
+    provider = RecordingProvider()
+    row = await run_pipeline(factory, monkeypatch, provider)
+
+    assert provider.calls == 1
+    payload = provider.payloads[0]
+    sent = json.loads(payload)
+    # The Incident was read (so the drop is the builder's, not a missed lookup).
+    assert sent["baseline_hypothesis"]["evidence"] == [
+        "Rule-based pattern: dependency", "Rule-based fault type: temp_band_high",
+    ]
+    for v in as_array + as_prose:
+        assert str(v) not in payload, f"{v} from the Incident text reached the provider"
+    assert row.status == "explained" and row.error is None

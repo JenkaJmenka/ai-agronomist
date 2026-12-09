@@ -412,10 +412,13 @@ async def run_cold_run_upload(
                 trigger="upload",
                 imputed_channels=imputed_channels,
             )
-        # ADR-018 §7.3: after the episode rows and the site inventory are
-        # committed. Never raises; no LLM call runs in the API process.
+        # ADR-031 §1: the episode rows and the inventory refresh are committed
+        # here, before the optional enqueue, which works in a savepoint and
+        # never rolls this session back (ADR-018 §7.3; no LLM call runs in the
+        # API process).
         from src.api.services.llm.explain_enqueue import enqueue_explanations
 
+        await persist_db.commit()
         await enqueue_explanations(
             persist_db,
             tenant_id=tenant_id,

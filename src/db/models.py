@@ -5,7 +5,7 @@ SQLAlchemy database models for the AI Agronomist platform.
 import datetime
 import uuid
 from typing import Any, ClassVar, Dict, List, Optional
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func, text
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func, text
 from sqlalchemy import ForeignKeyConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -974,6 +974,30 @@ class EpisodeExplanation(Base):
 
     def __repr__(self) -> str:
         return f"<EpisodeExplanation(episode_id={self.episode_id!r}, status={self.status!r})>"
+
+
+class LlmDailyUsage(Base):
+    """Per-tenant count of LLM provider calls for one day (ADR-031 section 4).
+
+    One row per (tenant_id, day). ``day`` is the UTC date of the call. The
+    counter is raised atomically by ``src/api/services/llm/usage.py``
+    (``reserve_call``) and only up to the tenant's daily cap.
+
+    Migration: 037_llm_daily_usage.py
+    """
+
+    __tablename__ = "llm_daily_usage"
+
+    tenant_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    day: Mapped[datetime.date] = mapped_column(Date, primary_key=True, doc="UTC date")
+    calls: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0")
+
+    def __repr__(self) -> str:
+        return (
+            f"<LlmDailyUsage(tenant_id={self.tenant_id!r}, day={self.day!r}, "
+            f"calls={self.calls!r})>"
+        )
 
 
 class DriftWatchFeedback(Base):
