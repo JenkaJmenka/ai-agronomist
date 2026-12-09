@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import logging
 import time
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from src.api.main import app
+from src.api.services import site_inventory as svc
 from src.api.services import site_inventory_daily as mod
 from src.config import SITE_INVENTORY_DAILY_WINDOW_HOURS
 from src.db.models import Base, RawReading
@@ -96,6 +98,60 @@ async def test_one_scope_failure_does_not_stop_others(factory, monkeypatch):
     monkeypatch.setattr(mod, "refresh_site_inventory", spy)
     assert await mod.run_daily_refresh_once(NOW) == 2
     assert seen == ["t1", "t2", "t3"]
+
+
+def _summary_records(caplog, level: int) -> list[logging.LogRecord]:
+    return [
+        r for r in caplog.records
+        if r.name == "api.site_inventory_daily" and r.levelno == level
+    ]
+
+
+async def test_failed_refresh_is_not_counted(factory, monkeypatch, caplog):
+    monkeypatch.delenv("SITE_INVENTORY_ENABLED", raising=False)
+    # real rows in the window: the real refresh reaches the metrics step
+    await _seed(factory, [
+        RawReading(
+            tenant_id="t1", greenhouse_id="gA", source="csv",
+            timestamp=RECENT - dt.timedelta(minutes=5 * i), data={"temperature": 20.0 + i},
+        )
+        for i in range(10)
+    ])
+    metrics_calls = []
+
+    def boom(*a, **kw):
+        metrics_calls.append(1)
+        raise RuntimeError("metrics boom")
+
+    monkeypatch.setattr(svc, "compute_channel_metrics", boom)
+    caplog.set_level(logging.INFO, logger="api.site_inventory_daily")
+    assert await mod.run_daily_refresh_once(NOW) == 0
+    assert metrics_calls  # the real refresh ran and failed, it did not return early
+    warnings = _summary_records(caplog, logging.WARNING)
+    assert len(warnings) == 1
+    assert "1 scope(s) listed, 0 ok, 1 failed, 0 event(s) written" in warnings[0].getMessage()
+    assert _summary_records(caplog, logging.INFO) == []
+
+
+async def test_summary_log_counts_events(factory, monkeypatch, caplog):
+    await _seed(factory, [_row("t1", "gA", RECENT), _row("t2", "gB", RECENT)])
+    calls = []
+
+    async def spy(db, **kw):
+        calls.append(kw)
+        if kw["tenant_id"] == "t1":
+            return [("temperature", None, "measured"), ("humidity", "measured", "suspect")]
+        return []
+
+    monkeypatch.setattr(mod, "refresh_site_inventory", spy)
+    caplog.set_level(logging.INFO, logger="api.site_inventory_daily")
+    assert await mod.run_daily_refresh_once(NOW) == 2
+    assert len(calls) == 2
+    assert all(c.get("raise_on_error") is True for c in calls)
+    infos = _summary_records(caplog, logging.INFO)
+    assert len(infos) == 1
+    assert "2 scope(s) listed, 2 ok, 0 failed, 2 event(s) written" in infos[0].getMessage()
+    assert _summary_records(caplog, logging.WARNING) == []
 
 
 async def test_loop_waits_first_delay_then_interval(monkeypatch):
