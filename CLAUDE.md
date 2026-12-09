@@ -111,7 +111,8 @@ Why each row exists: `docs/agents/history.md`.
 | architect | `docs/architecture/`, `.agents/tasks.json` |
 | ml-engineer | `src/models/`, `src/config.py` |
 | backend-engineer | `src/api/`, `src/db/`, `src/workers/`, `src/mq/`, `src/live/`, `src/vendors/`, `docs/handoff/`, `alembic/`, `alembic.ini`, `requirements*.txt`, root `README.md`, root-level `*.md` docs, top-level `docs/*.md` |
-| qa-engineer | `tests/`, `docs/coverage/` |
+| qa-engineer | `tests/`, `docs/coverage/` (except `tests/research/`) |
+| ml-engineer (research) | `tests/research/` — offline research spikes only (ADR-029), never imported by `src/` (Eugene, 2026-12-09) |
 | code-reviewer | `docs/review/` |
 | devops-lead | `docker/`, `.github/`, `.husky/`, `.claude/hooks/`, `scripts/agents/`, `docs/deployment/`, `docs/runbooks/` |
 | tech-lead | `docs/refactor/` |
