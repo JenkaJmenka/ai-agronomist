@@ -803,8 +803,8 @@
       "notes": "No depends_on: T8, T21 and T23 are on the PR #216 branch, not on origin/main (ADR-025 §5.1). Line references read on the working tree holding T23 on 2026-12-09. Decision: ADR-025 §8.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
