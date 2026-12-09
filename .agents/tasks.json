@@ -1458,7 +1458,7 @@
       "notes": "Effort: S. Gate task (ADR-030 §12): passes only with 'go'. Assignee is the architect, the owner of docs/architecture/; if dispatch.sh worker does not take that assignee, dispatch with `dispatch.sh architect --goal` and verify the result (ADR-030 §13, note 2).",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
