@@ -15,17 +15,24 @@ from collections import Counter
 from typing import Any, Iterable, Sequence
 
 import numpy as np
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.site_inventory_settings import SiteInventorySettings
 from src.config import OOB_LIMITS, SITE_INVENTORY_MIN_DECISION_SPAN_HOURS
 from src.db.models import RawReading, SiteChannel, SiteChannelEvent
+from src.db.provenance import non_synthetic_source
 from src.vendors.channel_roles import ChannelDescriptor, declare_interim
 
 logger = logging.getLogger(__name__)
 
 _CHECK_TRIGGERS = frozenset({"placeholder", "sparse", "flatlined", "duplicate"})
+
+# ADR-028 §2 (review N2): the daily refresh touches a channel absent from the
+# window only when its stored status is one of these. An absent 'imputed' or
+# 'placeholder' channel would otherwise flip to 'sparse' on every daily run and
+# lose its metrics; it is left untouched instead.
+_DAILY_ABSENT_TOUCH_STATUSES = frozenset({"measured", "suspect", "calibrating"})
 
 
 # --------------------------------------------------------------------------- #
@@ -179,15 +186,34 @@ def apply_transition(current: str | None, computed: str) -> tuple[str, str | Non
 
 
 def _compute_all(
-    timestamps: list[dt.datetime],
-    series: dict[str, list[Any]],
-    row_count: int,
+    query_rows: Sequence[Any],
+    extra_keys: Iterable[str],
+    *,
+    require_rows: bool,
 ) -> dict[str, dict[str, Any]]:
+    """Metrics for every key found in the rows plus every key in ``extra_keys``.
+
+    Runs in a worker thread (ADR-028 §4, review N3): all work that grows with
+    rows x keys happens here, off the event loop. ``query_rows`` are the
+    (timestamp, data) rows of the query; a row whose data is None is skipped.
+    With ``require_rows``, no row with data left means no metrics ({}).
+    """
+    rows = [(ts, data) for ts, data in query_rows if data is not None]
+    if require_rows and not rows:
+        return {}
+    keys: set[str] = set(extra_keys)
+    for _, data in rows:
+        keys.update(k for k in data if isinstance(k, str))
+    timestamps = [_aware(ts) for ts, _ in rows]
+    row_count = len(rows)
     return {
         key: compute_channel_metrics(
-            timestamps, vals, row_count=row_count, oob_limits=OOB_LIMITS.get(key)
+            timestamps,
+            [data.get(key) for _, data in rows],
+            row_count=row_count,
+            oob_limits=OOB_LIMITS.get(key),
         )
-        for key, vals in series.items()
+        for key in keys
     }
 
 
@@ -214,15 +240,24 @@ async def refresh_site_inventory(
     span_end: dt.datetime,
     trigger: str,
     imputed_channels: Iterable[str] = (),
+    raise_on_error: bool = False,
 ) -> list[tuple[str, str | None, str]]:
     """Declare, measure and classify the channels of a greenhouse over a span.
 
     Returns (channel_key, old_status, new_status) per written event. Never
-    raises and never commits: the caller owns the transaction.
+    commits: the caller owns the transaction. With the default
+    ``raise_on_error=False`` it never raises: a failure is logged at WARNING,
+    the SAVEPOINT rolls back and ``[]`` is returned (the upload call sites rely
+    on this). With ``raise_on_error=True`` the exception is re-raised after the
+    WARNING and the rollback, so the caller can count the failure; the daily
+    run sets the flag (ADR-028 §3, review N5).
     """
     try:
         if not SiteInventorySettings.from_env().enabled:
             return []
+        # ADR-028 §4 (review N7): read the iterable once, so a generator is not
+        # used up before the second use.
+        imputed_touch = tuple(imputed_channels) if trigger == "upload" else ()
         async with db.begin_nested():
             return await _refresh(
                 db,
@@ -231,8 +266,8 @@ async def refresh_site_inventory(
                 span_start=span_start,
                 span_end=span_end,
                 trigger=trigger,
-                imputed=frozenset(imputed_channels) if trigger == "upload" else frozenset(),
-                imputed_touch=tuple(imputed_channels) if trigger == "upload" else (),
+                imputed=frozenset(imputed_touch),
+                imputed_touch=imputed_touch,
             )
     except Exception:
         logger.warning(
@@ -242,6 +277,8 @@ async def refresh_site_inventory(
             trigger,
             exc_info=True,
         )
+        if raise_on_error:
+            raise
         return []
 
 
@@ -263,15 +300,12 @@ async def _refresh(
             RawReading.greenhouse_id == greenhouse_id,
             RawReading.timestamp >= span_start,
             RawReading.timestamp <= span_end,
-            or_(
-                RawReading.source.is_(None),
-                ~RawReading.source.startswith("synthetic:"),
-            ),
+            non_synthetic_source(RawReading.source),
         )
         .order_by(RawReading.timestamp)
     )
-    rows = [(ts, data) for ts, data in (await db.execute(stmt)).all() if data is not None]
-    if trigger == "daily" and not rows:
+    query_rows = (await db.execute(stmt)).all()
+    if trigger == "daily" and not query_rows:
         return []
 
     existing_rows = (
@@ -284,22 +318,26 @@ async def _refresh(
     ).scalars().all()
     existing = {r.channel_key: r for r in existing_rows}
 
-    keys: set[str] = set(imputed_touch)
-    for _, data in rows:
-        keys.update(k for k in data if isinstance(k, str))
+    extra_keys: list[str] = list(imputed_touch)
     if trigger == "daily":
-        keys.update(existing)
-    if not keys:
+        # Keys in the rows are always visited. An existing channel absent from
+        # the window is visited only when its stored status is measured,
+        # suspect or calibrating (ADR-028 §2); any other existing
+        # channel is left unchanged in every column and gets no event.
+        extra_keys.extend(
+            k for k, r in existing.items() if r.status in _DAILY_ABSENT_TOUCH_STATUSES
+        )
+    # A daily run whose rows all lack data returns nothing, as with no rows.
+    all_metrics = await asyncio.to_thread(
+        _compute_all, query_rows, extra_keys, require_rows=trigger == "daily"
+    )
+    if not all_metrics:
         return []
-
-    timestamps = [_aware(ts) for ts, _ in rows]
-    series = {k: [data.get(k) for _, data in rows] for k in keys}
-    all_metrics = await asyncio.to_thread(_compute_all, timestamps, series, len(rows))
 
     now = dt.datetime.now(dt.timezone.utc)
     events: list[tuple[str, str | None, str]] = []
     new_events: list[SiteChannelEvent] = []
-    for d in declare_interim(keys):
+    for d in declare_interim(all_metrics):
         key = d.channel_key
         metrics = all_metrics[key]
         row = existing.get(key)

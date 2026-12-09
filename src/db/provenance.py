@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Sequence
 
-from sqlalchemy import case, func
+from sqlalchemy import case, func, or_
 from sqlalchemy.sql.elements import ColumnElement
 
 from src.config import SYNTHETIC_SOURCE_PREFIX
@@ -39,6 +39,16 @@ _PROVENANCE_RESET_COLS: tuple[str, ...] = (
     "detected_severity",
     "trigger_value",
 )
+
+
+def non_synthetic_source(column: ColumnElement) -> ColumnElement:
+    """The one filter for rows that are not inject-test rows (ADR-010).
+
+    True when ``column`` (a ``source`` column) is NULL or does not start with
+    ``SYNTHETIC_SOURCE_PREFIX``. The explicit ``IS NULL`` branch is needed:
+    ``NOT (NULL LIKE ...)`` is NULL in SQL, which would drop untagged rows.
+    """
+    return or_(column.is_(None), ~column.startswith(SYNTHETIC_SOURCE_PREFIX))
 
 
 def case_cols_for(

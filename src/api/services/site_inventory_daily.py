@@ -11,13 +11,14 @@ import asyncio
 import datetime as dt
 import logging
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.site_inventory import refresh_site_inventory
 from src.api.services.site_inventory_settings import SiteInventorySettings
 from src.config import SITE_INVENTORY_DAILY_WINDOW_HOURS
 from src.db.models import RawReading
+from src.db.provenance import non_synthetic_source
 from src.db.session import AsyncSessionLocal
 
 logger = logging.getLogger("api.site_inventory_daily")
@@ -31,10 +32,7 @@ async def list_active_scopes(
         select(RawReading.tenant_id, RawReading.greenhouse_id)
         .where(
             RawReading.timestamp >= since,
-            or_(
-                RawReading.source.is_(None),
-                ~RawReading.source.startswith("synthetic:"),
-            ),
+            non_synthetic_source(RawReading.source),
         )
         .distinct()
     )
@@ -43,7 +41,15 @@ async def list_active_scopes(
 
 
 async def run_daily_refresh_once(now: dt.datetime | None = None) -> int:
-    """Refresh every active scope once; return how many completed."""
+    """Refresh every active scope once; return how many did not fail.
+
+    Each scope runs with the ``raise_on_error`` flag set, so a refresh that failed and
+    rolled back is counted as failed, not as completed (ADR-028 §3, review N5).
+    A scope whose window has no rows returns no events and counts as not
+    failed. Before returning, exactly one summary line is logged: the scopes
+    listed, ok and failed, and the events written; at WARNING when at least
+    one scope failed, at INFO otherwise.
+    """
     if now is None:
         now = dt.datetime.now(dt.timezone.utc)
     since = now - dt.timedelta(hours=SITE_INVENTORY_DAILY_WINDOW_HOURS)
@@ -51,27 +57,40 @@ async def run_daily_refresh_once(now: dt.datetime | None = None) -> int:
     async with AsyncSessionLocal() as db:
         scopes = await list_active_scopes(db, since=since)
 
-    completed = 0
+    ok = 0
+    failed = 0
+    events_written = 0
     for tenant_id, greenhouse_id in scopes:
         try:
             async with AsyncSessionLocal() as db:
-                await refresh_site_inventory(
+                events = await refresh_site_inventory(
                     db,
                     tenant_id=tenant_id,
                     greenhouse_id=greenhouse_id,
                     span_start=since,
                     span_end=now,
                     trigger="daily",
+                    raise_on_error=True,
                 )
                 await db.commit()
-            completed += 1
+            ok += 1
+            events_written += len(events)
         except Exception:
+            failed += 1
             logger.exception(
                 "Daily site inventory refresh failed for tenant=%s greenhouse=%s",
                 tenant_id,
                 greenhouse_id,
             )
-    return completed
+    logger.log(
+        logging.WARNING if failed else logging.INFO,
+        "Daily site inventory refresh: %d scope(s) listed, %d ok, %d failed, %d event(s) written",
+        len(scopes),
+        ok,
+        failed,
+        events_written,
+    )
+    return ok
 
 
 async def daily_refresh_loop() -> None:
@@ -80,8 +99,8 @@ async def daily_refresh_loop() -> None:
     await asyncio.sleep(settings.daily_first_delay_seconds)
     while True:
         try:
-            count = await run_daily_refresh_once()
-            logger.info("Daily site inventory refresh done: %d scope(s).", count)
+            # run_daily_refresh_once logs the one summary line per run.
+            await run_daily_refresh_once()
         except asyncio.CancelledError:
             raise
         except Exception:
