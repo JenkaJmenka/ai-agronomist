@@ -3,12 +3,20 @@
 API-side only: this module inserts ``episode_explanations`` rows and publishes
 ``LlmExplainMessage``; the LLM call itself runs in the worker. It never raises
 into its caller (an upload or the live sink).
+
+Transactions (ADR-031 §1): the module runs on the caller's session but never
+rolls it back. Each of its two DB phases (insert the pending rows; mark rows
+whose publish failed) runs in its own SAVEPOINT (a nested transaction) and is then
+committed by this module. An error rolls back only that phase's savepoint and
+is logged at WARNING. The caller must commit its own pending work before the
+call; the upload call sites do so explicitly. An optional ``db_guard`` is
+entered around each DB phase, never around the publish loop (ADR-031 §8).
 """
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, AsyncContextManager, Callable, Literal
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +31,16 @@ from src.mq.topology import LLM_EXPLAIN_QUEUE
 logger = logging.getLogger(__name__)
 
 
+class _NoGuard:
+    """Stand-in for ``db_guard`` when the caller passes none."""
+
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
 async def enqueue_explanations(
     db: AsyncSession,
     *,
@@ -30,22 +48,45 @@ async def enqueue_explanations(
     greenhouse_id: str,
     episode_ids: list[str],
     reason: Literal["upload", "live"],
+    db_guard: Callable[[], AsyncContextManager[Any]] | None = None,
 ) -> None:
-    """Insert pending rows for ``episode_ids`` (priority order) and publish one message each."""
+    """Insert pending rows for ``episode_ids`` (priority order) and publish one message each.
+
+    Settings are read first: when the feature is disabled, ``episode_ids`` is
+    empty, or an ``LLM_*`` value is malformed (logged), it returns without
+    touching ``db``. Otherwise the pending rows are inserted in a SAVEPOINT and
+    committed by this function, then one message per inserted row is
+    published; rows whose publish failed are marked ``failed`` /
+    ``publish_failed`` in a second SAVEPOINT, again committed here. The
+    caller's session is never rolled back: a failure rolls back only the
+    phase's own savepoint and is logged at WARNING. Never raises.
+
+    ``db_guard``, when given, is a factory of an async context manager entered
+    around each DB phase (savepoint plus commit); it is not held while
+    ``publish_json`` is awaited.
+    """
     try:
         settings = LlmSettings.from_env()
-        if not settings.enabled or not episode_ids:
-            return
-        inserted = await _insert_pending(
-            db, settings, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-            episode_ids=episode_ids, reason=reason,
+    except Exception:
+        logger.warning(
+            "llm explain enqueue skipped for %s/%s: invalid LLM settings",
+            tenant_id, greenhouse_id, exc_info=True,
         )
+        return
+    if not settings.enabled or not episode_ids:
+        return
+    guard = db_guard if db_guard is not None else _NoGuard
+
+    try:
+        async with guard():
+            async with db.begin_nested():
+                inserted = await _insert_pending(
+                    db, settings, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+                    episode_ids=episode_ids, reason=reason,
+                )
+            await db.commit()
     except Exception:
         logger.warning("llm explain enqueue failed for %s/%s", tenant_id, greenhouse_id, exc_info=True)
-        try:
-            await db.rollback()
-        except Exception:
-            logger.warning("rollback after failed explain enqueue also failed", exc_info=True)
         return
 
     failed: list[str] = []
@@ -63,21 +104,19 @@ async def enqueue_explanations(
             failed.append(episode_id)
     if failed:
         try:
-            await db.execute(
-                update(EpisodeExplanation)
-                .where(
-                    EpisodeExplanation.tenant_id == tenant_id,
-                    EpisodeExplanation.episode_id.in_(failed),
-                )
-                .values(status="failed", error="publish_failed")
-            )
-            await db.commit()
+            async with guard():
+                async with db.begin_nested():
+                    await db.execute(
+                        update(EpisodeExplanation)
+                        .where(
+                            EpisodeExplanation.tenant_id == tenant_id,
+                            EpisodeExplanation.episode_id.in_(failed),
+                        )
+                        .values(status="failed", error="publish_failed")
+                    )
+                await db.commit()
         except Exception:
             logger.warning("could not mark %d explanation rows publish_failed", len(failed), exc_info=True)
-            try:
-                await db.rollback()
-            except Exception:
-                pass
 
 
 async def _insert_pending(
@@ -87,9 +126,13 @@ async def _insert_pending(
     tenant_id: str,
     greenhouse_id: str,
     episode_ids: list[str],
-    reason: str,
+    reason: Literal["upload", "live"],
 ) -> list[str]:
-    """Insert and commit the pending rows; return the ids actually inserted, in order."""
+    """Insert the pending rows; return the ids actually inserted, in order.
+
+    Never commits: the caller (``enqueue_explanations``) runs it inside a
+    SAVEPOINT and commits afterwards.
+    """
     ids = list(dict.fromkeys(episode_ids))
 
     # Only this tenant's persisted episodes (also keeps the foreign key valid).
@@ -147,5 +190,4 @@ async def _insert_pending(
         .returning(EpisodeExplanation.episode_id)
     )
     got = set((await db.execute(stmt)).scalars())
-    await db.commit()
     return [i for i in ids if i in got]
