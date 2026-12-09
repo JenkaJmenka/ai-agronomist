@@ -167,9 +167,32 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
         app.state.live_runtime = None
 
+    # Daily site channel inventory refresh (ADR-026 §5.3): a background task
+    # of this single-replica API process.
+    app.state.site_inventory_task = None
+    from src.api.services.site_inventory_settings import SiteInventorySettings
+
+    if SiteInventorySettings.from_env().enabled:
+        from src.api.services.site_inventory_daily import daily_refresh_loop
+
+        app.state.site_inventory_task = asyncio.create_task(
+            daily_refresh_loop(), name="site_inventory_daily"
+        )
+
     yield
 
     logger.info("Shutting down FastAPI application...")
+
+    # Stop the inventory task first: it uses the DB the steps below close.
+    inventory_task = getattr(app.state, "site_inventory_task", None)
+    if inventory_task is not None:
+        inventory_task.cancel()
+        try:
+            await inventory_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.error("Site inventory task ended with error: %s", exc, exc_info=True)
 
     # Stop live runtime before MQ / DB teardown so the final batcher flush
     # can still reach the database.
