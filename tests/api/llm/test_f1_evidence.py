@@ -8,7 +8,7 @@ import pytest
 
 from src.api.services.llm.evidence import build_f1_evidence
 from src.api.services.llm.guard import check_egress
-from src.api.services.llm.settings import LlmSettings
+from src.api.services.llm.types import EvidencePack
 from src.db.models import AnomalyEpisodeRecord, Incident, OperationalConfig, RawReading, SiteChannel
 
 TENANT = "tenant_acme_77"
@@ -16,7 +16,13 @@ GH = "gh_north_42"
 OTHER = "tenant_other_99"
 ONSET = dt.datetime(2026, 12, 1, 10, 0, tzinfo=dt.timezone.utc)
 END = ONSET + dt.timedelta(hours=2)
-CAP = LlmSettings.from_env().max_series_len
+CAP = 8  # pinned in env by _pin_cap(), so the builder's cap does not depend on the host
+
+
+@pytest.fixture(autouse=True)
+def _pin_cap(monkeypatch):
+    """The builder and the guard read LLM_MAX_SERIES_LEN at call time; pin it to CAP."""
+    monkeypatch.setenv("LLM_MAX_SERIES_LEN", str(CAP))
 
 
 def _episode(**kw) -> AnomalyEpisodeRecord:
@@ -109,13 +115,61 @@ async def _incident(tenant, detected, **kw) -> Incident:
     )
 
 
+INCIDENT_DETAILS = {
+    "pattern_type": "dependency",
+    "fault_type": "temp_band_high",
+    "rule_votes": {"band_breach": ["air_temp"]},
+    "affected_sensors": ["air_temp"],
+    "reasoning": "Vents closed while temperature rose",
+}
+
+
 async def test_baseline_hypothesis_from_incident_in_span(db_session):
-    await _seed(db_session, _episode(), _chan("air_temp"), await _incident(TENANT, ONSET + dt.timedelta(minutes=30)))
+    """Evidence strings come from the four templates only; free text and notes never travel (ADR-031 §6)."""
+    await _seed(
+        db_session, _episode(), _chan("air_temp"),
+        await _incident(TENANT, ONSET + dt.timedelta(minutes=30), details=dict(INCIDENT_DETAILS)),
+    )
     pack = await _build(db_session)
     bh = pack.baseline_hypothesis
+    assert bh is not None
     assert bh.cause_code == "ventilation_failure" and bh.confidence == 0.7
-    assert bh.evidence == ["Vents closed while temperature rose"]
-    assert "Jane" not in pack.to_json()
+    assert bh.evidence == [
+        "Rule-based pattern: dependency",
+        "Rule-based fault type: temp_band_high",
+        "Rule band_breach fired on: air_temp",
+        "Affected sensors: air_temp",
+    ]
+    text = pack.to_json()
+    assert "Vents closed" not in text
+    assert "Jane" not in text
+
+
+@pytest.mark.parametrize(
+    "bad", ["vents and heat", "20.5", "air_temp,rh,co2", 20.5],
+    ids=["spaces", "number_string", "commas", "non_string"],
+)
+async def test_baseline_strings_drop_non_tokens(db_session, bad):
+    """A pattern_type, rule name or sensor that is not an identifier token is in no evidence string."""
+    bad_rule = bad if isinstance(bad, str) else str(bad)  # JSON object keys are always strings
+    details = {
+        "pattern_type": bad,
+        "fault_type": "temp_band_high",
+        "rule_votes": {bad_rule: ["air_temp"], "band_breach": [bad, "air_temp"]},
+        "affected_sensors": [bad, "rh"],
+    }
+    await _seed(
+        db_session, _episode(), _chan("air_temp"),
+        await _incident(TENANT, ONSET + dt.timedelta(minutes=30), details=details),
+    )
+    evidence = (await _build(db_session)).baseline_hypothesis.evidence
+    # The token values around the planted one still come through, so the list is not empty by accident.
+    assert evidence == [
+        "Rule-based fault type: temp_band_high",
+        "Rule band_breach fired on: air_temp",
+        "Affected sensors: rh",
+    ]
+    assert not any(str(bad) in e for e in evidence)
 
 
 async def test_no_baseline_without_incident(db_session):
@@ -170,3 +224,82 @@ async def test_rule_hits_have_null_counts_without_per_tick_source(db_session):
     dumped = json.loads((await _build(db_session)).to_json())
     assert [h["detector_id"] for h in dumped["rule_hits"]] == ["statistical", "stuck_fault"]
     assert all(h["hit_count"] is None and h["first_offset_min"] is None for h in dumped["rule_hits"])
+
+
+async def test_rule_hits_use_detector_id_and_single_channel(db_session):
+    """rule_id is the detector id; channel is set only when the episode has exactly one channel."""
+    await _seed(
+        db_session,
+        _episode(detectors=["statistical", "stuck_fault"], fault_type="band_breach"),
+        _episode(id="ep-2", channel="rh", channels=["rh", "air_temp"],
+                 detectors=["statistical", "stuck_fault"], fault_type="band_breach"),
+        _chan("air_temp"), _chan("rh"),
+    )
+    one = (await _build(db_session)).rule_hits
+    two = (await _build(db_session, episode_id="ep-2")).rule_hits
+    assert [h.detector_id for h in one] == ["statistical", "stuck_fault"]
+    assert [h.detector_id for h in two] == ["statistical", "stuck_fault"]
+    assert (await _build(db_session, episode_id="ep-2")).episode.channels == ["rh", "air_temp"]
+    for h in one + two:
+        assert h.rule_id == h.detector_id
+    assert [h.channel for h in one] == ["air_temp", "air_temp"]
+    assert [h.channel for h in two] == [None, None]
+
+
+async def test_built_pack_round_trips(db_session):
+    """model_dump(mode='json') validates back into an equal EvidencePack (ADR-031 §6)."""
+    await _seed(
+        db_session, _episode(detectors=["statistical", "stuck_fault"]), _chan("air_temp"),
+        _chan("outside_temp"), *_readings(["air_temp", "outside_temp"]),
+        OperationalConfig(tenant_id=TENANT, greenhouse_id=GH, config_json={"setpoints": {"air_temp": {"day": [18, 24]}}}),
+        await _incident(TENANT, ONSET + dt.timedelta(minutes=30), details=dict(INCIDENT_DETAILS)),
+    )
+    pack = await _build(db_session)
+    assert pack.rule_hits and pack.channel_windows and pack.weather and pack.setpoints
+    assert pack.baseline_hypothesis is not None and pack.baseline_hypothesis.evidence
+    dumped = pack.model_dump(mode="json")
+    again = EvidencePack.model_validate(dumped)
+    assert again.model_dump(mode="json") == dumped
+    assert again.to_json() == pack.to_json()
+
+
+async def test_rule_hits_capped(db_session):
+    detectors = [f"det_{i:02d}" for i in reversed(range(CAP + 3))]  # not sorted: order must be the episode's
+    await _seed(db_session, _episode(detectors=detectors), _chan("air_temp"), _chan("rh"))
+    pack = await _build(db_session)
+    assert [h.detector_id for h in pack.rule_hits] == detectors[:CAP]
+    assert pack.episode.detector_ids == detectors
+    assert [i.channel_key for i in pack.inventory.items] == ["air_temp", "rh"]
+
+
+async def test_setpoints_capped(db_session):
+    others = [f"sp_{i:02d}" for i in range(CAP + 2)]
+    ep_channel = "zz_temp"  # sorts after the others, so first place proves the episode ordering
+    sp_cfg = {c: {"day": [10, 20]} for c in others + [ep_channel]}
+    assert len(sp_cfg) == CAP + 3
+    await _seed(
+        db_session, _episode(channel=ep_channel, channels=[ep_channel]),
+        *[_chan(c) for c in others + [ep_channel]],
+        OperationalConfig(tenant_id=TENANT, greenhouse_id=GH, config_json={"setpoints": sp_cfg}),
+    )
+    pack = await _build(db_session)
+    assert [s.channel for s in pack.setpoints] == [ep_channel, *others[: CAP - 1]]
+    assert all((s.band_low, s.band_high) == (10.0, 20.0) for s in pack.setpoints)
+    assert len(pack.inventory.items) == CAP + 3
+
+
+async def test_weather_capped(db_session):
+    from src.models.cold_run_detector import is_exogenous_weather_column
+
+    weather = [f"outside_temp_{i:02d}" for i in range(CAP + 3)]
+    assert all(is_exogenous_weather_column(c) for c in weather)
+    await _seed(
+        db_session, _episode(), _chan("air_temp"), *[_chan(c) for c in weather],
+        *_readings(["air_temp", *weather]),
+    )
+    pack = await _build(db_session)
+    assert [w.channel for w in pack.weather] == weather[:CAP]
+    assert all(w.episode.count > 0 for w in pack.weather)
+    assert [w.channel for w in pack.channel_windows] == ["air_temp"]
+    assert {i.channel_key for i in pack.inventory.items} == {"air_temp", *weather}
+    assert len(pack.inventory.items) == CAP + 4

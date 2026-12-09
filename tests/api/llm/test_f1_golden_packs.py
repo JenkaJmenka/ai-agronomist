@@ -36,6 +36,7 @@ from tests.fixtures.llm.f1_harness import (
     seed,
 )
 
+BASELINE_PREFIXES = ("Rule-based pattern: ", "Rule-based fault type: ", "Rule ", "Affected sensors: ")
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "llm"
 REGEN = os.environ.get("F1D_GOLDEN_REGEN") == "1"
 
@@ -57,6 +58,10 @@ def _upload_rule_incident() -> tuple[str, list[Any]]:
             "setpoints": {"air_temp": {"day": [18, 24], "night": [16, 20]}, "rh": {"day": [60, 85]}},
         }),
         incident(ONSET + dt.timedelta(minutes=40), root_cause="ventilation_failure", details={
+            "pattern_type": "dependency",
+            "fault_type": "temp_band_high",
+            "rule_votes": {"band_breach": ["air_temp"]},
+            "affected_sensors": ["air_temp", "rh"],
             "reasoning": "Vents closed while temperature rose",
             "evidence": ["Air temperature above the day band", "Humidity rising with temperature"],
         }),
@@ -148,3 +153,15 @@ def test_golden_packs_cover_the_three_cases():
     assert live["episode"]["path"] == "live" and live["episode"]["severity"] == "unclassified"
     assert live["episode"]["ongoing"] is True and live["weather"] and live["lstm"]["peak_score"] == 0.62
     assert sorted(p.name for p in FIXTURES.glob("*.json")) == sorted(f"{n}.json" for n in SEEDS)
+
+    # ADR-031 §6: baseline evidence is template-only; the Incident's free text is in no fixture.
+    evidence = up["baseline_hypothesis"]["evidence"]
+    assert evidence and all(e.startswith(BASELINE_PREFIXES) for e in evidence), evidence
+    for n in SEEDS:
+        assert "Vents closed" not in _fixture(n).read_text(encoding="utf-8"), n
+    hits = [h for p in packs.values() for h in p["rule_hits"]]
+    assert len(hits) == 4 and all(h["rule_id"] == h["detector_id"] for h in hits)
+    windows = [w for p in packs.values() for w in p["channel_windows"] + p["weather"]]
+    assert windows
+    for w in windows:
+        assert w["baseline"]["span_minutes"] is not None and w["episode"]["span_minutes"] is not None, w
