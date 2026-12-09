@@ -237,9 +237,13 @@ def training_rows(clean_path: str) -> TrainingRows:
     production even-stride cap (``_cap_training_sequences``), applied to the
     window indices so the timestamps follow the same windows.
     """
-    from src.config import SENSOR_RANGES
     from src.models.bootstrap import _cap_training_sequences, _df_to_array
-    from src.models.data_utils import compute_adaptive_sensor_ranges, normalize_data, preprocess_sequences
+    from src.models.data_utils import (
+        SENSOR_RANGES,
+        compute_adaptive_sensor_ranges,
+        normalize_data,
+        preprocess_sequences,
+    )
 
     df = pd.read_csv(clean_path, index_col=0, parse_dates=True)
     data = _df_to_array(df)
