@@ -1,0 +1,21 @@
+{
+  "name": "S-interim",
+  "site": "tenant_1",
+  "header": "tests/fixtures/native_july_clearsky.csv:1",
+  "note": "Roles as src/vendors/channel_roles.py declare_interim gives them today (ADR-026 §3). Statuses are assumed, not measured. The humidity deficit is marked derived from temperature and humidity (ADR-029 §2.1).",
+  "channels": [
+    {"channel_key": "temperature", "role": "indoor_sensor", "quantity": "air_temperature", "status": "measured"},
+    {"channel_key": "humidity", "role": "indoor_sensor", "quantity": "relative_humidity", "status": "measured"},
+    {"channel_key": "outdoor_temp", "role": "exogenous_weather", "quantity": null, "status": "measured"},
+    {"channel_key": "wind_speed", "role": "exogenous_weather", "quantity": null, "status": "measured"},
+    {"channel_key": "measured_hd", "role": "unclassified", "quantity": null, "status": "derived", "sources": ["temperature", "humidity"]},
+    {"channel_key": "light", "role": "unclassified", "quantity": null, "status": "unclassified"},
+    {"channel_key": "measured_plant_temp", "role": "unclassified", "quantity": null, "status": "unclassified"},
+    {"channel_key": "calculated_heating_temp", "role": "unclassified", "quantity": null, "status": "unclassified"},
+    {"channel_key": "measured_pipe_1_temp", "role": "unclassified", "quantity": null, "status": "unclassified"},
+    {"channel_key": "measured_pipe_2_temp", "role": "unclassified", "quantity": null, "status": "unclassified"},
+    {"channel_key": "measured_screen_1", "role": "unclassified", "quantity": null, "status": "unclassified"},
+    {"channel_key": "measured_leeward_vent_2", "role": "unclassified", "quantity": null, "status": "unclassified"},
+    {"channel_key": "rain", "role": "unclassified", "quantity": null, "status": "unclassified"}
+  ]
+}

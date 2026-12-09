@@ -636,12 +636,11 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
             ),
             high_anomalies=response.high_anomalies,
         )
-        await persist_upload_episodes(
+        upload_episode_ids = await persist_upload_episodes(
             db,
             tenant_id=job.tenant_id,
             greenhouse_id=job.greenhouse_id or "default",
             episodes=response.episodes,
-            high_anomalies=response.high_anomalies,
         )
         # ADR-005: canonical scores + producer-native scores keyed by timestamp.
         _canonical_by_ts, _raw_by_ts = build_upload_score_dicts(
@@ -692,6 +691,17 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
                 trigger="upload",
                 imputed_channels=payload.get("imputed_channels", []),
             )
+        # ADR-018 §7.3: after the episode rows and the site inventory are
+        # written. Commits them, then publishes; never raises.
+        from src.api.services.llm.explain_enqueue import enqueue_explanations
+
+        await enqueue_explanations(
+            db,
+            tenant_id=job.tenant_id,
+            greenhouse_id=job.greenhouse_id or "default",
+            episode_ids=upload_episode_ids,
+            reason="upload",
+        )
         response = response.model_copy(
             update={
                 "data_persisted": True,
