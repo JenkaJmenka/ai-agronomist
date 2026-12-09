@@ -691,10 +691,12 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
                 trigger="upload",
                 imputed_channels=payload.get("imputed_channels", []),
             )
-        # ADR-018 §7.3: after the episode rows and the site inventory are
-        # written. Commits them, then publishes; never raises.
+        # ADR-031 §1: the episode rows and the inventory refresh are committed
+        # here, before the optional enqueue, which works in a savepoint and
+        # never rolls this session back (ADR-018 §7.3).
         from src.api.services.llm.explain_enqueue import enqueue_explanations
 
+        await db.commit()
         await enqueue_explanations(
             db,
             tenant_id=job.tenant_id,
