@@ -389,7 +389,7 @@ or "retire".
 
 | Gate | Decision | By, date | Note |
 |---|---|---|---|
-| PR-G0 | open | | Review of this plan. Eugene answered the three questions of §13 on 2026-12-09; he has not yet approved the whole plan, so the gate stays open |
+| PR-G0 | go | Eugene, 2026-12-09 | Review of this plan. Eugene's words, as quoted in the architect's brief: "Plan approved" (2026-12-09 15:25:48Z). The approval covers the whole plan, including his three decisions of §13. He asked for no change, so no re-plan is needed. This row supersedes the "`PR-G0` is still open" sentences in the header and in §13 "Decisions", which are left as written (the `PR-G0` spec allows this row only) |
 | PR-G1 | open | | RR-4 stop-rule result read; channel set and model family that passed |
 | PR-G2 | open | | LSTM-VAE: keep as score, or retire |
 | PR-G3 | open | | Alerting for `stuck_tolerant` and the pair checks |
