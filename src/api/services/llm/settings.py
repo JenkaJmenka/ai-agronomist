@@ -36,6 +36,7 @@ class LlmSettings:
     daily_calls_per_tenant: int = 200
     explain_max_per_upload: int = 20
     live_settle_seconds: int = 300
+    publish_timeout_seconds: float = 5.0
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "LlmSettings":
@@ -53,4 +54,5 @@ class LlmSettings:
             daily_calls_per_tenant=_int(e, "LLM_DAILY_CALLS_PER_TENANT", 200),
             explain_max_per_upload=_int(e, "LLM_EXPLAIN_MAX_PER_UPLOAD", 20),
             live_settle_seconds=_int(e, "LLM_LIVE_SETTLE_SECONDS", 300),
+            publish_timeout_seconds=_float(e, "LLM_PUBLISH_TIMEOUT_SECONDS", 5.0),
         )

@@ -14,6 +14,7 @@ entered around each DB phase, never around the publish loop (ADR-031 §8).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any, AsyncContextManager, Callable, Literal
@@ -56,7 +57,9 @@ async def enqueue_explanations(
     empty, or an ``LLM_*`` value is malformed (logged), it returns without
     touching ``db``. Otherwise the pending rows are inserted in a SAVEPOINT and
     committed by this function, then one message per inserted row is
-    published; rows whose publish failed are marked ``failed`` /
+    published within one time budget for the whole loop
+    (``publish_timeout_seconds``; ids reached after it ran out are not
+    published); rows whose publish failed or was skipped are marked ``failed`` /
     ``publish_failed`` in a second SAVEPOINT, again committed here. The
     caller's session is never rolled back: a failure rolls back only the
     phase's own savepoint and is logged at WARNING. Never raises.
@@ -89,19 +92,38 @@ async def enqueue_explanations(
         logger.warning("llm explain enqueue failed for %s/%s", tenant_id, greenhouse_id, exc_info=True)
         return
 
+    # One time budget for the whole publish loop of this call (ADR-031 §3):
+    # publish_json has no timeout of its own and this runs inside the upload
+    # request and on the live path.
     failed: list[str] = []
+    skipped = 0
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.publish_timeout_seconds
     for episode_id in inserted:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            skipped += 1
+            failed.append(episode_id)
+            continue
         try:
-            await publish_json(
-                LLM_EXPLAIN_QUEUE,
-                LlmExplainMessage(
-                    episode_id=episode_id, tenant_id=tenant_id,
-                    greenhouse_id=greenhouse_id, reason=reason,
+            await asyncio.wait_for(
+                publish_json(
+                    LLM_EXPLAIN_QUEUE,
+                    LlmExplainMessage(
+                        episode_id=episode_id, tenant_id=tenant_id,
+                        greenhouse_id=greenhouse_id, reason=reason,
+                    ),
                 ),
+                timeout=remaining,
             )
         except Exception:
             logger.warning("llm explain publish failed for episode %s", episode_id, exc_info=True)
             failed.append(episode_id)
+    if skipped:
+        logger.warning(
+            "llm explain publish budget of %.1fs ran out for %s/%s: %d episodes not published",
+            settings.publish_timeout_seconds, tenant_id, greenhouse_id, skipped,
+        )
     if failed:
         try:
             async with guard():
