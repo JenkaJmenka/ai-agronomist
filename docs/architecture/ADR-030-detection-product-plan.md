@@ -11,6 +11,7 @@ residual), their LLM explanations, and the LSTM-VAE decision. Evidence under `te
 as built), ADR-029 (relation spike, stop rule §6, shape of the product §8), ADR-014 (B9 score only, §8 budget),
 ADR-013 (drift watch), ADR-018 to ADR-025 (LLM layer), ADR-009 §0.3 (single API replica).
 **Tasks:** `PR-G0` … `PR-G4`, `PR-1` … `PR-23` in `.agents/tasks.json` (`PR-22`, `PR-23` added by the amendment).
+Second amendment 2026-12-09: release branch `release/detection-v2` and tooling task `PR-0` (§15).
 
 **Sources read (2026-12-09, working tree of `claude/project-thread-jzpdws`).** ADR-016 with Appendix A; ADR-026;
 ADR-028; ADR-029; ADR-018 §4.1 and §11;
@@ -403,8 +404,9 @@ Sizes: S ≤ 2 days, M ≤ 1 week, L > 1 week (ADR-016 §6). Owners from the CLA
 | Task | Owner | Size | Depends on | What | Rejected alternative |
 |---|---|---|---|---|---|
 | PR-G0 | architect | S | — | Record Eugene's review of this plan | A note in the progress log: decisions do not go there, and `depends_on` cannot point at it |
-| PR-1 | backend-engineer | S | G0 | Roles for the channels the alias tuples already name | Full P1a vendor maps now: right, but M and not needed to start |
-| PR-2 | ml-engineer | M | G0 | Protocol, binding, registry, budget helpers, constants | Put the protocol in `src/api/`: detectors are ml-engineer's |
+| PR-0 | devops-lead | S–M | — | `dispatch.sh`: configurable base ref, `--decision` line in briefs (§15) | §15 tables |
+| PR-1 | backend-engineer | S | G0, PR-0 | Roles for the channels the alias tuples already name | Full P1a vendor maps now: right, but M and not needed to start |
+| PR-2 | ml-engineer | M | G0, PR-0 | Protocol, binding, registry, budget helpers, constants | Put the protocol in `src/api/`: detectors are ml-engineer's |
 | PR-3 | backend-engineer | M | PR-2 | Migration 037, ORM, state and episode store, wipe | Reuse `drift_watch_*` tables: different key and policy |
 | PR-4 | backend-engineer | M | PR-2, PR-3 | Frame loader from `raw_readings`, clean-week selector | Hourly loader of drift watch: too coarse for a 6 h stuck |
 | PR-5 | backend-engineer | M | PR-3, PR-4 | `run_site_detectors`, calibration, lifecycle | Lifecycle inside each detector: every kind would repeat it |
@@ -490,3 +492,75 @@ touches (done above). If Eugene meant something else, that is for his `PR-G0` re
   can reproduce.
 - Risk: all evidence is one site and one vendor (ADR-016 §5.4). A pass at tenant_1 says nothing about a second site;
   the per-site budget in shadow is the control there.
+
+## 15. Release branch (second amendment, 2026-12-09)
+
+**Read for this section (2026-12-09, working tree):** `scripts/agents/dispatch.sh`, `scripts/agents/tasktool.py`,
+`.agents/templates/worker-brief.md`, `.agents/templates/verifier-brief.md`, `tasks/done/verifier-PR-G0.json`,
+`.claude/hooks/post_tool_use.py:39`, `scripts/agents/affected-tests.sh:44`, the `on:` blocks of `.github/workflows/`,
+the CLAUDE.md ownership table. This agent has no git command: whether `release/detection-v2` exists was not checked.
+
+### 15.1 Decision (Eugene, as given in the architect's brief of 2026-12-09)
+
+All `PR-*` product tasks are built on the branch `release/detection-v2`. The release branch merges into `main` only
+after Eugene's yes, and that yes is given after Friday 2026-12-11. Until then no ADR-030 product code reaches
+`main`, and so none reaches Railway (which deploys `main`).
+
+| Lands on | What |
+|---|---|
+| `release/detection-v2` | Every `PR-<n>` product task (`PR-1` … `PR-23`), dispatched with `AGENT_BASE_REF=origin/release/detection-v2` |
+| `main` | `PR-0` (tooling: the orchestrator runs `dispatch.sh` from the main checkout), the gate rows `PR-G*` of §12, architect plans |
+
+`main` is merged into the release branch whenever a dependent task needs something that landed on `main` (a gate
+row, `PR-0`). The release branch is never merged into `main` before Eugene's yes.
+
+### 15.2 Tooling: task `PR-0` (devops-lead, `scripts/agents/`)
+
+**Base ref.** `dispatch.sh` honours a per-task `base_ref` field for the worktree and the verifier diff, but
+overwrites the environment's `AGENT_BASE_REF` (`:69`) and names `origin/main` literally in the dependency check
+(`:105`), the fetch (`:192`) and the code-reviewer diff (`:154-155`). `PR-0` resolves one effective base ref:
+task `base_ref`, else env `AGENT_BASE_REF`, else `origin/main`, and uses it in all of those places.
+
+| Option | For | Against |
+|---|---|---|
+| **Env `AGENT_BASE_REF`, default `origin/main` (chosen, as the brief asks)** | One setting for the whole release; no edit of 23 task records; a task `base_ref` (`PR-11` on `agent/PR-10`) still wins | It is per shell: a dispatch without it starts the worktree from `main`, silently. The dry run and the dispatch line print the ref; the orchestrator exports it once per session. A verifier must be dispatched with the same value as its worker, or its diff base is wrong |
+| `base_ref: origin/release/detection-v2` on every `PR-*` task | Recorded in the plan, cannot be forgotten | Would replace `PR-11`'s `agent/PR-10`; 22 task edits now and 22 more when the release is merged; the dependency check would still need the same code change |
+| Build on `main` behind the kill switches | No tooling change | Not what Eugene decided: product code would deploy before his yes |
+
+**Decision quote.** Gate tasks say "write the row only from a decision the orchestrator quotes in your brief", and
+`PR-G0` acceptance 2 lets the verifier compare brief and row. No brief could carry a quote, so the `PR-G0` verifier
+FAILed (`tasks/done/verifier-PR-G0.json`). `PR-0` adds `--decision "<quote>"` for worker and verifier dispatch;
+`dispatch.sh` appends the line `Orchestrator brief: decision by Eugene: <quote>` after the rendered brief.
+
+| Option | For | Against |
+|---|---|---|
+| **Flag, line appended by `dispatch.sh` (chosen)** | One owner (`scripts/agents/`); the quote is verbatim because it never passes through template substitution; briefs without the flag do not change | The quote is the orchestrator's transcription; nothing proves Eugene said it. Same trust as every brief |
+| A `{{decision}}` placeholder in the templates | The line sits where the template author wants it | `.agents/templates/` is the orchestrator's (CLAUDE.md row `.agents/`), so the change would span two owners |
+| Dispatch gates as `architect --goal` (§13 note 2) | Exists today | The verifier's brief still has no quote: this is the failure that happened |
+
+### 15.3 Dependencies
+
+`PR-1` and `PR-2` now depend on `PR-0` as well as `PR-G0`. They are the only `PR-*` product tasks that start
+without another product task before them; every other one reaches `PR-0` through them (`PR-11` through the
+orchestrator's `PR-10` rule). The gates `PR-G1` and `PR-G2` are not product work, land on `main`, and were not
+changed. This fits the existing rule (a dependency has passed and is merged into the base the dependent starts
+from) on one condition: the release branch is cut from, or has taken in by merge, a `main` that contains `PR-0`
+and the `PR-G0` row, as merge commits (a squash breaks the ancestor check, as it does today).
+
+### 15.4 Open points, not solved by this amendment
+
+1. **Acceptance criteria of `PR-1` … `PR-23` name `origin/main` literally** (for example
+   `git diff origin/main --name-only lists only …`). On the release branch that command also lists every product
+   file merged there before. It is true only while the release branch carries no product commit, so at most for
+   the first task merged. Before the second product task is verified, the architect must rewrite these criteria
+   against the base ref (only the architect may edit them). `PR-23`'s gate check reads `origin/main` on purpose and
+   stays: gate rows land on `main`.
+2. **`.agents/templates/worker-brief.md:27`** tells the worker that the verifier reads `git diff origin/main...HEAD`.
+   The file is the orchestrator's; `{{base}}` is already a rendered value (`tasktool.py:258`). Likewise
+   `docs/agents/ORCHESTRATION.md:41`, `:79` and the loop text in `CLAUDE.md` ("merged into `origin/main`").
+3. **CI.** The `pull_request` triggers have no branch filter (`backend-tests.yml:11`), so a PR into the release
+   branch runs the full suite. The `push` triggers are `main` only: the release branch tip has no run of its own
+   and no baseline summary. The baseline stays the latest `main` run.
+4. **`PR-G0` after `PR-0`.** The verdict says no worker change is needed: re-dispatch the verifier with
+   `--decision` and Eugene's words. The same verdict notes that `agent/PR-G0` equals `origin/main` (the row landed
+   on `main` before verification, lesson 26), so acceptance 3 holds only vacuously; `--decision` does not change that.

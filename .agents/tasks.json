@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5); the PR #216 review pass 2 notes W1-W5 are T23 (ADR-025 §7); the md+ explanation panel covering the view tabs is T24 (ADR-025 §8); ADR-016 phase P1b (site_channels and site_channel_events in migration 036, the inventory service run on upload, live connect and a daily API task, and a read API), the blocker of F1-b..F1-d, is P1b-a..P1b-i (ADR-026); every note of the P1b code review (docs/review/review-p1b.md, N1-N8 and its type-hint and test-quality remarks) is fixed by P1bR-N1, P1bR-N2, P1bR-N378, P1bR-N5, P1bR-N4 and the qa tasks P1bR-QA-upload, P1bR-QA-service, P1bR-QA-live, P1bR-QA-hygiene and P1bR-QA-e2e (ADR-028).; the offline, research-only spike for a per-site relation-residual detector (injection harness with cross-sensor fault families, baseline of today's rules, ridge and boosted-tree relation models with a stop rule, one time-boxed pretrained-model comparison, and the LSTM-VAE re-measurement with elbo_sum and an hour-of-day input; no change to src/, upload or live) is RR-1..RR-7 (ADR-029); the product plan for better detection (a per-site detector layer run on stored readings after uploads and on a timer for live sites, with a jitter-tolerant stuck check on every measured channel, psychrometric, air-vs-canopy and redundant-pair checks where the channels exist, the per-site relation-residual detector in shadow first and gated on the ADR-029 spike result, F1 explanations for these alerts, and the LSTM-VAE kept as a score with a keep-or-retire decision after RR-6) is the gates PR-G0..PR-G4 and the tasks PR-1..PR-21 (ADR-030); Eugene's answers of 2026-12-09 to the three open questions of ADR-030 §13 add PR-22 (the upload panel says that a preview ran no per-site checks) and PR-23 (a Connext-only channel role map, gated on PR-G1), while gate PR-G0 stays open; every note of the F1-b..F1-d code review (docs/review/review-f1.md: B1, B2, S1-S7, N1-N9, its type-hint and test-quality remarks) and the verifier follow-ups of F1-b and F1-c are fixed in one PR by the backend tasks F1R-B1, F1R-S5, F1R-S6a, F1R-S6b, F1R-N5, F1R-S4, F1R-LIVE, F1R-EV1, F1R-EV2, F1R-B2, F1R-S1 and F1R-WR and the qa tasks F1R-QA-writer, F1R-QA-enqueue, F1R-QA-cap, F1R-QA-live, F1R-QA-pack, F1R-QA-windows, F1R-QA-validator and F1R-QA-worker (ADR-031).",
+  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5); the PR #216 review pass 2 notes W1-W5 are T23 (ADR-025 §7); the md+ explanation panel covering the view tabs is T24 (ADR-025 §8); ADR-016 phase P1b (site_channels and site_channel_events in migration 036, the inventory service run on upload, live connect and a daily API task, and a read API), the blocker of F1-b..F1-d, is P1b-a..P1b-i (ADR-026); every note of the P1b code review (docs/review/review-p1b.md, N1-N8 and its type-hint and test-quality remarks) is fixed by P1bR-N1, P1bR-N2, P1bR-N378, P1bR-N5, P1bR-N4 and the qa tasks P1bR-QA-upload, P1bR-QA-service, P1bR-QA-live, P1bR-QA-hygiene and P1bR-QA-e2e (ADR-028).; the offline, research-only spike for a per-site relation-residual detector (injection harness with cross-sensor fault families, baseline of today's rules, ridge and boosted-tree relation models with a stop rule, one time-boxed pretrained-model comparison, and the LSTM-VAE re-measurement with elbo_sum and an hour-of-day input; no change to src/, upload or live) is RR-1..RR-7 (ADR-029); the product plan for better detection (a per-site detector layer run on stored readings after uploads and on a timer for live sites, with a jitter-tolerant stuck check on every measured channel, psychrometric, air-vs-canopy and redundant-pair checks where the channels exist, the per-site relation-residual detector in shadow first and gated on the ADR-029 spike result, F1 explanations for these alerts, and the LSTM-VAE kept as a score with a keep-or-retire decision after RR-6) is the gates PR-G0..PR-G4 and the tasks PR-1..PR-21 (ADR-030); Eugene's answers of 2026-12-09 to the three open questions of ADR-030 §13 add PR-22 (the upload panel says that a preview ran no per-site checks) and PR-23 (a Connext-only channel role map, gated on PR-G1), while gate PR-G0 stays open; every note of the F1-b..F1-d code review (docs/review/review-f1.md: B1, B2, S1-S7, N1-N9, its type-hint and test-quality remarks) and the verifier follow-ups of F1-b and F1-c are fixed in one PR by the backend tasks F1R-B1, F1R-S5, F1R-S6a, F1R-S6b, F1R-N5, F1R-S4, F1R-LIVE, F1R-EV1, F1R-EV2, F1R-B2, F1R-S1 and F1R-WR and the qa tasks F1R-QA-writer, F1R-QA-enqueue, F1R-QA-cap, F1R-QA-live, F1R-QA-pack, F1R-QA-windows, F1R-QA-validator and F1R-QA-worker (ADR-031).; PR-0 (dispatch.sh: a configurable base ref and a --decision line in worker and verifier briefs) lets the ADR-030 product tasks be built on release/detection-v2 and lets a gate brief quote Eugene's decision (ADR-030 §15).",
   "tasks": [
     {
       "id": "T1",
@@ -1351,8 +1351,8 @@
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3. After this task the architect records the stop-rule outcome in ADR-029; a pass needs a new plan (ADR-029 §8), a fail closes the ADR as not adopted.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -1381,8 +1381,8 @@
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3. Independent of the RR-4 verdict: it runs once whether or not the relation layer passes.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -1458,9 +1458,9 @@
       "notes": "Effort: S. Gate task (ADR-030 §12): passes only with 'go'. Assignee is the architect, the owner of docs/architecture/; if dispatch.sh worker does not take that assignee, dispatch with `dispatch.sh architect --goal` and verify the result (ADR-030 §13, note 2).",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "todo",
+      "status": "failed",
       "passes": false,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "PR-1",
@@ -1479,9 +1479,10 @@
         "tests/vendors/test_channel_roles.py"
       ],
       "depends_on": [
-        "PR-G0"
+        "PR-G0",
+        "PR-0"
       ],
-      "notes": "Effort: S. Alternatives rejected: ADR-030 §13 table. Side effect to expect: these channels can now reach status 'measured', so the F1 evidence pack (F1-b) may carry windows for them, inside its existing item cap.",
+      "notes": "Effort: S. Built on release/detection-v2 (ADR-030 §15): dispatch with AGENT_BASE_REF=origin/release/detection-v2, which needs PR-0. Alternatives rejected: ADR-030 §13 table. Side effect to expect: these channels can now reach status 'measured', so the F1 evidence pack (F1-b) may carry windows for them, inside its existing item cap.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
       "status": "todo",
@@ -1507,9 +1508,10 @@
         "tests/models/test_site_detection_contracts.py"
       ],
       "depends_on": [
-        "PR-G0"
+        "PR-G0",
+        "PR-0"
       ],
-      "notes": "Effort: M. Alternatives rejected: ADR-030 §3.2 (wait for ADR-016 P2a) and §13 table.",
+      "notes": "Effort: M. Built on release/detection-v2 (ADR-030 §15): dispatch with AGENT_BASE_REF=origin/release/detection-v2, which needs PR-0. Alternatives rejected: ADR-030 §3.2 (wait for ADR-016 P2a) and §13 table.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
       "status": "todo",
@@ -2686,6 +2688,34 @@
       "depends_on": [],
       "base_ref": "agent/F1R-S1",
       "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "PR-0",
+      "title": "dispatch.sh: configurable base ref (AGENT_BASE_REF) and a --decision line in worker and verifier briefs",
+      "spec": "ADR-030 §15. Two changes to scripts/agents/dispatch.sh, so that (a) the ADR-030 product tasks can be built on the release branch release/detection-v2 and (b) the brief of a gate task can carry Eugene's decision. Why (b): the PR-G0 verifier FAILed on acceptance 2 because no brief can carry a quote (tasks/done/verifier-PR-G0.json, 2026-12-09). Line numbers are of the working tree read on 2026-12-09; read the file first and find the places by content if they moved. (1) BASE REF. Today dispatch.sh:69 sets AGENT_BASE_REF=\"origin/main\" and so discards a value from the environment; a task's own base_ref field overrides it at :131-132 and, separately, again at :193-194; the dependency check (:104-107), the fetch (:192) and the code-reviewer diff and brief (:154-155) name origin/main literally. Resolve ONE effective base ref, in one place, and use it everywhere: the task's base_ref field when it is set (roles worker and verifier only; the values '', 'None' and 'null' count as not set), else the environment's AGENT_BASE_REF when it is not empty, else origin/main. Use the effective ref for: (a) the dependency check, `git merge-base --is-ancestor agent/<dep> <effective ref>`, with the ref named in the error message; the ref must be resolved before this check runs (today it is resolved after it, at :131); (b) worktree creation (:191-199): `git worktree add -b` starts from it, and `git fetch origin main` becomes a fetch of the ref's own branch when the ref starts with 'origin/' (origin/release/detection-v2 gives `git fetch origin release/detection-v2`), with no fetch for a local branch or a commit id; (c) the code-reviewer diff `git diff <ref>...<target>` and the sentence in its brief ('The full diff against <ref> is in ...'); (d) the verifier's diff base: give scripts/agents/tasktool.py `render` a new optional argument `--base REF` that fills `{{base}}` (tasktool.py:258 keeps its present value when the argument is absent), and pass the effective ref for the verifier render and the worker render; (e) the AGENT_BASE_REF that is exported to the agent (:216), which scripts/agents/affected-tests.sh:44 and .claude/hooks/post_tool_use.py:39 already read; (f) the dry run prints one more line, `== base ref=<effective ref>`, for every role, and the final 'Dispatched ...' line of a real run names the ref. Add the variable to the usage header (:4-9). (2) DECISION. A new flag `--decision \"<quote>\"`, accepted for the roles worker and verifier only. With any other role, or with an empty quote, dispatch.sh exits non-zero with a message. When the flag is given, dispatch.sh appends to the rendered brief, after one blank line, exactly this one line: `Orchestrator brief: decision by Eugene: <quote>`. The quote is appended AFTER the template is rendered and is passed verbatim: no template substitution, no shell expansion, nothing removed (a quote that contains a double quote, $HOME, a backtick or {{id}} arrives unchanged). Without the flag the brief is exactly what it is today. The quote goes nowhere else: not into .agents/tasks.json, not into .agents/runs.jsonl, not into a file name. Add the flag to the usage header. (3) DO NOT CHANGE: .agents/templates/ (orchestrator-owned; the literal 'git diff origin/main...HEAD' at worker-brief.md:27 is the orchestrator's to change, name it in your report and leave it), the retry policy, record-run.py, the hooks, .github/. This task itself is built on origin/main, not on the release branch. (4) TESTS: new file tests/agents/test_dispatch_base_ref.py. dispatch.sh derives REPO_ROOT from its own location (:29), so each test builds a fixture repository under tmp_path: `git init`; copies of scripts/agents/dispatch.sh, scripts/agents/tasktool.py, .agents/templates/ and .claude/agents/ from the real repository; a small .agents/tasks.json written by the test; commits, the refs refs/remotes/origin/main and refs/remotes/origin/release/x, and agent/<id> branches made with git commands; the directory .claude/worktrees/<id> where a verifier dry run needs it. The tests run the copied script with --dry-run only. They never start a real dispatch, never need the claude CLI or the network, and never write to the real repository's .agents/tasks.json, tasks/ or .claude/worktrees/.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/agents/test_dispatch_base_ref.py -q` passes, no test in it is skipped, and it contains: test_default_base_ref_is_origin_main (worker dry run with AGENT_BASE_REF removed from the environment prints the line `== base ref=origin/main`); test_env_base_ref_in_worker_dry_run (AGENT_BASE_REF=origin/release/x prints `== base ref=origin/release/x`); test_task_base_ref_wins_over_env (a task with base_ref 'agent/OTHER' and AGENT_BASE_REF=origin/release/x prints `== base ref=agent/OTHER`); test_dependency_must_be_merged_into_base_ref (a task whose dependency has passes true and whose branch agent/DEP is an ancestor of origin/main but not of origin/release/x: the worker dry run exits 0 without the variable, and with AGENT_BASE_REF=origin/release/x exits non-zero with 'origin/release/x' in stderr; a second dependency branch that is an ancestor of origin/release/x but not of origin/main gives the opposite two results); test_verifier_brief_diffs_against_base_ref (verifier dry run with AGENT_BASE_REF=origin/release/x: the output contains `diff origin/release/x...HEAD` and does not contain `origin/main...HEAD`); test_code_reviewer_brief_names_base_ref (code-reviewer dry run with the variable: the output contains `== base ref=origin/release/x` and 'against origin/release/x'); test_decision_line_in_worker_and_verifier_brief (for each of the two roles, `--decision 'Plan approved'` gives exactly one output line equal to `Orchestrator brief: decision by Eugene: Plan approved`); test_decision_quote_is_verbatim (the quote `say \"go\" for $HOME and {{id}}` followed by one backtick appears unchanged in that line); test_no_decision_flag_no_decision_line (the output has no line that starts with 'Orchestrator brief:'); test_decision_refused_for_other_roles_and_empty_quote (code-reviewer and architect with --decision exit non-zero; worker with `--decision ''` exits non-zero)",
+        "In the task worktree, `AGENT_BASE_REF=origin/release/detection-v2 scripts/agents/dispatch.sh code-reviewer --target agent/PR-0 --dry-run` exits 0 and its output contains the line `== base ref=origin/release/detection-v2` and the words 'against origin/release/detection-v2'; the same command without the variable prints `== base ref=origin/main`",
+        "`scripts/agents/dispatch.sh code-reviewer --target agent/PR-0 --dry-run --decision x` exits non-zero",
+        "`bash -n scripts/agents/dispatch.sh` exits 0",
+        "`grep -n 'origin/main' scripts/agents/dispatch.sh`: every printed line is a comment or the single default of the effective base ref (the verifier reads each line); no git command in the file names origin/main or the branch main literally",
+        "Reading the diff: `git worktree add -b` starts from the effective base ref, and the fetch before it fetches that ref's branch when the ref starts with 'origin/'",
+        "Mutation check by the verifier (revert afterwards): putting the literal origin/main back into the dependency check makes test_dependency_must_be_merged_into_base_ref fail; removing the append of the decision line makes test_decision_line_in_worker_and_verifier_brief fail",
+        "`scripts/agents/venv-python.sh -m pytest tests/agents -q` passes",
+        "`git diff origin/main --name-only` lists only files under scripts/agents/ and tests/agents/test_dispatch_base_ref.py; `git diff origin/main --stat -- .agents/ .claude/ .github/` prints nothing",
+        "`scripts/agents/affected-tests.sh --full` exits 0"
+      ],
+      "files_scope": [
+        "scripts/agents/",
+        "tests/agents/test_dispatch_base_ref.py"
+      ],
+      "depends_on": [],
+      "notes": "Effort: S to M. Independent of PR-G0 and of every other task. Built on origin/main (dispatch it WITHOUT AGENT_BASE_REF) and merged to main: the orchestrator runs dispatch.sh from the main checkout. .agents/templates/ is NOT in files_scope: CLAUDE.md gives `.agents/` (except tasks.json task content) to the orchestrator, so the decision line is appended by dispatch.sh and needs no template change. The test file is in scope under the CLAUDE.md rule that a worker may include the tests for its own change. Alternatives rejected: ADR-030 §15 (a base_ref field on every PR-* task; a template placeholder for the decision; dispatching gates as `architect --goal`). PR-1 and PR-2 depend on this task; with AGENT_BASE_REF set, their dependency check needs agent/PR-0 and agent/PR-G0 to be ancestors of origin/release/detection-v2, so the release branch is cut from, or takes in by merge, a main that contains both (ADR-030 §15).",
+      "assignee": "devops-lead",
       "assignee_model": "claude-opus-5-5",
       "status": "todo",
       "passes": false,
