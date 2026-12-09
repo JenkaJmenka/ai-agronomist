@@ -1351,7 +1351,7 @@
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3. After this task the architect records the stop-rule outcome in ADR-029; a pass needs a new plan (ADR-029 §8), a fail closes the ADR as not adopted.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
@@ -1381,7 +1381,7 @@
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3. Independent of the RR-4 verdict: it runs once whether or not the relation layer passes.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
