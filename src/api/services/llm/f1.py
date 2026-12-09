@@ -131,6 +131,42 @@ def _unmeasured_names(pack: EvidencePack) -> set[str]:
     return {n for n in bad if n not in ok and len(_norm(n)) >= 3}
 
 
+# ADR-031 §2: quantity id -> terms that name it in an answer. A sensor named in a hypothesis,
+# check or likely cause must be measured on the site, even when the inventory does not list
+# it at all. The list is closed: a term may be added, the check may not be removed.
+F1_SENSOR_VOCABULARY: dict[str, tuple[str, ...]] = {
+    "air_temperature": ("air temperature", "temperature", "temp"),
+    "relative_humidity": ("relative humidity", "humidity", "rh"),
+    "co2": ("co2", "carbon dioxide"),
+    "vapour_pressure_deficit": ("vpd", "vapour pressure deficit", "vapor pressure deficit"),
+    "global_radiation": ("radiation", "light intensity", "light level", "light sensor", "par sensor", "lux"),
+    "canopy_temperature": ("canopy temperature", "leaf temperature", "plant temperature"),
+    "pipe_temperature": ("pipe temperature", "heating pipe"),
+    "vent_position": ("vent position", "vent opening", "window position"),
+    "screen_position": ("screen position",),
+    "wind_speed": ("wind speed",),
+    "soil_moisture": ("soil moisture", "substrate moisture"),
+    "ec": ("ec", "electrical conductivity"),
+    "ph": ("ph",),
+}
+
+
+def _unmeasured_vocabulary_terms(pack: EvidencePack) -> set[str]:
+    """Terms of every vocabulary quantity that no measured inventory item names (ADR-031 §2)."""
+    measured = [i for i in pack.inventory.items if i.status == "measured"]
+    out: set[str] = set()
+    for qid, terms in F1_SENSOR_VOCABULARY.items():
+        term_set = set(terms)
+        is_measured = any(
+            _names_any(i.channel_key, term_set)
+            or (i.quantity and (_names_any(i.quantity, term_set) or _norm(i.quantity) == _norm(qid)))
+            for i in measured
+        )
+        if not is_measured:
+            out |= term_set
+    return out
+
+
 def _texts(exp: F1Explanation) -> list[str]:
     out = [h.label for h in exp.hypotheses] + [c.step for c in exp.checks]
     if exp.likely_cause:
@@ -171,12 +207,17 @@ def validate_f1(raw_text_or_parsed: str | dict[str, Any] | BaseModel, pack: Evid
     if names and any(_names_any(t, names) for t in _texts(exp)):
         return _ungrounded("unmeasured_channel", raw, exp)
 
+    absent = _unmeasured_vocabulary_terms(pack)
+    if absent and any(_names_any(t, absent) for t in _texts(exp)):
+        return _ungrounded("unmeasured_channel", raw, exp)
+
     codes = [h.code for h in exp.hypotheses] + ([exp.likely_cause.code] if exp.likely_cause else [])
     if any(c not in ALLOWED_CAUSE_CODES for c in codes):
         return _ungrounded("code_outside_vocabulary", raw, exp)
 
     if exp.status == "explained":
-        assert exp.likely_cause is not None  # guaranteed by the schema validator
+        if exp.likely_cause is None:  # the schema forbids it; explicit so python -O keeps the check
+            return _ungrounded("schema_parse", raw, exp)
         code = exp.likely_cause.code
         if not any(h.code == code and h.supports for h in exp.hypotheses):
             return _ungrounded("empty_supports", raw, exp)
