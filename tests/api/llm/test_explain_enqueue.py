@@ -1,6 +1,8 @@
 """enqueue_explanations: pending rows committed before publish, caps, ownership (ADR-018 §7.3)."""
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -13,7 +15,7 @@ from src.api.schemas.sensor_data import AnomalyEpisodeSchema
 from src.api.services.anomaly_episode_writer import persist_upload_episodes
 from src.api.services.llm import explain_enqueue
 from src.api.services.llm.explain_enqueue import enqueue_explanations
-from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation
+from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, SiteChannel
 from src.mq.schemas import LlmExplainMessage
 from src.mq.topology import LLM_EXPLAIN_QUEUE
 
@@ -194,3 +196,151 @@ async def test_upload_ids_ordered_most_severe_first_and_stable_on_reupload(db):
     assert [sev[i] for i in ids] == ["urgent", "critical", "warning"]
     again = await persist_upload_episodes(db, tenant_id=TENANT, greenhouse_id=GH, episodes=eps)
     assert again == ids  # the existing rows' ids
+
+
+# --- ADR-031 §1, §3, §8: the caller's session, the publish budget, the DB guard ---
+
+
+def _site_channel(key="probe_temp"):
+    return SiteChannel(tenant_id=TENANT, greenhouse_id=GH, channel_key=key, status="measured")
+
+
+async def _site_channel_keys(factory) -> set[str]:
+    async with factory() as s:
+        return set((await s.execute(select(SiteChannel.channel_key))).scalars())
+
+
+async def test_insert_failure_keeps_callers_session(db, factory, pub, llm_on, monkeypatch):
+    """ADR-031 §1: a failing insert rolls back only its savepoint, never the caller's session."""
+    calls: list[list[str]] = []
+
+    async def boom(_db, _settings, *, episode_ids, **_kw):
+        calls.append(list(episode_ids))
+        raise RuntimeError("insert failed")
+
+    monkeypatch.setattr(explain_enqueue, "_insert_pending", boom)
+    await _seed(db, _episode("e1"))
+    loaded = (await db.execute(select(AnomalyEpisodeRecord).where(AnomalyEpisodeRecord.id == "e1"))).scalar_one()
+    db.add(_site_channel())  # the caller's pending, uncommitted work
+
+    await _enqueue(db, ["e1"])  # returns, never raises
+
+    assert calls == [["e1"]], "the patched _insert_pending was not reached"
+    # A rolled-back session would have expired the instance; reading it would
+    # then lazy-load outside the greenlet and raise.
+    assert loaded.severity == "warning"
+    assert loaded.channel == "air_temp"
+    await db.commit()
+    assert await _site_channel_keys(factory) == {"probe_temp"}
+    assert await _explanations(factory) == {}
+    assert pub.calls == []
+
+
+async def test_malformed_setting_touches_no_session(db, factory, pub, llm_on, monkeypatch, caplog):
+    """A malformed LLM_* value returns before the session is touched (no flush, no rollback)."""
+    monkeypatch.setenv("LLM_MAX_SERIES_LEN", "abc")
+    await _seed(db, _episode("e1"))
+    loaded = (await db.execute(select(AnomalyEpisodeRecord).where(AnomalyEpisodeRecord.id == "e1"))).scalar_one()
+    sc = _site_channel()
+    db.add(sc)
+
+    with caplog.at_level("WARNING", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1"])
+
+    assert any("invalid LLM settings" in r.getMessage() for r in caplog.records), "settings path not reached"
+    assert sc in db.new, "the session was flushed or rolled back"
+    assert loaded.severity == "warning"
+    await db.commit()
+    assert await _site_channel_keys(factory) == {"probe_temp"}
+    assert await _explanations(factory) == {}
+    assert pub.calls == []
+
+
+async def test_publish_timeout_marks_failed_and_stops_at_budget(db, factory, llm_on, monkeypatch):
+    """ADR-031 §3: one budget for the whole publish loop; ids after it are not attempted."""
+    monkeypatch.setenv("LLM_PUBLISH_TIMEOUT_SECONDS", "0.05")
+    attempted: list[str] = []
+
+    async def hangs(routing_key, payload, *, attempt=0):
+        attempted.append(payload.episode_id)
+        await asyncio.Event().wait()  # never returns
+
+    monkeypatch.setattr(explain_enqueue, "publish_json", hangs)
+    await _seed(db, _episode("e1"), _episode("e2", onset_min=10))
+
+    # Outer bound so an unbounded publish fails the test instead of hanging it.
+    await asyncio.wait_for(_enqueue(db, ["e1", "e2"]), timeout=10)
+
+    assert attempted == ["e1"]
+    rows = await _explanations(factory)
+    assert set(rows) == {"e1", "e2"}
+    for eid in ("e1", "e2"):
+        assert (rows[eid].status, rows[eid].error) == ("failed", "publish_failed"), eid
+
+
+class _RecordingGuard:
+    """Factory of an async context manager that records whether it is held."""
+
+    def __init__(self) -> None:
+        self.held = False
+        self.entered = 0
+
+    def __call__(self):
+        guard = self
+
+        @asynccontextmanager
+        async def _cm():
+            assert not guard.held, "db_guard re-entered while held"
+            guard.entered += 1
+            guard.held = True
+            try:
+                yield
+            finally:
+                guard.held = False
+
+        return _cm()
+
+
+async def test_db_guard_wraps_db_phases_not_publish(db, factory, llm_on, monkeypatch):
+    """ADR-031 §8: db_guard is held around each DB phase, never while publish_json is awaited."""
+    guard = _RecordingGuard()
+    held_at_publish: list[bool] = []
+    held_at_insert: list[bool] = []
+    fail_for: set[str] = set()
+    real_insert = explain_enqueue._insert_pending
+
+    async def spy_insert(*args, **kwargs):
+        held_at_insert.append(guard.held)
+        return await real_insert(*args, **kwargs)
+
+    async def publisher(routing_key, payload, *, attempt=0):
+        held_at_publish.append(guard.held)
+        if payload.episode_id in fail_for:
+            raise ConnectionError("broker down")
+
+    monkeypatch.setattr(explain_enqueue, "_insert_pending", spy_insert)
+    monkeypatch.setattr(explain_enqueue, "publish_json", publisher)
+    await _seed(db, _episode("e1"), _episode("e2", onset_min=10), _episode("e3", onset_min=20))
+
+    async def enqueue(ids):
+        await enqueue_explanations(
+            db, tenant_id=TENANT, greenhouse_id=GH, episode_ids=ids, reason="live", db_guard=guard,
+        )
+
+    # All publishes succeed: one DB phase (the insert).
+    await enqueue(["e1"])
+    assert held_at_insert == [True]
+    assert held_at_publish == [False]
+    assert guard.entered == 1
+    assert (await _explanations(factory))["e1"].status == "pending"
+
+    # A failing publish: the publish_failed phase enters the guard again.
+    fail_for.add("e2")
+    await enqueue(["e2", "e3"])
+    assert held_at_insert == [True, True]
+    assert held_at_publish == [False, False, False]
+    assert guard.entered == 3
+    assert guard.held is False
+    rows = await _explanations(factory)
+    assert (rows["e2"].status, rows["e2"].error) == ("failed", "publish_failed")
+    assert rows["e3"].status == "pending"
