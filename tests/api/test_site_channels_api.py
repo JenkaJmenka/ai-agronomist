@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Generator
+from typing import AsyncIterator, Generator
 
 import pytest
 import pytest_asyncio
@@ -23,7 +23,7 @@ T0 = dt.datetime(2026, 12, 1, 9, 0, tzinfo=dt.timezone.utc)
 
 def _channel(key: str, status: str = "measured") -> SiteChannel:
     return SiteChannel(
-        tenant_id=TENANT, greenhouse_id=GH, channel_key=key, role="measured",
+        tenant_id=TENANT, greenhouse_id=GH, channel_key=key, role="indoor_sensor",
         quantity="temperature", unit="C", declared_by="adapter", status=status,
         metrics={"row_count": 3},
     )
@@ -38,7 +38,7 @@ def _event(key: str, minutes: int, new: str) -> SiteChannelEvent:
 
 
 @pytest_asyncio.fixture
-async def session() -> AsyncSession:
+async def session() -> AsyncIterator[AsyncSession]:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
