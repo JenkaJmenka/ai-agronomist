@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -323,3 +324,158 @@ async def test_transport_error_keeps_the_unit(db, factory):
         await handle_llm_explain(_msg(), db, gateway=_gateway(provider, max_retries=2))
     assert provider.calls == 3
     assert await _calls(factory) == 1
+
+
+# --- ADR-034 §5: one INFO outcome line per written outcome, never the answer text ---
+
+MODEL_UNKNOWN = json.dumps({
+    "status": "unknown", "likely_cause": None, "hypotheses": [], "missing_data": [], "checks": [],
+    "unknown_reason": "ZZMARKER evidence is thin",
+})
+
+
+def _outcomes(caplog) -> list:
+    return [r for r in caplog.records
+            if r.name == "worker.llm_explain" and r.getMessage().startswith("llm_explain outcome")]
+
+
+@pytest.fixture
+def outcome_log(caplog):
+    caplog.set_level(logging.INFO, logger="worker.llm_explain")
+    return caplog
+
+
+async def test_outcome_line_explained(db, factory, outcome_log):
+    await _seed(db)
+    await handle_llm_explain(_msg(), db, gateway=_gateway(FakeProvider(GROUNDED)))
+    row = await _row(factory)
+    records = _outcomes(outcome_log)
+    assert len(records) == 1
+    assert records[0].levelno == logging.INFO
+    text = records[0].getMessage()
+    assert row.evidence_hash and len(row.evidence_hash) > 12
+    for part in ("episode=ep-1", "status=explained", "reason=-", f"evidence={row.evidence_hash[:12]} ",
+                 "output_tokens=7", f"output_chars={len(GROUNDED)}", "model=fake-model"):
+        assert part in text, (part, text)
+    assert row.evidence_hash not in text
+
+
+async def test_outcome_line_names_the_validator_rule(db, factory, outcome_log):
+    await _seed(db)
+    await handle_llm_explain(_msg(), db, gateway=_gateway(FakeProvider(UNGROUNDED)))
+    records = _outcomes(outcome_log)
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "status=unknown" in text and "reason=ungrounded_output:unknown_ref " in text
+
+
+async def test_outcome_line_schema_error(db, factory, outcome_log):
+    await _seed(db)
+    await handle_llm_explain(_msg(), db, gateway=_gateway(FakeProvider(NOT_SCHEMA)))
+    records = _outcomes(outcome_log)
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "status=unknown" in text and "reason=ungrounded_output:schema " in text
+    assert f"output_chars={len(NOT_SCHEMA)} " in text
+
+
+async def test_outcome_line_model_unknown(db, factory, outcome_log):
+    await _seed(db)
+    await handle_llm_explain(_msg(), db, gateway=_gateway(FakeProvider(MODEL_UNKNOWN)))
+    assert (await _row(factory)).status == "unknown"
+    records = _outcomes(outcome_log)
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "status=unknown" in text and "reason=model_unknown " in text
+    assert "ZZMARKER" not in outcome_log.text
+
+
+async def _setup_cap(db, monkeypatch):
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "1")
+    await _seed(db)
+    db.add(LlmDailyUsage(tenant_id=TENANT, day=datetime.now(timezone.utc).date(), calls=1))
+    await db.commit()
+    return _gateway(FakeProvider(GROUNDED))
+
+
+async def _setup_disabled(db, monkeypatch):
+    await _seed(db)
+    return LlmGateway(LlmSettings(enabled=False), provider=FakeProvider(GROUNDED), sleep=_nosleep)
+
+
+async def _setup_egress(db, monkeypatch):
+    await _seed(db, channels=("owner@farm.example",))
+    return _gateway(FakeProvider(GROUNDED))
+
+
+@pytest.mark.parametrize("setup, reason", [
+    (_setup_cap, "daily_cap"),
+    (_setup_disabled, "llm_disabled"),
+    (_setup_egress, "egress_violation"),
+], ids=["daily_cap", "llm_disabled", "egress_violation"])
+async def test_outcome_line_failed_paths(db, factory, monkeypatch, outcome_log, setup, reason):
+    gw = await setup(db, monkeypatch)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    row = await _row(factory)
+    assert (row.status, row.error) == ("failed", reason)
+    records = _outcomes(outcome_log)
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "status=failed" in text and f"reason={reason} " in text
+    assert "output_tokens=- " in text and "output_chars=- " in text and text.endswith("model=-")
+
+
+async def test_outcome_line_terminal(db, factory, outcome_log):
+    await _seed(db)
+    await _terminal_llm_explain(db, _msg(), "ZZMARKER boom", 3)
+    records = _outcomes(outcome_log)
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "status=failed" in text and "reason=retries_exhausted " in text
+    assert "ZZMARKER" not in outcome_log.text
+
+
+_MARKED_GROUNDED = GROUNDED.replace('"label": "Sensor drift", "confidence": "low"}',
+                                    '"label": "ZZMARKER drift", "confidence": "low"}')
+_MARKED_UNGROUNDED = UNGROUNDED.replace("Compare with a handheld reading", "ZZMARKER compare by hand")
+_MARKED_NOT_SCHEMA = '{"verdict": "ZZMARKER probably the heater"}'
+
+
+@pytest.mark.parametrize("answer, status", [
+    (_MARKED_UNGROUNDED, "unknown"),
+    (_MARKED_NOT_SCHEMA, "unknown"),
+    (MODEL_UNKNOWN, "unknown"),
+    (_MARKED_GROUNDED, "explained"),
+], ids=["ungrounded", "not_schema", "model_unknown", "grounded"])
+async def test_outcome_line_never_carries_answer_text(db, factory, outcome_log, answer, status):
+    assert "ZZMARKER" in answer
+    await _seed(db)
+    await handle_llm_explain(_msg(), db, gateway=_gateway(FakeProvider(answer)))
+    row = await _row(factory)
+    assert row.status == status
+    records = _outcomes(outcome_log)
+    assert len(records) == 1
+    assert "ZZMARKER" not in outcome_log.text
+    for record in outcome_log.records:
+        assert "ZZMARKER" not in repr(record.args)
+    for record in records:
+        text = record.getMessage()
+        assert TENANT not in text and GH not in text
+
+
+async def test_no_outcome_line_for_skips(db, factory, outcome_log, published):
+    # Missing row and episode: nothing written, no outcome line.
+    await handle_llm_explain(_msg(), db, gateway=_gateway(FakeProvider(GROUNDED)))
+    assert _outcomes(outcome_log) == []
+    # Settle re-publish: no outcome line.
+    await _seed(db, onset=datetime.now(timezone.utc) - timedelta(seconds=10))
+    provider = FakeProvider(GROUNDED, GROUNDED)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg("live"), db, gateway=gw)
+    assert len(published) == 1 and _outcomes(outcome_log) == []
+    # One explained outcome, then the evidence-hash skip adds nothing.
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    assert len(_outcomes(outcome_log)) == 1
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    assert provider.calls == 1
+    assert len(_outcomes(outcome_log)) == 1
