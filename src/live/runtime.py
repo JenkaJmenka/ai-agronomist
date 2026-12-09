@@ -36,7 +36,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Optional
+from collections.abc import Coroutine
+from typing import Any, Optional
 
 from src.config import LIVE_AUTOSTART_ENABLED
 from src.live.hub import LiveHub
@@ -77,6 +78,13 @@ class LiveRuntime:
         self._scopes_by_key: dict[tuple[str, str], ScopeContext] = {
             (sc.tenant_id, sc.greenhouse_id): sc for sc in scopes
         }
+        # Strong references to fire-and-forget tasks (ring seed, channel
+        # declaration). The event loop keeps only a weak reference to a task,
+        # so a pending task with no other referent can be garbage-collected
+        # before it finishes. Each task removes itself when done
+        # (see _spawn_background). Not part of _all_tasks(): stop() does not
+        # cancel them.
+        self._background_tasks: set[asyncio.Task[None]] = set()
 
     # ------------------------------------------------------------------
     # Factory
@@ -238,7 +246,7 @@ class LiveRuntime:
             # Mark seeding in-progress BEFORE creating the task so the scorer's
             # _seed_ready event is clear before any anomaly can arrive.
             scope.scorer.mark_seeding_started()
-            asyncio.create_task(
+            self._spawn_background(
                 _seed_scorer(scope.scorer, scope.tenant_id, scope.greenhouse_id),
                 name=f"seed_ring_{scope.tenant_id}_{scope.greenhouse_id}",
             )
@@ -259,7 +267,7 @@ class LiveRuntime:
                 }
                 if "temperature" in _keys and "humidity" in _keys:
                     _keys.add("vpd")
-                asyncio.create_task(
+                self._spawn_background(
                     declare_live_channels(
                         scope.tenant_id, scope.greenhouse_id, sorted(_keys)
                     ),
@@ -273,6 +281,19 @@ class LiveRuntime:
             )
 
         return True
+
+    def _spawn_background(
+        self, coro: Coroutine[Any, Any, None], *, name: str
+    ) -> asyncio.Task[None]:
+        """Create a fire-and-forget task and hold a strong reference to it.
+
+        The task stays in ``self._background_tasks`` until it finishes, then
+        its done-callback discards it.
+        """
+        task: asyncio.Task[None] = asyncio.create_task(coro, name=name)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+        return task
 
     async def _stop_scope_locked(self, tenant_id: str, greenhouse_id: str) -> bool:
         """Cancel a scope's tasks. Caller must hold ``self._lock``."""
