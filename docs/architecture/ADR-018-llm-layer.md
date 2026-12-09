@@ -588,6 +588,10 @@ ids). F1-b, F1-c and F1-d carry it as an `external_prerequisites` field, and eac
 acceptance check stop the worker when `site_channels` is not on `origin/main`. The orchestrator must not
 dispatch these three tasks before P1b has merged. When P1b becomes a task in this file, the architect replaces
 the field with a `depends_on` entry.
+*Amendment 2026-12-09 (ADR-026):* P1b is now tasks P1b-a..P1b-i. The `external_prerequisites` fields are gone:
+F1-b depends on P1b-d (the inventory service; it reads through `list_site_channels`), F1-c on P1b-e (upload and
+live connect fill the inventory), and F1-d reaches P1b through F1-c. The ADR-025 V8 pointer for F1-c's settle
+check is still open and was not applied in this re-plan.
 
 **Split of F1.** The first draft put the prompt, schema and validator into F1-c. They now sit in F1-b next to the
 evidence builder, because both are pure functions of the evidence pack and are tested together. F1-c is only the
