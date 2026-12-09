@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from datetime import datetime
 from typing import Any
 
 import pandas as pd
@@ -28,7 +29,11 @@ from src.api.services.cold_run_upload import (
     build_trigger_data_by_timestamp,
     build_upload_score_dicts,
 )
-from src.api.services.csv_persist import apply_anomaly_scores, persist_readings_chunk
+from src.api.services.csv_persist import (
+    apply_anomaly_scores,
+    normalize_persist_timestamp,
+    persist_readings_chunk,
+)
 from src.api.services.upload_portions import (
     PortionScores,
     finalize_scores,
@@ -173,8 +178,15 @@ def _portion_result_payload(
     sensor_rows: int,
     raw_rows: int,
     state: UploadStreamState | None = None,
+    *,
+    raw_first_ts: str | None = None,
+    raw_last_ts: str | None = None,
 ) -> dict[str, Any]:
     """Build the result payload stored by ``record_portion_result``.
+
+    ``raw_first_ts`` / ``raw_last_ts`` (ISO-8601 or None) are the first and
+    last raw timestamps of the portion (ADR-028 §1). Optional keys: results
+    from an older worker lack them and ``_finalize`` falls back.
 
     Includes ``schema_version`` so ``_finalize`` can detect and refuse
     results produced by an incompatible code version.
@@ -208,10 +220,32 @@ def _portion_result_payload(
         "sensor_rows": sensor_rows,
         "raw_rows": raw_rows,
         "psychro_context": psychro_payload,
+        "raw_first_ts": raw_first_ts,
+        "raw_last_ts": raw_last_ts,
     }
     if state is not None and state.stuck is not None:
         payload["stuck_carry_state"] = state.stuck.to_dict()
     return payload
+
+
+def _raw_ts_bounds(
+    raw_rows: list[dict[str, Any]] | None,
+) -> tuple[str | None, str | None]:
+    """First and last non-null raw timestamp as ISO-8601 (ADR-028 §1)."""
+    if not raw_rows:
+        return None, None
+    ts = pd.to_datetime(
+        pd.Series([r.get("timestamp") for r in raw_rows]),
+        utc=True,
+        format="ISO8601",  # rows may mix with/without microseconds
+        errors="coerce",
+    ).dropna()
+    if ts.empty:
+        return None, None
+    return (
+        normalize_persist_timestamp(ts.min()).isoformat(),
+        normalize_persist_timestamp(ts.max()).isoformat(),
+    )
 
 
 async def handle_upload_portion(
@@ -356,7 +390,15 @@ async def handle_upload_portion(
             sensor_rows = s_ins + s_upd
             raw_rows = r_ins + r_upd
 
-    payload = _portion_result_payload(portion, sensor_rows, raw_rows, state_after)
+    raw_first_ts, raw_last_ts = _raw_ts_bounds(msg.raw_rows)
+    payload = _portion_result_payload(
+        portion,
+        sensor_rows,
+        raw_rows,
+        state_after,
+        raw_first_ts=raw_first_ts,
+        raw_last_ts=raw_last_ts,
+    )
     columns = state_after.rolling_z.columns
     payload["stat_columns"] = None if columns is None else list(columns)
     recorded = await record_portion_result(
@@ -447,6 +489,10 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
     # (portion_idx, psychro_context_dict) pairs for post-loop merge.
     # load_portions_in_order guarantees ascending portion_idx order.
     psychro_portions: list[tuple[int, dict[str, Any]]] = []
+    # ADR-028 §1: raw first/last timestamps per portion (absent on results
+    # written by an older worker).
+    raw_first_list: list[datetime] = []
+    raw_last_list: list[datetime] = []
 
     for row in portion_rows:
         if row.status != "completed" or not row.result:
@@ -527,6 +573,13 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
         # for the flush call in finalize_scores).
         if stored.get("stuck_carry_state"):
             last_stuck_carry_state = stored["stuck_carry_state"]
+
+        _rf = stored.get("raw_first_ts")
+        _rl = stored.get("raw_last_ts")
+        if _rf:
+            raw_first_list.append(normalize_persist_timestamp(datetime.fromisoformat(_rf)))
+        if _rl:
+            raw_last_list.append(normalize_persist_timestamp(datetime.fromisoformat(_rl)))
 
     # Reconstruct the final stuck_carry for flush (still-open freezes at EOF).
     # Falls back to a fresh carry (with imputed_channels set) when no portion
@@ -622,12 +675,20 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
             )
             from src.api.services.site_inventory import refresh_site_inventory
 
+            # ADR-028 §1: the inventory span is the raw first/last timestamp of
+            # the upload, not the LSTM-sequence span. Fall back to the sequence
+            # span when no portion result carries the raw keys (older worker).
+            if raw_first_list and raw_last_list:
+                _inv_start = min(raw_first_list)
+                _inv_end = max(raw_last_list)
+            else:
+                _inv_start, _inv_end = _dw_start, _dw_end
             await refresh_site_inventory(
                 db,
                 tenant_id=job.tenant_id,
                 greenhouse_id=job.greenhouse_id or "default",
-                span_start=_dw_start,
-                span_end=_dw_end,
+                span_start=_inv_start,
+                span_end=_inv_end,
                 trigger="upload",
                 imputed_channels=payload.get("imputed_channels", []),
             )
