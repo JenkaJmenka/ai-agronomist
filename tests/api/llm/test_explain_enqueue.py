@@ -214,8 +214,10 @@ async def test_insert_failure_keeps_callers_session(db, factory, pub, llm_on, mo
     """ADR-031 §1: a failing insert rolls back only its savepoint, never the caller's session."""
     calls: list[list[str]] = []
 
-    async def boom(_db, _settings, *, episode_ids, **_kw):
+    async def boom(db_, _settings, *, episode_ids, **_kw):
         calls.append(list(episode_ids))
+        # Fail mid-insert, after the first read, as the real one would.
+        await db_.execute(select(AnomalyEpisodeRecord.id).where(AnomalyEpisodeRecord.id.in_(episode_ids)))
         raise RuntimeError("insert failed")
 
     monkeypatch.setattr(explain_enqueue, "_insert_pending", boom)

@@ -51,8 +51,12 @@ def pub(monkeypatch) -> _Publisher:
 def insert_fails(monkeypatch) -> list[list[str]]:
     calls: list[list[str]] = []
 
-    async def boom(_db, _settings, *, episode_ids, **_kw):
+    async def boom(db, _settings, *, episode_ids, **_kw):
+        # Fail mid-insert, after the first read, as the real one would: the
+        # read opens a transaction on the caller's session, so a rollback of
+        # that session (instead of a savepoint) would expire its objects.
         calls.append(list(episode_ids))
+        await db.execute(select(AnomalyEpisodeRecord.id).where(AnomalyEpisodeRecord.id.in_(episode_ids)))
         raise RuntimeError("insert failed")
 
     monkeypatch.setattr(explain_enqueue, "_insert_pending", boom)
