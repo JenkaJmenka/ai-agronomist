@@ -145,7 +145,10 @@ async def test_baseline_hypothesis_from_incident_in_span(db_session):
     assert "Jane" not in text
 
 
-@pytest.mark.parametrize("bad", ["vents and heat", "20.5", "air_temp,rh,co2", 20.5])
+@pytest.mark.parametrize(
+    "bad", ["vents and heat", "20.5", "air_temp,rh,co2", 20.5],
+    ids=["spaces", "number_string", "commas", "non_string"],
+)
 async def test_baseline_strings_drop_non_tokens(db_session, bad):
     """A pattern_type, rule name or sensor that is not an identifier token is in no evidence string."""
     bad_rule = bad if isinstance(bad, str) else str(bad)  # JSON object keys are always strings
