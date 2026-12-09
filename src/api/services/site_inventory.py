@@ -1,0 +1,476 @@
+"""Site channel inventory service (ADR-026 §2, §4, §5, §6).
+
+Pure functions (``compute_channel_metrics``, ``classify``, ``apply_transition``)
+plus the database entry points. ``refresh_site_inventory`` leaves the
+transaction to its caller; ``declare_live_channels`` owns its own session.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
+import math
+from collections import Counter
+from typing import Any, Iterable, Sequence
+
+import numpy as np
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.services.site_inventory_settings import SiteInventorySettings
+from src.config import OOB_LIMITS, SITE_INVENTORY_MIN_DECISION_SPAN_HOURS
+from src.db.models import RawReading, SiteChannel, SiteChannelEvent
+from src.vendors.channel_roles import ChannelDescriptor, declare_interim
+
+logger = logging.getLogger(__name__)
+
+_CHECK_TRIGGERS = frozenset({"placeholder", "sparse", "flatlined", "duplicate"})
+
+
+# --------------------------------------------------------------------------- #
+# Pure functions
+# --------------------------------------------------------------------------- #
+
+
+def _num(x: Any) -> float | None:
+    """Float for a finite number, else None (JSON-safe)."""
+    if x is None or isinstance(x, bool):
+        return None
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _aware(ts: dt.datetime) -> dt.datetime:
+    if ts.tzinfo is None:
+        return ts.replace(tzinfo=dt.timezone.utc)
+    return ts.astimezone(dt.timezone.utc)
+
+
+def compute_channel_metrics(
+    timestamps: Sequence[dt.datetime],
+    values: Sequence[Any],
+    *,
+    row_count: int,
+    oob_limits: tuple[float, float] | None,
+) -> dict[str, Any]:
+    """Metrics of one channel over a span (ADR-026 §4.2). Never holds NaN/inf."""
+    pairs = []
+    for ts, v in zip(timestamps, values):
+        f = _num(v)
+        if f is not None and ts is not None:
+            pairs.append((_aware(ts), f))
+    pairs.sort(key=lambda p: p[0])
+    finite_count = len(pairs)
+
+    metrics: dict[str, Any] = {
+        "span_start": None,
+        "span_end": None,
+        "row_count": int(row_count),
+        "finite_count": finite_count,
+        "coverage_ratio": (finite_count / row_count) if row_count > 0 else None,
+        "span_hours": 0.0,
+        "distinct_values": 0,
+        "mode_value": None,
+        "mode_share": None,
+        "longest_constant_run": 0,
+        "min_nonzero_step": None,
+        "diff_robust_std": None,
+        "min": None,
+        "max": None,
+        "mean": None,
+        "oob_share": None,
+    }
+    if finite_count == 0:
+        return metrics
+
+    ts_list = [p[0] for p in pairs]
+    vals = np.array([p[1] for p in pairs], dtype=float)
+    metrics["span_start"] = ts_list[0].isoformat()
+    metrics["span_end"] = ts_list[-1].isoformat()
+
+    if finite_count >= 2:
+        secs = np.array([(b - a).total_seconds() for a, b in zip(ts_list, ts_list[1:])])
+        positive = secs[secs > 0]
+        median_step = float(np.median(positive)) if positive.size else 0.0
+        total = (ts_list[-1] - ts_list[0]).total_seconds() + median_step
+        metrics["span_hours"] = _num(total / 3600.0) or 0.0
+
+    counts = Counter(vals.tolist())
+    top = max(counts.values())
+    mode_value = min(v for v, c in counts.items() if c == top)
+    metrics["distinct_values"] = len(counts)
+    metrics["mode_value"] = _num(mode_value)
+    metrics["mode_share"] = _num(top / finite_count)
+
+    run = longest = 1
+    for a, b in zip(vals[:-1], vals[1:]):
+        run = run + 1 if a == b else 1
+        longest = max(longest, run)
+    metrics["longest_constant_run"] = int(longest)
+
+    if finite_count >= 2:
+        diffs = np.diff(vals)
+        nonzero = np.abs(diffs[diffs != 0])
+        if nonzero.size:
+            metrics["min_nonzero_step"] = _num(nonzero.min())
+        mad = float(np.median(np.abs(diffs - np.median(diffs))))
+        metrics["diff_robust_std"] = _num(1.4826 * mad)
+
+    metrics["min"] = _num(vals.min())
+    metrics["max"] = _num(vals.max())
+    metrics["mean"] = _num(vals.mean())
+    if oob_limits is not None:
+        lo, hi = oob_limits
+        outside = int(np.count_nonzero((vals < lo) | (vals > hi)))
+        metrics["oob_share"] = _num(outside / finite_count)
+    return metrics
+
+
+def classify(
+    descriptor: ChannelDescriptor,
+    metrics: dict[str, Any],
+    *,
+    imputed: bool,
+    min_span_hours: float,
+) -> str:
+    """The seven rules of ADR-026 §4.1, first match wins."""
+    if descriptor.role == "unclassified":
+        return "unclassified"
+    if descriptor.role == "derived":
+        return "derived"
+    if imputed:
+        return "imputed"
+    if not metrics.get("finite_count"):
+        return "sparse"
+    if (metrics.get("span_hours") or 0.0) < min_span_hours:
+        return "calibrating"
+    if metrics.get("distinct_values") == 1:
+        return "placeholder"
+    return "measured"
+
+
+def apply_transition(current: str | None, computed: str) -> tuple[str, str | None, bool]:
+    """ADR-026 §4.4: (stored status, reason, write event)."""
+    if current is None:
+        return computed, None, True
+    if current == "absent":
+        if computed == "measured":
+            return "measured", None, True
+        return "absent", None, False
+    if computed == "calibrating" and current != "calibrating":
+        return current, None, False
+    if current in ("measured", "suspect"):
+        if computed == "imputed":
+            return current, None, False
+        if computed in _CHECK_TRIGGERS:
+            return "suspect", f"check:{computed}", current != "suspect"
+    if current == "suspect" and computed == "measured":
+        return "measured", "recovered", True
+    return computed, None, computed != current
+
+
+# --------------------------------------------------------------------------- #
+# refresh
+# --------------------------------------------------------------------------- #
+
+
+def _compute_all(
+    timestamps: list[dt.datetime],
+    series: dict[str, list[Any]],
+    row_count: int,
+) -> dict[str, dict[str, Any]]:
+    return {
+        key: compute_channel_metrics(
+            timestamps, vals, row_count=row_count, oob_limits=OOB_LIMITS.get(key)
+        )
+        for key, vals in series.items()
+    }
+
+
+def _parse_iso(s: str | None) -> dt.datetime | None:
+    return dt.datetime.fromisoformat(s) if s else None
+
+
+def _apply_descriptor(row: SiteChannel, d: ChannelDescriptor) -> None:
+    if row.declared_by == "operator":
+        return
+    row.role = d.role
+    row.quantity = d.quantity
+    row.unit = d.unit
+    row.location = d.location
+    row.vendor_field = d.vendor_field
+
+
+async def refresh_site_inventory(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    span_start: dt.datetime,
+    span_end: dt.datetime,
+    trigger: str,
+    imputed_channels: Iterable[str] = (),
+) -> list[tuple[str, str | None, str]]:
+    """Declare, measure and classify the channels of a greenhouse over a span.
+
+    Returns (channel_key, old_status, new_status) per written event. Never
+    raises and never commits: the caller owns the transaction.
+    """
+    try:
+        if not SiteInventorySettings.from_env().enabled:
+            return []
+        async with db.begin_nested():
+            return await _refresh(
+                db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                span_start=span_start,
+                span_end=span_end,
+                trigger=trigger,
+                imputed=frozenset(imputed_channels) if trigger == "upload" else frozenset(),
+                imputed_touch=tuple(imputed_channels) if trigger == "upload" else (),
+            )
+    except Exception:
+        logger.warning(
+            "site inventory refresh failed for tenant=%s greenhouse=%s trigger=%s",
+            tenant_id,
+            greenhouse_id,
+            trigger,
+            exc_info=True,
+        )
+        return []
+
+
+async def _refresh(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    span_start: dt.datetime,
+    span_end: dt.datetime,
+    trigger: str,
+    imputed: frozenset[str],
+    imputed_touch: tuple[str, ...],
+) -> list[tuple[str, str | None, str]]:
+    stmt = (
+        select(RawReading.timestamp, RawReading.data)
+        .where(
+            RawReading.tenant_id == tenant_id,
+            RawReading.greenhouse_id == greenhouse_id,
+            RawReading.timestamp >= span_start,
+            RawReading.timestamp <= span_end,
+            or_(
+                RawReading.source.is_(None),
+                ~RawReading.source.startswith("synthetic:"),
+            ),
+        )
+        .order_by(RawReading.timestamp)
+    )
+    rows = [(ts, data) for ts, data in (await db.execute(stmt)).all() if data is not None]
+    if trigger == "daily" and not rows:
+        return []
+
+    existing_rows = (
+        await db.execute(
+            select(SiteChannel).where(
+                SiteChannel.tenant_id == tenant_id,
+                SiteChannel.greenhouse_id == greenhouse_id,
+            )
+        )
+    ).scalars().all()
+    existing = {r.channel_key: r for r in existing_rows}
+
+    keys: set[str] = set(imputed_touch)
+    for _, data in rows:
+        keys.update(k for k in data if isinstance(k, str))
+    if trigger == "daily":
+        keys.update(existing)
+    if not keys:
+        return []
+
+    timestamps = [_aware(ts) for ts, _ in rows]
+    series = {k: [data.get(k) for _, data in rows] for k in keys}
+    all_metrics = await asyncio.to_thread(_compute_all, timestamps, series, len(rows))
+
+    now = dt.datetime.now(dt.timezone.utc)
+    events: list[tuple[str, str | None, str]] = []
+    new_events: list[SiteChannelEvent] = []
+    for d in declare_interim(keys):
+        key = d.channel_key
+        metrics = all_metrics[key]
+        row = existing.get(key)
+        if row is not None and row.declared_by == "operator":
+            d = ChannelDescriptor(
+                key, row.role, row.quantity, row.unit, row.location,
+                row.vendor_field, "operator",
+            )  # an operator's role decides the status too
+        computed = classify(
+            d,
+            metrics,
+            imputed=key in imputed,
+            min_span_hours=SITE_INVENTORY_MIN_DECISION_SPAN_HOURS,
+        )
+        old_status = row.status if row is not None else None
+        stored, reason, write_event = apply_transition(old_status, computed)
+        if reason is None and row is not None and stored == old_status and computed != stored:
+            reason = row.status_reason  # a held status keeps its reason
+
+        first = _parse_iso(metrics["span_start"])
+        last = _parse_iso(metrics["span_end"])
+        if row is None:
+            row = SiteChannel(
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                channel_key=key,
+                declared_by="adapter",
+                status=stored,
+                created_at=now,
+            )
+            db.add(row)
+            existing[key] = row
+        _apply_descriptor(row, d)
+        if first is not None:
+            prev = _aware(row.first_seen) if row.first_seen else None
+            row.first_seen = first if prev is None else min(prev, first)
+        if last is not None:
+            prev = _aware(row.last_seen) if row.last_seen else None
+            row.last_seen = last if prev is None else max(prev, last)
+        row.metrics = metrics
+        row.calibrated_from = span_start
+        row.calibrated_to = span_end
+        row.status = stored
+        row.status_reason = reason
+        row.updated_at = now
+        if write_event:
+            new_events.append(
+                SiteChannelEvent(
+                    tenant_id=tenant_id,
+                    greenhouse_id=greenhouse_id,
+                    channel_key=key,
+                    old_status=old_status,
+                    new_status=stored,
+                    reason=reason,
+                    trigger=trigger,
+                )
+            )
+            events.append((key, old_status, stored))
+    await db.flush()
+    db.add_all(new_events)
+    await db.flush()
+    return events
+
+
+# --------------------------------------------------------------------------- #
+# live connect
+# --------------------------------------------------------------------------- #
+
+
+async def declare_live_channels(
+    tenant_id: str, greenhouse_id: str, channel_keys: Iterable[str]
+) -> None:
+    """Insert the missing channels of a live scope (own session, own commit)."""
+    try:
+        if not SiteInventorySettings.from_env().enabled:
+            return
+        keys = [k for k in set(channel_keys) if isinstance(k, str) and k]
+        if not keys:
+            return
+        from src.db.session import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as session:
+            found = (
+                await session.execute(
+                    select(SiteChannel.channel_key).where(
+                        SiteChannel.tenant_id == tenant_id,
+                        SiteChannel.greenhouse_id == greenhouse_id,
+                        SiteChannel.channel_key.in_(keys),
+                    )
+                )
+            ).scalars().all()
+            present = set(found)
+            new_rows: list[SiteChannel] = []
+            for d in declare_interim(k for k in keys if k not in present):
+                status = (
+                    d.role if d.role in ("unclassified", "derived") else "calibrating"
+                )
+                new_rows.append(
+                    SiteChannel(
+                        tenant_id=tenant_id,
+                        greenhouse_id=greenhouse_id,
+                        channel_key=d.channel_key,
+                        role=d.role,
+                        quantity=d.quantity,
+                        unit=d.unit,
+                        location=d.location,
+                        vendor_field=d.vendor_field,
+                        declared_by="adapter",
+                        status=status,
+                    )
+                )
+            if not new_rows:
+                return
+            session.add_all(new_rows)
+            await session.flush()
+            session.add_all(
+                SiteChannelEvent(
+                    tenant_id=tenant_id,
+                    greenhouse_id=greenhouse_id,
+                    channel_key=r.channel_key,
+                    old_status=None,
+                    new_status=r.status,
+                    reason=None,
+                    trigger="live_connect",
+                )
+                for r in new_rows
+            )
+            await session.commit()
+    except Exception:
+        logger.warning(
+            "declare_live_channels failed for tenant=%s greenhouse=%s",
+            tenant_id,
+            greenhouse_id,
+            exc_info=True,
+        )
+
+
+# --------------------------------------------------------------------------- #
+# readers
+# --------------------------------------------------------------------------- #
+
+
+async def list_site_channels(
+    db: AsyncSession, *, tenant_id: str, greenhouse_id: str
+) -> list[SiteChannel]:
+    result = await db.execute(
+        select(SiteChannel)
+        .where(
+            SiteChannel.tenant_id == tenant_id,
+            SiteChannel.greenhouse_id == greenhouse_id,
+        )
+        .order_by(SiteChannel.channel_key)
+    )
+    return list(result.scalars().all())
+
+
+async def list_site_channel_events(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    channel_key: str | None = None,
+    limit: int = 100,
+) -> list[SiteChannelEvent]:
+    stmt = select(SiteChannelEvent).where(
+        SiteChannelEvent.tenant_id == tenant_id,
+        SiteChannelEvent.greenhouse_id == greenhouse_id,
+    )
+    if channel_key is not None:
+        stmt = stmt.where(SiteChannelEvent.channel_key == channel_key)
+    stmt = stmt.order_by(
+        SiteChannelEvent.occurred_at.desc(), SiteChannelEvent.id.desc()
+    ).limit(limit)
+    return list((await db.execute(stmt)).scalars().all())
