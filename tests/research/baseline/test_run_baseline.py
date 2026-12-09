@@ -224,4 +224,49 @@ def test_main_end_to_end_on_the_july_fixture(monkeypatch, tmp_path) -> None:
     assert spike["test"]["events"] == 2
     assert spike["test"]["hits"] == 2
     assert len(data["week_quality"]) == 25
+    # Day-3 events moved to + 3 days: only week 26's (2026-07-05 10:00) lies in the fixture.
+    probe = data["a1_day_offset_probe"]["spike"]
+    assert (probe["alt_events"], probe["alt_hits"]) == (1, 1)
+    assert data["production_path_check"]["response_episodes_budget"]["all"]["weeks"] == 25
     assert (tmp_path / "baseline.md").read_text().count("### spike") == 1
+
+
+def test_day_offset_probe_moves_day3_events(frame) -> None:
+    clean = [Alert("temperature", CLEAN_ALERT_TS, "fixed")]
+    probe = rb.a1_day_offset_probe(DiffDetector(frame), frame, clean, ["spike"], seed=0)["spike"]
+    # The clean alert sits in week 25's day-3 window at RR-1's offset (+2 days) only.
+    assert probe["clean_coincidence_by_day_offset"] == {"0": 0, "1": 0, "2": 1, "3": 0, "4": 0, "5": 0, "6": 0}
+    assert probe["alt_offset_days"] == 3
+    assert (probe["alt_events"], probe["alt_hits"], probe["alt_clean_coincidence"]) == (2, 2, 0)
+
+
+def test_response_episode_budget_counts_by_start() -> None:
+    from types import SimpleNamespace
+
+    eps = [SimpleNamespace(start_ts=str(week_start(25) + pd.Timedelta(hours=h))) for h in (1, 30)]
+    eps.append(SimpleNamespace(start_ts=(week_start(0) + pd.Timedelta(hours=5)).tz_localize(None).isoformat()))
+    eps.append(SimpleNamespace(start_ts=str(week_start(2))))  # not a clean week
+    b = rb.response_episode_budget(eps)
+    assert b["test"]["per_week"]["25"] == 2 and b["test"]["sum"] == 2 and b["test"]["max"] == 2
+    assert b["calibration"]["per_week"]["0"] == 1 and b["calibration"]["sum"] == 1
+    assert b["all"]["sum"] == 3
+
+
+def test_markdown_shows_probe_and_budget_comparison(report) -> None:
+    data = _with_meta(report)
+    data["production_path_check"]["response_episodes_budget"] = rb.response_episode_budget([])
+    data["a1_day_offset_probe"] = {"spike": {
+        "clean_coincidence_by_day_offset": {str(k): int(k == 3) for k in range(7)},
+        "alt_offset_days": 3, "alt_events": 25, "alt_hits": 25, "alt_clean_coincidence": 1}}
+    md = rb.render_markdown(data)
+    assert "| spike | 0 · 0 · 0 · 1 · 0 · 0 · 0 | 25 / 25 (1) | 25 (1) |" in md
+    assert "**Budget.** A.3 row C3: clean 25 weeks median / p90 / max (sum) 0 / 1.6 / 4 (18)" in md
+    assert "Measured now in A.3's unit (the response's `episodes` by `start_ts`): 0 / 0 / 0 (0)" in md
+
+
+def test_long_miss_lists_are_summarised(report) -> None:
+    data = _with_meta(report)
+    d = data["families"]["spike"]["default"]["day3"]
+    data["families"] = {"spike": {"default": {**data["families"]["spike"]["default"],
+                                              "day3": {**d, "missed_onsets": ["2026-01-01T00:00"] * 7}}}}
+    assert "7 of 2 (listed in the JSON)" in rb.render_markdown(data)

@@ -74,12 +74,49 @@ ADR016_C3: dict[str, dict[str, int]] = {
     "rh_offset": {"hits": 1, "clean_coincidence": 0, "events": 25},
 }
 ADR016_C3_COMMIT = "74db3cb"
+ADR016_C3_BUDGET = {"all": "0 / 1.6 / 4 (18)", "test": "0.5 / 1.9 / 4"}
 
 # Explanation of each difference to C3, written after reading the measured
 # figures of this run. Each carries the figures it was written for; when a
 # rerun measures something else the report marks the text STALE instead of
 # presenting it as current.
-C3_EXPLANATIONS: dict[str, dict[str, Any]] = {}
+_DAY_CAUSE = (
+    "Likely cause: the day the events fall on, not the rules. RR-1 puts day 3 at week start + 2 days; A.1 "
+    "evidently used + 3 days (a 0-based day 3): with the same events moved to + 3 days, today's rules give "
+    "exactly C3 in all five families (diagnostic table above). At + 2 days no clean alert on the channel lies "
+    "within 6 h of any day-3 window. "
+)
+C3_EXPLANATIONS: dict[str, dict[str, Any]] = {
+    "spike": {
+        "hits": 25, "clean_coincidence": 0,
+        "text": "Hits equal (25 of 25). Clean coincidence 0 against 1. " + _DAY_CAUSE
+        + "C3's clean hit is the clean `spike_mad:temperature` alert of week 20 at day offset 3, 14:40 UTC, inside "
+        "that week's 14:00 window. No sign of a code change since `74db3cb` in this family.",
+    },
+    "temperature_stuck": {
+        "hits": 21, "clean_coincidence": 0,
+        "text": "Hits equal (21 of 25; the stuck gate misses 4 events at both day readings). Clean coincidence "
+        "0 against 1. " + _DAY_CAUSE
+        + "C3's clean hit is the same week-20 `spike_mad:temperature` alert, inside the 8 h window from 14:00.",
+    },
+    "noise": {
+        "hits": 25, "clean_coincidence": 0,
+        "text": "Hits equal (25 of 25). Clean coincidence 0 against 1. " + _DAY_CAUSE
+        + "C3's clean hit is the week-20 `spike_mad:temperature` alert, inside the 4 h window from 14:00.",
+    },
+    "level_shift": {
+        "hits": 25, "clean_coincidence": 0,
+        "text": "Hits equal (25 of 25, all through the noise rule). Clean coincidence 0 against 2. " + _DAY_CAUSE
+        + "C3's two clean hits are the week-20 `spike_mad:temperature` alert (14:40, window from 14:00) and the "
+        "week-13 `spike_mad:temperature` alert at day offset 3, 11:10 UTC, inside that week's 12 h window from "
+        "02:00.",
+    },
+    "rh_offset": {
+        "hits": 1, "clean_coincidence": 0,
+        "text": "No difference: 1 of 25 hit and 0 clean, as in C3, and the same at + 3 days. The upload rules "
+        "still do not detect a −10 %RH offset for 12 h. The single hit is a `noise:humidity` alert.",
+    },
+}
 
 
 class RecordingDetector:
@@ -221,6 +258,52 @@ def build_report(detector: Detector, raw_frame: pd.DataFrame, families: Sequence
 
 
 # ---------------------------------------------------------------------------
+# Diagnostic: which reading of "day 3" did ADR-016 A.1 use?
+# ---------------------------------------------------------------------------
+
+# RR-1 puts day d at week_start + (d - 1) days, so "day 3" is +2 days. A
+# 0-based reading puts it at +3 days. The A.1 harness is gone, so the probe
+# measures both readings with the same injection code. It never changes the
+# harness schedule or any figure of the main report.
+RR1_DAY3_OFFSET_DAYS = A1_DAY - 1
+ALT_DAY3_OFFSET_DAYS = A1_DAY
+
+
+def _shift_events(events: Sequence[FaultEvent], days: int) -> list[FaultEvent]:
+    delta = pd.Timedelta(days=days)
+    return [FaultEvent(e.family, e.variant, e.week, e.onset + delta, e.end + delta, e.channels) for e in events]
+
+
+def a1_day_offset_probe(
+    detector: Detector, raw_frame: pd.DataFrame, clean_alerts: Sequence[Alert], families: Sequence[str],
+    *, seed: int = 0,
+) -> dict:
+    """Day-3 events moved to each day offset of the week: clean coincidence at
+    every offset (no new run), and a fault run per family at the 0-based
+    reading (+3 days)."""
+    out: dict[str, dict] = {}
+    for family in families:
+        day3 = [e for e in schedule_events(family, "default")
+                if (e.onset - week_start(e.week)).days == RR1_DAY3_OFFSET_DAYS]
+        by_offset = {}
+        for offset in range(7):
+            moved = _shift_events(day3, offset - RR1_DAY3_OFFSET_DAYS)
+            by_offset[str(offset)] = recall_and_coincidence(moved, [], clean_alerts).clean_hits
+        alt = _shift_events(day3, ALT_DAY3_OFFSET_DAYS - RR1_DAY3_OFFSET_DAYS)
+        edited, injected = inject(raw_frame, alt, seed=seed)
+        kept = [r.event for r in injected.events if r.samples > 0]
+        r = recall_and_coincidence(kept, detector.alerts(edited), clean_alerts)
+        out[family] = {
+            "clean_coincidence_by_day_offset": by_offset,
+            "alt_offset_days": ALT_DAY3_OFFSET_DAYS,
+            "alt_events": r.events,
+            "alt_hits": r.hits,
+            "alt_clean_coincidence": r.clean_hits,
+        }
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Tenant-only parts: production-path check, week quality, metadata
 # ---------------------------------------------------------------------------
 
@@ -252,7 +335,23 @@ def production_path_check(tenant_csv: Path, clean_alerts: Sequence[Alert]) -> di
         adapter.disconnect()
         logging.disable(previous)
     original = alerts_from_response(response)
-    return compare_alert_sets(original, clean_alerts)
+    out = compare_alert_sets(original, clean_alerts)
+    out["response_episodes_budget"] = response_episode_budget(response.episodes)
+    return out
+
+
+def response_episode_budget(episodes: Sequence[Any]) -> dict:
+    """ADR-016 A.3's unit: the response's own ``episodes``, counted by ``start_ts`` per clean week."""
+    from tests.research.injection.metrics import _summary
+    from tests.research.injection.weeks import WEEK
+
+    starts = [pd.Timestamp(e.start_ts) for e in episodes]
+    starts = [t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC") for t in starts]
+    out = {}
+    for split, weeks in (("test", CLEAN_WEEKS_TEST), ("calibration", CLEAN_WEEKS_CALIBRATION), ("all", CLEAN_WEEKS)):
+        counts = [sum(1 for t in starts if week_start(k) <= t < week_start(k) + WEEK) for k in weeks]
+        out[split] = {**_summary(counts), "per_week": dict(zip(map(str, weeks), counts))}
+    return out
 
 
 def compare_alert_sets(original: Sequence[Alert], harness: Sequence[Alert]) -> dict:
@@ -375,6 +474,10 @@ def _budget_lines(budget: dict) -> list[str]:
     return lines
 
 
+def _budget_triplet(s: dict) -> str:
+    return f"{_num(s['median'])} / {_num(s['p90'])} / {_num(s['max'])} ({s['sum']})"
+
+
 def _c3_lines(report: dict) -> list[str]:
     fams = report["families"]
     lines = [
@@ -395,12 +498,44 @@ def _c3_lines(report: dict) -> list[str]:
         d = fams[family]["default"]["day3"]
         diff = d["hits"] - c3["hits"]
         cdiff = d["clean_coincidence"] - c3["clean_coincidence"]
-        missed = ", ".join(o[:16] for o in d["missed_onsets"]) or "none"
+        missed = (", ".join(o[:16] for o in d["missed_onsets"]) or "none") if len(d["missed_onsets"]) <= 6 \
+            else f"{len(d['missed_onsets'])} of {d['events']} (listed in the JSON)"
         lines.append(
             f"| {family} | {c3['hits']} ({c3['clean_coincidence']}) | {d['hits']} / {d['events']} "
             f"({d['clean_coincidence']}) | hits {diff:+d}, clean {cdiff:+d} | {missed} |"
         )
     lines.append("")
+    rb_ = (report.get("production_path_check") or {}).get("response_episodes_budget")
+    if rb_:
+        h = report["budget"]
+        lines += [
+            "**Budget.** A.3 row C3: clean 25 weeks median / p90 / max (sum) "
+            f"{ADR016_C3_BUDGET['all']}; test12 {ADR016_C3_BUDGET['test']}. Measured now in A.3's unit (the "
+            "response's `episodes` by `start_ts`): "
+            f"{_budget_triplet(rb_['all'])}; test12 {_budget_triplet(rb_['test'])}. In the harness unit "
+            "(alerts on one detector and channel less than 60 min apart): "
+            f"{_budget_triplet(h['all']['total'])}; test12 {_budget_triplet(h['test']['total'])}.",
+            "",
+        ]
+    probe = report.get("a1_day_offset_probe")
+    if probe:
+        lines += [
+            "**Diagnostic: the reading of \"day 3\".** RR-1 puts day *d* at week start + (*d* − 1) days, so "
+            f"day 3 is +{RR1_DAY3_OFFSET_DAYS} days. The A.1 harness is gone; a 0-based reading would put day 3 "
+            f"at +{ALT_DAY3_OFFSET_DAYS} days. Same day-3 events moved to each day offset; clean coincidence from "
+            f"the clean run, and one fault run per family at +{ALT_DAY3_OFFSET_DAYS} days. Diagnostic only: the "
+            "tables above keep RR-1's schedule.",
+            "",
+            "| family | clean coincidence at day offset 0 · 1 · 2 · 3 · 4 · 5 · 6 | "
+            f"hits / events (clean) at +{ALT_DAY3_OFFSET_DAYS} days | C3 |",
+            "|---|---|---|---|",
+        ]
+        for family, p in probe.items():
+            by = " · ".join(str(p["clean_coincidence_by_day_offset"][str(k)]) for k in range(7))
+            c3 = ADR016_C3[family]
+            lines.append(f"| {family} | {by} | {p['alt_hits']} / {p['alt_events']} ({p['alt_clean_coincidence']}) "
+                         f"| {c3['hits']} ({c3['clean_coincidence']}) |")
+        lines.append("")
     for family in A1_FAMILIES:
         if family not in fams:
             continue
@@ -548,6 +683,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     meta["tenant_sha256"] = _sha256(tenant_csv)
 
     report = build_report(RulesUploadDetector(), raw_frame, families, seed=args.seed)
+    a1_run = [f for f, v in _variants(families) if f in A1_FAMILIES and v == "default"]
+    if a1_run:
+        report["a1_day_offset_probe"] = a1_day_offset_probe(
+            RulesUploadDetector(), raw_frame, report["_clean_alerts"], a1_run, seed=args.seed
+        )
     if not args.no_path_check:
         report["production_path_check"] = production_path_check(tenant_csv, report["_clean_alerts"])
     report["week_quality"] = week_quality_table(_load_csv(tenant_csv))
