@@ -4,6 +4,11 @@ API-side only: this module inserts ``episode_explanations`` rows and publishes
 ``LlmExplainMessage``; the LLM call itself runs in the worker. It never raises
 into its caller (an upload or the live sink).
 
+Daily cap (ADR-031 §4): the cap counts provider calls, enforced atomically by
+the consumer. Here it is only a filter: an episode gets a pending row only
+while today's counted calls plus this tenant's pending rows stay below
+``daily_calls_per_tenant``; the per-upload cap applies first.
+
 Transactions (ADR-031 §1): the module runs on the caller's session but never
 rolls it back. Each of its two DB phases (insert the pending rows; mark rows
 whose publish failed) runs in its own SAVEPOINT (a nested transaction) and is then
@@ -16,13 +21,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
 from typing import Any, AsyncContextManager, Callable, Literal
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.llm.settings import LlmSettings
+from src.api.services.llm.usage import calls_today
 from src.db.models import AnomalyEpisodeRecord, EpisodeExplanation
 from src.db.upsert import dialect_insert
 from src.mq.publisher import publish_json
@@ -187,16 +192,19 @@ async def _insert_pending(
 
     if reason == "upload":
         ids = ids[: max(settings.explain_max_per_upload, 0)]
-    midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    used = (
+    # This is a filter so that over-cap episodes get no row; the consumer
+    # enforces the cap atomically (ADR-031 §4). Used = provider calls already
+    # counted today plus this tenant's rows still waiting for their call.
+    pending = (
         await db.execute(
             select(func.count()).select_from(EpisodeExplanation).where(
                 EpisodeExplanation.tenant_id == tenant_id,
-                EpisodeExplanation.created_at >= midnight,
+                EpisodeExplanation.status == "pending",
             )
         )
     ).scalar_one()
-    ids = ids[: max(settings.daily_calls_per_tenant - int(used), 0)]
+    used = await calls_today(db, tenant_id=tenant_id) + int(pending)
+    ids = ids[: max(settings.daily_calls_per_tenant - used, 0)]
     if not ids:
         return []
 
