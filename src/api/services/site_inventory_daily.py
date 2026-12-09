@@ -11,13 +11,14 @@ import asyncio
 import datetime as dt
 import logging
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.site_inventory import refresh_site_inventory
 from src.api.services.site_inventory_settings import SiteInventorySettings
 from src.config import SITE_INVENTORY_DAILY_WINDOW_HOURS
 from src.db.models import RawReading
+from src.db.provenance import non_synthetic_source
 from src.db.session import AsyncSessionLocal
 
 logger = logging.getLogger("api.site_inventory_daily")
@@ -31,10 +32,7 @@ async def list_active_scopes(
         select(RawReading.tenant_id, RawReading.greenhouse_id)
         .where(
             RawReading.timestamp >= since,
-            or_(
-                RawReading.source.is_(None),
-                ~RawReading.source.startswith("synthetic:"),
-            ),
+            non_synthetic_source(RawReading.source),
         )
         .distinct()
     )

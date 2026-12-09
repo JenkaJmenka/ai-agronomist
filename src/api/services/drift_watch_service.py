@@ -41,7 +41,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import pandas as pd
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import (
@@ -59,6 +59,7 @@ from src.config import (
 )
 from src.api.services.drift_watch_alerts import refresh_alert_state
 from src.db.models import DriftWatchEpisode, DriftWatchInput, RawReading
+from src.db.provenance import non_synthetic_source
 from src.db.upsert import dialect_insert
 from src.models.drift_watch import (
     CalibrationResult,
@@ -216,10 +217,7 @@ async def load_hourly_frame(
             RawReading.greenhouse_id == greenhouse_id,
             RawReading.timestamp >= since,
             RawReading.timestamp < until,
-            or_(
-                RawReading.source.is_(None),
-                ~RawReading.source.startswith("synthetic:"),
-            ),
+            non_synthetic_source(RawReading.source),
         )
         .order_by(RawReading.timestamp)
     )
@@ -346,10 +344,7 @@ async def backfill_drift_watch(
     ).where(
         RawReading.tenant_id == tenant_id,
         RawReading.greenhouse_id == greenhouse_id,
-        or_(
-            RawReading.source.is_(None),
-            ~RawReading.source.startswith("synthetic:"),
-        ),
+        non_synthetic_source(RawReading.source),
     )
     span_result = await db.execute(span_stmt)
     data_start_raw, data_end_raw = span_result.one()
