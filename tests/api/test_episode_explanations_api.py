@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Generator
+from typing import AsyncIterator, Generator
 
 import pytest
 import pytest_asyncio
@@ -54,7 +54,7 @@ def _readings(start: dt.datetime, count: int = 4):
 
 
 @pytest_asyncio.fixture
-async def session() -> AsyncSession:
+async def session() -> AsyncIterator[AsyncSession]:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
