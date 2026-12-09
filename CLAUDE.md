@@ -112,7 +112,7 @@ Why each row exists: `docs/agents/history.md`.
 | ml-engineer | `src/models/`, `src/config.py` |
 | backend-engineer | `src/api/`, `src/db/`, `src/workers/`, `src/mq/`, `src/live/`, `src/vendors/`, `docs/handoff/`, `alembic/`, `alembic.ini`, `requirements*.txt`, root `README.md`, root-level `*.md` docs, top-level `docs/*.md` |
 | qa-engineer | `tests/`, `docs/coverage/` (incl. the shared harness `tests/research/injection/` and `tests/research/baseline/`, ADR-029 RR-1/RR-2) |
-| ml-engineer (research) | `tests/research/relation/`, `tests/research/foundation/`, `tests/research/lstm/` — offline research spikes only (ADR-029 RR-3..RR-7), never imported by `src/` (Eugene, 2026-12-09) |
+| ml-engineer (research) | `tests/research/relation/`, `tests/research/foundation/`, `tests/research/lstm/` — offline research spikes only (ADR-029 RR-3..RR-8), and the result files of those tasks named in their `files_scope` under `tests/research/results/` (force-added: `.gitignore` has `results/`); never imported by `src/` (Eugene, 2026-12-09) |
 | code-reviewer | `docs/review/` |
 | devops-lead | `docker/`, `.github/`, `.husky/`, `.claude/hooks/`, `scripts/agents/`, `docs/deployment/`, `docs/runbooks/` |
 | tech-lead | `docs/refactor/` |
