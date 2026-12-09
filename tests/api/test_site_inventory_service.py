@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
 import math
+from typing import Any, Callable
 from unittest.mock import patch
 
 import pytest
@@ -44,7 +46,15 @@ def _enabled(monkeypatch):
     monkeypatch.delenv("SITE_INVENTORY_ENABLED", raising=False)
 
 
-def _rows(n: int, make, *, tenant=TENANT, gh=GH, source="csv", start=T0):
+def _rows(
+    n: int,
+    make: Callable[[int], dict[str, Any]],
+    *,
+    tenant: str = TENANT,
+    gh: str = GH,
+    source: str | None = "csv",
+    start: dt.datetime = T0,
+) -> list[RawReading]:
     return [
         RawReading(
             tenant_id=tenant,
@@ -369,16 +379,46 @@ async def test_synthetic_rows_ignored(db_session):
     assert set(await _status(db_session)) == {"humidity"}
 
 
-async def test_failure_rolls_back_only_inventory(db_session):
+def _late_failure(db) -> tuple[Any, list[int]]:
+    """apply_transition that raises on its second call, after a SiteChannel was added.
+
+    Keys are visited in sorted order, so the first call's channel is already in
+    ``db.new`` (added inside the SAVEPOINT) when the second call raises. The
+    returned list records how many pending SiteChannel objects the session held
+    at the moment of the failure, so the test can prove the failure was late.
+    """
+    real = svc.apply_transition
+    calls: list[int] = []
+    pending_at_failure: list[int] = []
+
+    def flaky(current, computed):
+        calls.append(1)
+        if len(calls) == 2:
+            pending_at_failure.append(sum(isinstance(o, SiteChannel) for o in db.new))
+            raise RuntimeError("late boom")
+        return real(current, computed)
+
+    return patch.object(svc, "apply_transition", side_effect=flaky), pending_at_failure
+
+
+async def _seed_other_then_fail(db_session, **kw):
     db_session.add_all(_rows(576, _varying))
     await db_session.commit()
     other = RawReading(
         tenant_id="other", greenhouse_id="g", timestamp=T0, source="csv", data={"x": 1.0}
     )
     db_session.add(other)
-    with patch.object(svc, "compute_channel_metrics", side_effect=RuntimeError("boom")):
-        events = await _refresh(db_session, trigger="upload")
+    patcher, pending = _late_failure(db_session)
+    with patcher:
+        events = await _refresh(db_session, trigger="upload", **kw)
+    return events, pending
+
+
+async def test_failure_rolls_back_only_inventory(db_session):
+    events, pending = await _seed_other_then_fail(db_session)
     assert events == []
+    # the failure happened after at least one SiteChannel was added in the SAVEPOINT
+    assert pending and pending[0] >= 1
     await db_session.commit()
     assert await _count(db_session, SiteChannel) == 0
     assert await _count(db_session, SiteChannelEvent) == 0
@@ -386,6 +426,159 @@ async def test_failure_rolls_back_only_inventory(db_session):
         await db_session.execute(select(RawReading).where(RawReading.tenant_id == "other"))
     ).scalars().all()
     assert len(got) == 1
+
+
+async def test_raise_on_error_reraises_after_rollback(db_session):
+    with pytest.raises(RuntimeError, match="late boom"):
+        await _seed_other_then_fail(db_session, raise_on_error=True)
+    await db_session.commit()
+    assert await _count(db_session, SiteChannel) == 0
+    assert await _count(db_session, SiteChannelEvent) == 0
+    got = (
+        await db_session.execute(select(RawReading).where(RawReading.tenant_id == "other"))
+    ).scalars().all()
+    assert len(got) == 1
+
+
+async def test_imputed_channels_generator_is_read_once(db_session):
+    db_session.add_all(_rows(576, lambda i: {"temperature": 20 + math.sin(i / 10)}))
+    await db_session.commit()
+    events = await _refresh(
+        db_session, trigger="upload", imputed_channels=(k for k in ["co2"])
+    )
+    await db_session.commit()
+    ch = await _status(db_session)
+    assert "co2" in ch
+    assert ch["co2"].status == "imputed"
+    assert ("co2", None, "imputed") in events
+    ev = await list_site_channel_events(
+        db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key="co2"
+    )
+    assert [(e.old_status, e.new_status, e.trigger) for e in ev] == [(None, "imputed", "upload")]
+
+
+# ------------------------- daily: absent channels (ADR-028 §2) ------------- #
+
+
+async def _daily(db, start: dt.datetime, n: int):
+    return await refresh_site_inventory(
+        db,
+        tenant_id=TENANT,
+        greenhouse_id=GH,
+        span_start=start,
+        span_end=start + n * STEP,
+        trigger="daily",
+    )
+
+
+def _snapshot(c: SiteChannel) -> tuple:
+    return (
+        c.status,
+        c.status_reason,
+        copy.deepcopy(c.metrics),
+        c.calibrated_to,
+        c.updated_at,
+    )
+
+
+async def test_daily_leaves_unmeasured_statuses_untouched(db_session):
+    db_session.add_all(
+        _rows(
+            576,
+            lambda i: {
+                "temperature": 20 + math.sin(i / 10),
+                "humidity": 60 + math.cos(i / 7),
+                "wind_speed": 3.0,
+                "light": 100 + (i % 50),
+            },
+        )
+    )
+    await db_session.commit()
+    await _refresh(db_session, trigger="upload", imputed_channels=["co2"])
+    await db_session.commit()
+    ch = await _status(db_session)
+    assert {k: c.status for k, c in ch.items()} == {
+        "co2": "imputed",
+        "wind_speed": "placeholder",
+        "light": "unclassified",
+        "temperature": "measured",
+        "humidity": "measured",
+    }
+    untouched = ("co2", "wind_speed", "light")
+    before = {k: _snapshot(ch[k]) for k in untouched}
+    assert all(before[k][2] for k in untouched)  # metrics were written by the upload
+    events_before = {
+        k: len(await list_site_channel_events(db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key=k))
+        for k in untouched
+    }
+
+    later = T0 + dt.timedelta(days=10)
+    db_session.add_all(_rows(300, lambda i: {"temperature": 20 + math.sin(i / 3)}, start=later))
+    await db_session.commit()
+    events = await _daily(db_session, later, 300)
+    await db_session.commit()
+
+    ch = await _status(db_session)
+    for k in untouched:
+        assert _snapshot(ch[k]) == before[k], k
+        evs = await list_site_channel_events(
+            db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key=k
+        )
+        assert len(evs) == events_before[k], k
+        assert all(e.trigger != "daily" for e in evs), k
+    assert not {k for k, _, _ in events} & set(untouched)
+    assert ch["humidity"].status == "suspect"
+    assert ch["humidity"].status_reason == "check:sparse"
+    assert ("humidity", "measured", "suspect") in events
+
+
+async def test_daily_calibrating_without_samples_becomes_sparse(db_session):
+    db_session.add(
+        SiteChannel(
+            tenant_id=TENANT, greenhouse_id=GH, channel_key="humidity",
+            role="indoor_sensor", declared_by="adapter", status="calibrating",
+        )
+    )
+    later = T0 + dt.timedelta(days=10)
+    db_session.add_all(_rows(300, lambda i: {"temperature": 20 + math.sin(i / 3)}, start=later))
+    await db_session.commit()
+    events = await _daily(db_session, later, 300)
+    await db_session.commit()
+    ch = await _status(db_session)
+    assert ch["humidity"].status == "sparse"
+    assert ("humidity", "calibrating", "sparse") in events
+    ev = await list_site_channel_events(
+        db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key="humidity"
+    )
+    assert [(e.old_status, e.new_status, e.trigger) for e in ev] == [
+        ("calibrating", "sparse", "daily")
+    ]
+
+
+async def test_daily_imputed_channel_with_samples_is_classified(db_session):
+    db_session.add(
+        SiteChannel(
+            tenant_id=TENANT, greenhouse_id=GH, channel_key="co2",
+            role="indoor_sensor", declared_by="adapter", status="imputed",
+        )
+    )
+    later = T0 + dt.timedelta(days=10)
+    # 300 samples at 5 min = 25 h >= the 24 h decision span
+    db_session.add_all(
+        _rows(300, lambda i: {"co2": 400 + 20 * math.sin(i / 5)}, start=later)
+    )
+    await db_session.commit()
+    events = await _daily(db_session, later, 300)
+    await db_session.commit()
+    ch = await _status(db_session)
+    assert ch["co2"].status == "measured"
+    assert ("co2", "imputed", "measured") in events
+    ev = await list_site_channel_events(
+        db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key="co2"
+    )
+    assert [(e.old_status, e.new_status, e.trigger) for e in ev] == [
+        ("imputed", "measured", "daily")
+    ]
 
 
 async def test_disabled_setting_is_noop(db_session, monkeypatch):

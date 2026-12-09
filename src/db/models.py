@@ -1265,7 +1265,7 @@ SITE_CHANNEL_STATUSES = (
 SITE_CHANNEL_EVENT_TRIGGERS = ("upload", "live_connect", "daily", "operator")
 
 
-def _in_list(column: str, values: tuple) -> str:
+def _in_list(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(v) for v in values)})"
 
 

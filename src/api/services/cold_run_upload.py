@@ -22,6 +22,7 @@ from src.models.inference import AnomalyDetector
 from src.vendors.csv_adapter import CSVAdapter, detect_optional_sensor_presence, parse_raw_rows
 from src.api.services.csv_persist import (
     apply_anomaly_scores,
+    normalize_persist_timestamp,
     normalize_timestamp_key,
     persist_readings_chunk,
 )
@@ -282,6 +283,9 @@ async def run_cold_run_upload(
     prev_overlap_df = pd.DataFrame()
     sensor_rows_persisted = 0
     raw_rows_persisted = 0
+    # ADR-028 §1: span of this upload's raw rows, for the inventory refresh.
+    raw_ts_min: pd.Timestamp | None = None
+    raw_ts_max: pd.Timestamp | None = None
 
     for raw_chunk in _read_chunks(tmp_path, chunk_size, csv_props):
         if raw_chunk.empty:
@@ -296,6 +300,12 @@ async def run_cold_run_upload(
 
         raw_df, _ = parse_raw_rows(raw_chunk)
         raw_rows = _strip_raw_records(raw_df) if not raw_df.empty else []
+        if not raw_df.empty:
+            _chunk_ts = raw_df["timestamp"].dropna()
+            if not _chunk_ts.empty:
+                _cmin, _cmax = _chunk_ts.min(), _chunk_ts.max()
+                raw_ts_min = _cmin if raw_ts_min is None else min(raw_ts_min, _cmin)
+                raw_ts_max = _cmax if raw_ts_max is None else max(raw_ts_max, _cmax)
 
         portion, prev_overlap_df, state = score_portion(
             normalized_df=normalized_chunk,
@@ -386,12 +396,20 @@ async def run_cold_run_upload(
             )
             from src.api.services.site_inventory import refresh_site_inventory
 
+            # ADR-028 §1: the inventory span is the raw first/last timestamp of
+            # this upload, not the LSTM-sequence span (which starts at row
+            # seq_len - 1). Fall back to the sequence span if no raw ts was seen.
+            if raw_ts_min is not None and raw_ts_max is not None:
+                _inv_start = normalize_persist_timestamp(raw_ts_min)
+                _inv_end = normalize_persist_timestamp(raw_ts_max)
+            else:
+                _inv_start, _inv_end = _dw_start, _dw_end
             await refresh_site_inventory(
                 persist_db,
                 tenant_id=tenant_id,
                 greenhouse_id=greenhouse_id,
-                span_start=_dw_start,
-                span_end=_dw_end,
+                span_start=_inv_start,
+                span_end=_inv_end,
                 trigger="upload",
                 imputed_channels=imputed_channels,
             )

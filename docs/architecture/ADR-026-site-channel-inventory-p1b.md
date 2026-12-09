@@ -177,20 +177,26 @@ One function does the work: `refresh_site_inventory(db, *, tenant_id, greenhouse
 trigger, imputed_channels=())` in `src/api/services/site_inventory.py`. It reads `raw_readings` over the span with
 the drift-watch filter (non-synthetic sources), declares, computes metrics in `asyncio.to_thread`, applies §4, and
 writes rows and events inside a SAVEPOINT (`db.begin_nested()`), so a failure rolls back only its own work and
-never the caller's transaction. It logs and swallows every exception. Channels it touches:
+never the caller's transaction. It logs and swallows every exception (ADR-028 §3 adds `raise_on_error`, which the
+daily run sets so a failed scope is not counted). Channels it touches:
 
 - **upload:** keys present in the span plus `imputed_channels`. Existing channels absent from the file are not
   touched (a partial export says nothing about them).
 - **daily:** keys present in the window plus every existing channel of the greenhouse; an existing `measured`
   channel with no finite sample in the window becomes `suspect` (reason `check:sparse`). A greenhouse with zero
   rows in the window is skipped entirely: an upload-only site would otherwise turn every channel `suspect` every
-  day.
+  day. **Amended by ADR-028 §2 (2026-12-09):** of the existing channels with no key in the window, only those stored
+  as `measured`, `suspect` or `calibrating` are touched; the others are left as they are.
 
 ### 5.1 Upload
 
 Both upload paths call it right after `run_drift_watch_shadow`, under the same persistence gate and with the same
 span (`_dw_start`, `_dw_end`): `cold_run_upload.py:378-386` and `upload_consumer.py:611-622`. A file shorter than
 one LSTM sequence has no span there and gets no refresh; the next upload or daily run covers it.
+
+**Amended by ADR-028 §1 (2026-12-09):** the refresh no longer uses the drift-watch span. Its span is the first and
+last raw timestamp of the upload, because the sequence span starts `seq_len - 1` rows late and kept a one-day file
+at `calibrating`. The call stays in the same place and under the same gate.
 
 ### 5.2 Live connect
 
