@@ -2779,8 +2779,8 @@
       "notes": "Effort: S. Independent of every other task; built on origin/main and merged to main (production fix). No qa task: the test file is in scope under the CLAUDE.md rule that a worker may include the tests for its own change, and the goal brief asks for it (ADR-032 §5). The tests do not call Anthropic, so they cannot prove the 400 is gone: after deploy, check that one llm.explain row reaches explained or unknown with model set (ADR-032 §4). Rows that already ended failed are not re-driven by this task.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
