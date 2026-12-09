@@ -62,6 +62,17 @@ export type ExplanationHypothesis = z.infer<typeof hypothesisSchema>;
 export type ExplanationMissingData = z.infer<typeof missingDataSchema>;
 export type ExplanationCheck = z.infer<typeof checkSchema>;
 
+/** A non-2xx (non-404) answer from the explanation endpoint. */
+export class ExplanationHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Episode explanation request failed (${status})`);
+    this.name = "ExplanationHttpError";
+    this.status = status;
+  }
+}
+
 export async function fetchEpisodeExplanation(
   recordId: string,
   scope: { tenant: string; gh: string },
@@ -74,7 +85,7 @@ export async function fetchEpisodeExplanation(
   );
   if (res.status === 404) return null;
   if (!res.ok) {
-    throw new Error(`Episode explanation request failed (${res.status})`);
+    throw new ExplanationHttpError(res.status);
   }
   return explanationSchema.parse(await res.json());
 }

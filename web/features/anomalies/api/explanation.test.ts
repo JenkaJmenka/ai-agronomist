@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fetchEpisodeExplanation } from "@/features/anomalies/api/explanation";
+import {
+  ExplanationHttpError,
+  fetchEpisodeExplanation,
+} from "@/features/anomalies/api/explanation";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -34,6 +37,20 @@ describe("fetchEpisodeExplanation", () => {
 
   it("rejects on 500", async () => {
     stubFetch(500);
-    await expect(fetchEpisodeExplanation("rec-1", { tenant: "t", gh: "g" })).rejects.toThrow(/500/);
+    const err: unknown = await fetchEpisodeExplanation("rec-1", { tenant: "t", gh: "g" }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(ExplanationHttpError);
+    expect((err as ExplanationHttpError).status).toBe(500);
+    expect((err as ExplanationHttpError).message).toMatch(/500/);
+  });
+
+  it("rejects with a non-HTTP error when a 200 body fails the schema", async () => {
+    stubFetch(200, { episode_id: "e1", status: "bogus" });
+    const err: unknown = await fetchEpisodeExplanation("rec-1", { tenant: "t", gh: "g" }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ExplanationHttpError);
   });
 });

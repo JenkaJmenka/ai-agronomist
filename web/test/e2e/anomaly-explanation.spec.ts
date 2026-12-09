@@ -159,6 +159,25 @@ test("the dialog opens from the URL while the episode list is still loading", as
   await expect(page.getByTestId("explanation-hypotheses")).toContainText("Vent stuck closed");
   await expect(page.getByTestId("episode-table")).toHaveCount(0);
   release();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("switching to Samples clears the explanation param", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openDetail(page);
+  await page.getByTestId("chart-anomaly-mode").getByRole("button", { name: "Samples" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/explanation=/);
+});
+
+test("switching to Table view keeps the explanation", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openDetail(page);
+  // At 1280px the fixed panel (28rem) overlaps the view tabs, so a pointer click is
+  // intercepted by the panel; dispatch the click on the tab itself.
+  await page.getByRole("tab", { name: "Table view" }).dispatchEvent("click");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`explanation=${RECORD_ID}`));
 });
 
 test("the explanation request carries the URL scope", async ({ page }) => {

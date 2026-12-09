@@ -114,4 +114,14 @@ describe("EpisodeTable — explanation panel is independent of the list state", 
     renderTable({ episodes: [episode()] }, "?tenant=t&gh=g");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("pads the empty state when the panel is open", () => {
+    renderTable({}, OPEN);
+    expect(screen.getByTestId("episode-empty").className).toContain("md:pr-[29rem]");
+  });
+
+  it("does not pad the empty state without the explanation param", () => {
+    renderTable({}, "?tenant=t&gh=g");
+    expect(screen.getByTestId("episode-empty").className).not.toContain("md:pr-[29rem]");
+  });
 });
