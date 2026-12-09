@@ -463,6 +463,7 @@ given earlier, "Yes". These answers are **not** the approval of the plan: `PR-G0
 | 1 | Preview uploads (no persistence) do not get the new detectors (§3.2). Accepted? | Accepted. The UI says that the deep checks run after the data is saved | §3.3; new task `PR-22` (frontend-engineer). No API flag is needed, so no backend task |
 | 2 | ADR-016 P1a (vendor role maps): plan it now, or after `PR-G1`? | Option B: **not** before the ADR-029 spike result. After `PR-G1`, a Connext-only role map (light, plant and pipe temperatures, screen, vent) | §4.1, §8; new task `PR-23` (backend-engineer, with tests), gated on `PR-G1`; `PR-19` and `PR-20` depend on it |
 | 3 | Live timer period 900 s: is 15 minutes of extra latency acceptable? | Yes, accepted | §3.2; `PR-6` unchanged (default 900) |
+| 4 | After the RR-8 result (ADR-029 §9A; stop rule pass, met by `humidity_offset` only): build the relation detector? (added 2026-12-09) | "Go for humidity only, then re-decide" (Eugene, 2026-12-09, as quoted in the architect's brief): go in shadow mode, targets limited to humidity channels, **reviewed again after two weeks of shadow data**; no relation alerting before that re-decision | ADR-033; `PR-G1` records the go in §12; `PR-19`, `PR-20`, `PR-21`, `PR-23` narrowed; light-down, temperature-up and stuck stay with the rules, the stuck check and the pair checks |
 
 "Trace back improvements" is read by the architect as: carry each decision back into the sections and tasks it
 touches (done above). If Eugene meant something else, that is for his `PR-G0` review.
