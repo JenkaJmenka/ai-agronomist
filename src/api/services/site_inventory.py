@@ -27,6 +27,12 @@ logger = logging.getLogger(__name__)
 
 _CHECK_TRIGGERS = frozenset({"placeholder", "sparse", "flatlined", "duplicate"})
 
+# ADR-028 §2 (review N2): the daily refresh touches a channel absent from the
+# window only when its stored status is one of these. An absent 'imputed' or
+# 'placeholder' channel would otherwise flip to 'sparse' on every daily run and
+# lose its metrics; it is left untouched instead.
+_DAILY_ABSENT_TOUCH_STATUSES = frozenset({"measured", "suspect", "calibrating"})
+
 
 # --------------------------------------------------------------------------- #
 # Pure functions
@@ -288,7 +294,13 @@ async def _refresh(
     for _, data in rows:
         keys.update(k for k in data if isinstance(k, str))
     if trigger == "daily":
-        keys.update(existing)
+        # Keys in the rows are always visited. An existing channel absent from
+        # the window is visited only when its stored status is measured,
+        # suspect or calibrating (ADR-028 §2); any other existing
+        # channel is left unchanged in every column and gets no event.
+        keys.update(
+            k for k, r in existing.items() if r.status in _DAILY_ABSENT_TOUCH_STATUSES
+        )
     if not keys:
         return []
 
