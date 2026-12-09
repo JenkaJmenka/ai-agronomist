@@ -304,16 +304,23 @@ async def persist_upload_episodes(
     tenant_id: str,
     greenhouse_id: str,
     episodes: list[AnomalyEpisodeSchema],
-    high_anomalies: list[UploadHighAnomalyDetail],
-) -> int:
+    high_anomalies: list[UploadHighAnomalyDetail] | None = None,
+) -> list[str]:
     """Upsert one ``anomaly_episodes`` row per upload rule-detector episode.
 
     Skips ``stuck_fault`` (``persist_stuck_fault_episodes`` owns it) and
     ``lstm`` (score only since ADR-014 B9). Same conflict key as the stuck
-    writer, so a re-upload is idempotent. Returns the rows upserted.
+    writer, so a re-upload is idempotent.
 
-    ``high_anomalies`` is accepted for call-site symmetry with the stuck
-    writer; episodes already carry everything this writer needs.
+    Returns the ids of the rows at this call's conflict keys whose path is
+    ``'upload'`` after the write (a re-upload yields the existing row's id),
+    most severe first, then by ``onset_ts``. A key held by a row of another
+    path contributes no id: that row's own writer enqueues its explanation
+    (ADR-024 section 8.1). The ids are read back with one SELECT on the same
+    session, before the caller's commit.
+
+    ``high_anomalies`` is ignored and kept only so existing keyword callers
+    still work; the episodes carry everything this writer needs.
 
     Episodes of one (channel, persisted detector) whose spans overlap or touch
     become one row. A malformed ``start_ts``, ``end_ts`` or ``detected_ts``
@@ -382,8 +389,8 @@ async def persist_upload_episodes(
             }
 
     if not rows_by_key:
-        return 0
-    return await bulk_upsert_rows(
+        return []
+    await bulk_upsert_rows(
         db,
         AnomalyEpisodeRecord,
         list(rows_by_key.values()),
@@ -391,3 +398,47 @@ async def persist_upload_episodes(
         case_update_cols=_own_path_updates(_UPLOAD_EPISODE_UPDATE_COLS),
         conflict_cols=_EPISODE_CONFLICT_COLS,
     )
+    return await _upload_ids_at_keys(
+        db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, keys=set(rows_by_key)
+    )
+
+
+def _naive_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt
+    return dt.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+async def _upload_ids_at_keys(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    keys: set[tuple[str, str, datetime]],
+) -> list[str]:
+    """Ids of the path='upload' rows at ``(channel, detector, onset_ts)`` keys.
+
+    One SELECT: the per-column IN filters over-select, the exact key match and
+    the path check happen here.
+    """
+    wanted = {(c, d, _naive_utc(o)) for c, d, o in keys}
+    stmt = select(
+        AnomalyEpisodeRecord.id,
+        AnomalyEpisodeRecord.channel,
+        AnomalyEpisodeRecord.detector,
+        AnomalyEpisodeRecord.onset_ts,
+        AnomalyEpisodeRecord.severity,
+        AnomalyEpisodeRecord.path,
+    ).where(
+        AnomalyEpisodeRecord.tenant_id == tenant_id,
+        AnomalyEpisodeRecord.greenhouse_id == greenhouse_id,
+        AnomalyEpisodeRecord.channel.in_({k[0] for k in keys}),
+        AnomalyEpisodeRecord.detector.in_({k[1] for k in keys}),
+        AnomalyEpisodeRecord.onset_ts.in_({k[2] for k in keys}),
+    )
+    found = []
+    for rid, channel, detector, onset, severity, path in (await db.execute(stmt)).all():
+        if path == "upload" and (channel, detector, _naive_utc(onset)) in wanted:
+            found.append((rid, severity, _naive_utc(onset)))
+    found.sort(key=lambda t: (-_severity_rank(t[1]), t[2]))
+    return [rid for rid, _sev, _onset in found]

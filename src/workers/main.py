@@ -32,6 +32,7 @@ from src.mq.connection import close_mq, get_mq_connection
 from src.mq.publisher import decode_message_body, publish_json, publish_raw
 from src.mq.topology import (
     ATTEMPT_HEADER,
+    LLM_EXPLAIN_QUEUE,
     TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
@@ -42,6 +43,7 @@ from src.mq.topology import (
     retry_queue,
 )
 from src.mq.schemas import (
+    LlmExplainMessage,
     OnlineTrainingPortionMessage,
     RetrainJobMessage,
     UploadFinalizeMessage,
@@ -79,6 +81,21 @@ async def _terminal_job_failure(db, msg, error: str, attempt: int) -> None:
     from src.db.jobs import set_job_result
 
     await set_job_result(db, msg.job_id, status="failed", error=error)
+
+
+def _llm_explain_handler_timeout() -> float:
+    """Worst case of one llm.explain handler run, plus a margin.
+
+    Gateway: (max_retries + 1) provider calls of timeout_seconds each, plus the
+    backoff sleeps 0.5 s * (2**max_retries - 1). The margin covers the evidence
+    build and the DB writes. Never below MQ_HANDLER_TIMEOUT_SECONDS.
+    """
+    from src.api.services.llm.settings import LlmSettings
+
+    s = LlmSettings.from_env()
+    retries = max(s.max_retries, 0)
+    worst = s.timeout_seconds * (retries + 1) + 0.5 * (2**retries - 1)
+    return max(MQ_HANDLER_TIMEOUT_SECONDS, worst + 60.0)
 
 
 def build_bindings() -> list[QueueBinding]:
@@ -150,6 +167,20 @@ def build_bindings() -> list[QueueBinding]:
         logger.warning(
             "upload_prepare_consumer not available — %s not consumed", UPLOAD_PREPARE_QUEUE
         )
+    try:
+        from src.workers.llm_explain_consumer import _terminal_llm_explain, handle_llm_explain
+
+        bindings.append(
+            QueueBinding(
+                queue_name=LLM_EXPLAIN_QUEUE,
+                schema=LlmExplainMessage,
+                handler=handle_llm_explain,
+                on_terminal_failure=_terminal_llm_explain,
+                handler_timeout=_llm_explain_handler_timeout(),
+            )
+        )
+    except ImportError:
+        logger.warning("llm_explain_consumer not available — %s not consumed", LLM_EXPLAIN_QUEUE)
     return bindings
 
 
