@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5); the PR #216 review pass 2 notes W1-W5 are T23 (ADR-025 §7); the md+ explanation panel covering the view tabs is T24 (ADR-025 §8); ADR-016 phase P1b (site_channels and site_channel_events in migration 036, the inventory service run on upload, live connect and a daily API task, and a read API), the blocker of F1-b..F1-d, is P1b-a..P1b-i (ADR-026).",
+  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5); the PR #216 review pass 2 notes W1-W5 are T23 (ADR-025 §7); the md+ explanation panel covering the view tabs is T24 (ADR-025 §8); ADR-016 phase P1b (site_channels and site_channel_events in migration 036, the inventory service run on upload, live connect and a daily API task, and a read API), the blocker of F1-b..F1-d, is P1b-a..P1b-i (ADR-026); every note of the P1b code review (docs/review/review-p1b.md, N1-N8 and its type-hint and test-quality remarks) is fixed by P1bR-N1, P1bR-N2, P1bR-N378, P1bR-N5, P1bR-N4 and the qa tasks P1bR-QA-upload, P1bR-QA-service, P1bR-QA-live, P1bR-QA-hygiene and P1bR-QA-e2e (ADR-028).",
   "tasks": [
     {
       "id": "T1",
@@ -1020,6 +1020,234 @@
       "assignee_model": "claude-opus-5-5",
       "status": "done",
       "passes": true,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-N1",
+      "title": "Use the upload's own raw first and last timestamp as the inventory span on both upload paths",
+      "spec": "ADR-028 §1 (review N1, docs/review/review-p1b.md). Both upload paths pass the LSTM-sequence span to refresh_site_inventory. That span starts at row seq_len - 1 (src/api/services/upload_portions.py:181-191), so a 24 h file gives a channel span of about 22.4 h, every channel is stored as 'calibrating' and stays there. The refresh must get the span of the raw rows of this upload instead. The drift-watch call keeps its span, and the refresh stays inside the existing `if _dw_ts:` block on both paths. (1) src/api/services/cold_run_upload.py, run_cold_run_upload: in the chunk loop (:286-322), after `raw_df, _ = parse_raw_rows(raw_chunk)` (:297), when raw_df is not empty keep the running minimum and maximum of the non-null values of raw_df['timestamp']. In the `if _dw_ts:` block (:381-397) leave the run_drift_watch_shadow call as it is, and pass to refresh_site_inventory span_start = normalize_persist_timestamp(raw minimum) and span_end = normalize_persist_timestamp(raw maximum) (src/api/services/csv_persist.py:47-59; that module is already imported at :23). If no raw timestamp was seen, pass _dw_start and _dw_end as today. (2) src/workers/upload_consumer.py: _portion_result_payload (:171-214) gets two optional keyword parameters and writes them as the payload keys 'raw_first_ts' and 'raw_last_ts' (ISO-8601 strings, or None). handle_upload_portion computes them from msg.raw_rows (the rows it persists at :340-344): the minimum and maximum non-null timestamp, each through normalize_persist_timestamp and .isoformat(); None when the portion has no raw rows. Do not change UPLOAD_PORTION_SCHEMA_VERSION (src/mq/schemas.py:28) or the two supported-version sets (:74-84): the keys are optional, by the same rolling-deploy rule as mad_hits, oob_hits and noise_hits (:489-505). In _finalize, in the loop over completed portions (:451-523), collect stored.get('raw_first_ts') and stored.get('raw_last_ts'). In the `if _dw_ts:` block (:613-633) leave run_drift_watch_shadow as it is, and pass to refresh_site_inventory the minimum raw_first_ts and the maximum raw_last_ts, parsed back to timezone-aware datetimes. If no completed portion carries the keys (results written by an older worker), pass _dw_start and _dw_end as today. Add a short comment at both call sites naming ADR-028 §1. No test file is in this task's scope: P1bR-QA-upload adds the tests on top of this branch (base_ref), and the two merge as one PR.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_upload_hooks.py tests/api/test_upload_episode_persistence.py tests/api/test_anomaly_episode_persistence.py -q` passes",
+        "`grep -n 'raw_first_ts' src/workers/upload_consumer.py` and `grep -n 'raw_last_ts' src/workers/upload_consumer.py` each print lines inside _portion_result_payload or handle_upload_portion and inside _finalize",
+        "Reading both `if _dw_ts:` blocks: refresh_site_inventory gets the raw span, and _dw_start/_dw_end only as the fallback when no raw timestamp is known; `git diff origin/main -- src/api/services/cold_run_upload.py src/workers/upload_consumer.py | grep -E '^[+-].*run_drift_watch_shadow'` prints nothing (the drift-watch calls are unchanged)",
+        "`git diff origin/main --stat -- src/mq/` prints nothing, and `git diff origin/main --stat` lists only src/api/services/cold_run_upload.py and src/workers/upload_consumer.py",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-n1-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "src/api/services/cold_run_upload.py",
+        "src/workers/upload_consumer.py"
+      ],
+      "depends_on": [],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-N2",
+      "title": "Make the daily refresh touch an absent channel only when it is measured, suspect or calibrating",
+      "spec": "ADR-028 §2 (review N2). In _refresh (src/api/services/site_inventory.py:248-364) the daily trigger adds every existing channel to the key set (:290-291). A channel with no sample in the window is then computed as 'sparse', so a stored 'imputed' or 'placeholder' channel flips to 'sparse' with an event on every daily run and back on the next upload, and the metrics of every channel missing from the window are overwritten with an empty set. Change: add a module constant `_DAILY_ABSENT_TOUCH_STATUSES = frozenset({'measured', 'suspect', 'calibrating'})` next to _CHECK_TRIGGERS (:28), with a comment naming ADR-028 §2. At :290-291, for trigger 'daily', add to the key set only the existing channels whose stored status is in that constant. Keys present in the rows are still added whatever the stored status. An existing channel that is not in the key set must not change in any column and gets no event; the loop at :302-360 visits only the declared keys, so no other change is needed. Do not change classify, apply_transition, the zero-row early return (:274-275) or the upload trigger. Update the docstring or comment that describes the daily key set. No test file is in this task's scope: P1bR-QA-service pins the behaviour on top of the branch chain P1bR-N2 -> P1bR-N378 -> P1bR-N5.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_service.py tests/api/test_site_inventory_daily.py tests/api/test_site_inventory_upload_hooks.py -q` passes",
+        "`grep -n '_DAILY_ABSENT_TOUCH_STATUSES' src/api/services/site_inventory.py` prints the definition and one use inside _refresh, and `grep -n 'keys.update(existing)' src/api/services/site_inventory.py` prints nothing",
+        "`scripts/agents/venv-python.sh -c \"from src.api.services import site_inventory as s; assert s._DAILY_ABSENT_TOUCH_STATUSES == frozenset({'measured', 'suspect', 'calibrating'})\"` exits 0",
+        "`git diff origin/main --stat` lists only src/api/services/site_inventory.py, and `git diff origin/main -- src/api/services/site_inventory.py` has no changed line inside classify or apply_transition",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-n2-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "src/api/services/site_inventory.py"
+      ],
+      "depends_on": [],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-N378",
+      "title": "Refactor the inventory refresh without behaviour change: thread work, single read of imputed_channels, one non-synthetic filter",
+      "spec": "ADR-028 §4 (review N3, N7, N8 and the src type hint). This task runs on top of P1bR-N2 (base_ref agent/P1bR-N2), because both edit src/api/services/site_inventory.py; the orchestrator dispatches it only after P1bR-N2 has a verifier PASS, and it is not in depends_on because the branches merge as one PR. No status, event or metric may change; line numbers below are those of origin/main. (1) N7: refresh_site_inventory (src/api/services/site_inventory.py:208-245) reads `imputed_channels: Iterable[str]` twice (:234-235), so a generator is used up by the first read. Inside the `try`, turn it into a tuple once and build both the frozenset and the touch tuple from that tuple. (2) N3: _refresh collects the keys (:288-289) and builds `timestamps` and `series` (:295-296) on the event loop; only _compute_all (:181-191) runs in the thread. Move all work that grows with rows x keys into the callable given to asyncio.to_thread: it receives the rows (timestamp, data) and the extra keys (the imputed touch keys and, for 'daily', the existing channels selected by _DAILY_ABSENT_TOUCH_STATUSES), finds the keys present in the rows, builds the timestamps and per-key series, and returns the metrics dict for every key (present plus extra). After the query, _refresh no longer loops over the rows itself; the `if not keys: return []` check becomes a check on the returned dict. compute_channel_metrics and its arguments (row_count = number of rows, oob_limits = OOB_LIMITS.get(key)) stay as they are. (3) N8: add to src/db/provenance.py a function `non_synthetic_source(column)` that returns `or_(column.is_(None), ~column.startswith(SYNTHETIC_SOURCE_PREFIX))` (the module already imports SYNTHETIC_SOURCE_PREFIX, :19), with a docstring saying it is the one filter for rows that are not inject-test rows. Use it in the four places that repeat the expression: src/api/services/site_inventory.py:266-269, src/api/services/site_inventory_daily.py:34-37, src/api/services/drift_watch_service.py:219-222 and :349-352. Remove an `or_` import only where it becomes unused. Change nothing else in provenance.py or drift_watch_service.py. The other copies of the filter (comprehensive_pipeline.py, scoring_history.py, ring_seed.py, gas_anomalies.py) are not part of this task (ADR-028 §4). (4) src/db/models.py:1268: annotate `_in_list(column: str, values: tuple[str, ...]) -> str`; change nothing else in that file. No test file is in this task's scope: P1bR-QA-service adds the generator test on top of the branch chain.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_service.py tests/api/test_site_inventory_daily.py tests/api/test_site_inventory_upload_hooks.py tests/db -q` passes",
+        "`scripts/agents/venv-python.sh -m pytest tests -q -k drift_watch` passes and runs at least one test",
+        "`grep -n 'startswith(\"synthetic:\")' src/api/services/site_inventory.py src/api/services/site_inventory_daily.py src/api/services/drift_watch_service.py` prints nothing, and `grep -c 'non_synthetic_source' <file>` prints at least 1 for each of those three files",
+        "`scripts/agents/venv-python.sh -c \"from src.db.provenance import non_synthetic_source; from src.db.models import RawReading; s = str(non_synthetic_source(RawReading.source)); assert 'IS NULL' in s and 'NOT' in s and 'LIKE' in s, s\"` exits 0",
+        "`scripts/agents/venv-python.sh -c \"import inspect; from src.db import models; assert 'tuple[str, ...]' in inspect.getsource(models._in_list)\"` exits 0",
+        "Reading src/api/services/site_inventory.py: in refresh_site_inventory the name imputed_channels is iterated exactly once (the tuple() call); in _refresh no `for` loop or comprehension runs over the query rows outside the callable passed to asyncio.to_thread",
+        "`git diff agent/P1bR-N2 --stat` lists only src/api/services/site_inventory.py, src/api/services/site_inventory_daily.py, src/api/services/drift_watch_service.py, src/db/provenance.py and src/db/models.py; `git diff agent/P1bR-N2 -- src/api/services/site_inventory.py` has no changed line inside classify, apply_transition or compute_channel_metrics",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-n378-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "src/api/services/site_inventory.py",
+        "src/api/services/site_inventory_daily.py",
+        "src/api/services/drift_watch_service.py",
+        "src/db/provenance.py",
+        "src/db/models.py"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/P1bR-N2",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-N5",
+      "title": "Stop the daily run from counting a failed refresh, and log one summary line per run",
+      "spec": "ADR-028 §3 (review N5). refresh_site_inventory never raises, so run_daily_refresh_once counts a refresh that failed and was rolled back as completed (src/api/services/site_inventory_daily.py:56-74), and the log line 'Daily site inventory refresh done: N scope(s)' (:84) cannot show a run in which every scope failed. This task runs on top of P1bR-N378 (base_ref agent/P1bR-N378), because both edit the same two files; the orchestrator dispatches it only after P1bR-N378 has a verifier PASS, and it is not in depends_on because the branches merge as one PR. Line numbers are those of origin/main. (1) src/api/services/site_inventory.py, refresh_site_inventory (:208-245): add the keyword-only parameter `raise_on_error: bool = False`. In the `except Exception` branch (:237-245) keep the WARNING log, then re-raise when raise_on_error is true, else return [] as today. The SAVEPOINT has rolled back by then. State in the docstring that the default never raises and that the daily run sets the flag. The two upload call sites keep the default; do not touch them. (2) src/api/services/site_inventory_daily.py, run_daily_refresh_once: pass raise_on_error=True, keep the per-scope `except Exception` (:68-73), and count the scopes without error, the scopes that failed and the events written (the length of each returned list). The return value stays the number of scopes whose refresh did not fail; a scope skipped because its window has no rows returns [] and counts as not failed. Before returning, log exactly one line with the format string 'Daily site inventory refresh: %d scope(s) listed, %d ok, %d failed, %d event(s) written', at WARNING when at least one scope failed and at INFO otherwise. Update the docstring. (3) daily_refresh_loop: remove the 'done' info line (:84); the summary line above replaces it. Keep the exception handling of the loop. No test file is in this task's scope: P1bR-QA-service adds the tests on top of this branch.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_daily.py tests/api/test_site_inventory_service.py tests/api/test_site_inventory_upload_hooks.py -q` passes",
+        "`scripts/agents/venv-python.sh -c \"import inspect; from src.api.services.site_inventory import refresh_site_inventory as f; p = inspect.signature(f).parameters['raise_on_error']; assert p.default is False and p.kind is p.KEYWORD_ONLY\"` exits 0",
+        "`grep -n 'raise_on_error=True' src/api/services/site_inventory_daily.py` prints one line inside run_daily_refresh_once, and `grep -rn 'raise_on_error' src/api/services/cold_run_upload.py src/workers/upload_consumer.py` prints nothing",
+        "`grep -c 'Daily site inventory refresh: %d scope(s) listed, %d ok, %d failed, %d event(s) written' src/api/services/site_inventory_daily.py` prints 1, and `grep -n 'refresh done: %d scope' src/api/services/site_inventory_daily.py` prints nothing",
+        "`git diff agent/P1bR-N378 --stat` lists only src/api/services/site_inventory.py and src/api/services/site_inventory_daily.py",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-n5-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "src/api/services/site_inventory.py",
+        "src/api/services/site_inventory_daily.py"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/P1bR-N378",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-N4",
+      "title": "Keep a strong reference to the live runtime's fire-and-forget tasks",
+      "spec": "ADR-028 §4 (review N4). LiveRuntime._start_scope_locked (src/live/runtime.py:208-275) discards the result of asyncio.create_task for the channel declaration (:262-267) and for the ring seed (:241-244). The event loop holds only a weak reference to a task, so a pending task can be garbage-collected before it finishes. Change: in __init__ (:57-79) add `self._background_tasks: set[asyncio.Task[None]] = set()` with a comment giving that reason. Add a private method `_spawn_background(self, coro, *, name: str) -> asyncio.Task[None]` that creates the task with that name, adds it to the set, registers `add_done_callback(self._background_tasks.discard)` and returns it. Use it for both tasks, with the task names unchanged ('seed_ring_{tenant}_{greenhouse}', 'declare_channels_{tenant}_{greenhouse}'). Do not add these tasks to _all_tasks() (:298-305) and do not cancel them in stop() or _stop_scope_locked: start, stop and the return values behave as today. Keep `scope.scorer.mark_seeding_started()` before the seed task is created (:238-240) and keep the try/except around the declaration block (:248-273). No test file is in this task's scope: P1bR-QA-live adds the test on top of this branch (base_ref), and the two merge as one PR.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/live/test_runtime_inventory_declare.py tests/live/test_runtime.py tests/live/test_runtime_smoke.py -q` passes",
+        "`grep -n '_background_tasks' src/live/runtime.py` prints the definition in __init__ and the add and discard in _spawn_background",
+        "Reading _start_scope_locked: the seed task and the declaration task are both created through _spawn_background, and no `asyncio.create_task(...)` call in src/live/runtime.py discards its result",
+        "`git diff origin/main --stat` lists only src/live/runtime.py, and `git diff origin/main -- src/live/runtime.py` has no changed line inside stop, _stop_scope_locked or _all_tasks",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-n4-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "src/live/runtime.py"
+      ],
+      "depends_on": [],
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-QA-upload",
+      "title": "Test that a one-day upload gets decided inventory statuses on both upload paths",
+      "spec": "ADR-028 §1 (review N1). Tests only, in tests/api/test_site_inventory_upload_hooks.py; change no file under src/. This task runs on top of P1bR-N1 (base_ref agent/P1bR-N1); the orchestrator dispatches it only after P1bR-N1 has a verifier PASS, and it is not in depends_on because the two merge as one PR. If a new test fails because src/ does not do what ADR-028 §1 says, do not weaken, skip or xfail the test: stop and report blocked with the failing output, so the orchestrator can send P1bR-N1 back. Build the input in tmp_path from tests/fixtures/native_july_clearsky.csv (7 days at 5 minutes, Connext header separated by ';', no CO2 column): the header line plus the first 288 data rows (one day), and a second variant with an extra column 'CO2 (ppm)' equal to 400 on every row; do not add fixture files. Go through the production paths the file already uses: run_cold_run_upload with persist_db (the _sync_upload helper, :46-61) and _run_async_upload from tests/api/test_anomaly_episode_persistence.py (:226). Add: (1) test_one_day_file_is_decided_sync: after the sync upload of the 288-row file, temperature and humidity are 'measured' (not 'calibrating'), co2 is 'imputed', the temperature row has metrics['span_hours'] == 24.0, and its calibrated_from and calibrated_to equal the minimum and maximum RawReading.timestamp stored for the scope. (2) test_one_day_file_with_constant_co2_is_placeholder_sync: the 288-row file with the constant CO2 column gives co2 'placeholder'. (3) test_one_day_file_async_matches_sync: the async path on the 288-row file writes the same set of (channel_key, role, status) as the sync path, temperature is 'measured', and calibrated_from of temperature equals the minimum RawReading.timestamp of the async scope. Leave the four existing tests unchanged.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_upload_hooks.py -v` passes and lists the four existing tests and test_one_day_file_is_decided_sync, test_one_day_file_with_constant_co2_is_placeholder_sync, test_one_day_file_async_matches_sync",
+        "Mutation check by the verifier (revert afterwards): passing span_start=_dw_start, span_end=_dw_end to refresh_site_inventory in src/api/services/cold_run_upload.py makes test_one_day_file_is_decided_sync and test_one_day_file_with_constant_co2_is_placeholder_sync fail; doing the same in src/workers/upload_consumer.py makes test_one_day_file_async_matches_sync fail",
+        "`git diff agent/P1bR-N1 --stat` lists only tests/api/test_site_inventory_upload_hooks.py, and `git diff agent/P1bR-N1 --stat -- src/ tests/fixtures/` prints nothing",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-qau-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "tests/api/test_site_inventory_upload_hooks.py"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/P1bR-N1",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-QA-service",
+      "title": "Fix the savepoint rollback test and pin the daily channel rule, the single read and the failure count",
+      "spec": "ADR-028 §2, §3, §4 (review N6, and the tests for N2, N5, N7). Tests only, in tests/api/test_site_inventory_service.py and tests/api/test_site_inventory_daily.py; change no file under src/. This task runs on top of P1bR-N5 (base_ref agent/P1bR-N5), whose branch also contains P1bR-N2 and P1bR-N378; the orchestrator dispatches it only after P1bR-N5 has a verifier PASS, and it is not in depends_on because the branches merge as one PR. If a new test fails because src/ does not do what ADR-028 says, do not weaken, skip or xfail the test: stop and report blocked with the failing output. In tests/api/test_site_inventory_service.py: (1) N6: test_failure_rolls_back_only_inventory (:372-388) makes compute_channel_metrics raise, which happens before any db.add, so its inventory half cannot fail. Rewrite it so the failure happens after at least one SiteChannel was added inside the SAVEPOINT (for example apply_transition patched to raise on its second call, or the event flush made to raise). Keep the assertions: the call returns [], no site_channels row and no site_channel_events row exists after the caller commits, and the row of another table that the caller added before the call is committed. (2) N2: test_daily_leaves_unmeasured_statuses_untouched: an upload refresh over two days of rows with varying temperature and humidity, a constant wind_speed, a varying light and imputed_channels=['co2'] gives co2 'imputed', wind_speed 'placeholder' and light 'unclassified'; then a daily refresh over a later window whose rows carry only temperature leaves co2, wind_speed and light with the same status, status_reason, metrics, calibrated_to and updated_at and writes no event for them, while humidity becomes 'suspect' with reason 'check:sparse'. (3) test_daily_calibrating_without_samples_becomes_sparse: an existing 'calibrating' channel whose key declare_interim maps to role indoor_sensor (for example humidity) and that has no key in the daily window becomes 'sparse' with one event calibrating -> sparse and trigger 'daily'. (4) test_daily_imputed_channel_with_samples_is_classified: a stored 'imputed' co2 whose key is present in the daily window with varying values over at least 24 h becomes 'measured' with an event imputed -> measured. (5) N7: test_imputed_channels_generator_is_read_once: refresh_site_inventory with trigger 'upload' and imputed_channels given as a generator that yields 'co2' writes a co2 row with status 'imputed' and its event. (6) N5: test_raise_on_error_reraises_after_rollback: with the same late failure as in (1) and raise_on_error=True the call raises, and after the caller commits no site_channels row exists. (7) Type the helper _rows (:47-57) (parameters and return type). In tests/api/test_site_inventory_daily.py: (8) test_failed_refresh_is_not_counted: with real rows in the window and the real refresh_site_inventory made to fail (compute_channel_metrics or apply_transition patched to raise), run_daily_refresh_once(NOW) returns 0 and the logger 'api.site_inventory_daily' emits one WARNING record whose message contains '1 scope(s) listed, 0 ok, 1 failed, 0 event(s) written'. (9) test_summary_log_counts_events: with a refresh_site_inventory spy that returns two events for one scope and [] for another, the run returns 2, emits one INFO record whose message contains '2 scope(s) listed, 2 ok, 0 failed, 2 event(s) written', and every spy call received raise_on_error=True. Leave the other existing tests unchanged.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_service.py tests/api/test_site_inventory_daily.py -v` passes and lists test_failure_rolls_back_only_inventory, test_daily_leaves_unmeasured_statuses_untouched, test_daily_calibrating_without_samples_becomes_sparse, test_daily_imputed_channel_with_samples_is_classified, test_imputed_channels_generator_is_read_once, test_raise_on_error_reraises_after_rollback, test_failed_refresh_is_not_counted and test_summary_log_counts_events",
+        "Mutation check by the verifier, one at a time, each reverted afterwards: (a) in refresh_site_inventory, calling _refresh without `async with db.begin_nested():` makes test_failure_rolls_back_only_inventory fail; (b) in _refresh, adding every existing channel to the daily key set (`keys.update(existing)` or its equivalent) makes test_daily_leaves_unmeasured_statuses_untouched fail; (c) removing 'calibrating' from _DAILY_ABSENT_TOUCH_STATUSES makes test_daily_calibrating_without_samples_becomes_sparse fail; (d) reading the imputed_channels argument twice again (frozenset(imputed_channels) and tuple(imputed_channels) on the raw argument) makes test_imputed_channels_generator_is_read_once fail; (e) removing raise_on_error=True from the call in run_daily_refresh_once makes test_failed_refresh_is_not_counted fail",
+        "`git diff agent/P1bR-N5 --stat` lists only tests/api/test_site_inventory_service.py and tests/api/test_site_inventory_daily.py, and `git diff agent/P1bR-N5 --stat -- src/` prints nothing",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-qas-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "tests/api/test_site_inventory_service.py",
+        "tests/api/test_site_inventory_daily.py"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/P1bR-N5",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-QA-live",
+      "title": "Test that the live runtime holds its fire-and-forget tasks until they finish",
+      "spec": "ADR-028 §4 (review N4). Tests only, in tests/live/test_runtime_inventory_declare.py; change no file under src/. This task runs on top of P1bR-N4 (base_ref agent/P1bR-N4); the orchestrator dispatches it only after P1bR-N4 has a verifier PASS, and it is not in depends_on because the two merge as one PR. If a new test fails because src/ does not do what the P1bR-N4 spec says, do not weaken, skip or xfail the test: stop and report blocked with the failing output. Use the helpers of the file (_runtime, _run, _cleanup, :30-64). Add: (1) test_declare_task_is_held_until_done: with declare_live_channels patched to a coroutine that waits on an asyncio.Event, after _start_scope_locked the set rt._background_tasks holds exactly one task, named 'declare_channels_decl_t_decl_g', and it is not done; after the event is set and the task has finished, rt._background_tasks is empty. (2) test_seed_task_is_held_until_done: the same for the ring seed, with a scope whose scorer is a stub that has mark_seeding_started and with src.live.ring_seed.seed_scorer patched to a coroutine that waits on an event: a task named 'seed_ring_decl_t_decl_g' is in rt._background_tasks until it finishes. Cancel or finish every task the tests start. Leave the four existing tests unchanged.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/live/test_runtime_inventory_declare.py -v` passes and lists the four existing tests, test_declare_task_is_held_until_done and test_seed_task_is_held_until_done",
+        "Mutation check by the verifier (revert afterwards): in LiveRuntime._spawn_background (src/live/runtime.py), not adding the task to self._background_tasks makes both new tests fail",
+        "`git diff agent/P1bR-N4 --stat` lists only tests/live/test_runtime_inventory_declare.py, and `git diff agent/P1bR-N4 --stat -- src/` prints nothing",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-qal-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "tests/live/test_runtime_inventory_declare.py"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/P1bR-N4",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-QA-hygiene",
+      "title": "Fix the fixture annotations and the misleading role seed in the site channels API tests",
+      "spec": "ADR-028 §4 (the review's 'Type hints' and 'Test quality' remarks). Tests only; no behaviour changes and no test is added or removed. Starts from origin/main and depends on no other task. (1) tests/api/test_site_channels_api.py:40-48: the async generator fixture `session` is annotated `-> AsyncSession`; annotate it `-> AsyncIterator[AsyncSession]` and import AsyncIterator from typing (the file imports Generator from typing at :6). (2) tests/api/test_episode_explanations_api.py:57 has the same annotation, from which (1) was copied; fix it the same way (that file imports Generator from typing at :6). (3) tests/api/test_site_channels_api.py:24-29: the helper _channel seeds role='measured', which is a status and not a role; seed role='indoor_sensor' instead. If an assertion in the file compares the role with 'measured', change it to the new value; change no other assertion. The review's remark about one AsyncSession shared between the test loop and TestClient needs no change (ADR-028 §4).",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_channels_api.py tests/api/test_episode_explanations_api.py -q` passes",
+        "`grep -n 'async def session() -> AsyncIterator\\[AsyncSession\\]' tests/api/test_site_channels_api.py tests/api/test_episode_explanations_api.py` prints one line for each file",
+        "`grep -c 'role=\"measured\"' tests/api/test_site_channels_api.py` prints 0, and `grep -c 'role=\"indoor_sensor\"' tests/api/test_site_channels_api.py` prints at least 1",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_channels_api.py tests/api/test_episode_explanations_api.py --collect-only -q` on the branch lists the same test ids as on origin/main (no test added or removed)",
+        "`git diff origin/main --stat` lists only tests/api/test_site_channels_api.py and tests/api/test_episode_explanations_api.py",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-qah-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "tests/api/test_site_channels_api.py",
+        "tests/api/test_episode_explanations_api.py"
+      ],
+      "depends_on": [],
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "P1bR-QA-e2e",
+      "title": "Add the one-day-file and the imputed-channel cases to the inventory end-to-end tests",
+      "spec": "ADR-028 §1, §2, §5 (review N1, N2 and its 'Test quality' gaps). Tests only, in tests/api/test_site_inventory_e2e.py; change no file under src/. This task waits for three merges into origin/main: P1b-i, because the file it edits exists only on P1b-i's branch today, and P1bR-N1 and P1bR-N2, because the new cases fail without them. It starts from origin/main after that (ADR-028 §5). If a new test fails because src/ does not do what ADR-028 says, do not weaken, skip or xfail the test: stop and report blocked with the failing output. Every test goes through the production paths the file already uses: run_cold_run_upload with persist_db (_upload), run_daily_refresh_once and the HTTP read API. (1) Give the helper _variant a parameter that keeps only the first N data rows (for example `rows: int | None = None`); the other parameters keep their behaviour. (2) test_one_day_file_is_decided_via_api: the first 288 rows of the fixture (one day at 5 minutes) uploaded alone give, through GET channels, temperature and humidity 'measured' (not 'calibrating') and co2 'imputed'. (3) test_one_day_placeholder_co2_via_api (ADR-016 §5.1 C6a for a site that exports one day at a time): the same 288 rows plus a column 'CO2 (ppm)' equal to 400 give co2 'placeholder'. (4) In test_daily_refresh_flags_silent_channel add, after the daily run: co2 is still 'imputed', and GET events for channel_key co2 returns only the first declaration (trigger 'upload', old_status null). (5) test_daily_refresh_keeps_imputed_channel: upload the fixture, insert 26 h of non-synthetic raw_readings that carry temperature only and end at a chosen now, run run_daily_refresh_once(now), then upload the fixture shifted by 7 days: co2 is 'imputed' after each step, its only event is the first declaration, and no event with trigger 'daily' exists for co2 or light. Leave the other existing tests and their assertions unchanged; `run_daily_refresh_once(now) == 1` for a scope whose window has no rows stays correct (ADR-028 §3).",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_e2e.py -v` passes and lists the eight tests of P1b-i and test_one_day_file_is_decided_via_api, test_one_day_placeholder_co2_via_api and test_daily_refresh_keeps_imputed_channel",
+        "Mutation check by the verifier, one at a time, each reverted afterwards: (a) passing span_start=_dw_start, span_end=_dw_end to refresh_site_inventory in src/api/services/cold_run_upload.py makes test_one_day_file_is_decided_via_api and test_one_day_placeholder_co2_via_api fail; (b) adding every existing channel to the daily key set in _refresh (src/api/services/site_inventory.py) makes test_daily_refresh_keeps_imputed_channel and test_daily_refresh_flags_silent_channel fail",
+        "`git diff origin/main --stat` lists only tests/api/test_site_inventory_e2e.py, and `git diff origin/main --stat -- src/ tests/fixtures/` prints nothing",
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1br-qae-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
+      ],
+      "files_scope": [
+        "tests/api/test_site_inventory_e2e.py"
+      ],
+      "depends_on": [
+        "P1b-i",
+        "P1bR-N1",
+        "P1bR-N2"
+      ],
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
       "attempts": 0
     }
   ]
