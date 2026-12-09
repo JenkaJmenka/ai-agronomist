@@ -357,12 +357,11 @@ async def run_cold_run_upload(
             stuck_carry=state.stuck.to_carry() if state.stuck is not None else None,
             high_anomalies=response.high_anomalies,
         )
-        await persist_upload_episodes(
+        upload_episode_ids = await persist_upload_episodes(
             persist_db,
             tenant_id=tenant_id,
             greenhouse_id=greenhouse_id,
             episodes=response.episodes,
-            high_anomalies=response.high_anomalies,
         )
         # ADR-005: canonical + native score dicts keyed by timestamp. The
         # per-file P99.9 calibration (response.threshold_used) is applied where
@@ -413,6 +412,17 @@ async def run_cold_run_upload(
                 trigger="upload",
                 imputed_channels=imputed_channels,
             )
+        # ADR-018 §7.3: after the episode rows and the site inventory are
+        # committed. Never raises; no LLM call runs in the API process.
+        from src.api.services.llm.explain_enqueue import enqueue_explanations
+
+        await enqueue_explanations(
+            persist_db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            episode_ids=upload_episode_ids,
+            reason="upload",
+        )
         response = response.model_copy(
             update={
                 "data_persisted": True,

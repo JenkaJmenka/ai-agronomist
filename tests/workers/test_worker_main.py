@@ -9,6 +9,7 @@ from src.config import MQ_MAX_RETRIES, MQ_PREFETCH_COUNT
 from src.mq.schemas import UploadFinalizeMessage
 from src.mq.topology import (
     ATTEMPT_HEADER,
+    LLM_EXPLAIN_QUEUE,
     TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
@@ -54,7 +55,16 @@ class TestBuildBindings:
             TRAINING_ONLINE_QUEUE,
             TRAINING_RETRAIN_QUEUE,
             UPLOAD_PREPARE_QUEUE,
+            LLM_EXPLAIN_QUEUE,
         ]
+
+    def test_llm_explain_handler_timeout_covers_retries_and_backoff(self):
+        from src.api.services.llm.settings import LlmSettings
+
+        s = LlmSettings()
+        worst = s.timeout_seconds * (s.max_retries + 1) + 0.5 * (2**s.max_retries - 1)
+        by_name = {b.queue_name: b for b in build_bindings()}
+        assert by_name[LLM_EXPLAIN_QUEUE].handler_timeout > worst
 
     def test_retrain_uses_prefetch_one(self):
         by_name = {b.queue_name: b for b in build_bindings()}
