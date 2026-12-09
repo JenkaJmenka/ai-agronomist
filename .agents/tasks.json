@@ -917,8 +917,8 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -944,9 +944,9 @@
       ],
       "assignee": "backend-engineer",
       "assignee_model": "claude-sonnet-5-5",
-      "status": "todo",
+      "status": "failed",
       "passes": false,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "P1b-h",

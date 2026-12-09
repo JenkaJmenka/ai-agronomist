@@ -384,6 +384,17 @@ async def run_cold_run_upload(
             await run_drift_watch_shadow(
                 persist_db, tenant_id, greenhouse_id, _dw_start, _dw_end
             )
+            from src.api.services.site_inventory import refresh_site_inventory
+
+            await refresh_site_inventory(
+                persist_db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                span_start=_dw_start,
+                span_end=_dw_end,
+                trigger="upload",
+                imputed_channels=imputed_channels,
+            )
         response = response.model_copy(
             update={
                 "data_persisted": True,
