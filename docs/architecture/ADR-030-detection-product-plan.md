@@ -1,6 +1,8 @@
 # ADR-030: "Better than average" detection — product plan
 
 **Status:** Proposed (2026-12-09). Plan only. No product task starts before Eugene's review is recorded in §12 (gate `PR-G0`).
+Amended 2026-12-09: Eugene answered the three open questions (§13, "Decisions"). **Gate `PR-G0` is still open:**
+he answered the questions but has not yet approved the plan as a whole.
 **Requested by:** Eugene, 2026-12-09.
 **Scope:** a per-site detector layer that runs on stored readings (`src/models/site_detection/`, `src/api/services/`,
 `src/db/`, `alembic/`), three detector kinds in it (jitter-tolerant stuck, physics / redundancy pair checks, relation
@@ -8,7 +10,7 @@ residual), their LLM explanations, and the LSTM-VAE decision. Evidence under `te
 **Related:** ADR-016 (inventory §2, capability contract §3, tiers §4, budget §4.4), ADR-026 and ADR-028 (inventory
 as built), ADR-029 (relation spike, stop rule §6, shape of the product §8), ADR-014 (B9 score only, §8 budget),
 ADR-013 (drift watch), ADR-018 to ADR-025 (LLM layer), ADR-009 §0.3 (single API replica).
-**Tasks:** `PR-G0` … `PR-G4`, `PR-1` … `PR-21` in `.agents/tasks.json`.
+**Tasks:** `PR-G0` … `PR-G4`, `PR-1` … `PR-23` in `.agents/tasks.json` (`PR-22`, `PR-23` added by the amendment).
 
 **Sources read (2026-12-09, working tree of `claude/project-thread-jzpdws`).** ADR-016 with Appendix A; ADR-026;
 ADR-028; ADR-029; ADR-018 §4.1 and §11;
@@ -24,6 +26,14 @@ ADR-028; ADR-029; ADR-018 §4.1 and §11;
 `src/api/services/llm/types.py:22-131`; the task specs of F1-b, F1-c, F1-d and RR-1 … RR-7.
 The working tree changed during this session (`origin/main` was merged in: ADR-028 and the `P1bR-*` tasks
 appeared). The line numbers in this ADR and in the task specs were checked again after that change.
+**Read for the amendment (2026-12-09, same working tree):** `src/vendors/channel_roles.py`;
+`src/vendors/csv_adapter.py:140-178`, `:354-539`; `src/api/services/site_inventory.py:140-166`, `:224-454`;
+`src/api/services/cold_run_upload.py:204-430`; `src/api/services/upload_producer.py:85-99`;
+`src/workers/upload_consumer.py:664-693`; `src/api/schemas/sensor_data.py:454`;
+`web/features/operations/components/UploadPanel.tsx`, `hooks/useCsvUpload.ts`, `api/operations.ts:17-72`;
+`tests/vendors/test_channel_roles.py`; `tests/fixtures/native_july_clearsky.csv:1`; ADR-016 §2.1 and §6 (row P1a);
+ADR-026 §0–§3; ADR-029 §2.1. RR-3's `S-roles` table file is not in this tree (`tests/research/relation/` is absent
+here), so its exact roles were not read; `PR-23` compares with it by a test.
 **Not checked:** the trees of open remote branches. This agent has no git command; `ADR-030` is free in this checkout
 and in every local worktree (highest found: ADR-029). The orchestrator confirms the number before the commit.
 
@@ -79,6 +89,11 @@ only (`src/config.py:1121`).
    evidence builder turns it into `rule_hits`; only alert-mode episodes are explained (§10).
 9. **LSTM-VAE stays score only.** Keep or retire is decided by Eugene after RR-6 (`PR-G2`). No LSTM product task is
    planned before that (§11).
+10. **Decisions of 2026-12-09 (Eugene, §13).** (a) Preview uploads stay without the new detectors; the upload
+    panel says so (`PR-22`, §3.3). (b) Vendor role maps are not planned before the spike result. After `PR-G1` one
+    Connext-only role map (`PR-23`, "P1a-lite", §4.1) gives the light, plant temperature, pipe temperature, screen
+    and vent columns a role; the relation detector is built and measured on top of it. The full multi-vendor P1a
+    stays unplanned (follow-up, §13). (c) The live timer period of 900 s is accepted.
 
 ---
 
@@ -117,6 +132,22 @@ Consequences of the choice, stated plainly:
   Upload workers (2–4 replicas) run the function once per upload; they read the calibration from the DB.
 - Live sites need their rows in `raw_readings`. Live persistence writes the full `event.channels` dict there
   (ADR-026 §0), so this holds also where `sensor_readings` refuses an incomplete row.
+- The timer period of 900 s is accepted (Eugene, 2026-12-09, §13 decision 3). `PR-6` keeps that default.
+
+### 3.3 Preview uploads: the UI says what did not run (Eugene, 2026-12-09, §13 decision 1)
+
+A preview upload ("Find anomalies (no persistence)", `UploadPanel.tsx:10`) keeps today's rules only. Accepted.
+The upload panel must say so, so that a clean preview is not read as "the deep checks found nothing".
+
+| Option | For | Against |
+|---|---|---|
+| **Text in the upload panel, decided in the browser (chosen, `PR-22`)** | The panel already knows the mode it sends (`useCsvUpload.ts:45`) and the sync response already carries `data_persisted` (`src/api/schemas/sensor_data.py:454`, read by `operations.ts:32`). No API change, no OpenAPI regeneration, one owner | The text is fixed; it does not name which checks are active at this site |
+| A new response field (for example `site_detectors_ran`) | The backend states the fact | A second owner, an OpenAPI regeneration pair (the `PR-10`/`PR-11` pattern), for a fact the browser already has. Not needed, so no backend task is planned |
+| Run the new detectors on previews | No difference to explain | Rejected in §3.2: a second implementation of the window state, and no stored calibration to read |
+
+The text says the per-site checks **run** on ingested data. It does not promise an alert: until `PR-G3` every new
+detector is in shadow and its results are read through the API of `PR-10`, not in the episode list. `PR-22` depends
+on `PR-6`, so the text is never shipped before the checks really run after an ingest.
 
 ## 4. Detector protocol and binding (ml-engineer, `src/models/site_detection/`)
 
@@ -136,8 +167,57 @@ Consequences of the choice, stated plainly:
 `temperature`, `humidity` and `co2` have a scorable role; every other column is `unclassified` and, by Eugene's
 decision 3 of ADR-016, not scored. `PR-1` adds the roles that the code already encodes in its alias tuples
 (`src/config.py:1220-1268`: plant temperature, measured humidity deficit, the two setpoints, outdoor temperature).
-Pipe temperatures, screen, vent and the meteo light stay `unclassified` until ADR-016 P1a (vendor role maps), which
-is not planned here (§13, question 2).
+Pipe temperatures, screen, vent and the meteo light stay `unclassified` until the Connext role map of §4.1
+(`PR-23`), which starts only after `PR-G1` (§13, decision 2). If the spike fails, `PR-G1` never passes, `PR-23`
+never starts, and these channels stay unscored: that is the cost of option B, and coverage says so.
+
+### 4.1 Connext role map, "P1a-lite" (`PR-23`, backend-engineer; Eugene, 2026-12-09, §13 decision 2)
+
+**Decision.** Not before the spike result. After `PR-G1`, one data table for the Connext CSV export gives a role to
+five column families, read from the **original header**, which carries the vendor tag `[connext2:<place>]`
+(`tests/fixtures/native_july_clearsky.csv:1`):
+
+| Header (field, tag) | role / quantity / unit / location |
+|---|---|
+| `Light Intensity`, tag contains `METEO` | `exogenous_weather` / `global_radiation` / `W/m²` / `meteo` |
+| `Measured Plant Temp` | `indoor_sensor` / `canopy_temperature` / `°C` / `compartment:<n>` |
+| `Measured Pipe <n> Temp` | `heating_circuit` / `pipe_temperature` / `°C` / `circuit:<n>` |
+| `Measured Screen <n>` | `actuator_state` / `screen_position` / `%` / `compartment:<n>` |
+| `Measured <side> Vent <n>` | `actuator_state` / `vent_position` / `%` / `compartment:<n>` |
+
+Vocabulary of ADR-016 §2.1. `vendor_field` is the original header (ADR-026 §1 left it NULL "until P1a").
+
+**Why the header and not the stored key.** The declarer sees only cleaned keys today: `_clean_col_name` removes the
+tag (`csv_adapter.py:364`) and `Light Intensity … [connext2:METEO LIGHT SENSOR]` is stored as `light` (`:394`).
+ADR-026 §3 left `light` unclassified because nothing in the key says indoor PAR or outdoor radiation. The tag
+says it. So the upload passes its header columns to the inventory refresh (sync: the head pass already reads them,
+`cold_run_upload.py:227-230`; async: in the job payload next to `imputed_channels`, `upload_producer.py:90-99`).
+
+**A declared role is kept.** The daily refresh and a later upload without the tag have no header. A row whose
+`vendor_field` is set keeps its stored descriptor then; without this rule the next daily run would turn the
+channel back to `unclassified` (`_apply_descriptor`, `site_inventory.py:224-231`, overwrites on every refresh).
+Order for one key: operator row > this upload's Connext declaration > stored vendor declaration > interim declarer.
+
+| Option | For | Against |
+|---|---|---|
+| **Table matched on the tagged header, passed to the refresh (chosen)** | Really Connext-only; resolves `light` by its `METEO` tag; fills `vendor_field`; `declare_interim` and its tests stay as they are | Header columns travel through the upload (one job-payload key); one more precedence rule in the refresh |
+| Add the cleaned keys (`measured_pipe_1_temp`, `light`, …) to `INTERIM_ROLE_MAP` | Smallest change | Applies to every vendor's CSV; another site's `light` may be an indoor PAR sensor and would be declared outdoor radiation; ADR-026 §3 rejected exactly this |
+| Full ADR-016 P1a now (Connext, generic CSV, Priva, Hoogendoorn; remove the outdoor fallback; fix `_NON_DATA_PATTERNS`; unit per channel) | Complete | Size M or more, and its value for the relation detector is unknown before the spike. Eugene chose option B: not before the result. Stays unplanned (§13, follow-ups) |
+| Operator sets the roles by hand | No code | No operator flow exists (ADR-016 P3) |
+
+**Limits, stated plainly.**
+- CSV uploads only. No live source is Connext (`src/live/sources/`: Priva, Hoogendoorn, mock), so live channels get
+  nothing from this map.
+- `Rain` is not covered: `parse_raw_rows` drops the column (`_NON_DATA_PATTERNS`, `csv_adapter.py:358`). The spike's
+  `S-roles` set has rain (ADR-029 §2.1). So the product channel set is `S-roles` without rain; `PR-20` reports what
+  that costs. Greenhouse temperature and humidity keep their interim descriptor (location NULL).
+- The exact roles of RR-3's `S-roles` table were not read (the file is not in this tree). `PR-23` has a test that
+  compares the map with that table; on a difference the spike's value wins, because the measured result rests on it.
+- A role does not make a channel `measured`. A screen that never moves or a light channel can still be classified
+  `flatlined` or `placeholder` by the inventory rules (`site_inventory.py:140-160`); `PR-23` reports the statuses it
+  sees on the fixture and changes no threshold (they are ml-engineer's).
+- `stuck_tolerant` binds the new pipe-temperature channels (role `heating_circuit` is scorable, §4). They calibrate
+  and start in shadow like any binding. `PR-12`'s report may have run before them: see the follow-ups in §13.
 
 ## 5. State, storage and clean weeks (backend-engineer)
 
@@ -239,6 +319,13 @@ The spike's research code under `tests/research/` is never imported by `src/` (C
 writes the product library in `src/models/site_detection/` and `PR-20` shows that it reproduces the spike's figures
 or explains each difference.
 
+**Channel set (amendment 2026-12-09).** The detector binds from the inventory, so it uses the Connext roles of
+§4.1 without any code of its own: pipe temperatures become predictors, light, screen and vent become covariates.
+`PR-19` and `PR-20` depend on `PR-23`. The order is fixed for one reason: a relation binding's stored coefficients
+belong to its input list, and the runner recalibrates only on new clean weeks (`PR-5`). If the roles arrived after
+the first calibration, the inputs would change under stored params. With `PR-23` first, that cannot happen at
+tenant_1. The general case (roles changed later by an operator or by the full P1a) is a follow-up (§13).
+
 ## 9. From shadow to alerts
 
 1. **Kind switch:** `SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool]` in `src/config.py`, keyed by detector id, every
@@ -302,7 +389,7 @@ or "retire".
 
 | Gate | Decision | By, date | Note |
 |---|---|---|---|
-| PR-G0 | open | | Review of this plan |
+| PR-G0 | open | | Review of this plan. Eugene answered the three questions of §13 on 2026-12-09; he has not yet approved the whole plan, so the gate stays open |
 | PR-G1 | open | | RR-4 stop-rule result read; channel set and model family that passed |
 | PR-G2 | open | | LSTM-VAE: keep as score, or retire |
 | PR-G3 | open | | Alerting for `stuck_tolerant` and the pair checks |
@@ -322,6 +409,7 @@ Sizes: S ≤ 2 days, M ≤ 1 week, L > 1 week (ADR-016 §6). Owners from the CLA
 | PR-4 | backend-engineer | M | PR-2, PR-3 | Frame loader from `raw_readings`, clean-week selector | Hourly loader of drift watch: too coarse for a 6 h stuck |
 | PR-5 | backend-engineer | M | PR-3, PR-4 | `run_site_detectors`, calibration, lifecycle | Lifecycle inside each detector: every kind would repeat it |
 | PR-6 | backend-engineer | M | PR-5 | Upload hooks, live timer, kill switch | A worker timer or a cron service: ADR-026 §5.3 already weighed them |
+| PR-22 | frontend-engineer | S | PR-6 | Upload panel says that a preview ran the quick checks only and that the per-site checks run on ingested data | §3.3 table (an API flag) |
 | PR-7 | ml-engineer | M | PR-2 | `stuck_tolerant` | §6 table |
 | PR-8 | ml-engineer | M | PR-2 | Shared residual rule and response test | Import RR-3's research code: forbidden by the ownership row |
 | PR-9 | ml-engineer | M | PR-8, PR-7 | Three pair checks (after PR-7 only because both edit the registry and `src/config.py`) | §7 table |
@@ -336,8 +424,9 @@ Sizes: S ≤ 2 days, M ≤ 1 week, L > 1 week (ADR-016 §6). Owners from the CLA
 | PR-17 | backend-engineer | M | PR-15, F1-c | Evidence templates in the F1 pack, enqueue | §10 table |
 | PR-18 | qa-engineer | M | PR-17, F1-d | End-to-end tests, golden packs for the new detectors | Unit tests only: the egress path is the risk |
 | PR-G1 | architect | S | RR-4, G0 | ADR-029 outcome and Eugene's go for the relation product work | A note on RR-4 only: nothing would block `PR-19` |
-| PR-19 | ml-engineer | L | G1, PR-8, PR-9 | `relation_residual` product library, shadow only (after PR-9 for the registry) | Ship the research package: it lives under `tests/` |
-| PR-20 | qa-engineer | M | PR-19, PR-12 | Relation report on the product path, compared with RR-4 | Trust the spike figures for the product code |
+| PR-23 | backend-engineer | M | G1, PR-1, PR-6 | Connext-only role map from the tagged header (P1a-lite), with tests (after PR-6 only because both edit the two upload call sites) | §4.1 table |
+| PR-19 | ml-engineer | L | G1, PR-8, PR-9, PR-23 | `relation_residual` product library, shadow only (after PR-9 for the registry; after PR-23 so the first calibration sees the final inputs, §8) | Ship the research package: it lives under `tests/` |
+| PR-20 | qa-engineer | M | PR-19, PR-12, PR-23 | Relation report on the product path, compared with RR-4 | Trust the spike figures for the product code |
 | PR-G4 | architect | S | PR-20 | Eugene's go for relation alerting | — |
 | PR-21 | ml-engineer | S | G4, PR-15 | Switch on `relation_residual` | — |
 | PR-G2 | architect | S | RR-6 | LSTM-VAE keep-or-retire decision | Decide now: RR-6 has not run |
@@ -347,20 +436,45 @@ Stuck and physics tasks do not depend on the spike. They reuse RR-1 and RR-2 thr
 **Notes for the orchestrator**
 
 1. The new tasks are appended after `RR-7` and one sentence is appended to the `goal` line. No existing task was
-   edited.
+   edited. Amendment 2026-12-09: `PR-22` and `PR-23` are appended at the end and one clause is appended to the
+   `goal` line. Two existing tasks changed, both `todo` and never dispatched: `PR-19` (`depends_on` + `PR-23`, one
+   sentence in `notes`) and `PR-20` (`depends_on` + `PR-23`, one parenthesis in `spec`, one sentence in `notes`).
+   No RR task, no passed task and no gate task was touched.
 2. Gate tasks have assignee `architect`. If `dispatch.sh worker` does not accept that assignee, dispatch them as
    `dispatch.sh architect --goal "PR-G<n>: record Eugene's decision: <quoted text>"` and run the verifier on the result.
 3. `PR-10` alone fails `openapi-drift` by design; `PR-10` and `PR-11` merge as one PR (T4/T5 pattern).
 4. Evidence tasks `PR-12`, `PR-13` and `PR-20` need `PASS1_TENANT_CSV` on the machine; without it they stop as blocked.
 
-**Open questions for Eugene**
+5. `PR-22` needs no backend task: the browser already has the fact (§3.3). `PR-23` and `PR-17` both edit
+   `cold_run_upload.py` and `upload_consumer.py` and have no dependency on each other: do not run them in parallel.
+6. `PR-G1`'s spec still says "ADR-016 P1a is unplanned, ADR-030 §13 question 2". It was left as written (gate task).
+   Read it as decision 2 below: when `PR-G1` reports that the pass rests on `S-roles`, the next step is `PR-23`.
 
-1. Preview uploads (no persistence) do not get the new detectors (§3.2). Accepted?
-2. ADR-016 P1a (vendor role maps) is not planned. Without it, pipe temperatures, screen, vent and the meteo light
-   are not scored, and the relation detector cannot see the light example (ADR-029 §2.1, set `S-roles`). Plan P1a now,
-   or after `PR-G1`?
-3. The live timer period (default 900 s) sets the extra live latency. Is 15 minutes acceptable for faults that
-   need hours of evidence anyway?
+**Decisions (Eugene, 2026-12-09)**
+
+These were the three open questions of the first version. The numbers are kept because task specs cite them.
+Eugene's words, as quoted in the architect's brief: for 1 and 2 "Do recommended, trace back improvements"; for 3,
+given earlier, "Yes". These answers are **not** the approval of the plan: `PR-G0` stays open (§12).
+
+| # | Question | Decision | Where it lands |
+|---|---|---|---|
+| 1 | Preview uploads (no persistence) do not get the new detectors (§3.2). Accepted? | Accepted. The UI says that the deep checks run after the data is saved | §3.3; new task `PR-22` (frontend-engineer). No API flag is needed, so no backend task |
+| 2 | ADR-016 P1a (vendor role maps): plan it now, or after `PR-G1`? | Option B: **not** before the ADR-029 spike result. After `PR-G1`, a Connext-only role map (light, plant and pipe temperatures, screen, vent) | §4.1, §8; new task `PR-23` (backend-engineer, with tests), gated on `PR-G1`; `PR-19` and `PR-20` depend on it |
+| 3 | Live timer period 900 s: is 15 minutes of extra latency acceptable? | Yes, accepted | §3.2; `PR-6` unchanged (default 900) |
+
+"Trace back improvements" is read by the architect as: carry each decision back into the sections and tasks it
+touches (done above). If Eugene meant something else, that is for his `PR-G0` review.
+
+**Follow-ups named, not planned**
+
+1. **Full multi-vendor P1a** (ADR-016 §6 row P1a: generic CSV, Priva and Hoogendoorn role maps, removal of the
+   outdoor → temperature fallback, the `rain` skip in `_NON_DATA_PATTERNS`, unit per channel). Needs its own plan.
+   That plan must also cover: recalibration of a detector binding whose bound channels changed (§8), and a location
+   for the Connext greenhouse temperature and humidity.
+2. **Stuck figures for the Connext-declared channels.** `PR-12` takes its channels from the detector rows that
+   exist when it runs. If it ran before `PR-23`, pipe temperatures are not in `product_stuck.md`. They still start
+   in shadow and alert only inside their own site budget (§9), but a harness figure for them needs a re-run of
+   `run_product_stuck` after `PR-23`. Not a task yet: it is only needed if `PR-G3` has passed by then.
 
 ## 14. Consequences
 
@@ -368,6 +482,9 @@ Stuck and physics tasks do not depend on the spike. They reuse RR-1 and RR-2 thr
 - Stuck is checked on every channel that has a scorable role and is measured, on upload and live, with the site's
   own tolerance. Pair checks switch on where the channels exist and say why where they do not.
 - Shadow results are readable through an API before anything alerts.
+- A preview upload still runs today's rules only, and the upload panel says so (§3.3).
+- Pipe temperatures, screen, vent and the meteo light get a role only at a Connext CSV site and only after the
+  spike result (§4.1). If the spike fails they stay unscored, including for the stuck check.
 - Cost: three tables and a migration; a second background task in the API process; a second stuck detector beside
   the exact one until a later decision retires one of them; evidence runs that only a machine with the tenant corpus
   can reproduce.
