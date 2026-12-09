@@ -96,11 +96,26 @@ async def _baseline_async_status(monkeypatch) -> str:
     return statuses[0]
 
 
-async def _assert_upload_survived(db: AsyncSession, baseline: str) -> None:
-    assert await _job_statuses(db) == [baseline]
+async def _upload_capturing_error(db: AsyncSession) -> BaseException | None:
+    """Run the async upload; return its exception instead of raising it.
+
+    The state checks then run first, so a broken finalize reports the job
+    status and the rows it lost, not only the traceback.
+    """
+    try:
+        await _async_upload(db)
+    except Exception as exc:  # noqa: BLE001 - asserted to be None by the caller
+        await db.rollback()
+        return exc
+    return None
+
+
+async def _assert_upload_survived(db: AsyncSession, baseline: str, error: BaseException | None) -> None:
+    assert await _job_statuses(db) == [baseline], f"job status differs from the LLM-off upload ({error!r})"
     assert await _site_channel_keys(db), "no site_channels rows"
     assert await _upload_episode_ids(db), "no anomaly_episodes rows of path 'upload'"
     assert await _explanations(db) == {}
+    assert error is None, f"the upload raised: {error!r}"
 
 
 async def test_finalize_survives_enqueue_failure(monkeypatch, pub, insert_fails) -> None:
@@ -108,9 +123,9 @@ async def test_finalize_survives_enqueue_failure(monkeypatch, pub, insert_fails)
     assert insert_fails == [], "enqueue ran with LLM_ENABLED unset"
     monkeypatch.setenv("LLM_ENABLED", "true")
     async with _Db() as db:
-        await _async_upload(db)  # must not raise
+        error = await _upload_capturing_error(db)  # must not raise
         assert len(insert_fails) == 1 and insert_fails[0], "the failing insert was not reached"
-        await _assert_upload_survived(db, baseline)
+        await _assert_upload_survived(db, baseline, error)
     assert pub.ids == []
 
 
@@ -120,12 +135,12 @@ async def test_finalize_survives_malformed_llm_setting(monkeypatch, pub, caplog)
     monkeypatch.setenv("LLM_MAX_SERIES_LEN", "abc")
     async with _Db() as db:
         with caplog.at_level(logging.WARNING, logger=explain_enqueue.logger.name):
-            await _async_upload(db)  # must not raise
+            error = await _upload_capturing_error(db)  # must not raise
         assert any(
             r.name == explain_enqueue.logger.name and "invalid LLM settings" in r.getMessage()
             for r in caplog.records
         ), "the malformed-settings path was not reached"
-        await _assert_upload_survived(db, baseline)
+        await _assert_upload_survived(db, baseline, error)
     assert pub.ids == []
 
 
