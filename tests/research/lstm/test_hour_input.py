@@ -233,3 +233,26 @@ def test_parse_only_selects_seed_and_family():
     for bad in ("A:seed0", "seed9", "seed0:nope", "seed0:humidity_offset:nope"):
         with pytest.raises((ValueError, KeyError)):
             parse_only([bad])
+
+
+def test_training_rows_keep_each_windows_stamps_through_the_cap(tmp_path, monkeypatch):
+    from src.models import bootstrap
+    from tests.research.lstm.hour_input import training_rows
+
+    monkeypatch.setattr(bootstrap, "BOOTSTRAP_MAX_TRAIN_SEQUENCES", 10)
+    idx = pd.date_range("2026-04-01", periods=200, freq="5min", tz="UTC")
+    idx = idx.delete(range(50, 60))  # a Pass-1 gap: stamps follow the rows, not a regular grid
+    rng = np.random.default_rng(1)
+    df = pd.DataFrame(rng.uniform(1.0, 2.0, (len(idx), 4)), index=idx,
+                      columns=["temperature", "humidity", "co2", "light"])
+    df["light"] = np.arange(len(idx), dtype=float)  # row number, to find each window's rows
+    path = tmp_path / "clean.csv"
+    df.to_csv(path)
+
+    rows = training_rows(str(path))
+    assert rows.clean_rows == 190 and rows.windows_before_cap == 190 - SEQ_LEN + 1
+    assert rows.sequences.shape == (10, SEQ_LEN, SENSOR_DIM) and rows.stamps.shape == (10, SEQ_LEN)
+    lo, hi = rows.ranges[3]
+    first_rows = np.rint(rows.sequences[:, :, 3] * (hi - lo) + lo).astype(int)
+    expected = idx.tz_localize(None).to_numpy("datetime64[ns]")[first_rows]
+    np.testing.assert_array_equal(rows.stamps, expected)
