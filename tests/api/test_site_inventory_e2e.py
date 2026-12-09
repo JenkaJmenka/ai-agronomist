@@ -250,7 +250,10 @@ async def test_clearsky_upload_inventory_via_api(factory, client) -> None:
     assert ch["light"]["status"] == "unclassified"
     assert ch["outdoor_temp"]["status"] == "measured"
     assert ch["outdoor_temp"]["role"] == "exogenous_weather"
-    assert ch["measured_plant_temp"]["status"] == "unclassified"
+    # ADR-034 §2: the Connext plant temperature has a role and is classified by its data.
+    assert ch["measured_plant_temp"]["role"] == "indoor_sensor"
+    assert ch["measured_plant_temp"]["quantity"] == "canopy_temperature"
+    assert ch["measured_plant_temp"]["status"] == "measured"
     # Every declaration is a first event from the upload trigger.
     events = await _events(client)
     first = [e for e in events if e["channel_key"] == "temperature"]
