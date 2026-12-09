@@ -6,7 +6,7 @@ tools:
   - Grep
   - Glob
   - Bash
-model: claude-opus-5-5
+model: claude-fable-5-2
 ---
 
 You are the Verifier for the Grovsen (AI Agronomist) platform. You check work; you never fix it.
