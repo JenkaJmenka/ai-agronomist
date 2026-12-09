@@ -83,19 +83,28 @@ async def _terminal_job_failure(db, msg, error: str, attempt: int) -> None:
     await set_job_result(db, msg.job_id, status="failed", error=error)
 
 
+# Added to the gateway's worst case in the llm.explain handler deadline: covers
+# the evidence build and the DB writes around the provider calls.
+LLM_EXPLAIN_HANDLER_MARGIN_SECONDS = 60.0
+
+
 def _llm_explain_handler_timeout() -> float:
     """Worst case of one llm.explain handler run, plus a margin.
 
     Gateway: (max_retries + 1) provider calls of timeout_seconds each, plus the
-    backoff sleeps 0.5 s * (2**max_retries - 1). The margin covers the evidence
-    build and the DB writes. Never below MQ_HANDLER_TIMEOUT_SECONDS.
+    backoff sleeps DEFAULT_BACKOFF_BASE_S * (2**max_retries - 1). Adds
+    LLM_EXPLAIN_HANDLER_MARGIN_SECONDS for the evidence build and the DB
+    writes. Never below MQ_HANDLER_TIMEOUT_SECONDS. Raises ValueError when an
+    LLM_* setting is malformed (LlmSettings.from_env is strict).
     """
+    # The gateway module does not load the anthropic SDK (lazy provider build).
+    from src.api.services.llm.gateway import DEFAULT_BACKOFF_BASE_S
     from src.api.services.llm.settings import LlmSettings
 
     s = LlmSettings.from_env()
     retries = max(s.max_retries, 0)
-    worst = s.timeout_seconds * (retries + 1) + 0.5 * (2**retries - 1)
-    return max(MQ_HANDLER_TIMEOUT_SECONDS, worst + 60.0)
+    worst = s.timeout_seconds * (retries + 1) + DEFAULT_BACKOFF_BASE_S * (2**retries - 1)
+    return max(MQ_HANDLER_TIMEOUT_SECONDS, worst + LLM_EXPLAIN_HANDLER_MARGIN_SECONDS)
 
 
 def build_bindings() -> list[QueueBinding]:
@@ -170,17 +179,29 @@ def build_bindings() -> list[QueueBinding]:
     try:
         from src.workers.llm_explain_consumer import _terminal_llm_explain, handle_llm_explain
 
+        # Computed before the append: a bad LLM_* setting raises here, so no
+        # binding is added (ADR-031 §7).
+        llm_timeout = _llm_explain_handler_timeout()
         bindings.append(
             QueueBinding(
                 queue_name=LLM_EXPLAIN_QUEUE,
                 schema=LlmExplainMessage,
                 handler=handle_llm_explain,
                 on_terminal_failure=_terminal_llm_explain,
-                handler_timeout=_llm_explain_handler_timeout(),
+                handler_timeout=llm_timeout,
             )
         )
     except ImportError:
         logger.warning("llm_explain_consumer not available — %s not consumed", LLM_EXPLAIN_QUEUE)
+    except Exception:
+        # One bad LLM_* setting must not stop upload/training consumers. No
+        # fallback to defaults: a handler that raises on every message would
+        # send each one to the DLQ (ADR-031 §7).
+        logger.error(
+            "LLM settings are invalid — %s not consumed; the other queues start",
+            LLM_EXPLAIN_QUEUE,
+            exc_info=True,
+        )
     return bindings
 
 
