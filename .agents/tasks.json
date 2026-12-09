@@ -1438,7 +1438,7 @@
       "notes": "Dispatch gate (ADR-029 §7): same ownership confirmation as RR-3.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -2246,7 +2246,7 @@
       "notes": "Effort: S to M. Independent of PR-G0 and of every other task. Built on origin/main (dispatch it WITHOUT AGENT_BASE_REF) and merged to main: the orchestrator runs dispatch.sh from the main checkout. .agents/templates/ is NOT in files_scope: CLAUDE.md gives `.agents/` (except tasks.json task content) to the orchestrator, so the decision line is appended by dispatch.sh and needs no template change. The test file is in scope under the CLAUDE.md rule that a worker may include the tests for its own change. Alternatives rejected: ADR-030 §15 (a base_ref field on every PR-* task; a template placeholder for the decision; dispatching gates as `architect --goal`). PR-1 and PR-2 depend on this task; with AGENT_BASE_REF set, their dependency check needs agent/PR-0 and agent/PR-G0 to be ancestors of origin/release/detection-v2, so the release branch is cut from, or takes in by merge, a main that contains both (ADR-030 §15).",
       "assignee": "devops-lead",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     }
