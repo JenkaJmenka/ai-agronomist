@@ -8,7 +8,7 @@
 - Related: ADR-026 §6 (read API); ADR-025 §7 W6 (verifier checks must run without git state changes);
   `.agents/rules/common.md` rule 1 (re-run before calling a failure "pre-existing").
 - Tasks: P1b-g, acceptance criteria 2 and 6 rewritten. Spec, `files_scope`, `depends_on`, `assignee` and the other
-  four criteria are unchanged.
+  four criteria are unchanged. Extended by §4 to P1b-f (criterion 6) and P1b-i (criterion 4).
 
 ## 1. Criterion 2: check the routes through `app.openapi()["paths"]`
 
@@ -62,6 +62,25 @@ out.
 - P1b-g can pass on its existing code. Re-dispatching the verifier is enough; the worker does not need another run.
 - `attempts` is left as `dispatch.sh` recorded it. The FAIL came from the criteria, not the work, so the orchestrator
   may treat it as not counting toward the retry limit (`.agents/README.md`: attempts count FAILs caused by the work).
-- Other tasks still carry a bare "`scripts/agents/affected-tests.sh` exits 0" (for example P1b-f). They are not
-  changed by this ADR, which is limited to P1b-g by the brief. If the same local failure stops them, the §2 wording
-  can be applied to them too.
+- Other tasks still carry a bare "`scripts/agents/affected-tests.sh` exits 0". This ADR changed only P1b-g at first;
+  §4 extends it to P1b-f and P1b-i.
+
+## 4. Extension (2026-12-09): P1b-f and P1b-i
+
+**Source.** Verifier FAIL `tasks/done/verifier-P1b-f.json` (`failure_type: tests_red`). Criteria 1-5, the scope check
+and the mutation check passed on P1b-f HEAD `b4bf440`. Criterion 6 failed on the same
+`tests/api/test_a8_fault_type_column.py::test_labels_match_pre_change_golden`. The verifier showed it also fails with
+the feature off and with `origin/main`'s `src/api/main.py` loaded, so the diff did not cause it.
+
+**Decision.** The §2 rule replaces the bare "`affected-tests.sh` exits 0" criterion in the two P1b tasks that have not
+passed yet: P1b-f (criterion 6) and P1b-i (criterion 4). P1b-i's affected set can include the same test, so it can
+hit the same local mismatch. The text is the same as P1b-g's. Only the `mktemp` prefix changes (`p1bf-main`, `p1bi-main`).
+No other criterion, spec, `files_scope`, `depends_on` or assignee changes. `status`, `passes` and `attempts` stay as
+they are.
+
+**Not changed.** Tasks outside P1b that still have the bare criterion (passed, or not passed like F1-c, F1-d) are not
+covered by this brief. The same wording can be applied to them if the same failure stops them.
+
+**Consequences.** P1b-f can pass on its existing code, so re-dispatching the verifier is enough. As in §3, the FAIL
+came from the criterion, not the work. The verifier also reported that the P1b-f worker process was still running in
+the worktree during verification. That is an orchestration observation and is not part of this decision.

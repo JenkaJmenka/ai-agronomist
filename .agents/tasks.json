@@ -981,7 +981,7 @@
         "`git diff origin/main -- src/api/main.py` changes only the body of lifespan",
         "Mutation check by the verifier (revert afterwards): removing the cancel of app.state.site_inventory_task from the shutdown part makes test_lifespan_starts_and_cancels_task fail",
         "`git diff origin/main --stat` lists only src/api/services/site_inventory_daily.py, src/api/main.py and tests/api/test_site_inventory_daily.py",
-        "`scripts/agents/affected-tests.sh` exits 0"
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2, §4). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1bf-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
       ],
       "files_scope": [
         "src/api/services/site_inventory_daily.py",
@@ -996,7 +996,7 @@
       "assignee_model": "claude-sonnet-5-5",
       "status": "failed",
       "passes": false,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "P1b-i",
@@ -1006,7 +1006,7 @@
         "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_e2e.py -v` passes and lists the eight tests named in the spec",
         "`git diff origin/main --stat -- src/` prints nothing, and `git diff origin/main --stat` lists only tests/api/test_site_inventory_e2e.py",
         "Mutation check by the verifier (revert afterwards): making apply_transition in src/api/services/site_inventory.py return the computed status unchanged when the current status is 'measured' makes test_frozen_temperature_becomes_suspect fail; removing the zero-row early return for trigger 'daily' makes test_daily_refresh_ignores_upload_only_site fail",
-        "`scripts/agents/affected-tests.sh` exits 0"
+        "`scripts/agents/affected-tests.sh` exits 0 (ADR-027 §2, §4). If it exits non-zero, a failing test counts as pre-existing, and does not fail the task, only when ALL of these hold: (a) its file is not in `git diff origin/main --name-only`; (b) it fails with the same test id and the same assertion on a pristine copy of origin/main, run read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/p1bi-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && \"$PY\" -m pytest -q -p no:randomly <test id>)`; (c) `scripts/agents/venv-python.sh -m pytest -q -p no:randomly <every path on a 'python:' line of scripts/agents/affected-tests.sh --full --list> --deselect <each pre-existing test id>` passes (no -x, so no affected test is left unrun). The verifier lists every pre-existing failure in its evidence with the branch output and the origin/main output. Any other failure, or an origin/main run that cannot be carried out, fails this criterion"
       ],
       "files_scope": [
         "tests/api/test_site_inventory_e2e.py"
