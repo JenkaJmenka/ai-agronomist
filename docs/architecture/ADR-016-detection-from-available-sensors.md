@@ -218,6 +218,11 @@ the budget, 4 met it at the edge, 8 with margin).
 - The inventory is the single answer to "what does this greenhouse measure". Upload, live and the inference
   API read it. No path keeps its own list.
 
+*Amendment 2026-12-09 (ADR-026):* migration 033 was taken by ADR-018, so the tables come in migration 036. P1b
+is planned before P1a and P1c: an interim declarer stands in for the vendor role maps, and the status rules are
+minimal defaults (exact rules and one 24 h span constant) until P1c calibrates thresholds. The daily refresh runs
+as a background task of the API process. Details: ADR-026.
+
 ### 2.4 Updates
 
 | Event | Source | Effect |
