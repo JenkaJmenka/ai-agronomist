@@ -37,6 +37,8 @@ class LlmSettings:
     explain_max_per_upload: int = 20
     live_settle_seconds: int = 300
     publish_timeout_seconds: float = 5.0
+    pending_max_age_seconds: int = 3600
+    pending_reap_interval_seconds: int = 600
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "LlmSettings":
@@ -55,4 +57,6 @@ class LlmSettings:
             explain_max_per_upload=_int(e, "LLM_EXPLAIN_MAX_PER_UPLOAD", 20),
             live_settle_seconds=_int(e, "LLM_LIVE_SETTLE_SECONDS", 300),
             publish_timeout_seconds=_float(e, "LLM_PUBLISH_TIMEOUT_SECONDS", 5.0),
+            pending_max_age_seconds=_int(e, "LLM_PENDING_MAX_AGE_SECONDS", 3600),
+            pending_reap_interval_seconds=_int(e, "LLM_PENDING_REAP_INTERVAL_SECONDS", 600),
         )
