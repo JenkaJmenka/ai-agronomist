@@ -281,11 +281,29 @@ async def test_daily_measured_without_samples_becomes_suspect(db_session):
 
 
 async def test_daily_zero_rows_changes_nothing(db_session):
-    events = await _refresh(db_session, trigger="daily")
+    # empty greenhouse: nothing is written
+    assert await _refresh(db_session, trigger="daily") == []
     await db_session.commit()
-    assert events == []
     assert await _count(db_session, SiteChannel) == 0
     assert await _count(db_session, SiteChannelEvent) == 0
+
+    # existing channels, but no rows in the daily span: nothing changes
+    db_session.add_all(_rows(576, _varying))
+    await db_session.commit()
+    await _refresh(db_session, trigger="upload")
+    await db_session.commit()
+    events_before = await _count(db_session, SiteChannelEvent)
+    later = T0 + dt.timedelta(days=30)
+    out = await refresh_site_inventory(
+        db_session, tenant_id=TENANT, greenhouse_id=GH,
+        span_start=later, span_end=later + dt.timedelta(hours=26), trigger="daily",
+    )
+    await db_session.commit()
+    assert out == []
+    assert await _count(db_session, SiteChannelEvent) == events_before
+    assert {c.status for c in (await _status(db_session)).values()} == {
+        "measured", "unclassified", "placeholder",
+    }
 
 
 async def _count(db, model) -> int:
