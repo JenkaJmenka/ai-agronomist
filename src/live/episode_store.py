@@ -66,8 +66,15 @@ class LiveEpisodeSink:
         self._task: "asyncio.Task[None] | None" = None
         # Seqs already logged as not persisted (once per seq).
         self._unpersisted: Set[str] = set()
-        # Seqs whose ``opened`` write has not been drained yet (explain enqueue).
+        # Seqs whose ``opened`` write has not persisted yet (explain enqueue).
+        # A seq leaves the set once a write of it returned (True or False) or
+        # its closed item was drained; a write that raised keeps it, so the
+        # next write of that seq that returns True enqueues the explanation.
         self._awaiting_open_write: Set[str] = set()
+        # Running explain-enqueue tasks. The event loop holds only a weak
+        # reference to a task, so the sink keeps a strong one until it is
+        # done (ADR-028 §4 N4); aclose() waits for them (bounded).
+        self._explain_tasks: set[asyncio.Task[None]] = set()
 
     # ------------------------------------------------------------------
     # Scorer-facing API (never awaits the database)
@@ -161,6 +168,24 @@ class LiveEpisodeSink:
                 "Live episode sink for %s/%s closed with writes pending",
                 self._tenant_id, self._greenhouse_id,
             )
+        # The writer has ended; wait (bounded) for the explain enqueues it
+        # started, so a caller of aclose() sees their publish done.
+        explain_tasks = set(self._explain_tasks)
+        if explain_tasks:
+            _, pending = await asyncio.wait(
+                explain_tasks, timeout=_DRAIN_TIMEOUT_SECONDS,
+            )
+            if pending:
+                for explain_task in pending:
+                    explain_task.cancel()
+                # As above: their errors are swallowed, a cancellation of the
+                # task awaiting aclose() still propagates.
+                await asyncio.gather(*pending, return_exceptions=True)
+                logger.warning(
+                    "Live episode sink for %s/%s closed with %d explain "
+                    "enqueue(s) cancelled", self._tenant_id,
+                    self._greenhouse_id, len(pending),
+                )
         self._task = None
 
     # ------------------------------------------------------------------
@@ -218,9 +243,18 @@ class LiveEpisodeSink:
                 return
             try:
                 seq = item["id"]
+                closing = not item["is_ongoing"]
                 opened_write = seq in self._awaiting_open_write
+                try:
+                    written = await self._write(item)
+                finally:
+                    # A closed item ends the seq: drop it even if the write
+                    # raised, so the set cannot grow.
+                    if closing:
+                        self._awaiting_open_write.discard(seq)
+                # The write returned: with True the explanation is enqueued
+                # below, with False the row belongs to another path (ADR-024 §2).
                 self._awaiting_open_write.discard(seq)
-                written = await self._write(item)
                 if written is False:
                     if seq not in self._unpersisted:
                         self._unpersisted.add(seq)
@@ -231,8 +265,15 @@ class LiveEpisodeSink:
                 if not item["is_ongoing"]:
                     self._unpersisted.discard(seq)
                 # Only an `opened` write that persisted a row owns an explanation.
+                # It runs in its own task, so a hanging broker never holds up
+                # the next queued write (ADR-031 §8).
                 if opened_write and written is True:
-                    await self._enqueue_explanation(seq)
+                    explain_task = asyncio.get_running_loop().create_task(
+                        self._enqueue_explanation(seq),
+                        name=f"explain_enqueue_{seq}",
+                    )
+                    self._explain_tasks.add(explain_task)
+                    explain_task.add_done_callback(self._explain_tasks.discard)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -252,11 +293,11 @@ class LiveEpisodeSink:
                     tenant_id=self._tenant_id, greenhouse_id=self._greenhouse_id,
                     episode_ids=[seq], reason="live",
                 )
+                # On SQLite the scope's guard is held only around each DB
+                # phase inside enqueue_explanations, never around the publish.
                 if session.get_bind().dialect.name == "sqlite" and self._write_guard is not None:
-                    async with self._write_guard():
-                        await enqueue_explanations(session, **kwargs)
-                else:
-                    await enqueue_explanations(session, **kwargs)
+                    kwargs["db_guard"] = self._write_guard
+                await enqueue_explanations(session, **kwargs)
         except asyncio.CancelledError:
             raise
         except Exception:
