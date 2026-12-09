@@ -1,12 +1,14 @@
 # ADR-029: Relation-residual layer — offline spike
 
 **Status:** Proposed (2026-12-09). Research only. Nothing in this ADR changes product behaviour.
+The first stop-rule read failed (RR-4, 2026-12-09). Eugene chose one more bounded iteration (2026-12-09):
+§9A, task RR-8. Its stop-rule read is the last one.
 **Scope:** an offline harness and three offline experiments under `tests/research/`. No change to `src/`,
 `alembic/`, `requirements*.txt`, `web/`, the upload path or the live path.
 **Related:** ADR-016 (inventory and roles §2, tier 2 §4.2, alert budget §4.4, validation §5.2, P0 baseline
 Appendix A), ADR-026 (interim role map), ADR-014 (B9: the LSTM gives a score only; §8 budget), ADR-001
 (LSTM-VAE, `input_dim=4`), ADR-013 (drift watch).
-**Tasks:** RR-1 … RR-7 in `.agents/tasks.json`.
+**Tasks:** RR-1 … RR-7 in `.agents/tasks.json`; RR-8 (second iteration, §9A).
 
 **Sources read.** The goal text; ADR-016 with Appendix A; ADR-026 §3; `src/vendors/channel_roles.py:35-59`;
 `src/config.py:163-259`, `:1102-1121`, `:1601-1604`; `src/models/lstm_vae.py:51-53`;
@@ -313,3 +315,182 @@ A new ADR amendment and new tasks are needed. The shape is fixed now so the spik
 - Risk: 25 clean weeks of one site and one vendor. A pass at tenant_1 proves nothing about a second site
   (ADR-016 §5.4). With about 24 test events per family variant the intervals are wide, which is why the stop
   rule compares interval bounds and not point values.
+
+---
+
+## 9A. Second iteration (addendum, 2026-12-09; task RR-8)
+
+This addendum is written **before** RR-8 runs. It fixes the search space and the selection rule. RR-8 may not
+change either. The section is numbered 9A so that "§10 Outcome" stays free for gate PR-G1.
+
+### 9A.1 Why there is a second iteration
+
+RR-4 read the stop rule on the test weeks and it failed
+(`tests/research/results/relation_spike.md`, run of 2026-12-09 on commit `5d84ef1`):
+
+| Condition | Result | Figures (configuration `boosted_trees:S-roles:1h`, k = 4.5) |
+|---|---|---|
+| Budget | **fail** | Episodes per clean test week: median 1, p90 6.7 (limit 3), max 8 |
+| Beats the rules | pass | Only `humidity_offset`: 60/96 against the rules' 9/96, own clean coincidence 24/96 |
+| No ablation | pass | Plain S-roles run |
+
+No S-roles configuration met the budget on the test weeks. The response test read `undefined` in about 100 %
+of the alert windows. Eugene's decision (2026-12-09, decision card after the RR-4 result): **one more bounded
+iteration**, then the layer is either carried forward or closed.
+
+### 9A.2 What the RR-4 report shows (read by the architect; RR-8 must confirm by measurement)
+
+1. **The budget fails on one target in one stretch of weeks.** Of the 24 clean test-week episodes, 22 are on
+   humidity; weeks 28, 29 and 30 have 7, 8 and 4 episodes. On the calibration weeks the same `k` met the
+   budget with no margin (p90 exactly 3), and all 11 out-of-fold episodes fall in the later calibration weeks
+   13, 18, 20 and 21. The alert rate was already rising with the season inside the calibration weeks, and
+   `calibrate_k` (`tests/research/relation/rule.py:185-200`) had no way to see that. A wider grid alone repeats
+   the mistake: more candidates, each tuned to just meet the budget on the same 13 weeks. §9A.5 therefore adds
+   a forward check on clean calibration data.
+2. **`gain_z` is not infinite in the selected configuration.** The goal brief says the response test is
+   undefined "because gain_z is infinite". The committed JSON says otherwise: `gain_z` is finite in every
+   S-roles configuration (selected one: temperature 2.75, humidity 2.63, plant temperature 3.69). It is
+   `Infinity` only in the three `ridge:S-interim` configurations. So an infinite level cannot be the cause of
+   the ~100 % in the configuration the stop rule read. Candidate causes, from reading
+   `tests/research/relation/response.py` — hypotheses, not findings:
+   - `:232`, second gate `gain_z * se < 0.5`. The effective sample size (`:126`) is floored at 2 when the
+     residual autocorrelation is high (ρ is 0.86–0.95 here, and a 1 h window has 12 samples). Then
+     `se = noise_floor / (move · √2)`, and the gate needs the prediction to move by about 3.7–5.2 noise floors
+     inside one hour.
+   - `:232`, first gate `move > noise_floor`, with one global noise floor per target (`:171`), not one per hour
+     of day.
+   - `:199`: `gain_z` becomes infinite when no clean window passes `:197`. This would explain the S-interim
+     ridge runs (a heavily penalised, nearly flat prediction), and only those.
+
+### 9A.3 Bounds
+
+- One task (RR-8), one full run, one stop-rule read. No third iteration.
+- No new data: the same tenant year, the same 25 clean weeks and split (§2.5), the same fault families, events
+  and seed (§3.1), the same rules baseline (`tests/research/results/baseline_rules.json`).
+- No model family beyond ridge and boosted trees; the model inputs of §2.2 are unchanged.
+- Channel set `S-roles`, as §6 says.
+- The RR-4 result files and `verdict.stop_rule` are not edited. RR-8 writes
+  `tests/research/results/relation_spike_v2.json` and `.md`.
+
+### 9A.4 Response test: diagnose, then fix
+
+1. **Diagnose first.** For the RR-4 configuration `boosted_trees:S-roles:1h` (k = 4.5), count per target, for
+   the alert windows and for the clean calibration windows, why a window reads `undefined`: too few samples;
+   prediction did not move above the noise floor; gain too uncertain (and whether the effective sample size
+   was at its floor); infinite `gain_z`. Do the same for one `ridge:S-interim` configuration, where `gain_z`
+   is infinite. The report states the cause with these counts and says whether §9A.2 item 2 was right.
+2. **Fix what the diagnosis shows,** inside these limits:
+   - Every level is still derived from clean out-of-fold calibration residuals. Nothing is typed in to reach a
+     share, and nothing is chosen on test weeks or on injected events of the test weeks.
+   - A still night must still read `undefined`, never `stuck` (§2.4).
+   - The response window may be longer than the alert window `L` (candidates 3, 6, 12, 24 h ending at the
+     alert), the noise floor may be per hour of day, and the effective-sample-size estimate may change.
+   - New behaviour comes through new parameters or new code. The RR-4 defaults stay, so RR-4 can be reproduced.
+3. **The response verdict does not gate alerts.** It stays a label on an alert. Using it to suppress alerts
+   would be a new detector design and a new degree of freedom in a one-pass iteration.
+4. **Report** the `undefined` share before and after, per fault family, on calibration and test weeks, and the
+   verdict counts (stuck / offset / undefined / other) for `humidity_stuck` and `humidity_offset`. If the share
+   on the alert windows is still at or above 90 % after the fix, the report says that the response test is not
+   usable on this site and why. That is a valid result; the share is not tuned.
+
+*Trade-off:* a longer response window makes the gain measurable and delays the stuck/offset label. The label
+is advisory, so the delay costs nothing in detection.
+
+### 9A.5 Wider budget search
+
+A configuration is `(model family, L, m, D)` on S-roles:
+
+| Dimension | Values | Note |
+|---|---|---|
+| Model family | ridge, boosted trees | Unchanged |
+| Window `L` | 1 h, 3 h, 6 h, 12 h | 12 h is new |
+| Window share `m` | 0.6, 0.8, 0.95 | RR-4 used 0.8 only |
+| Minimum episode length `D` | 0, 1 h, 3 h, 6 h | New, see below |
+| Level `k` | 1.0 to 30.0 in steps of 0.25 | RR-4 stopped at 12.0 |
+
+That is 2 × 4 × 3 × 4 = 96 configurations, each with one `k`.
+
+**Minimum episode length.** Episodes are formed as in §2.3 step 5 (runs less than 60 minutes apart are one
+episode). An alert sample is kept only if, at that sample, its episode has already lasted at least `D`. This
+is causal: it is what a product would do by waiting `D` before it raises the alert, so the detection delay
+grows by `D` and no later sample is used. `D = 0` gives exactly the RR-3 rule. The budget is still counted
+with the unchanged RR-1 `metrics.episodes` on the kept samples.
+
+**`k` per configuration, from clean calibration data only.** `k` is the smallest grid value at which **both**
+checks meet the §6 budget numbers (median ≤ 1 and p90 ≤ 3 episodes per week in total over the targets, the
+statistic of `rule.meets_budget`, `rule.py:176-178`):
+
+1. *All weeks:* the 13 calibration weeks, on leave-one-week-out residuals (as RR-4).
+2. *Forward:* a model fitted on the early calibration weeks 0 1 4 5 6 8 13 only, with its scale from
+   leave-one-week-out residuals inside those weeks, scores the late calibration weeks 16 18 20 21 23 24.
+
+A configuration with no such `k` is not eligible. The final model and scale for the test weeks are fitted on
+all 13 calibration weeks, as in RR-4.
+
+*Why the forward check:* the test weeks are a later season than the calibration weeks (§2.5). The forward
+check asks the same question inside the calibration weeks, where it is allowed to be asked. It uses clean
+data only and no new threshold numbers.
+*Trade-off:* it raises `k` and so lowers recall. Six late weeks give a coarse p90. It can still miss a shift
+that only begins after week 24; then the stop rule fails and says so.
+
+*Not searched, on purpose:* a separate `k` per target; a different episode gap; response-gated alerts; other
+lags or inputs. Each is one more way to fit 13 weeks.
+
+### 9A.6 Selection rule (fixed here, before the run)
+
+1. Compute `k` for all 96 configurations as in §9A.5. Drop the ineligible ones.
+2. Score each eligible configuration on the **calibration-week events** with the RR-4 score: the sum over the
+   four new families of (recall − clean coincidence rate), each family pooled over its variants.
+3. The configuration with the highest score is **the** configuration. Ties go to the first in this order:
+   ridge before boosted trees, then shorter `L`, then smaller `m`, then smaller `D`.
+4. Nothing reads the test weeks before step 3 is final. Test-week figures of the other configurations are
+   written to the report for information and are never used to choose.
+5. If no configuration is eligible, there is no selected configuration and the stop rule fails.
+
+The score is the RR-4 one on purpose: changing it after seeing the RR-4 test figures would be tuning.
+
+### 9A.7 Results per fault family, kept separate
+
+The report must let a reader see a result such as "humidity offset passes, the others do not". For the
+selected configuration it shows:
+
+- the budget per target (test and calibration weeks), next to the total;
+- for each of the four new families its own line of condition 2 (recall, the rules' recall, own clean
+  coincidence, Wilson bounds, met or not), and the budget of the target that family's fault is on;
+- the five ADR-016 A.1 families as in RR-4.
+
+It also shows a **per-family reading**: for each of the four new families, the eligible configuration with the
+highest (recall − clean coincidence) for *that family alone* on the calibration-week events (same tie order),
+with its three §6 lines on the test weeks. These four readings are labelled **informational**. §6 reads one
+configuration, not the best of several, and four extra looks at the test weeks have no multiplicity
+correction. `decouple_light_down` edits a covariate, so its recall on the fault channel is 0 by construction;
+the report says so.
+
+### 9A.8 The stop-rule read, and the time box
+
+- The rule is §6, unchanged, computed by the unchanged `verdict.stop_rule` on the test weeks of the one
+  configuration selected by §9A.6, against the same baseline file.
+- **If it passes:** the result goes to gate PR-G1 for Eugene's read. §8 still applies.
+- **If it fails: the relation-residual layer is closed as not adopted.** No third iteration, no shadow
+  wiring. This holds also when a per-family reading of §9A.7 passes on its own: such a reading is recorded
+  with its figures as an input Eugene may use for a new decision, and it does not reopen this ADR by itself.
+- The harness, the rules baseline and the measured figures stay in the repository either way.
+
+### 9A.9 Limits of this iteration
+
+- **The test weeks are no longer unseen.** This addendum was written after the RR-4 test-week figures were
+  read (§9A.2 item 1 quotes them). The rule in §9A.6 is mechanical and reads calibration data only, but the
+  choice of what to widen was informed by the test weeks. A pass here is weaker evidence than a first-read
+  pass would have been. Shadow on clean live weeks (§8) remains the real check.
+- 96 configurations chosen on 13 calibration weeks and about 26 events per variant: the selected score is
+  optimistic. The forward check limits this for the budget, not for recall.
+- One site, one vendor (§9).
+
+### 9A.10 Ownership and the gate
+
+- RR-8 is ml-engineer's, in `tests/research/relation/` (the research row of the ownership table). Its two
+  result files are in `tests/research/results/`, as for RR-4 … RR-7 (§7); the goal brief names them in the
+  task's scope.
+- PR-G1 now also depends on RR-8. Its spec still names RR-4's `relation_spike.json` as the source of the
+  verdict. Before PR-G1 is dispatched it must read the RR-8 file instead: the binding verdict is the one in
+  `tests/research/results/relation_spike_v2.json`. The RR-4 figures are recorded beside it as the first read.
