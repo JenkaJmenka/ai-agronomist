@@ -66,6 +66,8 @@ class LiveEpisodeSink:
         self._task: "asyncio.Task[None] | None" = None
         # Seqs already logged as not persisted (once per seq).
         self._unpersisted: Set[str] = set()
+        # Seqs whose ``opened`` write has not been drained yet (explain enqueue).
+        self._awaiting_open_write: Set[str] = set()
 
     # ------------------------------------------------------------------
     # Scorer-facing API (never awaits the database)
@@ -87,6 +89,7 @@ class LiveEpisodeSink:
             )
             self._episodes[seq] = ep
             self._absorb(ep, timestamp, decision, lstm_score)
+            self._awaiting_open_write.add(seq)
             self._enqueue(seq, ep)
         except Exception:
             logger.warning("Live episode open failed for %s", seq, exc_info=True)
@@ -214,8 +217,10 @@ class LiveEpisodeSink:
             if item is _STOP:
                 return
             try:
-                written = await self._write(item)
                 seq = item["id"]
+                opened_write = seq in self._awaiting_open_write
+                self._awaiting_open_write.discard(seq)
+                written = await self._write(item)
                 if written is False:
                     if seq not in self._unpersisted:
                         self._unpersisted.add(seq)
@@ -225,6 +230,9 @@ class LiveEpisodeSink:
                         )
                 if not item["is_ongoing"]:
                     self._unpersisted.discard(seq)
+                # Only an `opened` write that persisted a row owns an explanation.
+                if opened_write and written is True:
+                    await self._enqueue_explanation(seq)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -232,6 +240,27 @@ class LiveEpisodeSink:
                     "Live episode write failed for %s/%s", self._tenant_id,
                     self._greenhouse_id, exc_info=True,
                 )
+
+    async def _enqueue_explanation(self, seq: str) -> None:
+        """Pending row + publish for a just-persisted live episode; never raises."""
+        try:
+            from src.api.services.llm.explain_enqueue import enqueue_explanations
+            from src.db import session as db_session
+
+            async with db_session.AsyncSessionLocal() as session:
+                kwargs: Dict[str, Any] = dict(
+                    tenant_id=self._tenant_id, greenhouse_id=self._greenhouse_id,
+                    episode_ids=[seq], reason="live",
+                )
+                if session.get_bind().dialect.name == "sqlite" and self._write_guard is not None:
+                    async with self._write_guard():
+                        await enqueue_explanations(session, **kwargs)
+                else:
+                    await enqueue_explanations(session, **kwargs)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("Live episode explain enqueue failed for %s", seq, exc_info=True)
 
     async def _write(self, values: Dict[str, Any]) -> bool:
         """Upsert one live row on the table's conflict columns, in its own session.
