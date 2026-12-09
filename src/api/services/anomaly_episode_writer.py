@@ -304,7 +304,6 @@ async def persist_upload_episodes(
     tenant_id: str,
     greenhouse_id: str,
     episodes: list[AnomalyEpisodeSchema],
-    high_anomalies: list[UploadHighAnomalyDetail] | None = None,
 ) -> list[str]:
     """Upsert one ``anomaly_episodes`` row per upload rule-detector episode.
 
@@ -318,9 +317,6 @@ async def persist_upload_episodes(
     path contributes no id: that row's own writer enqueues its explanation
     (ADR-024 section 8.1). The ids are read back with one SELECT on the same
     session, before the caller's commit.
-
-    ``high_anomalies`` is ignored and kept only so existing keyword callers
-    still work; the episodes carry everything this writer needs.
 
     Episodes of one (channel, persisted detector) whose spans overlap or touch
     become one row. A malformed ``start_ts``, ``end_ts`` or ``detected_ts``
@@ -436,7 +432,7 @@ async def _upload_ids_at_keys(
         AnomalyEpisodeRecord.detector.in_({k[1] for k in keys}),
         AnomalyEpisodeRecord.onset_ts.in_({k[2] for k in keys}),
     )
-    found = []
+    found: list[tuple[str, str, datetime]] = []
     for rid, channel, detector, onset, severity, path in (await db.execute(stmt)).all():
         if path == "upload" and (channel, detector, _naive_utc(onset)) in wanted:
             found.append((rid, severity, _naive_utc(onset)))
