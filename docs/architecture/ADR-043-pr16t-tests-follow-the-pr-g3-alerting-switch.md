@@ -159,3 +159,15 @@ all.
 5. **The mutation checks of `PR-16T` run database tests in a scratch copy** made with `git archive`. The
    architect does not know whether `db_session` works outside a worktree. The acceptance item has a control run
    (the unmutated copy must pass) and says what the verifier writes if the copy itself is the problem.
+
+## 6. Addendum, 2026-12-10 (ADR-044, task `PR-16R`)
+
+The code review of PR-16 (`docs/review/agent-PR-16.md`, notes 5 and 6) changes two points of §2. The text above
+is left as decided at the time.
+
+- `test_registered_after_stuck_tolerant_and_alerting_off` (§1, §2.1) is renamed by `PR-16R` to
+  `test_registered_after_stuck_tolerant_and_alerting_on_for_pr_g3_ids`. The sentence "Both tests keep their
+  names" in §2 holds for `PR-16T` only.
+- §2.2 item 1 (the no-rows test asserts that the real switch of `stuck_tolerant` is True) is withdrawn: `PR-16R`
+  removes that assertion, so the test no longer depends on the gate. §5.2 therefore counts two tests that pin the
+  switch, not three.
