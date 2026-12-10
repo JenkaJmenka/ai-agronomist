@@ -5,6 +5,8 @@ and ``INTERIM_ROLE_PATTERNS`` (full-match key patterns) are the interim Connext
 map of ADR-034 §2: data only, looked up by ``declare_interim``. P1a replaces
 both tables with vendor role maps that return the same ``ChannelDescriptor``.
 No other module may import the two tables.
+Per ADR-038 §2 the key ``light`` is the meteo light sensor (``exogenous_weather`` /
+``global_radiation``) with no unit, since the cleaned key may come from a lux source.
 
 ``is_gas_column`` and ``is_exogenous_weather_column`` are substring helpers;
 they are used here for declaration only (ADR-016 §1.4).
@@ -51,7 +53,7 @@ INTERIM_ROLE_MAP: dict[str, tuple[str, str | None, str | None, str | None]] = {
     "humidity": ("indoor_sensor", "relative_humidity", "%", None),
     "co2": ("indoor_sensor", "co2", "ppm", None),
     "vpd": ("derived", "vapour_pressure_deficit", "kPa", None),
-    "light": ("unclassified", None, "W/m²", None),
+    "light": ("exogenous_weather", "global_radiation", None, "meteo"),
     "measured_hd": ("indoor_sensor", "humidity_deficit", "g/m³", None),
     "measured_plant_temp": ("indoor_sensor", "canopy_temperature", "°C", None),
     "calculated_heating_temp": ("setpoint", "heating_temperature_setpoint", "°C", None),
