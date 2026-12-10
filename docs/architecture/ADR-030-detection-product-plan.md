@@ -172,6 +172,10 @@ Pipe temperatures, screen, vent and the meteo light stay `unclassified` until th
 (`PR-23`), which starts only after `PR-G1` (§13, decision 2). If the spike fails, `PR-G1` never passes, `PR-23`
 never starts, and these channels stay unscored: that is the cost of option B, and coverage says so.
 
+*Overtaken, 2026-12-10:* ADR-034 gave the Connext plant-temperature, humidity-deficit, heating-setpoint, pipe,
+screen and vent keys a role in the interim declarer. `PR-1` now covers only the remaining alias names (ADR-035 §2),
+and `PR-23` needs a re-plan (ADR-035 §4).
+
 ### 4.1 Connext role map, "P1a-lite" (`PR-23`, backend-engineer; Eugene, 2026-12-09, §13 decision 2)
 
 **Decision.** Not before the spike result. After `PR-G1`, one data table for the Connext CSV export gives a role to
@@ -556,6 +560,7 @@ and the `PR-G0` row, as merge commits (a squash breaks the ancestor check, as it
    the first task merged. Before the second product task is verified, the architect must rewrite these criteria
    against the base ref (only the architect may edit them). `PR-23`'s gate check reads `origin/main` on purpose and
    stays: gate rows land on `main`.
+   **Closed 2026-12-10 by ADR-035 §3**: the diff checks of the release tasks name the base ref.
 2. **`.agents/templates/worker-brief.md:27`** tells the worker that the verifier reads `git diff origin/main...HEAD`.
    The file is the orchestrator's; `{{base}}` is already a rendered value (`tasktool.py:258`). Likewise
    `docs/agents/ORCHESTRATION.md:41`, `:79` and the loop text in `CLAUDE.md` ("merged into `origin/main`").
