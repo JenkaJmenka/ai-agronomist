@@ -3004,6 +3004,40 @@ SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
     "stuck_tolerant": False,
 }
 
+# -----------------------------------------------------------------------------
+# Shared persistent-residual rule and response test (ADR-029 §2.3-§2.4,
+# ADR-030 §7). Read by src/models/site_detection/residual_rule.py and
+# response.py. Plain constants, no environment override.
+# -----------------------------------------------------------------------------
+
+# Window lengths L a caller may choose from: 1 h, 3 h, 6 h (ADR-029 §2.3 item 3).
+RESIDUAL_RULE_WINDOW_MINUTES: Tuple[int, ...] = (60, 180, 360)
+
+# Share m of the finite window samples that must have |z| >= k (ADR-029 §2.3).
+RESIDUAL_RULE_SHARE: float = 0.8
+
+# Grid of k levels calibrate_k searches, smallest first: 2.0 to 8.0 by 0.5.
+RESIDUAL_RULE_K_GRID: Tuple[float, ...] = tuple(2.0 + 0.5 * i for i in range(13))
+
+# MAD -> standard deviation under a normal law (1 / Phi^-1(0.75)).
+RESIDUAL_RULE_MAD_TO_SIGMA: float = 1.4826
+
+# Floor of a per-hour scale, as a fraction of the scale of all clean residuals
+# pooled, so that a quiet hour bucket never divides by (near) zero.
+RESIDUAL_RULE_SCALE_FLOOR_FRACTION: float = 0.1
+
+# A trailing window can alert only when it holds at least this fraction of the
+# samples expected at the series' median sample interval: one large residual
+# in a sparse window is not an alert.
+RESIDUAL_RULE_MIN_WINDOW_FILL: float = 0.5
+
+# Fewest paired finite samples for which the response test reads a gain.
+RESPONSE_MIN_SAMPLES: int = 6
+
+# The residual spread in a window counts as unchanged while its robust scale is
+# at most this multiple of the clean noise floor (offset verdict, ADR-029 §2.4).
+RESPONSE_SPREAD_RATIO_MAX: float = 2.0
+
 # Jitter-tolerant stuck detector (ADR-030 §6, src/models/site_detection/
 # stuck_tolerant.py). These are SEARCH GRIDS for per-channel calibration on
 # clean weeks, NOT thresholds: calibrate() picks one pair per channel, the
