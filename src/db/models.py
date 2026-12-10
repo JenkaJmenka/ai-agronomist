@@ -1453,7 +1453,7 @@ class SiteChannelEvent(Base):
 
 # ADR-030 section 5: lifecycle states of a site detector, the episode modes and
 # the triggers of a detection run. The states equal
-# src.models.site_detection.contracts.STATES (pinned by a test); migration 038
+# src.models.site_detection.contracts.STATES (pinned by a test); migration 039
 # hard-codes the same literals.
 SITE_DETECTOR_STATES = ("inactive", "calibrating", "shadow", "alerting", "suspended")
 SITE_DETECTOR_EPISODE_MODES = ("shadow", "alert")
@@ -1471,7 +1471,7 @@ class SiteDetector(Base):
     or binary (ADR-030 section 5). ``evaluated_to`` is the end of the last
     span the detector ran on.
 
-    Migration: 038_site_detectors.py (ADR-030 section 5)
+    Migration: 039_site_detectors.py (ADR-030 section 5)
     """
 
     __tablename__ = "site_detectors"
@@ -1523,7 +1523,7 @@ class SiteDetectorEvent(Base):
 
     ``old_state`` is NULL on the first event of a detector.
 
-    Migration: 038_site_detectors.py (ADR-030 section 5)
+    Migration: 039_site_detectors.py (ADR-030 section 5)
     """
 
     __tablename__ = "site_detector_events"
@@ -1575,7 +1575,7 @@ class SiteDetectorEpisode(Base):
     ``anomaly_episodes`` row once one exists. ``evidence`` is a JSON value of
     aggregates only (ADR-030 section 4).
 
-    Migration: 038_site_detectors.py (ADR-030 section 5)
+    Migration: 039_site_detectors.py (ADR-030 section 5)
     """
 
     __tablename__ = "site_detector_episodes"

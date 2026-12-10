@@ -1,7 +1,7 @@
 """Storage of site detector state, state changes and episodes (ADR-030 section 5).
 
 Tables ``site_detectors``, ``site_detector_events`` and
-``site_detector_episodes`` (migration 038). Every statement filters
+``site_detector_episodes`` (migration 039). Every statement filters
 ``tenant_id`` and ``greenhouse_id``. Nothing here ends the transaction: the
 caller owns it.
 

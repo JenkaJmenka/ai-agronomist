@@ -1,7 +1,7 @@
 """site_detectors, site_detector_events and site_detector_episodes tables (ADR-030 section 5).
 
-Revision ID: 038
-Revises: 037
+Revision ID: 039
+Revises: 038
 Create Date: 2026-12-10
 
 Per-site detector state (one row per tenant / greenhouse / detector / binding),
@@ -15,8 +15,8 @@ on purpose: a migration must not import src/.
 from alembic import op
 import sqlalchemy as sa
 
-revision = "038"
-down_revision = "037"
+revision = "039"
+down_revision = "038"
 branch_labels = None
 depends_on = None
 

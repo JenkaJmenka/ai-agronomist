@@ -1,4 +1,4 @@
-"""Migration 038: site_detectors, site_detector_events, site_detector_episodes (SQLite chain, ADR-030 section 5)."""
+"""Migration 039: site_detectors, site_detector_events, site_detector_episodes (SQLite chain, ADR-030 section 5)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from tests.api._alembic_chain import REPO_ROOT, alembic_config
 
 _TABLES = {"site_detectors", "site_detector_events", "site_detector_episodes"}
 _KEY = ["tenant_id", "greenhouse_id", "detector_id", "binding_key"]
-_MIGRATION = REPO_ROOT / "alembic" / "versions" / "038_site_detectors.py"
+_MIGRATION = REPO_ROOT / "alembic" / "versions" / "039_site_detectors.py"
 
 _DETECTOR = (
     "INSERT INTO site_detectors (tenant_id, greenhouse_id, detector_id, binding_key, state)"
@@ -67,11 +67,11 @@ def _episode(eng, id_="e1", mode="shadow", onset="2026-03-01 00:00:00", trigger=
 def test_upgrade_creates_three_tables(tmp_path, monkeypatch) -> None:
     url = f"sqlite:///{tmp_path / 'up.db'}"
     config = alembic_config(url, monkeypatch)
-    command.upgrade(config, "037")
+    command.upgrade(config, "038")
     eng = sa.create_engine(url)
     try:
         assert not _TABLES & set(sa.inspect(eng).get_table_names())
-        command.upgrade(config, "038")
+        command.upgrade(config, "039")
         insp = sa.inspect(eng)
         assert _TABLES <= set(insp.get_table_names())
         assert insp.get_pk_constraint("site_detectors")["constrained_columns"] == _KEY
@@ -135,11 +135,11 @@ def test_event_cascade_on_detector_delete(engine) -> None:
 def test_downgrade_drops_tables(tmp_path, monkeypatch) -> None:
     url = f"sqlite:///{tmp_path / 'down.db'}"
     config = alembic_config(url, monkeypatch)
-    command.upgrade(config, "038")
+    command.upgrade(config, "039")
     eng = sa.create_engine(url)
     try:
         assert _TABLES <= set(sa.inspect(eng).get_table_names())
-        command.downgrade(config, "037")
+        command.downgrade(config, "038")
         tables = set(sa.inspect(eng).get_table_names())
         assert not _TABLES & tables
         assert "site_channels" in tables  # 036 untouched
