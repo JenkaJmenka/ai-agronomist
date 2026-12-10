@@ -2,9 +2,9 @@
 
 Most tests seed ``site_detector_episodes`` rows directly and call
 ``write_alert_rows``; one goes through ``run_site_detectors`` with a fake
-detector and its switch on, and one runs the real registry with the real
-config (every ``SITE_DETECTOR_ALERTING_ENABLED`` value False) on a simulated
-site with a frozen channel.
+detector and its switch on, and one runs the real registry, switching every
+``SITE_DETECTOR_ALERTING_ENABLED`` value off itself, on a simulated site with
+a frozen channel.
 """
 
 from __future__ import annotations
@@ -20,7 +20,13 @@ from src.api.services.anomaly_episode_service import fetch_anomaly_episodes
 from src.api.services.site_detection_alerts import write_alert_rows
 from src.api.services.site_detection_runner import run_site_detectors
 from src.config import SITE_DETECTOR_ALERTING_ENABLED
-from src.db.models import AnomalyEpisodeRecord, RawReading, SiteChannel, SiteDetectorEpisode
+from src.db.models import (
+    AnomalyEpisodeRecord,
+    RawReading,
+    SiteChannel,
+    SiteDetector,
+    SiteDetectorEpisode,
+)
 from src.models.site_detection.registry import registered_detectors
 from tests.api.test_site_detection_runner import T_EP, FakeDetector, _seed, at
 from tests.api.test_site_detection_runner import GH as RUN_GH
@@ -395,8 +401,11 @@ def _simulated_channel() -> list[tuple[dt.datetime, float]]:
     return list(zip(ts, (float(v) for v in x)))
 
 
-async def test_no_rows_written_while_every_switch_is_false(db_session):
-    assert not any(SITE_DETECTOR_ALERTING_ENABLED.values())
+async def test_no_rows_written_while_every_switch_is_false(db_session, monkeypatch):
+    # The real switch is on since gate PR-G3, so the lines below, not the config, switch it off.
+    assert SITE_DETECTOR_ALERTING_ENABLED["stuck_tolerant"] is True
+    for detector_id in SITE_DETECTOR_ALERTING_ENABLED:
+        monkeypatch.setitem(SITE_DETECTOR_ALERTING_ENABLED, detector_id, False)
     db_session.add_all(
         RawReading(
             tenant_id=_SIM_TENANT,
@@ -450,3 +459,21 @@ async def test_no_rows_written_while_every_switch_is_false(db_session):
         )
     ).scalar_one()
     assert count == 0
+    # The switch, not an unmet budget, kept the site in shadow (REASON_NOT_ENABLED).
+    states = (
+        await db_session.execute(
+            select(SiteDetector)
+            .where(
+                SiteDetector.tenant_id == _SIM_TENANT,
+                SiteDetector.detector_id == "stuck_tolerant",
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).scalars().all()
+    assert states
+    for row in states:
+        assert (row.state, row.state_reason) == ("shadow", "shadow: alerting not enabled"), (
+            row.binding_key,
+            row.state,
+            row.state_reason,
+        )
