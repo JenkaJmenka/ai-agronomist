@@ -3001,7 +3001,7 @@
       "notes": "Effort: S. Production fix (ADR-038). One owner (backend-engineer: src/vendors/, src/api/); the two test files are in scope for NEW tests of its own change only (CLAUDE.md: a worker may include the tests for its own change). The existing tests that pin 'light: unclassified' are qa-engineer's task F1-FIX-LIGHT-QA, stacked on this branch; both merge as one PR, so CI never sees this branch alone (ADR-031 §11.3 known-red rule). src/api/services/llm/f1.py is deliberately out of scope: it does not change (ADR-038 §2). The architect has no shell and ran nothing: the known-red list and the claim that the validator tests pass on origin/main come from reading. After deploy the production inventory row of 'light' changes only with the next upload covering the key; that upload also re-queues the stored unknown rows because their evidence hash changes (ADR-037, ADR-038 §6). Interim: P1a replaces the table.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
@@ -3026,7 +3026,7 @@
       "notes": "Effort: M. Stacked on agent/F1-FIX-LIGHT; dispatch only after F1-FIX-LIGHT has a verifier PASS, never merge that branch into its base before (lessons.md, T3). depends_on is empty because dispatch.sh accepts a dependency only when merged and the two tasks merge as one PR (ADR-034 §8, ADR-038 §8). Independent of every other open task. The scope is two prefixes, not a file list, because the known-red list of F1-FIX-LIGHT was found by reading and its verifier may name a further test; the diff criterion keeps the edits narrow. Not measured by the architect (no shell): that the fixture's light column classifies as 'measured' (by reading tests/fixtures/native_dec_stuck_fault.csv it is 0 at night over 12 days, so it should vary), that the episode window 20 Dec 10:00-12:00 holds light values (the pipe window of the existing test has rows there), and that the labels of answers L, R and D hit no other unmeasured name in the fixture's inventory.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "failed",
       "passes": false,
       "attempts": 0
     }
