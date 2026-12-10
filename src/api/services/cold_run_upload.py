@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any
 
@@ -39,6 +40,8 @@ from src.api.services.upload_portions import (
     score_portion,
 )
 from src.models.scoring.stream_stages import UploadStreamState
+
+logger = logging.getLogger(__name__)
 
 
 class EmptyCsvError(ValueError):
@@ -412,6 +415,31 @@ async def run_cold_run_upload(
                 trigger="upload",
                 imputed_channels=imputed_channels,
             )
+            # ADR-030 §3.1: the site detectors run on the stored rows of this
+            # upload, after the inventory refresh so they see its channels,
+            # over the same span. Never fails the upload: run_site_detectors
+            # swallows its own errors; the guard covers anything else.
+            from src.api.services.site_detection_settings import SiteDetectionSettings
+
+            if SiteDetectionSettings.from_env().enabled:
+                from src.api.services.site_detection_runner import run_site_detectors
+
+                try:
+                    await run_site_detectors(
+                        persist_db,
+                        tenant_id=tenant_id,
+                        greenhouse_id=greenhouse_id,
+                        span_start=_inv_start,
+                        span_end=_inv_end,
+                        trigger="upload",
+                    )
+                except Exception:
+                    logger.warning(
+                        "Site detectors failed after upload for tenant=%s greenhouse=%s",
+                        tenant_id,
+                        greenhouse_id,
+                        exc_info=True,
+                    )
         # ADR-031 §1: the episode rows and the inventory refresh are committed
         # here, before the optional enqueue, which works in a savepoint and
         # never rolls this session back (ADR-018 §7.3; no LLM call runs in the
