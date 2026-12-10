@@ -1581,8 +1581,8 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §9 (a mode flag on anomaly_episodes) and §13 table (reuse drift_watch tables).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -1691,8 +1691,8 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §6 table. tests/models/test_site_detection_contracts.py is in scope only to change test_registry_is_empty into a check of the registered ids. Not gated on the ADR-029 spike.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -1718,7 +1718,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (importing RR-3's research code). Not gated on the ADR-029 spike: the pair checks need this rule whatever the spike says.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
