@@ -429,7 +429,7 @@ def render_markdown(report: dict) -> str:
             why = (f"active: bound to {', '.join(c['bindings'][0]['channels'])}, calibrated window "
                    f"{_num(c['window_minutes'])} min and k = {_num(c['k'])}; runs in shadow ({c['reason']}).")
         else:
-            why = f"not active ({c['status']}): {c['reason']}. Reported as found; not worked around."
+            why = f"not active ({c['status']}): {c['reason']}. Reported as measured; not worked around."
         lines.append(f"- **{did}**: {why}")
 
     lines += ["", "Fault channels, found by quantity in the scratch `site_channels` rows:", ""]
@@ -438,13 +438,14 @@ def render_markdown(report: dict) -> str:
                      f"{'`' + info['channel'] + '`' if info['channel'] else 'none (' + str(info['reason']) + ')'}")
 
     lines += ["", "## Budget per check on the clean run (episodes per week)", "",
-              "| check | weeks | test n | test median | test p90 | test max | test sum | "
-              "calibration median | calibration p90 | calibration max |",
-              "|---|---|---|---|---|---|---|---|---|---|"]
+              "| check | test weeks | test median | test p90 | test max | test sum | "
+              "calibration weeks | calibration median | calibration p90 | calibration max | calibration sum |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for did in (*ids, TOTAL):
         t, c = report["budget"]["test"][did], report["budget"]["calibration"][did]
-        lines.append(f"| {did} | test | {t['weeks']} | {_num(t['median'])} | {_num(t['p90'])} | {_num(t['max'])} | "
-                     f"{_num(t['sum'])} | {_num(c['median'])} | {_num(c['p90'])} | {_num(c['max'])} |")
+        lines.append(f"| {did} | {t['weeks']} | {_num(t['median'])} | {_num(t['p90'])} | {_num(t['max'])} | "
+                     f"{_num(t['sum'])} | {c['weeks']} | {_num(c['median'])} | {_num(c['p90'])} | {_num(c['max'])} | "
+                     f"{_num(c['sum'])} |")
     lines += ["", f"Repeated frames gave the same episodes: {report['repeated_frames_identical']}."]
 
     for family in ALL_FAMILIES:
