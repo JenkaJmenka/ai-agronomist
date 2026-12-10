@@ -373,3 +373,233 @@ async def test_enqueue_filters_by_calls_plus_pending(db, factory, pub, llm_on, m
     # Another tenant has no calls and no pending rows: all three fit.
     await _enqueue(db, ["o1", "o2", "o3"], tenant=OTHER)
     assert set(await _explanations(factory)) == {"p0", "n1", "o1", "o2", "o3"}
+
+
+# --- ADR-035 §2: exactly one summary record per call ---
+
+SUMMARY_PREFIX = "llm explain enqueue summary"
+
+
+def _summaries(caplog) -> list:
+    """The caplog records of the module's logger that are summary records."""
+    return [
+        r for r in caplog.records
+        if r.name == explain_enqueue.logger.name and r.getMessage().startswith(SUMMARY_PREFIX)
+    ]
+
+
+def _fields(record) -> dict[str, str]:
+    """Parse a summary record's rendered message: split on spaces, then on the first '='."""
+    out: dict[str, str] = {}
+    for token in record.getMessage().split(" "):
+        if "=" in token:
+            key, value = token.split("=", 1)
+            out[key] = value
+    return out
+
+
+def _one_summary(caplog) -> tuple:
+    recs = _summaries(caplog)
+    assert len(recs) == 1, [r.getMessage() for r in recs]
+    return recs[0], _fields(recs[0])
+
+
+def _assert_fields(fields: dict[str, str], **expected) -> None:
+    for key, value in expected.items():
+        assert fields[key] == str(value), (key, fields[key], value)
+
+
+async def _seed_daily_usage_and_pending(db, calls: int, *new_ids: str) -> None:
+    today = datetime.now(timezone.utc).date()
+    await _seed(
+        db,
+        _episode("p0"),
+        *[_episode(eid, onset_min=i + 1) for i, eid in enumerate(new_ids)],
+        LlmDailyUsage(tenant_id=TENANT, day=today, calls=calls),
+    )
+    await _seed(db, EpisodeExplanation(episode_id="p0", tenant_id=TENANT, greenhouse_id=GH, status="pending"))
+
+
+async def test_summary_line_disabled(db, factory, pub, monkeypatch, caplog):
+    monkeypatch.setenv("LLM_ENABLED", "false")
+    await _seed(db, _episode("e1"))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1"])
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(
+        f, tenant=TENANT, greenhouse=GH, reason="upload", outcome="disabled", enabled="false",
+        offered=1, had_row="-", calls_today="-", inserted=0, published=0, publish_failed=0,
+    )
+
+
+async def test_summary_line_no_episodes(db, factory, pub, llm_on, caplog):
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, [])
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(f, outcome="no_episodes", enabled="true", offered=0)
+
+
+async def test_summary_line_all_had_row(db, factory, pub, llm_on, caplog):
+    await _seed(db, _episode("e1"), _episode("e2", onset_min=10))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1", "e2"])
+        caplog.clear()
+        await _enqueue(db, ["e1", "e2"])
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(
+        f, outcome="nothing_new", offered=2, unknown_episode=0, had_row=2,
+        cut_daily_cap="-", calls_today="-", pending="-", inserted=0,
+    )
+
+
+async def test_summary_line_daily_cap_reached(db, factory, pub, llm_on, monkeypatch, caplog):
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "2")
+    await _seed_daily_usage_and_pending(db, 1, "n1", "n2")
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["n1", "n2"], reason="upload")
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "WARNING"
+    _assert_fields(
+        f, outcome="daily_cap", offered=2, had_row=0, cut_daily_cap=2, calls_today=1, pending=1,
+        daily_cap=2, inserted=0, published=0,
+    )
+    rows = await _explanations(factory)
+    assert "n1" not in rows and "n2" not in rows
+    assert pub.calls == []
+
+
+async def test_summary_line_daily_cap_partial_cut(db, factory, pub, llm_on, monkeypatch, caplog):
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "4")
+    await _seed_daily_usage_and_pending(db, 2, "n1", "n2", "n3")
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["n1", "n2", "n3"])
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "WARNING"
+    _assert_fields(
+        f, outcome="enqueued", cut_daily_cap=2, calls_today=2, pending=1, daily_cap=4,
+        inserted=1, published=1,
+    )
+
+
+async def test_summary_line_normal_insert(db, factory, pub, llm_on, monkeypatch, caplog):
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "50")
+    await _seed(db, _episode("e1"), _episode("e2", onset_min=10))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1", "e2"], reason="live")
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(
+        f, tenant=TENANT, greenhouse=GH, reason="live", outcome="enqueued", enabled="true", offered=2,
+        unknown_episode=0, had_row=0, cut_upload_cap=0, cut_daily_cap=0, calls_today=0, pending=0,
+        daily_cap=50, inserted=2, published=2, publish_failed=0,
+    )
+
+
+async def test_summary_line_upload_cap(db, factory, pub, llm_on, monkeypatch, caplog):
+    monkeypatch.setenv("LLM_EXPLAIN_MAX_PER_UPLOAD", "1")
+    await _seed(
+        db, _episode("e1"), _episode("e2", onset_min=10), _episode("e3", onset_min=20), _episode("e4", onset_min=30),
+    )
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1", "e2"], reason="upload")
+        rec, f = _one_summary(caplog)
+        assert rec.levelname == "INFO"
+        _assert_fields(f, outcome="enqueued", cut_upload_cap=1, inserted=1)
+
+        monkeypatch.setenv("LLM_EXPLAIN_MAX_PER_UPLOAD", "0")
+        caplog.clear()
+        await _enqueue(db, ["e3", "e4"], reason="upload")
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(f, outcome="upload_cap", cut_upload_cap=2, cut_daily_cap=0, inserted=0)
+
+
+async def test_summary_line_publish_failure(db, factory, llm_on, monkeypatch, caplog):
+    pub = FakePublisher(fail_for={"e1"})
+    monkeypatch.setattr(explain_enqueue, "publish_json", pub)
+    await _seed(db, _episode("e1"), _episode("e2", onset_min=10))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1", "e2"])
+    _rec, f = _one_summary(caplog)
+    _assert_fields(f, outcome="enqueued", inserted=2, published=1, publish_failed=1)
+
+
+async def test_summary_line_unknown_episode(db, factory, pub, llm_on, caplog):
+    await _seed(db, _episode("x1", tenant=OTHER))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["x1"])
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(f, outcome="nothing_new", offered=1, unknown_episode=1, had_row=0)
+
+
+async def test_summary_line_duplicate_ids_counted_once(db, factory, pub, llm_on, caplog):
+    await _seed(db, _episode("e1"))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1", "e1"])
+    _rec, f = _one_summary(caplog)
+    _assert_fields(f, offered=1, inserted=1)
+
+
+async def test_summary_line_on_error_paths(db, factory, pub, llm_on, monkeypatch, caplog):
+    await _seed(db, _episode("e1"))
+
+    # Malformed settings: the WARNING stays, the summary follows at INFO.
+    monkeypatch.setenv("LLM_MAX_SERIES_LEN", "abc")
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1"])  # never raises
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(f, outcome="settings_invalid", enabled="-")
+    assert any(
+        r.levelname == "WARNING" and "invalid LLM settings" in r.getMessage() for r in caplog.records
+    )
+
+    # The insert phase raises: the WARNING stays, the summary follows at INFO.
+    monkeypatch.delenv("LLM_MAX_SERIES_LEN")
+
+    async def boom(db_, _settings, *, episode_ids, **_kw):
+        await db_.execute(select(AnomalyEpisodeRecord.id).where(AnomalyEpisodeRecord.id.in_(episode_ids)))
+        raise RuntimeError("insert failed")
+
+    monkeypatch.setattr(explain_enqueue, "_insert_pending", boom)
+    caplog.clear()
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["e1"])  # never raises
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(f, outcome="insert_failed", inserted=0)
+    assert any(
+        r.levelname == "WARNING" and "llm explain enqueue failed" in r.getMessage() for r in caplog.records
+    )
+
+
+async def test_summary_line_carries_no_episode_ids(db, factory, llm_on, monkeypatch, caplog):
+    marker = "ZZEPISODE"
+    a, b, c, d = (f"{marker}-{n}" for n in ("a", "b", "c", "d"))
+    pub = FakePublisher(fail_for={c})
+    monkeypatch.setattr(explain_enqueue, "publish_json", pub)
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "3")
+    await _seed(db, _episode(a), _episode(b, onset_min=1), _episode(c, onset_min=2), _episode(d, onset_min=3))
+
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, [a])            # normal insert
+        await _enqueue(db, [a])            # second enqueue of the same id
+        await _enqueue(db, [b, c])         # publish failure for c (its row no longer pending)
+        # Two pending rows (a, b) plus one counted call fill the cap of 3.
+        await _seed(db, LlmDailyUsage(tenant_id=TENANT, day=datetime.now(timezone.utc).date(), calls=1))
+        await _enqueue(db, [d])            # daily cap reached
+
+    recs = _summaries(caplog)
+    assert len(recs) == 4
+    outcomes = [_fields(r)["outcome"] for r in recs]
+    assert outcomes == ["enqueued", "nothing_new", "enqueued", "daily_cap"]
+    assert _fields(recs[2])["publish_failed"] == "1"
+    for r in recs:
+        assert marker not in r.getMessage()
+        assert marker not in repr(r.args)
+    # The publish-failed WARNING does carry the id: it is not a summary record.
+    assert any(marker in r.getMessage() for r in caplog.records if r not in recs)
