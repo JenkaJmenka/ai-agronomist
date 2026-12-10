@@ -7,6 +7,8 @@
   transitions), §8; ADR-031 §2 (sensor vocabulary of the F1 validator), §11.3 (known-red tests); ADR-018 §4.1, §5.3,
   §7.3; ADR-020 (no answer text in logs)
 - Tasks: backend-engineer `F1-FIX-ROLES`, `F1-FIX-LOGRULE`; qa-engineer `F1-FIX-ROLES-QA`
+- Amended by ADR-036 (2026-12-10): §6 second bullet and §7 question 2 are answered (an upload re-queues `failed`
+  and `unknown` rows); §5 gets one more reason code, `evidence_unchanged`.
 
 **Number.** The goal brief calls this "ADR-033". `ADR-033-relation-detector-humidity-only-shadow.md` already
 exists, so this is ADR-034 (next free number).
