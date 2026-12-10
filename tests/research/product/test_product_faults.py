@@ -144,7 +144,7 @@ def test_inject_leaves_events_outside_the_frame_and_refuses_other_kinds(registry
     edited, report = pf.inject_product(frame, week0, seed=0)
     assert [r.samples for r in report.events] == [0, 0]
     pd.testing.assert_frame_equal(edited, frame)
-    registry["fake"] = {"v": rr1.FaultSpec("fake", "v", "measured_pipe_1_temp", "add", pd.Timedelta(hours=1))}
+    registry["fake"] = {"v": rr1.FaultSpec("fake", "v", "measured_pipe_1_temp", "noise", pd.Timedelta(hours=1))}
     ev = rr1.FaultEvent("fake", "v", 25, week0[0].onset, week0[0].end, ("measured_pipe_1_temp",))
     with pytest.raises(ValueError, match="hold"):
         pf.inject_product(frame, [ev], seed=0)
