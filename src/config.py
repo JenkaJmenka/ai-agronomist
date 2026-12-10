@@ -3000,4 +3000,18 @@ SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE: float = 0.9
 # Every detector id is added here with False by its own task. A True needs a
 # recorded gate (ADR-030 §9, §12). Not a tuning knob: no env override (the
 # LEGACY_* convention above).
-SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {}
+SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
+    "stuck_tolerant": False,
+}
+
+# Jitter-tolerant stuck detector (ADR-030 §6, src/models/site_detection/
+# stuck_tolerant.py). These are SEARCH GRIDS for per-channel calibration on
+# clean weeks, NOT thresholds: calibrate() picks one pair per channel, the
+# shortest min_hours first and then the largest tolerance, that meets the
+# alert budget above. Tolerance = factor x the channel's clean noise floor
+# (robust std of first differences, at least the smallest non-zero step);
+# factor 0.0 means half the smallest non-zero step (an exact freeze on
+# quantised data). No unit, quantity or vendor is implied. The largest
+# min_hours is also the detector's lookback_hours.
+STUCK_TOLERANT_MIN_HOURS_GRID: Tuple[float, ...] = (2.0, 4.0, 6.0, 12.0)
+STUCK_TOLERANT_TOLERANCE_FACTORS: Tuple[float, ...] = (0.0, 1.0, 2.0, 4.0, 8.0)
