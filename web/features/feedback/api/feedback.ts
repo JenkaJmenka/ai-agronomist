@@ -2,13 +2,20 @@
 
 import { z } from "zod";
 
-const incidentSchema = z
+export const REVIEW_ITEM_KINDS = ["incident", "episode"] as const;
+export type ReviewItemKind = (typeof REVIEW_ITEM_KINDS)[number];
+
+const reviewItemSchema = z
   .object({
+    kind: z.enum(REVIEW_ITEM_KINDS),
     id: z.string(),
-    detected_at: z.string().nullable().optional(),
-    anomaly_score: z.number().nullable().optional(),
-    fault_type: z.string().nullable().optional(),
-    root_cause: z.string().nullable().optional(),
+    tenant_id: z.string(),
+    greenhouse_id: z.string(),
+    detected_at: z.string(),
+    end_ts: z.string().nullish(),
+    anomaly_score: z.number().nullish(),
+    fault_type: z.string().nullish(),
+    root_cause: z.string().nullish(),
     root_cause_details: z
       .object({
         pattern_type: z.string().nullable().optional(),
@@ -17,32 +24,49 @@ const incidentSchema = z
         reasoning: z.string().nullable().optional(),
       })
       .loose()
-      .nullable()
-      .optional(),
-    resolved: z.boolean().nullable().optional(),
+      .nullish(),
+    channel: z.string().nullish(),
+    detector: z.string().nullish(),
+    severity: z.string().nullish(),
+    is_ongoing: z.boolean().nullish(),
+    explanation_status: z.enum(["pending", "explained", "unknown", "failed"]).nullish(),
+    likely_cause_label: z.string().nullish(),
+    // ExplanationLine renders only these three; an unexpected value shows no chip.
+    explanation_confidence: z.enum(["low", "medium", "high"]).nullish().catch(null),
   })
   .loose();
 
-export type OpenIncident = z.infer<typeof incidentSchema>;
+export type ReviewQueueItem = z.infer<typeof reviewItemSchema>;
 
-export async function fetchOpenIncidents(params: {
+const reviewQueueSchema = z
+  .object({
+    items: z.array(reviewItemSchema),
+    open_count: z.number(),
+  })
+  .loose();
+
+export type ReviewQueue = z.infer<typeof reviewQueueSchema>;
+
+/** Open incidents (live) and open upload episodes in one list (ADR-040 §2.5). */
+export async function fetchReviewQueue(params: {
   tenant: string;
   gh: string;
-}): Promise<OpenIncident[]> {
+}): Promise<ReviewQueue> {
   const query = new URLSearchParams({
     tenant_id: params.tenant,
     greenhouse_id: params.gh,
   });
-  const res = await fetch(`/api/bff/incidents/open?${query}`);
+  const res = await fetch(`/api/bff/feedback/review-queue?${query}`);
   if (!res.ok) {
-    throw new Error(`Incidents request failed (${res.status})`);
+    throw new Error(`Review queue request failed (${res.status})`);
   }
-  return z.array(incidentSchema).parse(await res.json());
+  return reviewQueueSchema.parse(await res.json());
 }
 
 export interface VerdictInput {
   readonly tenant: string;
-  readonly incidentId: string;
+  readonly kind: ReviewItemKind;
+  readonly itemId: string;
   readonly isTrueAnomaly: boolean;
   readonly operatorId: string;
   readonly confidence: number;
@@ -69,7 +93,7 @@ export async function submitVerdict(input: VerdictInput): Promise<VerdictRespons
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       customer_id: input.tenant,
-      incident_id: input.incidentId,
+      incident_id: input.itemId,
       is_true_anomaly: input.isTrueAnomaly,
       operator_id: input.operatorId,
       operator_confidence: input.confidence,
@@ -85,6 +109,43 @@ export async function submitVerdict(input: VerdictInput): Promise<VerdictRespons
     throw new Error(typeof detail === "string" ? detail : `Verdict failed (${res.status})`);
   }
   return verdictResponseSchema.parse(await res.json());
+}
+
+const episodeVerdictResponseSchema = z
+  .object({
+    status: z.string(),
+    episode_id: z.string(),
+    verdict: z.string(),
+    learning_triggered: z.boolean(),
+  })
+  .loose();
+
+export type EpisodeVerdictResponse = z.infer<typeof episodeVerdictResponseSchema>;
+
+/** POST an upload-episode verdict. Stored as a label only: it never reaches
+ *  the learner or the retrain counter (ADR-040 §2.6). */
+export async function submitEpisodeVerdict(input: VerdictInput): Promise<EpisodeVerdictResponse> {
+  const res = await fetch("/api/bff/feedback/episode-verdict", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      tenant_id: input.tenant,
+      episode_id: input.itemId,
+      is_true_anomaly: input.isTrueAnomaly,
+      operator_id: input.operatorId,
+      operator_confidence: input.confidence,
+      pattern_type_observed: input.patternObserved || null,
+      actual_root_cause: input.actualRootCause || null,
+    }),
+  });
+  if (!res.ok) {
+    const detail = await res
+      .json()
+      .then((body: { detail?: unknown }) => body.detail)
+      .catch(() => undefined);
+    throw new Error(typeof detail === "string" ? detail : `Verdict failed (${res.status})`);
+  }
+  return episodeVerdictResponseSchema.parse(await res.json());
 }
 
 const learningProgressSchema = z
