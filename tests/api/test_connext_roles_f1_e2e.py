@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -30,7 +31,7 @@ from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import EvidencePack, InventoryItem
 from src.api.services.site_inventory import list_site_channels
-from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation
+from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, RawReading
 from src.mq.schemas import LlmExplainMessage
 from src.vendors.csv_adapter import CSVAdapter
 from src.workers.llm_explain_consumer import handle_llm_explain
@@ -449,3 +450,42 @@ async def test_consumer_explains_episode_with_solar_radiation_answer(uploaded, m
     assert "meteo" in payload
     for absent in ("anomaly_columns", "anomaly_detectors", "W/m"):
         assert absent not in payload, absent
+
+
+async def test_fixture_pack_baseline_is_at_least_six_hours(uploaded, monkeypatch) -> None:
+    """ADR-039 §2: every baseline is the episode window clamped to [6 h, 24 h], on the real upload."""
+    pack = await _pipe_episode_pack(uploaded, monkeypatch)
+    windows = list(pack.channel_windows) + list(pack.weather)
+    assert pack.channel_windows and pack.weather
+    for w in windows:
+        assert w.baseline is not None and w.episode is not None, w.channel
+        assert w.baseline.span_minutes >= 360.0, (w.channel, w.baseline.span_minutes)
+        assert w.baseline.span_minutes == max(360.0, min(w.episode.span_minutes, 1440.0)), w.channel
+
+    first = pack.channel_windows[0]
+    assert first.channel == PIPE
+    # The fixture's pipe episode is 2 h, shorter than the 6 h minimum.
+    assert first.episode.span_minutes == 120.0
+    # What a baseline as long as the episode (the rule before ADR-039) would count:
+    # finite PIPE values in [onset - episode span, onset), read from the stored rows.
+    ep_span = dt.timedelta(minutes=first.episode.span_minutes)
+    async with uploaded() as db:
+        rows = (await db.execute(
+            select(RawReading.timestamp, RawReading.data).where(
+                RawReading.tenant_id == TENANT, RawReading.greenhouse_id == GH,
+                RawReading.timestamp >= ONSET - dt.timedelta(minutes=first.baseline.span_minutes),
+                RawReading.timestamp < ONSET,
+            )
+        )).all()
+
+    def _finite(v) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+    def _utc(ts: dt.datetime) -> dt.datetime:
+        return ts if ts.tzinfo else ts.replace(tzinfo=dt.timezone.utc)
+
+    in_six_h = sum(_finite(d.get(PIPE)) for _, d in rows)
+    in_episode_len = sum(_finite(d.get(PIPE)) for t, d in rows if _utc(t) >= ONSET - ep_span)
+    assert first.baseline.count == in_six_h
+    assert 0 < in_episode_len < first.baseline.count, (in_episode_len, first.baseline.count)
+    assert (in_episode_len, first.baseline.count) == (24, 58)  # the values the run shows

@@ -16,7 +16,7 @@ from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import LlmResponse
 from src.api.services.llm.usage import calls_today
-from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, LlmDailyUsage, SiteChannel
+from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, LlmDailyUsage, RawReading, SiteChannel
 from src.mq.schemas import LlmExplainMessage
 from src.mq.topology import LLM_EXPLAIN_QUEUE, retry_queue
 from src.workers import llm_explain_consumer
@@ -652,3 +652,67 @@ async def test_upload_requeue_end_to_end(db, factory, monkeypatch):
 
     await enqueue()
     assert len(recorded) == 2
+
+
+# --- ADR-039 §2: the F1 baseline is at least 6 h, so history inside it re-asks an unknown row ---
+
+
+async def _unknown_then_history(db, factory, monkeypatch, history_ts):
+    """Store an `unknown` answer for the 1 h episode, check an upload re-queues nothing,
+    then add one real `air_temp` reading at ``history_ts`` and enqueue again."""
+    from src.api.services.llm import explain_enqueue
+    from src.api.services.llm.explain_enqueue import enqueue_explanations
+
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    recorded: list[LlmExplainMessage] = []
+
+    async def record(routing_key, payload, *, attempt=0):
+        recorded.append(payload)
+
+    monkeypatch.setattr(explain_enqueue, "publish_json", record)
+
+    async def enqueue() -> None:
+        await enqueue_explanations(db, tenant_id=TENANT, greenhouse_id=GH, episode_ids=["ep-1"], reason="upload")
+
+    await _seed(db)  # 1 h episode; air_temp is declared measured
+    provider = FakeProvider(MODEL_UNKNOWN, GROUNDED)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    stored = await _row(factory)
+    assert stored.status == "unknown" and stored.evidence_hash
+    assert stored.evidence["channel_windows"][0]["baseline"]["count"] == 0
+    assert stored.evidence["channel_windows"][0]["baseline"]["span_minutes"] == 360.0
+    await enqueue()
+    assert recorded == []
+    assert (await _row(factory)).status == "unknown"
+
+    db.add(RawReading(tenant_id=TENANT, greenhouse_id=GH, timestamp=history_ts, data={"air_temp": 18.5},
+                      source="csv"))
+    await db.commit()
+    await enqueue()
+    return recorded, provider, gw, stored
+
+
+async def test_history_inside_min_baseline_reasks_unknown_row(db, factory, monkeypatch):
+    # ONSET - 3 h: inside the 6 h minimum, outside the old baseline (= the 1 h episode length).
+    recorded, provider, gw, stored = await _unknown_then_history(
+        db, factory, monkeypatch, ONSET - timedelta(hours=3))
+    assert [m.episode_id for m in recorded] == ["ep-1"]
+    assert (await _row(factory)).status == "pending"
+
+    await handle_llm_explain(recorded[-1], db, gateway=gw)
+    row = await _row(factory)
+    assert row.status == "explained" and row.likely_cause_code == "sensor_fault"
+    assert provider.calls == 2
+    assert row.evidence_hash != stored.evidence_hash
+    assert row.evidence["channel_windows"][0]["baseline"]["count"] == 1
+
+
+async def test_history_before_min_baseline_reasks_nothing(db, factory, monkeypatch):
+    # ONSET - 7 h: before the 6 h minimum baseline, so the pack and its hash do not change.
+    recorded, provider, _gw, stored = await _unknown_then_history(
+        db, factory, monkeypatch, ONSET - timedelta(hours=7))
+    assert recorded == []
+    row = await _row(factory)
+    assert (row.status, row.evidence_hash) == ("unknown", stored.evidence_hash)
+    assert provider.calls == 1

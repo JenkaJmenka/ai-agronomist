@@ -16,7 +16,8 @@ SQLite schema per seed). `test_golden_packs_are_reproducible` rebuilds each one 
   of the free text (ADR-031 §6). Its two rule hits have `channel: null` (two-channel episode).
 
 In every pack each rule hit has `rule_id` equal to its `detector_id` (no per-rule id is persisted), and each
-window's `baseline` and `episode` carry `span_minutes` (ADR-031 §5, §6).
+window's `baseline` and `episode` carry `span_minutes` (ADR-031 §5, §6). Each baseline window is at least 6 h
+long (`span_minutes` 360.0 for these short episodes), also when the seed's readings start later (ADR-039 §2).
 - `rules_only_no_model.json`: built from `_rules_only_no_model()`: an upload `stuck_fault` episode on `rh` with
   no LSTM score (`lstm.skip_reason = "no_model"`), no `Incident`, no operational config.
 - `live_episode.json`: built from `_live_episode()`: a live episode as `LiveEpisodeSink` writes it (uuid4-hex id,
