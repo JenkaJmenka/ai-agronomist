@@ -9,6 +9,8 @@
 - Tasks: backend-engineer `F1-FIX-ROLES`, `F1-FIX-LOGRULE`; qa-engineer `F1-FIX-ROLES-QA`
 - Amended by ADR-036 (2026-12-10): §6 second bullet and §7 question 2 are answered (an upload re-queues `failed`
   and `unknown` rows); §5 gets one more reason code, `evidence_unchanged`.
+- Amended by ADR-038 (2026-12-10): `light` is no longer `unclassified` (§1.1 table, §2 last bullet, §4 example); it
+  is `exogenous_weather` / `global_radiation` with no unit.
 
 **Number.** The goal brief calls this "ADR-033". `ADR-033-relation-detector-humidity-only-shadow.md` already
 exists, so this is ADR-034 (next free number).
