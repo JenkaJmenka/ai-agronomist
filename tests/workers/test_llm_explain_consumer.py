@@ -616,30 +616,39 @@ async def test_upload_requeue_end_to_end(db, factory, monkeypatch):
     provider = FakeProvider(MODEL_UNKNOWN, GROUNDED, GROUNDED)
     gw = _gateway(provider)
     await handle_llm_explain(_msg(), db, gateway=gw)
-    assert (await _row(factory)).status == "unknown"
+    stored = await _row(factory)
+    assert stored.status == "unknown" and stored.evidence_hash
 
+    # ADR-037 §2: the hash the consumer stored equals the hash the enqueue
+    # computes, so an upload with unchanged evidence re-queues nothing.
     await enqueue()
-    assert (await _row(factory)).status == "pending"
-    assert [m.episode_id for m in recorded] == ["ep-1"]
-    await handle_llm_explain(recorded[-1], db, gateway=gw)
-    assert (await _row(factory)).status == "unknown"
-    assert provider.calls == 1
-
-    # A repeated upload costs nothing while the evidence is unchanged.
+    assert recorded == []
+    row = await _row(factory)
+    assert (row.status, row.evidence_hash) == ("unknown", stored.evidence_hash)
     await enqueue()
-    assert len(recorded) == 2
-    await handle_llm_explain(recorded[-1], db, gateway=gw)
-    assert (await _row(factory)).status == "unknown"
+    assert recorded == []
     assert provider.calls == 1
     assert await _calls(factory) == 1
 
+    # A failed row is re-queued without a comparison; the consumer restores it.
+    await _set_row(factory, status="failed", error="stale_pending")
+    await enqueue()
+    assert [m.episode_id for m in recorded] == ["ep-1"]
+    assert (await _row(factory)).status == "pending"
+    await handle_llm_explain(recorded[-1], db, gateway=gw)
+    row = await _row(factory)
+    assert (row.status, row.error) == ("unknown", None)
+    assert provider.calls == 1
+
+    # Changed evidence: the unknown row is re-queued and explained by a second call.
     await _set_episode(factory, end_ts=ONSET + timedelta(hours=3))
     await enqueue()
-    assert len(recorded) == 3
+    assert len(recorded) == 2
+    assert (await _row(factory)).status == "pending"
     provider.answers = [GROUNDED]
     await handle_llm_explain(recorded[-1], db, gateway=gw)
     assert (await _row(factory)).status == "explained"
     assert provider.calls == 2
 
     await enqueue()
-    assert len(recorded) == 3
+    assert len(recorded) == 2
