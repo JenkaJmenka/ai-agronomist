@@ -5,7 +5,8 @@ Two entry points, matching the two routes in ``src/api/routes/upload.py``:
 - ``wipe_tenant_data`` — delete all greenhouse-scoped rows for a
   tenant/greenhouse: SensorReading + RawReading (including synthetic inject
   rows), related Incident / IncidentAction rows, operator feedback, learning
-  logs, metrics snapshots, and the live Redis stream.
+  logs, metrics snapshots, site detector state / events / episodes, and the
+  live Redis stream.
 - ``wipe_live_demo_data`` — Go Live / mock SCADA persisted rows only; client
   CSV uploads and inject-test synthetic rows are left untouched.
 
@@ -40,6 +41,9 @@ from src.db.models import (
     OperatorFeedback,
     RawReading,
     SensorReading,
+    SiteDetector,
+    SiteDetectorEpisode,
+    SiteDetectorEvent,
 )
 
 logger = logging.getLogger(__name__)
@@ -184,6 +188,16 @@ async def wipe_tenant_data(
     metrics_result = await db.execute(
         delete(MetricsSnapshot).where(MetricsSnapshot.tenant_id == tenant_id)
     )
+    # Site detectors (ADR-030 section 5): episodes and events before the
+    # detector rows they belong to (events also cascade, but SQLite enforces
+    # the FK only with PRAGMA foreign_keys=ON).
+    for site_detector_model in (SiteDetectorEpisode, SiteDetectorEvent, SiteDetector):
+        await db.execute(
+            delete(site_detector_model).where(
+                site_detector_model.tenant_id == tenant_id,
+                site_detector_model.greenhouse_id == greenhouse_id,
+            )
+        )
     await db.commit()
 
     # Best-effort: invalidate cached readings/anomalies responses so wiped data

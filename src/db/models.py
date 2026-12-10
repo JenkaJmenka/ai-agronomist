@@ -1409,3 +1409,189 @@ class SiteChannelEvent(Base):
             f" channel_key={self.channel_key!r},"
             f" {self.old_status!r}->{self.new_status!r})>"
         )
+
+
+# ADR-030 section 5: lifecycle states of a site detector, the episode modes and
+# the triggers of a detection run. The states equal
+# src.models.site_detection.contracts.STATES (pinned by a test); migration 038
+# hard-codes the same literals.
+SITE_DETECTOR_STATES = ("inactive", "calibrating", "shadow", "alerting", "suspended")
+SITE_DETECTOR_EPISODE_MODES = ("shadow", "alert")
+SITE_DETECTOR_EPISODE_TRIGGERS = ("upload", "timer")
+
+_SITE_DETECTOR_KEY = ("tenant_id", "greenhouse_id", "detector_id", "binding_key")
+
+
+class SiteDetector(Base):
+    """State of one site detector on one channel binding of one greenhouse.
+
+    Primary key is (tenant_id, greenhouse_id, detector_id, binding_key).
+    ``state`` is one of ``SITE_DETECTOR_STATES``; ``params`` (learned at
+    calibration), ``channels`` and ``budget`` are JSON values, never pickled
+    or binary (ADR-030 section 5). ``evaluated_to`` is the end of the last
+    span the detector ran on.
+
+    Migration: 038_site_detectors.py (ADR-030 section 5)
+    """
+
+    __tablename__ = "site_detectors"
+
+    tenant_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    detector_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    binding_key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    channels: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    state_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    params: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    calibrated_from: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    calibrated_to: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    clean_weeks_used: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    budget: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    evaluated_to: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            _in_list("state", SITE_DETECTOR_STATES),
+            name="ck_site_detectors_state",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<SiteDetector(tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r},"
+            f" detector_id={self.detector_id!r},"
+            f" binding_key={self.binding_key!r}, state={self.state!r})>"
+        )
+
+
+class SiteDetectorEvent(Base):
+    """One state change of a site detector. Deleted with its detector (CASCADE).
+
+    ``old_state`` is NULL on the first event of a detector.
+
+    Migration: 038_site_detectors.py (ADR-030 section 5)
+    """
+
+    __tablename__ = "site_detector_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    detector_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    binding_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    old_state: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    new_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            list(_SITE_DETECTOR_KEY),
+            [f"site_detectors.{c}" for c in _SITE_DETECTOR_KEY],
+            ondelete="CASCADE",
+        ),
+        Index(
+            "ix_site_detector_events_tenant_gh_occurred",
+            "tenant_id",
+            "greenhouse_id",
+            "occurred_at",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<SiteDetectorEvent(tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r},"
+            f" detector_id={self.detector_id!r},"
+            f" binding_key={self.binding_key!r},"
+            f" {self.old_state!r}->{self.new_state!r})>"
+        )
+
+
+class SiteDetectorEpisode(Base):
+    """One episode a site detector found on one binding of one greenhouse.
+
+    Unique on (tenant_id, greenhouse_id, detector_id, binding_key, onset_ts):
+    a re-run over the same span updates the row instead of adding one.
+    ``mode`` ('shadow' or 'alert') is fixed when the row is first written;
+    ``trigger`` says whether an upload or the timer ran the detector.
+    ``anomaly_episode_id`` links an alert-mode episode to its
+    ``anomaly_episodes`` row once one exists. ``evidence`` is a JSON value of
+    aggregates only (ADR-030 section 4).
+
+    Migration: 038_site_detectors.py (ADR-030 section 5)
+    """
+
+    __tablename__ = "site_detector_episodes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    detector_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    binding_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    channel: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    channels: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    mode: Mapped[str] = mapped_column(String(8), nullable=False)
+    onset_ts: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    detected_ts: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    end_ts: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    is_ongoing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    evidence: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    trigger: Mapped[str] = mapped_column(String(8), nullable=False)
+    anomaly_episode_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            *_SITE_DETECTOR_KEY,
+            "onset_ts",
+            name="uq_site_detector_episodes_key_onset",
+        ),
+        CheckConstraint(
+            _in_list("mode", SITE_DETECTOR_EPISODE_MODES),
+            name="ck_site_detector_episodes_mode",
+        ),
+        CheckConstraint(
+            _in_list("trigger", SITE_DETECTOR_EPISODE_TRIGGERS),
+            name="ck_site_detector_episodes_trigger",
+        ),
+        Index(
+            "ix_site_detector_episodes_tenant_gh_onset",
+            "tenant_id",
+            "greenhouse_id",
+            "onset_ts",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<SiteDetectorEpisode(id={self.id!r}, tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r},"
+            f" detector_id={self.detector_id!r},"
+            f" binding_key={self.binding_key!r}, mode={self.mode!r})>"
+        )
