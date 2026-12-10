@@ -53,7 +53,9 @@ harness number):
        ``raise_on_error=True`` so a failing detector is an error here, not a
        silent recall of 0);
     5. one ``Alert(channel, detected_ts, detector_id)`` per
-       ``site_detector_episodes`` row of ``detector_ids``, whatever its mode.
+       ``site_detector_episodes`` row of ``detector_ids``, whatever its mode;
+       with ``alert_on=ALERT_ON_LISTED_CHANNELS`` (PR-13, pair checks) one
+       such alert per channel the row's ``channels`` list names instead.
 
 ``close()`` (or leaving the ``with`` block) deletes the scratch directory with
 the database and every temporary CSV.
@@ -85,7 +87,7 @@ from src.api.services import cold_run_upload as upload_mod
 from src.api.services import csv_persist as persist_mod
 from src.api.services import site_detection_data as data_mod
 from src.api.services import site_detection_runner as runner_mod
-from src.db.models import Base, RawReading, SiteDetector, SiteDetectorEpisode
+from src.db.models import Base, RawReading, SiteChannel, SiteDetector, SiteDetectorEpisode
 from src.vendors import csv_adapter as adapter_mod
 from tests.research.injection.corpus import timestamp_column, timestamps, write_raw_csv
 from tests.research.injection.metrics import Alert
@@ -107,7 +109,18 @@ _SELECTOR_MAX_WEEKS = 10_000
 
 # Params keys of a site_detectors row that may be reported: settings, never a
 # reading value (noise_floor, tolerance, dwell_values, quantiles are values).
-_REPORTABLE_PARAMS = ("usable", "min_hours", "tolerance_factor", "min_samples", "weeks", "reason")
+_REPORTABLE_PARAMS = (
+    "usable", "min_hours", "tolerance_factor", "min_samples", "weeks", "reason",
+    # pair checks (PR-13): the calibrated rule (window, k, share)
+    "window_minutes", "k", "share",
+)
+# Columns of a site_channels row that may be reported: descriptors, never metrics.
+_CHANNEL_FIELDS = ("channel_key", "role", "quantity", "unit", "location", "status", "status_reason")
+# How an episode becomes alerts: on its ``channel`` only (PR-12), or on every
+# channel its ``channels`` list names (PR-13: a pair check cannot say which
+# probe is wrong, ADR-030 §7, so the episode flags each of them).
+ALERT_ON_EPISODE_CHANNEL = "episode_channel"
+ALERT_ON_LISTED_CHANNELS = "listed_channels"
 # Keys the upload's own scoring adds to raw_readings.data (csv_persist._build_raw_data_dict).
 UPLOAD_SCORE_KEYS: frozenset[str] = frozenset({"anomaly_columns", "anomaly_detectors"})
 
@@ -174,10 +187,17 @@ def _differing_rows(stored: pd.DataFrame, target: pd.DataFrame) -> np.ndarray:
 class SiteRunDetector:
     """``run_site_detectors`` on a scratch database written by the upload path."""
 
-    def __init__(self, detector_ids: Sequence[str] = (STUCK_DETECTOR_ID,)) -> None:
+    def __init__(
+        self, detector_ids: Sequence[str] = (STUCK_DETECTOR_ID,), *, alert_on: str = ALERT_ON_EPISODE_CHANNEL
+    ) -> None:
         self.detector_ids = tuple(detector_ids)
         if not self.detector_ids:
             raise ValueError("detector_ids must not be empty")
+        if alert_on not in (ALERT_ON_EPISODE_CHANNEL, ALERT_ON_LISTED_CHANNELS):
+            raise ValueError(f"alert_on must be {ALERT_ON_EPISODE_CHANNEL!r} or {ALERT_ON_LISTED_CHANNELS!r}")
+        self.alert_on = alert_on
+        # (detector_id, channel, channels, detected_ts) per episode row of the last alerts() call.
+        self.last_episodes: list[tuple[str, str, tuple[str, ...], pd.Timestamp]] = []
         self.name = "site_run:" + "+".join(self.detector_ids)
         self.scratch_dir: Path | None = None
         self.last_episode_rows = 0
@@ -433,6 +453,21 @@ class SiteRunDetector:
             )
         return out
 
+    def channel_rows(self) -> list[dict[str, Any]]:
+        """The scope's ``site_channels`` rows: descriptors only (no ``metrics``, no reading value)."""
+
+        async def go() -> list[dict[str, Any]]:
+            stmt = (
+                select(SiteChannel)
+                .where(SiteChannel.tenant_id == TENANT_ID, SiteChannel.greenhouse_id == GREENHOUSE_ID)
+                .order_by(SiteChannel.channel_key)
+            )
+            async with self._sessions() as db:
+                rows = (await db.execute(stmt)).scalars()
+                return [{f: getattr(r, f) for f in _CHANNEL_FIELDS} for r in rows]
+
+        return self._run(go())
+
     def raw_rows(self) -> list[tuple[dt.datetime, str | None, dict]]:
         """The scope's ``raw_readings`` as (timestamp, source, data), in timestamp order."""
 
@@ -515,6 +550,7 @@ class SiteRunDetector:
                             SiteDetectorEpisode.detector_id,
                             SiteDetectorEpisode.channel,
                             SiteDetectorEpisode.detected_ts,
+                            SiteDetectorEpisode.channels,
                         )
                         .where(
                             SiteDetectorEpisode.tenant_id == TENANT_ID,
@@ -525,8 +561,15 @@ class SiteRunDetector:
                     )
                 ).all()
             self.last_episode_rows = len(rows)
-            return [Alert(channel=str(ch), timestamp=pd.Timestamp(_utc(det)), detector=str(did))
-                    for did, ch, det in rows]
+            self.last_episodes = [
+                (str(did), str(ch), tuple(str(c) for c in (chs or [ch])), pd.Timestamp(_utc(det)))
+                for did, ch, det, chs in rows
+            ]
+            out: list[Alert] = []
+            for did, ch, chs, det in self.last_episodes:
+                targets = chs if self.alert_on == ALERT_ON_LISTED_CHANNELS else (ch,)
+                out.extend(Alert(channel=c, timestamp=det, detector=did) for c in targets)
+            return out
 
         with _quiet():
             return self._run(go())
