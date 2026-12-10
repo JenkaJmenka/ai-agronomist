@@ -247,7 +247,10 @@ async def test_clearsky_upload_inventory_via_api(factory, client) -> None:
     assert ch["temperature"]["status"] == "measured"
     assert ch["humidity"]["status"] == "measured"
     assert ch["co2"]["status"] == "imputed"
-    assert ch["light"]["status"] == "unclassified"
+    # ADR-038 §2: light is a measured weather channel.
+    assert ch["light"]["status"] == "measured"
+    assert ch["light"]["role"] == "exogenous_weather"
+    assert ch["light"]["quantity"] == "global_radiation"
     assert ch["outdoor_temp"]["status"] == "measured"
     assert ch["outdoor_temp"]["role"] == "exogenous_weather"
     # ADR-034 §2: the Connext plant temperature has a role and is classified by its data.
@@ -485,13 +488,13 @@ async def test_daily_refresh_keeps_imputed_channel(factory, client, tmp_path) ->
         daily = [
             e
             for e in await _events(client)
-            if e["trigger"] == "daily" and e["channel_key"] in ("co2", "light")
+            if e["trigger"] == "daily" and e["channel_key"] in ("co2",)
         ]
         assert daily == [], (step, daily)
 
     await _upload(factory, FIXTURE)
     before = await _channels(client)
-    assert before["light"]["status"] == "unclassified"
+    assert before["light"]["status"] == "measured"  # ADR-038 §2
     await check_untouched("upload")
 
     now = dt.datetime(2026, 8, 1, 12, 0, tzinfo=dt.timezone.utc)
@@ -502,7 +505,6 @@ async def test_daily_refresh_keeps_imputed_channel(factory, client, tmp_path) ->
     after_daily = await _channels(client)
     assert after_daily["humidity"]["status"] == "suspect"
     assert await _event_count(factory) > events_before
-    assert after_daily["light"]["status"] == "unclassified"
     await check_untouched("daily")
 
     await _upload(factory, _variant(tmp_path, "shifted.csv", shift_days=7))
