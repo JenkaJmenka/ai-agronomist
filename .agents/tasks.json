@@ -2891,8 +2891,8 @@
       "notes": "Effort: S. Independent of every open task (no other open task edits these two files). No qa task: the test file is in scope under the CLAUDE.md rule that a worker may include the tests for its own change, and the goal brief asks for it (ADR-035 §5). The cause of the production finding is not settled: the daily cap and 'every id already has a row' (a re-upload returns the same episode ids, ADR-034 §6) both fit; the line tells them apart (ADR-035 §1.1, §4).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 1
     }
   ]
