@@ -12,6 +12,13 @@ const MODE_LABELS: Readonly<Record<UploadMode, string>> = {
   persist_train: "Ingest data + train model",
 };
 
+/** Shown while the preview mode is selected (ADR-030 §3.3, §13 decision 1). */
+const PREVIEW_NOTE =
+  "A preview runs the quick checks only. The per-site checks run after the data is ingested.";
+
+/** Shown under a sync result whose data was not persisted. */
+const DEEP_CHECKS_NOTE = `The per-site checks did not run on this preview. Choose "${MODE_LABELS.persist}" to run them on the ingested data.`;
+
 interface UploadPanelProps {
   readonly tenant: string;
   readonly gh: string;
@@ -87,6 +94,11 @@ export function UploadPanel({ tenant, gh }: UploadPanelProps) {
           </label>
         ))}
       </fieldset>
+      {mode === "analyze" ? (
+        <p data-testid="upload-preview-note" className="text-sm text-text-muted">
+          {PREVIEW_NOTE}
+        </p>
+      ) : null}
 
       {isValidating ? <p className="text-sm text-text-muted">Validating…</p> : null}
       {validation?.errors.map((message) => (
@@ -146,6 +158,11 @@ export function UploadPanel({ tenant, gh }: UploadPanelProps) {
             {outcome.result.sequences_processed ?? 0} sequences processed ·{" "}
             {outcome.result.anomalies_detected ?? 0} anomalies detected
           </p>
+          {outcome.result.data_persisted !== true ? (
+            <p data-testid="upload-deep-checks-note" className="text-sm text-text-muted">
+              {DEEP_CHECKS_NOTE}
+            </p>
+          ) : null}
           <Link href="/anomalies" className="text-accent underline">
             Review on the Anomaly Detection page →
           </Link>
