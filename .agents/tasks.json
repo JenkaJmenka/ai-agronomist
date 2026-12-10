@@ -3170,7 +3170,7 @@
       "notes": "Effort: M. PLAN ONLY (ADR-040, status Proposed): Eugene chose the direction on 2026-12-10; dispatch after his go for the plan (ADR-040 §4 lists six open decisions with a recommendation each; none blocks this task as specified, but decisions 1-3 change it if he answers otherwise). One owner (backend-engineer: alembic/, src/db/, src/api/); the two test files are in scope for the tests of its own change. Ships in one PR with RQ-2 (OpenAPI snapshot: the openapi-drift check is red without it) and RQ-4; merge that PR before RQ-3's (ADR-040 §3). Independent of every other open task: it edits no file another todo task names, and migration 038 is the next number on a tree whose head is 037; if release/detection-v2 or another open branch adds a migration first, the later one renumbers. Not measured by the architect (no shell): alembic heads (037 is from reading the files of the working tree), that the fixtures of tests/api/test_episode_explanations_api.py can seed an Incident without extra setup (embedding of LATENT_DIM floats and a sequence are NOT NULL, src/db/models.py:234-248), and the status code of the tenant check (401 or 403; the test compares with an existing route instead of pinning it).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -3220,7 +3220,7 @@
       "notes": "Effort: M. PLAN ONLY (ADR-040). Independent of RQ-1 in development (contract in ADR-040 §2.5, BFF mocked, the generic BFF proxy web/app/api/bff/[...path]/route.ts needs no change), so it can run in parallel with RQ-1. MERGE ORDER: its PR merges only after the PR with RQ-1, RQ-2 and RQ-4 is on main and deployed; merged first, the page calls a route that does not exist and shows its error state. depends_on is left empty on purpose (dispatch.sh would otherwise hold the task until RQ-1 is merged); the orchestrator keeps the order at merge time. If RQ-1's verifier or review changes the contract, the architect updates this spec before the merge. The banner wording follows ADR-040 §2.6 and changes if Eugene answers open decision 2 differently. Not measured by the architect (no shell): the current line counts of the feedback components after the change, that `pnpm test -- features/feedback` is the filter syntax this vitest setup accepts (the verifier may run the file by path instead), and that importing ExplanationLine across features passes the lint rules (web/features/anomalies components are imported by other features today only within anomalies; if biome or a boundary rule refuses it, stop and report rather than copying the component).",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
