@@ -166,8 +166,12 @@ def test_alias_lookup_is_exact_and_case_insensitive():
 def test_solar_aliases_get_no_role():
     from src.config import SOLAR_COLUMN_ALIASES
 
-    assert SOLAR_COLUMN_ALIASES
-    for key in SOLAR_COLUMN_ALIASES:
+    # Main's ADR-038 §2 (PR 259) declares the exact key 'light' as the meteo light sensor; the other solar names stay unclassified.
+    assert "light" in SOLAR_COLUMN_ALIASES
+    others = [key for key in SOLAR_COLUMN_ALIASES if key != "light"]
+    assert others
+    assert _declared("light") == ("exogenous_weather", "global_radiation", None, "meteo")
+    for key in others:
         assert _one(key).role == "unclassified", key
 
 
