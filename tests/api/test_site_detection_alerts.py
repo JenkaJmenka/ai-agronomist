@@ -366,7 +366,7 @@ async def test_list_does_not_show_shadow_episode(db_session):
 
 
 # --------------------------------------------------------------------------- #
-# real registry, real config
+# real registry, every alerting switch forced off
 # --------------------------------------------------------------------------- #
 
 _SIM_TENANT, _SIM_GH, _SIM_KEY = "t_sda_sim", "g_sda_sim", "ch_01"
@@ -402,8 +402,8 @@ def _simulated_channel() -> list[tuple[dt.datetime, float]]:
 
 
 async def test_no_rows_written_while_every_switch_is_false(db_session, monkeypatch):
-    # The real switch is on since gate PR-G3, so the lines below, not the config, switch it off.
-    assert SITE_DETECTOR_ALERTING_ENABLED["stuck_tolerant"] is True
+    # The test switches every value off itself, so the shipped values do not matter
+    # here; they are pinned in tests/models/test_site_detection_switch.py.
     for detector_id in SITE_DETECTOR_ALERTING_ENABLED:
         monkeypatch.setitem(SITE_DETECTOR_ALERTING_ENABLED, detector_id, False)
     db_session.add_all(

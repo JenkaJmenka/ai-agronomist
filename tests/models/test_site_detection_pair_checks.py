@@ -153,7 +153,7 @@ def _fault_window(frame, day=3, start_hour=8, hours=12):
 # --- registry / config ---------------------------------------------------------------------
 
 
-def test_registered_after_stuck_tolerant_and_alerting_off():
+def test_registered_after_stuck_tolerant_and_alerting_on_for_pr_g3_ids():
     ids = [d.detector_id for d in registered_detectors()]
     assert ids == ["stuck_tolerant", "pair_psychrometric", "pair_air_canopy", "pair_redundant"]
     for det in registered_detectors()[1:]:
