@@ -1,0 +1,3742 @@
+{
+ "detector": "site_run:stuck_tolerant",
+ "seed": 0,
+ "families": {
+  "temperature_stuck": {
+   "default": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 26,
+     "any_channel_hits": 26,
+     "clean_coincidence": 0,
+     "clean_any_channel_coincidence": 3,
+     "recall": 1.0,
+     "any_channel_recall": 1.0,
+     "clean_coincidence_rate": 0.0,
+     "recall_wilson95": [
+      0.8712710781407846,
+      1.0
+     ],
+     "clean_coincidence_wilson95": [
+      0.0,
+      0.1287289218592153
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 24,
+     "any_channel_hits": 24,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 1.0,
+     "any_channel_recall": 1.0,
+     "clean_coincidence_rate": 0.08333333333333333,
+     "recall_wilson95": [
+      0.8620237953250198,
+      1.0
+     ],
+     "clean_coincidence_wilson95": [
+      0.023158815297043306,
+      0.25848802193210685
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 50,
+     "any_channel_hits": 50,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 13,
+     "recall": 1.0,
+     "any_channel_recall": 1.0,
+     "clean_coincidence_rate": 0.04,
+     "recall_wilson95": [
+      0.9286524008666414,
+      1.0
+     ],
+     "clean_coincidence_wilson95": [
+      0.011038884327619805,
+      0.1346009068750702
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "temperature",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.0,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 22,
+      "clean_coincidence": 0,
+      "recall": 0.9166666666666666,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.741511978067893,
+       0.9768411847029567
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 0.0
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 22,
+      "clean_coincidence": 0,
+      "recall": 0.8461538461538461,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.6646880067178652,
+       0.9384996627642165
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 0.0
+     }
+    },
+    "detected_on_test_weeks": true
+   }
+  },
+  "humidity_stuck": {
+   "8h_sigma_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 17,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 20,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.75,
+     "any_channel_recall": 0.8333333333333334,
+     "clean_coincidence_rate": 0.08333333333333333,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.023158815297043306,
+      0.25848802193210685
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 37,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.7,
+     "any_channel_recall": 0.74,
+     "clean_coincidence_rate": 0.06,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.02061497034897397,
+      0.16217091688838173
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "humidity",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.0,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 17,
+      "clean_coincidence": 0,
+      "recall": 0.7083333333333334,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.5083230633550337,
+       0.8508535180303913
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 0.0
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 19,
+      "clean_coincidence": 0,
+      "recall": 0.7307692307692307,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.5391695962082381,
+       0.8629555167798162
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 0.0
+     }
+    },
+    "detected_on_test_weeks": true
+   },
+   "8h_sigma_0.1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 17,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 20,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.75,
+     "any_channel_recall": 0.8333333333333334,
+     "clean_coincidence_rate": 0.08333333333333333,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.023158815297043306,
+      0.25848802193210685
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 112.5
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 37,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.7,
+     "any_channel_recall": 0.74,
+     "clean_coincidence_rate": 0.06,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.02061497034897397,
+      0.16217091688838173
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "humidity",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.1,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 2,
+      "clean_coincidence": 0,
+      "recall": 0.08333333333333333,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.023158815297043306,
+       0.25848802193210685
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 487.5
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 3,
+      "clean_coincidence": 0,
+      "recall": 0.11538461538461539,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.04003244623610615,
+       0.2897590321171364
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 485.0
+     }
+    },
+    "detected_on_test_weeks": true
+   },
+   "8h_sigma_0.3": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 17,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 20,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.75,
+     "any_channel_recall": 0.8333333333333334,
+     "clean_coincidence_rate": 0.08333333333333333,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.023158815297043306,
+      0.25848802193210685
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 102.5
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 37,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.7,
+     "any_channel_recall": 0.74,
+     "clean_coincidence_rate": 0.06,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.02061497034897397,
+      0.16217091688838173
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 105.0
+    },
+    "channel": "humidity",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.3,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 2,
+      "clean_coincidence": 0,
+      "recall": 0.08333333333333333,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.023158815297043306,
+       0.25848802193210685
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 487.5
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 3,
+      "clean_coincidence": 0,
+      "recall": 0.11538461538461539,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.04003244623610615,
+       0.2897590321171364
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 485.0
+     }
+    },
+    "detected_on_test_weeks": true
+   },
+   "8h_sigma_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 17,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 20,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.75,
+     "any_channel_recall": 0.8333333333333334,
+     "clean_coincidence_rate": 0.08333333333333333,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.023158815297043306,
+      0.25848802193210685
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 37,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.7,
+     "any_channel_recall": 0.74,
+     "clean_coincidence_rate": 0.06,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.02061497034897397,
+      0.16217091688838173
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "humidity",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.5,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 2,
+      "clean_coincidence": 0,
+      "recall": 0.08333333333333333,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.023158815297043306,
+       0.25848802193210685
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 487.5
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 3,
+      "clean_coincidence": 0,
+      "recall": 0.11538461538461539,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.04003244623610615,
+       0.2897590321171364
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 485.0
+     }
+    },
+    "detected_on_test_weeks": true
+   },
+   "24h_sigma_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 18,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.6923076923076923,
+     "clean_coincidence_rate": 0.15384615384615385,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.06150033723578355,
+      0.3353119932821348
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 22,
+     "clean_coincidence": 5,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.75,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.20833333333333334,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.09244825352851857,
+      0.40470453253188665
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 40,
+     "clean_coincidence": 9,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.7,
+     "any_channel_recall": 0.8,
+     "clean_coincidence_rate": 0.18,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.09770192670234178,
+      0.30796053674300783
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "humidity",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma": 0.0,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 17,
+      "clean_coincidence": 0,
+      "recall": 0.7083333333333334,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.5083230633550337,
+       0.8508535180303913
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 0.0
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 19,
+      "clean_coincidence": 0,
+      "recall": 0.7307692307692307,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.5391695962082381,
+       0.8629555167798162
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 0.0
+     }
+    },
+    "detected_on_test_weeks": true
+   },
+   "24h_sigma_0.1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 18,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.6923076923076923,
+     "clean_coincidence_rate": 0.15384615384615385,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.06150033723578355,
+      0.3353119932821348
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 22,
+     "clean_coincidence": 5,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.75,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.20833333333333334,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.09244825352851857,
+      0.40470453253188665
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 112.5
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 40,
+     "clean_coincidence": 9,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.7,
+     "any_channel_recall": 0.8,
+     "clean_coincidence_rate": 0.18,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.09770192670234178,
+      0.30796053674300783
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "humidity",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma": 0.1,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 21,
+      "clean_coincidence": 0,
+      "recall": 0.875,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.6899611872949993,
+       0.9565566591987655
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 1450.0
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 25,
+      "clean_coincidence": 0,
+      "recall": 0.9615384615384616,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.8110722109696524,
+       0.9931780150064564
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 1450.0
+     }
+    },
+    "detected_on_test_weeks": true
+   },
+   "24h_sigma_0.3": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 18,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.6923076923076923,
+     "clean_coincidence_rate": 0.15384615384615385,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.06150033723578355,
+      0.3353119932821348
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 22,
+     "clean_coincidence": 5,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.75,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.20833333333333334,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.09244825352851857,
+      0.40470453253188665
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 102.5
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 40,
+     "clean_coincidence": 9,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.7,
+     "any_channel_recall": 0.8,
+     "clean_coincidence_rate": 0.18,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.09770192670234178,
+      0.30796053674300783
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 105.0
+    },
+    "channel": "humidity",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma": 0.3,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 19,
+      "clean_coincidence": 0,
+      "recall": 0.7916666666666666,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.5952954674681133,
+       0.9075517464714814
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 1450.0
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 23,
+      "clean_coincidence": 0,
+      "recall": 0.8846153846153846,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.7102409678828635,
+       0.9599675537638938
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 1450.0
+     }
+    },
+    "detected_on_test_weeks": true
+   },
+   "24h_sigma_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 18,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.6923076923076923,
+     "clean_coincidence_rate": 0.15384615384615385,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.06150033723578355,
+      0.3353119932821348
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 22,
+     "clean_coincidence": 5,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.75,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.20833333333333334,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.09244825352851857,
+      0.40470453253188665
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 40,
+     "clean_coincidence": 9,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.7,
+     "any_channel_recall": 0.8,
+     "clean_coincidence_rate": 0.18,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.09770192670234178,
+      0.30796053674300783
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "humidity",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma": 0.5,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "rules": {
+     "test": {
+      "events": 24,
+      "hits": 16,
+      "clean_coincidence": 0,
+      "recall": 0.6666666666666666,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.4670631683813174,
+       0.8202780967270225
+      ],
+      "clean_coincidence_wilson95": [
+       1.3877787807814457e-17,
+       0.13797620467498017
+      ],
+      "median_delay_minutes": 1450.0
+     },
+     "calibration": {
+      "events": 26,
+      "hits": 19,
+      "clean_coincidence": 0,
+      "recall": 0.7307692307692307,
+      "clean_coincidence_rate": 0.0,
+      "recall_wilson95": [
+       0.5391695962082381,
+       0.8629555167798162
+      ],
+      "clean_coincidence_wilson95": [
+       0.0,
+       0.1287289218592153
+      ],
+      "median_delay_minutes": 1450.0
+     }
+    },
+    "detected_on_test_weeks": true
+   }
+  },
+  "channel_stuck": {
+   "measured_hd_8h_jitter_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 15,
+     "any_channel_hits": 16,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.5769230769230769,
+     "any_channel_recall": 0.6153846153846154,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.3894861374659171,
+      0.7445555668634343
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 20,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.75,
+     "any_channel_recall": 0.8333333333333334,
+     "clean_coincidence_rate": 0.125,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.04344334080123444,
+      0.31003881270500067
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 33,
+     "any_channel_hits": 36,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.66,
+     "any_channel_recall": 0.72,
+     "clean_coincidence_rate": 0.08,
+     "recall_wilson95": [
+      0.521538260502326,
+      0.7756305077749992
+     ],
+     "clean_coincidence_wilson95": [
+      0.03154951408859298,
+      0.18838246918342838
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "measured_hd",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_hd_8h_jitter_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 16,
+     "any_channel_hits": 17,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6153846153846154,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.4253485008511553,
+      0.7757140556428721
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 95.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 20,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.75,
+     "any_channel_recall": 0.8333333333333334,
+     "clean_coincidence_rate": 0.125,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.04344334080123444,
+      0.31003881270500067
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 34,
+     "any_channel_hits": 37,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.68,
+     "any_channel_recall": 0.74,
+     "clean_coincidence_rate": 0.08,
+     "recall_wilson95": [
+      0.5418970269185592,
+      0.7924178373934316
+     ],
+     "clean_coincidence_wilson95": [
+      0.03154951408859298,
+      0.18838246918342838
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 97.5
+    },
+    "channel": "measured_hd",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_hd_8h_jitter_1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 19,
+     "any_channel_hits": 19,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.7307692307692307,
+     "any_channel_recall": 0.7307692307692307,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.5391695962082381,
+      0.8629555167798162
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 90.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 19,
+     "any_channel_hits": 21,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.7916666666666666,
+     "any_channel_recall": 0.875,
+     "clean_coincidence_rate": 0.125,
+     "recall_wilson95": [
+      0.5952954674681133,
+      0.9075517464714814
+     ],
+     "clean_coincidence_wilson95": [
+      0.04344334080123444,
+      0.31003881270500067
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 90.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 38,
+     "any_channel_hits": 40,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.76,
+     "any_channel_recall": 0.8,
+     "clean_coincidence_rate": 0.08,
+     "recall_wilson95": [
+      0.6258731624205708,
+      0.8570260860300828
+     ],
+     "clean_coincidence_wilson95": [
+      0.03154951408859298,
+      0.18838246918342838
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 90.0
+    },
+    "channel": "measured_hd",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_hd_24h_jitter_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 15,
+     "any_channel_hits": 17,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.5769230769230769,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.3894861374659171,
+      0.7445555668634343
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 21,
+     "clean_coincidence": 9,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.75,
+     "any_channel_recall": 0.875,
+     "clean_coincidence_rate": 0.375,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.21159367559548778,
+      0.5729003755732572
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 33,
+     "any_channel_hits": 38,
+     "clean_coincidence": 11,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.66,
+     "any_channel_recall": 0.76,
+     "clean_coincidence_rate": 0.22,
+     "recall_wilson95": [
+      0.521538260502326,
+      0.7756305077749992
+     ],
+     "clean_coincidence_wilson95": [
+      0.1275391597021442,
+      0.3524154958125367
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "measured_hd",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_hd_24h_jitter_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 17,
+     "any_channel_hits": 19,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6538461538461539,
+     "any_channel_recall": 0.7307692307692307,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.46220571188810816,
+      0.8058776967705947
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 95.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 18,
+     "any_channel_hits": 21,
+     "clean_coincidence": 9,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.75,
+     "any_channel_recall": 0.875,
+     "clean_coincidence_rate": 0.375,
+     "recall_wilson95": [
+      0.55100555994846,
+      0.8800063377140499
+     ],
+     "clean_coincidence_wilson95": [
+      0.21159367559548778,
+      0.5729003755732572
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 35,
+     "any_channel_hits": 40,
+     "clean_coincidence": 11,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.7,
+     "any_channel_recall": 0.8,
+     "clean_coincidence_rate": 0.22,
+     "recall_wilson95": [
+      0.562496495355466,
+      0.8089644649911906
+     ],
+     "clean_coincidence_wilson95": [
+      0.1275391597021442,
+      0.3524154958125367
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "channel": "measured_hd",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_hd_24h_jitter_1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 21,
+     "any_channel_hits": 22,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.8076923076923077,
+     "any_channel_recall": 0.8461538461538461,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.6212374288068301,
+      0.9149293885105758
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 22,
+     "any_channel_hits": 24,
+     "clean_coincidence": 9,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.9166666666666666,
+     "any_channel_recall": 1.0,
+     "clean_coincidence_rate": 0.375,
+     "recall_wilson95": [
+      0.741511978067893,
+      0.9768411847029567
+     ],
+     "clean_coincidence_wilson95": [
+      0.21159367559548778,
+      0.5729003755732572
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 92.5
+    },
+    "all": {
+     "events": 50,
+     "hits": 43,
+     "any_channel_hits": 46,
+     "clean_coincidence": 11,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.86,
+     "any_channel_recall": 0.92,
+     "clean_coincidence_rate": 0.22,
+     "recall_wilson95": [
+      0.7381380628941446,
+      0.9304916657298371
+     ],
+     "clean_coincidence_wilson95": [
+      0.1275391597021442,
+      0.3524154958125367
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 95.0
+    },
+    "channel": "measured_hd",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_1_temp_8h_jitter_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 18,
+     "any_channel_hits": 19,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6923076923076923,
+     "any_channel_recall": 0.7307692307692307,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.5001174167780164,
+      0.8349868440453624
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 14,
+     "any_channel_hits": 18,
+     "clean_coincidence": 5,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.5833333333333334,
+     "any_channel_recall": 0.75,
+     "clean_coincidence_rate": 0.20833333333333334,
+     "recall_wilson95": [
+      0.3883466586522876,
+      0.7553239739018824
+     ],
+     "clean_coincidence_wilson95": [
+      0.09244825352851857,
+      0.40470453253188665
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 32,
+     "any_channel_hits": 37,
+     "clean_coincidence": 7,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.64,
+     "any_channel_recall": 0.74,
+     "clean_coincidence_rate": 0.14,
+     "recall_wilson95": [
+      0.501410168761127,
+      0.7586125034815325
+     ],
+     "clean_coincidence_wilson95": [
+      0.06950833427016294,
+      0.2618619371058554
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_1_temp_8h_jitter_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 18,
+     "any_channel_hits": 19,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6923076923076923,
+     "any_channel_recall": 0.7307692307692307,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.5001174167780164,
+      0.8349868440453624
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 14,
+     "any_channel_hits": 18,
+     "clean_coincidence": 5,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.5833333333333334,
+     "any_channel_recall": 0.75,
+     "clean_coincidence_rate": 0.20833333333333334,
+     "recall_wilson95": [
+      0.3883466586522876,
+      0.7553239739018824
+     ],
+     "clean_coincidence_wilson95": [
+      0.09244825352851857,
+      0.40470453253188665
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 32,
+     "any_channel_hits": 37,
+     "clean_coincidence": 7,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.64,
+     "any_channel_recall": 0.74,
+     "clean_coincidence_rate": 0.14,
+     "recall_wilson95": [
+      0.501410168761127,
+      0.7586125034815325
+     ],
+     "clean_coincidence_wilson95": [
+      0.06950833427016294,
+      0.2618619371058554
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_1_temp_8h_jitter_1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 18,
+     "any_channel_hits": 19,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6923076923076923,
+     "any_channel_recall": 0.7307692307692307,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.5001174167780164,
+      0.8349868440453624
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 14,
+     "any_channel_hits": 18,
+     "clean_coincidence": 5,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.5833333333333334,
+     "any_channel_recall": 0.75,
+     "clean_coincidence_rate": 0.20833333333333334,
+     "recall_wilson95": [
+      0.3883466586522876,
+      0.7553239739018824
+     ],
+     "clean_coincidence_wilson95": [
+      0.09244825352851857,
+      0.40470453253188665
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 32,
+     "any_channel_hits": 37,
+     "clean_coincidence": 7,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.64,
+     "any_channel_recall": 0.74,
+     "clean_coincidence_rate": 0.14,
+     "recall_wilson95": [
+      0.501410168761127,
+      0.7586125034815325
+     ],
+     "clean_coincidence_wilson95": [
+      0.06950833427016294,
+      0.2618619371058554
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_1_temp_24h_jitter_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 18,
+     "any_channel_hits": 21,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6923076923076923,
+     "any_channel_recall": 0.8076923076923077,
+     "clean_coincidence_rate": 0.11538461538461539,
+     "recall_wilson95": [
+      0.5001174167780164,
+      0.8349868440453624
+     ],
+     "clean_coincidence_wilson95": [
+      0.04003244623610615,
+      0.2897590321171364
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 14,
+     "any_channel_hits": 22,
+     "clean_coincidence": 13,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.5833333333333334,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.5416666666666666,
+     "recall_wilson95": [
+      0.3883466586522876,
+      0.7553239739018824
+     ],
+     "clean_coincidence_wilson95": [
+      0.3507486535891948,
+      0.72108666268789
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 32,
+     "any_channel_hits": 43,
+     "clean_coincidence": 16,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.64,
+     "any_channel_recall": 0.86,
+     "clean_coincidence_rate": 0.32,
+     "recall_wilson95": [
+      0.501410168761127,
+      0.7586125034815325
+     ],
+     "clean_coincidence_wilson95": [
+      0.20758216260656845,
+      0.45810297308144077
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": false
+   },
+   "measured_pipe_1_temp_24h_jitter_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 18,
+     "any_channel_hits": 21,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6923076923076923,
+     "any_channel_recall": 0.8076923076923077,
+     "clean_coincidence_rate": 0.11538461538461539,
+     "recall_wilson95": [
+      0.5001174167780164,
+      0.8349868440453624
+     ],
+     "clean_coincidence_wilson95": [
+      0.04003244623610615,
+      0.2897590321171364
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 14,
+     "any_channel_hits": 22,
+     "clean_coincidence": 13,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.5833333333333334,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.5416666666666666,
+     "recall_wilson95": [
+      0.3883466586522876,
+      0.7553239739018824
+     ],
+     "clean_coincidence_wilson95": [
+      0.3507486535891948,
+      0.72108666268789
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 32,
+     "any_channel_hits": 43,
+     "clean_coincidence": 16,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.64,
+     "any_channel_recall": 0.86,
+     "clean_coincidence_rate": 0.32,
+     "recall_wilson95": [
+      0.501410168761127,
+      0.7586125034815325
+     ],
+     "clean_coincidence_wilson95": [
+      0.20758216260656845,
+      0.45810297308144077
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": false
+   },
+   "measured_pipe_1_temp_24h_jitter_1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 18,
+     "any_channel_hits": 21,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6923076923076923,
+     "any_channel_recall": 0.8076923076923077,
+     "clean_coincidence_rate": 0.11538461538461539,
+     "recall_wilson95": [
+      0.5001174167780164,
+      0.8349868440453624
+     ],
+     "clean_coincidence_wilson95": [
+      0.04003244623610615,
+      0.2897590321171364
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 14,
+     "any_channel_hits": 22,
+     "clean_coincidence": 13,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.5833333333333334,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.5416666666666666,
+     "recall_wilson95": [
+      0.3883466586522876,
+      0.7553239739018824
+     ],
+     "clean_coincidence_wilson95": [
+      0.3507486535891948,
+      0.72108666268789
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 100.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 32,
+     "any_channel_hits": 43,
+     "clean_coincidence": 16,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.64,
+     "any_channel_recall": 0.86,
+     "clean_coincidence_rate": 0.32,
+     "recall_wilson95": [
+      0.501410168761127,
+      0.7586125034815325
+     ],
+     "clean_coincidence_wilson95": [
+      0.20758216260656845,
+      0.45810297308144077
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": false
+   },
+   "measured_pipe_2_temp_8h_jitter_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 16,
+     "any_channel_hits": 17,
+     "clean_coincidence": 0,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6153846153846154,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.0,
+     "recall_wilson95": [
+      0.4253485008511553,
+      0.7757140556428721
+     ],
+     "clean_coincidence_wilson95": [
+      0.0,
+      0.1287289218592153
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "test": {
+     "events": 24,
+     "hits": 11,
+     "any_channel_hits": 17,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.4583333333333333,
+     "any_channel_recall": 0.7083333333333334,
+     "clean_coincidence_rate": 0.125,
+     "recall_wilson95": [
+      0.2789133373121099,
+      0.6492513464108051
+     ],
+     "clean_coincidence_wilson95": [
+      0.04344334080123444,
+      0.31003881270500067
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 27,
+     "any_channel_hits": 34,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.54,
+     "any_channel_recall": 0.68,
+     "clean_coincidence_rate": 0.06,
+     "recall_wilson95": [
+      0.40398871399157477,
+      0.6703034780777566
+     ],
+     "clean_coincidence_wilson95": [
+      0.02061497034897397,
+      0.16217091688838173
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_2_temp_8h_jitter_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 16,
+     "any_channel_hits": 17,
+     "clean_coincidence": 0,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6153846153846154,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.0,
+     "recall_wilson95": [
+      0.4253485008511553,
+      0.7757140556428721
+     ],
+     "clean_coincidence_wilson95": [
+      0.0,
+      0.1287289218592153
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "test": {
+     "events": 24,
+     "hits": 11,
+     "any_channel_hits": 17,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.4583333333333333,
+     "any_channel_recall": 0.7083333333333334,
+     "clean_coincidence_rate": 0.125,
+     "recall_wilson95": [
+      0.2789133373121099,
+      0.6492513464108051
+     ],
+     "clean_coincidence_wilson95": [
+      0.04344334080123444,
+      0.31003881270500067
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 27,
+     "any_channel_hits": 34,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.54,
+     "any_channel_recall": 0.68,
+     "clean_coincidence_rate": 0.06,
+     "recall_wilson95": [
+      0.40398871399157477,
+      0.6703034780777566
+     ],
+     "clean_coincidence_wilson95": [
+      0.02061497034897397,
+      0.16217091688838173
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_2_temp_8h_jitter_1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 16,
+     "any_channel_hits": 17,
+     "clean_coincidence": 0,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.6153846153846154,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.0,
+     "recall_wilson95": [
+      0.4253485008511553,
+      0.7757140556428721
+     ],
+     "clean_coincidence_wilson95": [
+      0.0,
+      0.1287289218592153
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "test": {
+     "events": 24,
+     "hits": 11,
+     "any_channel_hits": 17,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.4583333333333333,
+     "any_channel_recall": 0.7083333333333334,
+     "clean_coincidence_rate": 0.125,
+     "recall_wilson95": [
+      0.2789133373121099,
+      0.6492513464108051
+     ],
+     "clean_coincidence_wilson95": [
+      0.04344334080123444,
+      0.31003881270500067
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 27,
+     "any_channel_hits": 34,
+     "clean_coincidence": 3,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.54,
+     "any_channel_recall": 0.68,
+     "clean_coincidence_rate": 0.06,
+     "recall_wilson95": [
+      0.40398871399157477,
+      0.6703034780777566
+     ],
+     "clean_coincidence_wilson95": [
+      0.02061497034897397,
+      0.16217091688838173
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_2_temp_24h_jitter_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 16,
+     "any_channel_hits": 17,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6153846153846154,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.4253485008511553,
+      0.7757140556428721
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "test": {
+     "events": 24,
+     "hits": 11,
+     "any_channel_hits": 22,
+     "clean_coincidence": 6,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.4583333333333333,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.25,
+     "recall_wilson95": [
+      0.2789133373121099,
+      0.6492513464108051
+     ],
+     "clean_coincidence_wilson95": [
+      0.11999366228595004,
+      0.44899444005154004
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 27,
+     "any_channel_hits": 39,
+     "clean_coincidence": 7,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.54,
+     "any_channel_recall": 0.78,
+     "clean_coincidence_rate": 0.14,
+     "recall_wilson95": [
+      0.40398871399157477,
+      0.6703034780777566
+     ],
+     "clean_coincidence_wilson95": [
+      0.06950833427016294,
+      0.2618619371058554
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_2_temp_24h_jitter_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 16,
+     "any_channel_hits": 17,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6153846153846154,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.4253485008511553,
+      0.7757140556428721
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "test": {
+     "events": 24,
+     "hits": 11,
+     "any_channel_hits": 22,
+     "clean_coincidence": 6,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.4583333333333333,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.25,
+     "recall_wilson95": [
+      0.2789133373121099,
+      0.6492513464108051
+     ],
+     "clean_coincidence_wilson95": [
+      0.11999366228595004,
+      0.44899444005154004
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 27,
+     "any_channel_hits": 39,
+     "clean_coincidence": 7,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.54,
+     "any_channel_recall": 0.78,
+     "clean_coincidence_rate": 0.14,
+     "recall_wilson95": [
+      0.40398871399157477,
+      0.6703034780777566
+     ],
+     "clean_coincidence_wilson95": [
+      0.06950833427016294,
+      0.2618619371058554
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_pipe_2_temp_24h_jitter_1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 16,
+     "any_channel_hits": 17,
+     "clean_coincidence": 1,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.6153846153846154,
+     "any_channel_recall": 0.6538461538461539,
+     "clean_coincidence_rate": 0.038461538461538464,
+     "recall_wilson95": [
+      0.4253485008511553,
+      0.7757140556428721
+     ],
+     "clean_coincidence_wilson95": [
+      0.006821984993543487,
+      0.18892778903034757
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "test": {
+     "events": 24,
+     "hits": 11,
+     "any_channel_hits": 22,
+     "clean_coincidence": 6,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.4583333333333333,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.25,
+     "recall_wilson95": [
+      0.2789133373121099,
+      0.6492513464108051
+     ],
+     "clean_coincidence_wilson95": [
+      0.11999366228595004,
+      0.44899444005154004
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 27,
+     "any_channel_hits": 39,
+     "clean_coincidence": 7,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.54,
+     "any_channel_recall": 0.78,
+     "clean_coincidence_rate": 0.14,
+     "recall_wilson95": [
+      0.40398871399157477,
+      0.6703034780777566
+     ],
+     "clean_coincidence_wilson95": [
+      0.06950833427016294,
+      0.2618619371058554
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_plant_temp_8h_jitter_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 20,
+     "any_channel_hits": 22,
+     "clean_coincidence": 0,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.7692307692307693,
+     "any_channel_recall": 0.8461538461538461,
+     "clean_coincidence_rate": 0.0,
+     "recall_wilson95": [
+      0.5794844592105632,
+      0.8896615059421671
+     ],
+     "clean_coincidence_wilson95": [
+      0.0,
+      0.1287289218592153
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 19,
+     "any_channel_hits": 21,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.7916666666666666,
+     "any_channel_recall": 0.875,
+     "clean_coincidence_rate": 0.08333333333333333,
+     "recall_wilson95": [
+      0.5952954674681133,
+      0.9075517464714814
+     ],
+     "clean_coincidence_wilson95": [
+      0.023158815297043306,
+      0.25848802193210685
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 39,
+     "any_channel_hits": 43,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.78,
+     "any_channel_recall": 0.86,
+     "clean_coincidence_rate": 0.04,
+     "recall_wilson95": [
+      0.6475845041874634,
+      0.8724608402978559
+     ],
+     "clean_coincidence_wilson95": [
+      0.011038884327619805,
+      0.1346009068750702
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "measured_plant_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_plant_temp_8h_jitter_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 21,
+     "any_channel_hits": 23,
+     "clean_coincidence": 0,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.8076923076923077,
+     "any_channel_recall": 0.8846153846153846,
+     "clean_coincidence_rate": 0.0,
+     "recall_wilson95": [
+      0.6212374288068301,
+      0.9149293885105758
+     ],
+     "clean_coincidence_wilson95": [
+      0.0,
+      0.1287289218592153
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 105.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 19,
+     "any_channel_hits": 21,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.7916666666666666,
+     "any_channel_recall": 0.875,
+     "clean_coincidence_rate": 0.08333333333333333,
+     "recall_wilson95": [
+      0.5952954674681133,
+      0.9075517464714814
+     ],
+     "clean_coincidence_wilson95": [
+      0.023158815297043306,
+      0.25848802193210685
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 40,
+     "any_channel_hits": 44,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.8,
+     "any_channel_recall": 0.88,
+     "clean_coincidence_rate": 0.04,
+     "recall_wilson95": [
+      0.6696289406777459,
+      0.887562499842239
+     ],
+     "clean_coincidence_wilson95": [
+      0.011038884327619805,
+      0.1346009068750702
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 107.5
+    },
+    "channel": "measured_plant_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_plant_temp_8h_jitter_1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 3,
+     "any_channel_hits": 6,
+     "clean_coincidence": 0,
+     "clean_any_channel_coincidence": 3,
+     "recall": 0.11538461538461539,
+     "any_channel_recall": 0.23076923076923078,
+     "clean_coincidence_rate": 0.0,
+     "recall_wilson95": [
+      0.04003244623610615,
+      0.2897590321171364
+     ],
+     "clean_coincidence_wilson95": [
+      0.0,
+      0.1287289218592153
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 140.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 4,
+     "any_channel_hits": 11,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.16666666666666666,
+     "any_channel_recall": 0.4583333333333333,
+     "clean_coincidence_rate": 0.08333333333333333,
+     "recall_wilson95": [
+      0.06678676328632951,
+      0.3585307064969906
+     ],
+     "clean_coincidence_wilson95": [
+      0.023158815297043306,
+      0.25848802193210685
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 197.5
+    },
+    "all": {
+     "events": 50,
+     "hits": 7,
+     "any_channel_hits": 17,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 13,
+     "recall": 0.14,
+     "any_channel_recall": 0.34,
+     "clean_coincidence_rate": 0.04,
+     "recall_wilson95": [
+      0.06950833427016294,
+      0.2618619371058554
+     ],
+     "clean_coincidence_wilson95": [
+      0.011038884327619805,
+      0.1346009068750702
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 180.0
+    },
+    "channel": "measured_plant_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": false
+   },
+   "measured_plant_temp_24h_jitter_0": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 20,
+     "any_channel_hits": 22,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.7692307692307693,
+     "any_channel_recall": 0.8461538461538461,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.5794844592105632,
+      0.8896615059421671
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 19,
+     "any_channel_hits": 21,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.7916666666666666,
+     "any_channel_recall": 0.875,
+     "clean_coincidence_rate": 0.16666666666666666,
+     "recall_wilson95": [
+      0.5952954674681133,
+      0.9075517464714814
+     ],
+     "clean_coincidence_wilson95": [
+      0.06678676328632951,
+      0.3585307064969906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 39,
+     "any_channel_hits": 43,
+     "clean_coincidence": 6,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.78,
+     "any_channel_recall": 0.86,
+     "clean_coincidence_rate": 0.12,
+     "recall_wilson95": [
+      0.6475845041874634,
+      0.8724608402978559
+     ],
+     "clean_coincidence_wilson95": [
+      0.05617600150932274,
+      0.23804817383202992
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "channel": "measured_plant_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_plant_temp_24h_jitter_0.5": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 21,
+     "any_channel_hits": 23,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.8076923076923077,
+     "any_channel_recall": 0.8846153846153846,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.6212374288068301,
+      0.9149293885105758
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 105.0
+    },
+    "test": {
+     "events": 24,
+     "hits": 20,
+     "any_channel_hits": 22,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.8333333333333334,
+     "any_channel_recall": 0.9166666666666666,
+     "clean_coincidence_rate": 0.16666666666666666,
+     "recall_wilson95": [
+      0.6414692935030095,
+      0.9332132367136705
+     ],
+     "clean_coincidence_wilson95": [
+      0.06678676328632951,
+      0.3585307064969906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 115.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 41,
+     "any_channel_hits": 45,
+     "clean_coincidence": 6,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.82,
+     "any_channel_recall": 0.9,
+     "clean_coincidence_rate": 0.12,
+     "recall_wilson95": [
+      0.6920394632569922,
+      0.9022980732976582
+     ],
+     "clean_coincidence_wilson95": [
+      0.05617600150932274,
+      0.23804817383202992
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 110.0
+    },
+    "channel": "measured_plant_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   },
+   "measured_plant_temp_24h_jitter_1": {
+    "events_scheduled": 50,
+    "events_outside_frame": 0,
+    "clipped_samples": 0,
+    "calibration": {
+     "events": 26,
+     "hits": 6,
+     "any_channel_hits": 13,
+     "clean_coincidence": 2,
+     "clean_any_channel_coincidence": 10,
+     "recall": 0.23076923076923078,
+     "any_channel_recall": 0.5,
+     "clean_coincidence_rate": 0.07692307692307693,
+     "recall_wilson95": [
+      0.11033849405783291,
+      0.42051554078943687
+     ],
+     "clean_coincidence_wilson95": [
+      0.0213550884722762,
+      0.2414155377162906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 432.5
+    },
+    "test": {
+     "events": 24,
+     "hits": 17,
+     "any_channel_hits": 20,
+     "clean_coincidence": 4,
+     "clean_any_channel_coincidence": 19,
+     "recall": 0.7083333333333334,
+     "any_channel_recall": 0.8333333333333334,
+     "clean_coincidence_rate": 0.16666666666666666,
+     "recall_wilson95": [
+      0.5083230633550337,
+      0.8508535180303913
+     ],
+     "clean_coincidence_wilson95": [
+      0.06678676328632951,
+      0.3585307064969906
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 845.0
+    },
+    "all": {
+     "events": 50,
+     "hits": 23,
+     "any_channel_hits": 33,
+     "clean_coincidence": 6,
+     "clean_any_channel_coincidence": 29,
+     "recall": 0.46,
+     "any_channel_recall": 0.66,
+     "clean_coincidence_rate": 0.12,
+     "recall_wilson95": [
+      0.3296965219222435,
+      0.5960112860084253
+     ],
+     "clean_coincidence_wilson95": [
+      0.05617600150932274,
+      0.23804817383202992
+     ],
+     "weakened_events": 0,
+     "median_delay_minutes": 720.0
+    },
+    "channel": "measured_plant_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "rules": null,
+    "detected_on_test_weeks": true
+   }
+  }
+ },
+ "bindings": [
+  {
+   "detector_id": "stuck_tolerant",
+   "binding_key": "humidity",
+   "channels": [
+    "humidity"
+   ],
+   "state": "shadow",
+   "state_reason": "shadow: alerting not enabled",
+   "clean_weeks_used": 13,
+   "calibrated_weeks": [
+    0,
+    24
+   ],
+   "params": {
+    "usable": true,
+    "min_hours": 2.0,
+    "tolerance_factor": 2.0,
+    "min_samples": 13,
+    "weeks": 13,
+    "dwell_values_count": 8
+   }
+  },
+  {
+   "detector_id": "stuck_tolerant",
+   "binding_key": "measured_hd",
+   "channels": [
+    "measured_hd"
+   ],
+   "state": "shadow",
+   "state_reason": "shadow: alerting not enabled",
+   "clean_weeks_used": 13,
+   "calibrated_weeks": [
+    0,
+    24
+   ],
+   "params": {
+    "usable": true,
+    "min_hours": 2.0,
+    "tolerance_factor": 8.0,
+    "min_samples": 13,
+    "weeks": 13,
+    "dwell_values_count": 8
+   }
+  },
+  {
+   "detector_id": "stuck_tolerant",
+   "binding_key": "measured_pipe_1_temp",
+   "channels": [
+    "measured_pipe_1_temp"
+   ],
+   "state": "shadow",
+   "state_reason": "shadow: alerting not enabled",
+   "clean_weeks_used": 13,
+   "calibrated_weeks": [
+    0,
+    24
+   ],
+   "params": {
+    "usable": true,
+    "min_hours": 2.0,
+    "tolerance_factor": 8.0,
+    "min_samples": 13,
+    "weeks": 13,
+    "dwell_values_count": 8
+   }
+  },
+  {
+   "detector_id": "stuck_tolerant",
+   "binding_key": "measured_pipe_2_temp",
+   "channels": [
+    "measured_pipe_2_temp"
+   ],
+   "state": "shadow",
+   "state_reason": "shadow: alerting not enabled",
+   "clean_weeks_used": 13,
+   "calibrated_weeks": [
+    0,
+    24
+   ],
+   "params": {
+    "usable": true,
+    "min_hours": 2.0,
+    "tolerance_factor": 8.0,
+    "min_samples": 13,
+    "weeks": 13,
+    "dwell_values_count": 8
+   }
+  },
+  {
+   "detector_id": "stuck_tolerant",
+   "binding_key": "measured_plant_temp",
+   "channels": [
+    "measured_plant_temp"
+   ],
+   "state": "shadow",
+   "state_reason": "shadow: alerting not enabled",
+   "clean_weeks_used": 13,
+   "calibrated_weeks": [
+    0,
+    24
+   ],
+   "params": {
+    "usable": true,
+    "min_hours": 2.0,
+    "tolerance_factor": 2.0,
+    "min_samples": 13,
+    "weeks": 13,
+    "dwell_values_count": 7
+   }
+  },
+  {
+   "detector_id": "stuck_tolerant",
+   "binding_key": "temperature",
+   "channels": [
+    "temperature"
+   ],
+   "state": "shadow",
+   "state_reason": "shadow: alerting not enabled",
+   "clean_weeks_used": 13,
+   "calibrated_weeks": [
+    0,
+    24
+   ],
+   "params": {
+    "usable": true,
+    "min_hours": 2.0,
+    "tolerance_factor": 8.0,
+    "min_samples": 13,
+    "weeks": 13,
+    "dwell_values_count": 1
+   }
+  }
+ ],
+ "selector": {
+  "humidity": {
+   "selector_clean_weeks": 25,
+   "listed_weeks_overlapped": 18,
+   "listed_weeks_overlapped_ids": [
+    5,
+    6,
+    8,
+    13,
+    16,
+    21,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    33,
+    34,
+    35,
+    37
+   ]
+  },
+  "measured_hd": {
+   "selector_clean_weeks": 25,
+   "listed_weeks_overlapped": 18,
+   "listed_weeks_overlapped_ids": [
+    5,
+    6,
+    8,
+    13,
+    16,
+    21,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    33,
+    34,
+    35,
+    37
+   ]
+  },
+  "measured_pipe_1_temp": {
+   "selector_clean_weeks": 25,
+   "listed_weeks_overlapped": 18,
+   "listed_weeks_overlapped_ids": [
+    5,
+    6,
+    8,
+    13,
+    16,
+    21,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    33,
+    34,
+    35,
+    37
+   ]
+  },
+  "measured_pipe_2_temp": {
+   "selector_clean_weeks": 25,
+   "listed_weeks_overlapped": 18,
+   "listed_weeks_overlapped_ids": [
+    5,
+    6,
+    8,
+    13,
+    16,
+    21,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    33,
+    34,
+    35,
+    37
+   ]
+  },
+  "measured_plant_temp": {
+   "selector_clean_weeks": 25,
+   "listed_weeks_overlapped": 18,
+   "listed_weeks_overlapped_ids": [
+    5,
+    6,
+    8,
+    13,
+    16,
+    21,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    33,
+    34,
+    35,
+    37
+   ]
+  },
+  "temperature": {
+   "selector_clean_weeks": 25,
+   "listed_weeks_overlapped": 18,
+   "listed_weeks_overlapped_ids": [
+    5,
+    6,
+    8,
+    13,
+    16,
+    21,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    33,
+    34,
+    35,
+    37
+   ]
+  }
+ },
+ "channel_stuck_channels": [
+  "measured_hd",
+  "measured_pipe_1_temp",
+  "measured_pipe_2_temp",
+  "measured_plant_temp"
+ ],
+ "rr1_stuck_channels": [
+  "humidity",
+  "temperature"
+ ],
+ "budget_by_channel": {
+  "calibration": {
+   "humidity": {
+    "weeks": 13,
+    "median": 1.0,
+    "p90": 2.0,
+    "max": 2,
+    "sum": 14
+   },
+   "measured_hd": {
+    "weeks": 13,
+    "median": 0.0,
+    "p90": 1.0,
+    "max": 2,
+    "sum": 7
+   },
+   "measured_pipe_1_temp": {
+    "weeks": 13,
+    "median": 1.0,
+    "p90": 2.8000000000000007,
+    "max": 4,
+    "sum": 19
+   },
+   "measured_pipe_2_temp": {
+    "weeks": 13,
+    "median": 0.0,
+    "p90": 0.8000000000000007,
+    "max": 1,
+    "sum": 2
+   },
+   "measured_plant_temp": {
+    "weeks": 13,
+    "median": 0.0,
+    "p90": 1.8000000000000007,
+    "max": 2,
+    "sum": 8
+   },
+   "temperature": {
+    "weeks": 13,
+    "median": 0.0,
+    "p90": 0.8000000000000007,
+    "max": 1,
+    "sum": 2
+   }
+  },
+  "test": {
+   "humidity": {
+    "weeks": 12,
+    "median": 2.5,
+    "p90": 4.9,
+    "max": 5,
+    "sum": 27
+   },
+   "measured_hd": {
+    "weeks": 12,
+    "median": 2.0,
+    "p90": 5.0,
+    "max": 6,
+    "sum": 30
+   },
+   "measured_pipe_1_temp": {
+    "weeks": 12,
+    "median": 5.5,
+    "p90": 8.0,
+    "max": 13,
+    "sum": 72
+   },
+   "measured_pipe_2_temp": {
+    "weeks": 12,
+    "median": 1.5,
+    "p90": 6.700000000000001,
+    "max": 9,
+    "sum": 30
+   },
+   "measured_plant_temp": {
+    "weeks": 12,
+    "median": 1.0,
+    "p90": 3.8000000000000007,
+    "max": 4,
+    "sum": 17
+   },
+   "temperature": {
+    "weeks": 12,
+    "median": 1.0,
+    "p90": 2.9000000000000004,
+    "max": 3,
+    "sum": 15
+   }
+  }
+ },
+ "budget": {
+  "calibration": {
+   "weeks": 13,
+   "median": 4.0,
+   "p90": 6.800000000000001,
+   "max": 7,
+   "sum": 52,
+   "per_week": {
+    "0": 4,
+    "1": 6,
+    "4": 3,
+    "5": 4,
+    "6": 2,
+    "8": 1,
+    "13": 5,
+    "16": 2,
+    "18": 7,
+    "20": 7,
+    "21": 2,
+    "23": 6,
+    "24": 3
+   }
+  },
+  "test": {
+   "weeks": 12,
+   "median": 16.0,
+   "p90": 20.9,
+   "max": 33,
+   "sum": 191,
+   "per_week": {
+    "25": 10,
+    "26": 16,
+    "27": 17,
+    "28": 16,
+    "29": 33,
+    "30": 19,
+    "33": 12,
+    "34": 10,
+    "35": 5,
+    "37": 12,
+    "41": 20,
+    "42": 21
+   }
+  },
+  "all": {
+   "weeks": 25,
+   "median": 7.0,
+   "p90": 19.6,
+   "max": 33,
+   "sum": 243,
+   "per_week": {
+    "0": 4,
+    "1": 6,
+    "4": 3,
+    "5": 4,
+    "6": 2,
+    "8": 1,
+    "13": 5,
+    "16": 2,
+    "18": 7,
+    "20": 7,
+    "21": 2,
+    "23": 6,
+    "24": 3,
+    "25": 10,
+    "26": 16,
+    "27": 17,
+    "28": 16,
+    "29": 33,
+    "30": 19,
+    "33": 12,
+    "34": 10,
+    "35": 5,
+    "37": 12,
+    "41": 20,
+    "42": 21
+   }
+  }
+ },
+ "budget_raw": {
+  "calibration": {
+   "total": {
+    "weeks": 13,
+    "median": 4.0,
+    "p90": 6.800000000000001,
+    "max": 7,
+    "sum": 52,
+    "per_week": {
+     "0": 4,
+     "1": 6,
+     "4": 3,
+     "5": 4,
+     "6": 2,
+     "8": 1,
+     "13": 5,
+     "16": 2,
+     "18": 7,
+     "20": 7,
+     "21": 2,
+     "23": 6,
+     "24": 3
+    }
+   },
+   "per_detector": {
+    "stuck_tolerant": {
+     "weeks": 13,
+     "median": 4.0,
+     "p90": 6.800000000000001,
+     "max": 7,
+     "sum": 52
+    }
+   }
+  },
+  "test": {
+   "total": {
+    "weeks": 12,
+    "median": 16.0,
+    "p90": 20.9,
+    "max": 33,
+    "sum": 191,
+    "per_week": {
+     "25": 10,
+     "26": 16,
+     "27": 17,
+     "28": 16,
+     "29": 33,
+     "30": 19,
+     "33": 12,
+     "34": 10,
+     "35": 5,
+     "37": 12,
+     "41": 20,
+     "42": 21
+    }
+   },
+   "per_detector": {
+    "stuck_tolerant": {
+     "weeks": 12,
+     "median": 16.0,
+     "p90": 20.9,
+     "max": 33,
+     "sum": 191
+    }
+   }
+  },
+  "all": {
+   "total": {
+    "weeks": 25,
+    "median": 7.0,
+    "p90": 19.6,
+    "max": 33,
+    "sum": 243,
+    "per_week": {
+     "0": 4,
+     "1": 6,
+     "4": 3,
+     "5": 4,
+     "6": 2,
+     "8": 1,
+     "13": 5,
+     "16": 2,
+     "18": 7,
+     "20": 7,
+     "21": 2,
+     "23": 6,
+     "24": 3,
+     "25": 10,
+     "26": 16,
+     "27": 17,
+     "28": 16,
+     "29": 33,
+     "30": 19,
+     "33": 12,
+     "34": 10,
+     "35": 5,
+     "37": 12,
+     "41": 20,
+     "42": 21
+    }
+   },
+   "per_detector": {
+    "stuck_tolerant": {
+     "weeks": 25,
+     "median": 7.0,
+     "p90": 19.6,
+     "max": 33,
+     "sum": 243
+    }
+   }
+  }
+ },
+ "clean_runs_identical": true,
+ "jitter": {
+  "rule": "found = more hits than clean coincidences on the test weeks, and the lower Wilson 95 % bound of the test recall above the test clean coincidence rate; otherwise not found",
+  "found": [
+   {
+    "family": "temperature_stuck",
+    "variant": "default",
+    "channel": "temperature",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.0,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 24,
+    "test_events": 24
+   },
+   {
+    "family": "humidity_stuck",
+    "variant": "8h_sigma_0",
+    "channel": "humidity",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.0,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "humidity_stuck",
+    "variant": "8h_sigma_0.1",
+    "channel": "humidity",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.1,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "humidity_stuck",
+    "variant": "8h_sigma_0.3",
+    "channel": "humidity",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.3,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "humidity_stuck",
+    "variant": "8h_sigma_0.5",
+    "channel": "humidity",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma": 0.5,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "humidity_stuck",
+    "variant": "24h_sigma_0",
+    "channel": "humidity",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma": 0.0,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "humidity_stuck",
+    "variant": "24h_sigma_0.1",
+    "channel": "humidity",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma": 0.1,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "humidity_stuck",
+    "variant": "24h_sigma_0.3",
+    "channel": "humidity",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma": 0.3,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "humidity_stuck",
+    "variant": "24h_sigma_0.5",
+    "channel": "humidity",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma": 0.5,
+     "unit": "channel unit (RR-1 spec)"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_hd_8h_jitter_0",
+    "channel": "measured_hd",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_hd_8h_jitter_0.5",
+    "channel": "measured_hd",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_hd_8h_jitter_1",
+    "channel": "measured_hd",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 19,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_hd_24h_jitter_0",
+    "channel": "measured_hd",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_hd_24h_jitter_0.5",
+    "channel": "measured_hd",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 18,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_hd_24h_jitter_1",
+    "channel": "measured_hd",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 22,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_1_temp_8h_jitter_0",
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 14,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_1_temp_8h_jitter_0.5",
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 14,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_1_temp_8h_jitter_1",
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 14,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_2_temp_8h_jitter_0",
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 11,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_2_temp_8h_jitter_0.5",
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 11,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_2_temp_8h_jitter_1",
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 11,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_2_temp_24h_jitter_0",
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 11,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_2_temp_24h_jitter_0.5",
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 11,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_2_temp_24h_jitter_1",
+    "channel": "measured_pipe_2_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 11,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_plant_temp_8h_jitter_0",
+    "channel": "measured_plant_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 19,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_plant_temp_8h_jitter_0.5",
+    "channel": "measured_plant_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 19,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_plant_temp_24h_jitter_0",
+    "channel": "measured_plant_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 19,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_plant_temp_24h_jitter_0.5",
+    "channel": "measured_plant_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 20,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_plant_temp_24h_jitter_1",
+    "channel": "measured_plant_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 17,
+    "test_events": 24
+   }
+  ],
+  "not_found": [
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_1_temp_24h_jitter_0",
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 14,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_1_temp_24h_jitter_0.5",
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 0.5,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 14,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_pipe_1_temp_24h_jitter_1",
+    "channel": "measured_pipe_1_temp",
+    "hold_hours": 24.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 14,
+    "test_events": 24
+   },
+   {
+    "family": "channel_stuck",
+    "variant": "measured_plant_temp_8h_jitter_1",
+    "channel": "measured_plant_temp",
+    "hold_hours": 8.0,
+    "jitter": {
+     "sigma_factor": 1.0,
+     "unit": "multiple of the clean robust std of first differences"
+    },
+    "test_hits": 4,
+    "test_events": 24
+   }
+  ]
+ },
+ "run": {
+  "replacement": "row replacement (SiteRunDetector.replace_rows), equal to a full re-upload by test_row_replacement_equals_full_reupload",
+  "prepare_seconds": 128.9,
+  "evaluate_seconds": {
+   "temperature_stuck": 8.8,
+   "humidity_stuck": 54.3,
+   "channel_stuck": 147.5
+  },
+  "duration_seconds": 343.3
+ },
+ "meta": {
+  "commit": "0c3455143e1a0803d10b6e23148f4ef4fb406d0e",
+  "commit_date": "2026-12-10T15:01:50+00:00",
+  "tracked_changes_at_run": false,
+  "run_started_utc": "2026-12-10T15:01:58+00:00",
+  "selection": "all",
+  "tenant_rows": 105121,
+  "tenant_sha256": "92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267",
+  "duration_seconds": 343.3,
+  "calibration_weeks": [
+   0,
+   1,
+   4,
+   5,
+   6,
+   8,
+   13,
+   16,
+   18,
+   20,
+   21,
+   23,
+   24
+  ],
+  "test_weeks": [
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   33,
+   34,
+   35,
+   37,
+   41,
+   42
+  ]
+ }
+}

@@ -117,6 +117,7 @@ from src.db.models import (
 from src.models.drift_watch import DriftInputSpec, InputKind
 from src.models.episode_grouper import _parse_iso
 from src.models.fault_classifier import FaultType
+from src.models.site_detection.registry import registered_detectors
 
 # Single source of truth for the detector name is FaultType — see
 # fault_classification.py and anomaly_episode_writer.py, which both key off
@@ -160,9 +161,16 @@ async def fetch_anomaly_episodes(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
         start=start, end=end, limit=episode_max,
     )
+    # ADR-030 §9.3: site-detector alert rows, one statement per page, like
+    # the drift alerts above (no flagged reading, no score, not ranked).
+    site_episodes = await _fetch_site_detector_alert_episodes(
+        db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+        start=start, end=end, limit=episode_max,
+    )
     # ADR-018 §7.2: one record/explanation join for the whole page. A drift
-    # episode IS its persisted row, so it matches by its own id.
-    episodes = reading_episodes + drift_episodes
+    # or site-detector episode IS its persisted row, so it matches by its own
+    # id (site-detector episodes already carry ``record_id``).
+    episodes = reading_episodes + drift_episodes + site_episodes
     for episode in drift_episodes:
         episode["record_id"] = episode["episode_id"].removeprefix("drift_watch:")
     await _attach_record_and_explanation(
@@ -612,6 +620,89 @@ def _apply_drift_fields(
     episode["drift_input_kind"] = spec.kind.value
     if offset is not None:
         episode["drift_message"] = build_drift_alert_message(spec, dw_ep.direction, offset)
+
+
+def _site_detector_ids() -> tuple[str, ...]:
+    """Ids of the registered site detector kinds (ADR-030 §4)."""
+    return tuple(d.detector_id for d in registered_detectors())
+
+
+async def _fetch_site_detector_alert_episodes(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    start: datetime,
+    end: datetime,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """One feed episode per ``anomaly_episodes`` row of a site detector (ADR-030 §9.3).
+
+    Exactly one query per page, modelled on ``_fetch_drift_alert_episodes``.
+    It reads the rows whose detector is a registered site-detector id; only
+    an alert-mode site episode ever gets such a row (``write_alert_rows``),
+    so a shadow episode never shows. A row is in the window when its span
+    ``[onset_ts, end_ts]`` overlaps ``[start, end]``; synthetic rows are
+    excluded. Newest onset first, at most ``limit``. ``episode_id`` and
+    ``record_id`` are the row id.
+    """
+    stmt = (
+        select(AnomalyEpisodeRecord)
+        .where(
+            AnomalyEpisodeRecord.tenant_id == tenant_id,
+            AnomalyEpisodeRecord.greenhouse_id == greenhouse_id,
+            AnomalyEpisodeRecord.detector.in_(_site_detector_ids()),
+            AnomalyEpisodeRecord.onset_ts <= end,
+            AnomalyEpisodeRecord.end_ts >= start,
+            or_(
+                AnomalyEpisodeRecord.source.is_(None),
+                ~AnomalyEpisodeRecord.source.like(f"{SYNTHETIC_SOURCE_PREFIX}%"),
+            ),
+        )
+        .order_by(AnomalyEpisodeRecord.onset_ts.desc(), AnomalyEpisodeRecord.id)
+        .limit(limit)
+    )
+    return [_site_detector_episode_dict(r) for r in (await db.execute(stmt)).scalars().all()]
+
+
+def _site_detector_episode_dict(record: AnomalyEpisodeRecord) -> dict[str, Any]:
+    """Feed-episode dict for one site-detector alert row; no readings, no score."""
+    first = _as_utc(record.onset_ts)
+    last = max(_as_utc(record.end_ts), first)
+    channels = list(record.channels or [record.channel])
+    return {
+        "episode_id": record.id,
+        "record_id": record.id,
+        "channel": record.channel,
+        "detector": record.detector,
+        "fault_type": record.fault_type,
+        "is_ongoing": bool(record.is_ongoing),
+        # A site-detector alert is not a band breach, so no drop/spike direction.
+        "direction": None,
+        "start_ts": _iso(first),
+        "end_ts": _iso(last),
+        "duration_seconds": (last - first).total_seconds(),
+        "sample_count": 0,
+        # No score exists for a site-detector alert; 0.0, not a fabricated one.
+        "peak_score": 0.0,
+        "peak_ts": _iso(first),
+        "severity": record.severity,
+        "first_value": None,
+        "last_value": None,
+        "peak_value": None,
+        "trend": "flat",
+        "movement": "steady",
+        "slope_per_hour": None,
+        "affected_sensors": channels,
+        "headline": (
+            f"Sensor check ({record.detector.replace('_', ' ')}): "
+            f"{record.channel.replace('_', ' ')}"
+        ),
+        "is_truncated_start": False,
+        "is_truncated_end": False,
+        "is_recovery": False,
+        "samples": [],
+    }
 
 
 async def _fetch_recovery_release_events(

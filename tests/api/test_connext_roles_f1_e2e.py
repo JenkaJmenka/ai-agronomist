@@ -62,7 +62,8 @@ ADR_034_KEYS = {
 NON_COLUMN_KEYS = {"co2", "anomaly_columns", "anomaly_detectors"}
 
 # (role, quantity, unit, location) per key: ADR-034 §2 rows plus the unchanged
-# interim entries (channel_roles.py) and the weather branch.
+# interim entries (channel_roles.py), the alias rows of ADR-035 §2 (outdoor_temp)
+# and the weather branch.
 DESCRIPTORS = {
     "measured_hd": ("indoor_sensor", "humidity_deficit", "g/m³", None),
     "measured_plant_temp": ("indoor_sensor", "canopy_temperature", "°C", None),
@@ -74,7 +75,7 @@ DESCRIPTORS = {
     "temperature": ("indoor_sensor", "air_temperature", "°C", None),
     "humidity": ("indoor_sensor", "relative_humidity", "%", None),
     "light": ("exogenous_weather", "global_radiation", None, "meteo"),  # ADR-038 §2
-    "outdoor_temp": ("exogenous_weather", None, None, "meteo"),
+    "outdoor_temp": ("exogenous_weather", "air_temperature", "°C", "meteo"),
     "wind_speed": ("exogenous_weather", None, None, "meteo"),
     "co2": ("indoor_sensor", "co2", "ppm", None),
     "anomaly_columns": ("unclassified", None, None, None),

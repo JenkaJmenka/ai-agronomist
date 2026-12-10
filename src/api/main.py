@@ -180,6 +180,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             daily_refresh_loop(), name="site_inventory_daily"
         )
 
+    # Site-detector timer for live sites (ADR-030 §3.1): a background task of
+    # this single-replica API process; it keeps no state in the process.
+    app.state.site_detection_task = None
+    from src.api.services.site_detection_settings import SiteDetectionSettings
+
+    if SiteDetectionSettings.from_env().enabled:
+        from src.api.services.site_detection_timer import site_detection_timer_loop
+
+        app.state.site_detection_task = asyncio.create_task(
+            site_detection_timer_loop(), name="site_detection_timer"
+        )
+
     # Stale pending explanation reaper (ADR-031 §9): a background task of this
     # single-replica API process. An invalid LLM_* value must not stop boot.
     app.state.llm_reaper_task = None
@@ -213,6 +225,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             pass
         except Exception as exc:
             logger.error("Site inventory task ended with error: %s", exc, exc_info=True)
+
+    # Stop the site-detector timer for the same reason.
+    detection_task = getattr(app.state, "site_detection_task", None)
+    if detection_task is not None:
+        detection_task.cancel()
+        try:
+            await detection_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.error("Site detector timer task ended with error: %s", exc, exc_info=True)
 
     # Stop the stale pending reaper for the same reason.
     reaper_task = getattr(app.state, "llm_reaper_task", None)

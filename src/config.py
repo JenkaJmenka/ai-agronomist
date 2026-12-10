@@ -10,9 +10,10 @@ All values are designed to be used by:
 - src/models/lstm_vae.py
 """
 
+import logging
 import os
 import torch
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 def _select_device() -> str:
@@ -2962,3 +2963,143 @@ SITE_INVENTORY_MIN_DECISION_SPAN_HOURS: float = 24.0
 # Trailing window of the daily inventory refresh: the 24 h decision span plus
 # 2 h slack for edge samples and a late run.
 SITE_INVENTORY_DAILY_WINDOW_HOURS: float = 26.0
+
+# =============================================================================
+# Site detectors on stored readings (ADR-030 §4, §5, §9.1)
+# =============================================================================
+# Read by src/models/site_detection/. Plain constants, no environment
+# override, except SITE_DETECTOR_ALERTING_FORCE_OFF, which can only force
+# alerting off (ADR-045 §5).
+
+# Alert budget per detector and per site, in episodes per clean week
+# (ADR-016 §4.4): median <= 1 and p90 <= 3.
+SITE_DETECTOR_BUDGET_MEDIAN: float = 1.0
+SITE_DETECTOR_BUDGET_P90: float = 3.0
+
+# Clean weeks a calibration needs: at least 4, target 8 (ADR-016 §4.2).
+SITE_DETECTOR_MIN_CLEAN_WEEKS: int = 4
+SITE_DETECTOR_TARGET_CLEAN_WEEKS: int = 8
+
+# Roles a per-channel detector may score (ADR-016 §4.1).
+SITE_DETECTOR_SCORABLE_ROLES: Tuple[str, ...] = ("indoor_sensor", "heating_circuit")
+
+# Channel statuses that satisfy a requirement (ADR-016 §2.2, ADR-030 §4).
+SITE_DETECTOR_USABLE_STATUSES: Tuple[str, ...] = ("measured", "suspect")
+
+# Alert-sample runs less than this many minutes apart are one episode
+# (ADR-029 §2.3 item 5).
+SITE_DETECTOR_EPISODE_GAP_MINUTES: int = 60
+
+# Longest list allowed in detector params/evidence: evidence holds aggregates,
+# never a series. Same as the LLM_MAX_SERIES_LEN default (ADR-018 §4.3).
+SITE_DETECTOR_EVIDENCE_MAX_LIST: int = 8
+
+# Coverage floor of the bound channels for a UTC week to count as clean
+# (ADR-030 §5). A default, NOT a calibrated value.
+SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE: float = 0.9
+
+# Alerting switch per detector kind, keyed by detector id (ADR-030 §9.1).
+# Every detector id is added here with False by its own task. A True needs a
+# recorded gate (ADR-030 §9, §12). Not a tuning knob: no env override towards
+# on. SITE_DETECTOR_ALERTING_FORCE_OFF can only force ids off (ADR-045 §5,
+# applied right below the literal); it must be set on the api AND the worker
+# service, since site detectors run in both.
+# Gate PR-G3: go, Eugene, 2026-12-10 (ADR-030 §12) for stuck_tolerant and
+# pair_air_canopy only. Evidence: tests/research/results/product_stuck.md,
+# tests/research/results/product_pairs.md. A site still alerts only while it
+# meets its own out-of-fold budget (run_site_detectors), otherwise shadow.
+SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
+    "stuck_tolerant": True,
+    "pair_psychrometric": False,
+    "pair_air_canopy": True,
+    "pair_redundant": False,
+}
+
+# Kill switch (ADR-045 §5): a comma list of detector ids, or `all`, whose
+# alerting is forced off. Read once at import; can never switch an id on.
+SITE_DETECTOR_ALERTING_FORCE_OFF_ENV: str = "SITE_DETECTOR_ALERTING_FORCE_OFF"
+
+
+def site_detector_alerting_after_force_off(
+    enabled: Dict[str, bool], raw: Optional[str]
+) -> Dict[str, bool]:
+    """Return a new dict: ``enabled[key] and not forced`` for every key.
+
+    ``raw`` None/empty/blank forces nothing. Otherwise it is split on commas;
+    tokens are stripped and lower-cased, empty ones dropped. ``all`` or any
+    token that is not a key of ``enabled`` forces every key off (a typo fails
+    to the safe side); else the listed keys are forced off. Never mutates
+    ``enabled`` and reads no environment or global state.
+    """
+    if raw is None or not raw.strip():
+        return {key: enabled[key] for key in enabled}
+    tokens = [t.strip().lower() for t in raw.split(",")]
+    tokens = [t for t in tokens if t]
+    unknown = sorted({t for t in tokens if t != "all" and t not in enabled})
+    if "all" in tokens or unknown:
+        forced = set(enabled)
+    else:
+        forced = set(tokens)
+    result = {key: bool(enabled[key] is True and key not in forced) for key in enabled}
+    message = "%s=%r: site-detector alerting forced off for %s"
+    args: List[object] = [
+        "SITE_DETECTOR_ALERTING_FORCE_OFF",
+        raw,
+        sorted(forced),
+    ]
+    if unknown:
+        message += "; unknown id(s) %s force every kind off"
+        args.append(unknown)
+    logging.getLogger(__name__).warning(message, *args)
+    return result
+
+
+SITE_DETECTOR_ALERTING_ENABLED = site_detector_alerting_after_force_off(
+    SITE_DETECTOR_ALERTING_ENABLED, os.environ.get(SITE_DETECTOR_ALERTING_FORCE_OFF_ENV)
+)
+
+# -----------------------------------------------------------------------------
+# Shared persistent-residual rule and response test (ADR-029 §2.3-§2.4,
+# ADR-030 §7). Read by src/models/site_detection/residual_rule.py and
+# response.py. Plain constants, no environment override.
+# -----------------------------------------------------------------------------
+
+# Window lengths L a caller may choose from: 1 h, 3 h, 6 h (ADR-029 §2.3 item 3).
+RESIDUAL_RULE_WINDOW_MINUTES: Tuple[int, ...] = (60, 180, 360)
+
+# Share m of the finite window samples that must have |z| >= k (ADR-029 §2.3).
+RESIDUAL_RULE_SHARE: float = 0.8
+
+# Grid of k levels calibrate_k searches, smallest first: 2.0 to 8.0 by 0.5.
+RESIDUAL_RULE_K_GRID: Tuple[float, ...] = tuple(2.0 + 0.5 * i for i in range(13))
+
+# MAD -> standard deviation under a normal law (1 / Phi^-1(0.75)).
+RESIDUAL_RULE_MAD_TO_SIGMA: float = 1.4826
+
+# Floor of a per-hour scale, as a fraction of the scale of all clean residuals
+# pooled, so that a quiet hour bucket never divides by (near) zero.
+RESIDUAL_RULE_SCALE_FLOOR_FRACTION: float = 0.1
+
+# A trailing window can alert only when it holds at least this fraction of the
+# samples expected at the series' median sample interval: one large residual
+# in a sparse window is not an alert.
+RESIDUAL_RULE_MIN_WINDOW_FILL: float = 0.5
+
+# Fewest paired finite samples for which the response test reads a gain.
+RESPONSE_MIN_SAMPLES: int = 6
+
+# The residual spread in a window counts as unchanged while its robust scale is
+# at most this multiple of the clean noise floor (offset verdict, ADR-029 §2.4).
+RESPONSE_SPREAD_RATIO_MAX: float = 2.0
+
+# Jitter-tolerant stuck detector (ADR-030 §6, src/models/site_detection/
+# stuck_tolerant.py). These are SEARCH GRIDS for per-channel calibration on
+# clean weeks, NOT thresholds: calibrate() picks one pair per channel, the
+# shortest min_hours first and then the largest tolerance, that meets the
+# alert budget above. Tolerance = factor x the channel's clean noise floor
+# (robust std of first differences, at least the smallest non-zero step);
+# factor 0.0 means half the smallest non-zero step (an exact freeze on
+# quantised data). No unit, quantity or vendor is implied. The largest
+# min_hours is also the detector's lookback_hours.
+STUCK_TOLERANT_MIN_HOURS_GRID: Tuple[float, ...] = (2.0, 4.0, 6.0, 12.0)
+STUCK_TOLERANT_TOLERANCE_FACTORS: Tuple[float, ...] = (0.0, 1.0, 2.0, 4.0, 8.0)

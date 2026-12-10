@@ -1,0 +1,767 @@
+"""Run the site detectors on stored readings (ADR-030 §3.1, §4, §5).
+
+- ``bindings_from_inventory``: the ``ChannelBinding`` list of one greenhouse,
+  built from the rows of ``list_site_channels`` (the only inventory reader used
+  here).
+- ``calibrate_site_detectors``: plan every detector kind, store ``inactive`` /
+  ``suspended`` / ``calibrating`` states, calibrate on clean weeks, compute the
+  out-of-fold alert budget and decide ``shadow`` or ``alerting``.
+- ``run_site_detectors``: calibrate (optional), detect over
+  ``[span_start - lookback, span_end]``, upsert episodes, set ``evaluated_to``
+  and demote an ``alerting`` binding that runs over budget; then write the
+  ``anomaly_episodes`` rows of alert-mode episodes (``write_alert_rows``,
+  ADR-030 §9.3).
+
+Rules of this module:
+
+- Every detector call (``plan``, ``calibrate``, ``detect``) runs in
+  ``asyncio.to_thread``.
+- All writes happen inside one SAVEPOINT (``db.begin_nested()``) and one
+  nested SAVEPOINT per detector kind, so a failing detector fails only itself.
+  Any exception is logged at WARNING and swallowed unless
+  ``raise_on_error=True``; the caller's transaction is never broken and never
+  committed here (the pattern of ``refresh_site_inventory`` and
+  ``run_drift_watch_shadow``).
+- Every ``params`` and ``evidence`` value passes ``assert_json_value`` before
+  it is written.
+- Nothing is kept between calls (ADR-030 §3.2, single replica): every input is
+  read from the database on each call, and episodes are upserted on their key,
+  so a second run over the same rows writes nothing new.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Mapping, Optional, Sequence
+
+import pandas as pd
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.services.site_detection_alerts import write_alert_rows
+from src.api.services.site_detection_data import (
+    WEEK,
+    load_channel_frame,
+    select_clean_weeks,
+)
+from src.api.services.site_detector_store import (
+    set_evaluated_to,
+    upsert_detector_state,
+    upsert_episodes,
+)
+from src.api.services.site_inventory import list_site_channels
+from src.config import (
+    SITE_DETECTOR_ALERTING_ENABLED,
+    SITE_DETECTOR_BUDGET_P90,
+    SITE_DETECTOR_MIN_CLEAN_WEEKS,
+    SITE_DETECTOR_TARGET_CLEAN_WEEKS,
+)
+from src.db.models import SiteDetector, SiteDetectorEpisode
+from src.models.site_detection.budget import budget_stats, episodes_per_week, meets_budget
+from src.models.site_detection.contracts import (
+    Bound,
+    ChannelBinding,
+    Episode,
+    Inactive,
+    assert_json_value,
+)
+from src.models.site_detection.registry import registered_detectors
+
+logger = logging.getLogger(__name__)
+
+_SUSPECT = "suspect"
+_RUNNABLE_STATES = ("shadow", "alerting")
+REASON_OVER_BUDGET = "shadow: over budget"
+REASON_BUDGET_NOT_MET = "shadow: budget not yet met"
+REASON_NOT_ENABLED = "shadow: alerting not enabled"
+# load_channel_frame reads [since, until); the detection frame includes span_end.
+_INCLUSIVE_END = dt.timedelta(microseconds=1)
+
+
+# --------------------------------------------------------------------------- #
+# helpers
+# --------------------------------------------------------------------------- #
+
+
+def _utc(ts: Any) -> Optional[dt.datetime]:
+    """Aware UTC datetime for a datetime / pandas Timestamp; None for None/NaT."""
+    if ts is None:
+        return None
+    if isinstance(ts, pd.Timestamp):
+        if pd.isna(ts):
+            return None
+        ts = ts.to_pydatetime()
+    if ts.tzinfo is None:
+        return ts.replace(tzinfo=dt.timezone.utc)
+    return ts.astimezone(dt.timezone.utc)
+
+
+def _monday_floor(ts: dt.datetime) -> dt.datetime:
+    t = _utc(ts)
+    day = t.replace(hour=0, minute=0, second=0, microsecond=0)
+    return day - dt.timedelta(days=day.weekday())
+
+
+def _week_key(ws: dt.datetime) -> str:
+    return _utc(ws).isoformat()
+
+
+def _calibrating_reason(n: int, m: int) -> str:
+    return f"calibrating: {n} of {m} clean weeks"
+
+
+@dataclass(frozen=True)
+class _StoredState:
+    """A plain snapshot of one ``site_detectors`` row (no ORM identity map)."""
+
+    state: str
+    reason: Optional[str]
+    params: Any
+    budget: Any
+    clean_weeks_used: Optional[int]
+
+
+@dataclass
+class _Candidate:
+    """A calibrated binding waiting for the shadow / alerting decision."""
+
+    bound: Bound
+    week_counts: dict[str, int]
+    sticky_over_budget: bool = False
+    params: Any = None
+    budget: Any = None
+    calibrated_from: Optional[dt.datetime] = None
+    calibrated_to: Optional[dt.datetime] = None
+    clean_weeks_used: Optional[int] = None
+
+
+@dataclass
+class _DetectorPlan:
+    detector: Any
+    entries: list = field(default_factory=list)
+
+
+async def _stored_states(
+    db: AsyncSession, *, tenant_id: str, greenhouse_id: str, detector_id: str
+) -> dict[str, _StoredState]:
+    """Fresh column values of the detector's rows (column query: never stale ORM objects)."""
+    rows = (
+        await db.execute(
+            select(
+                SiteDetector.binding_key,
+                SiteDetector.state,
+                SiteDetector.state_reason,
+                SiteDetector.params,
+                SiteDetector.budget,
+                SiteDetector.clean_weeks_used,
+            ).where(
+                SiteDetector.tenant_id == tenant_id,
+                SiteDetector.greenhouse_id == greenhouse_id,
+                SiteDetector.detector_id == detector_id,
+            )
+        )
+    ).all()
+    return {
+        key: _StoredState(state=state, reason=reason, params=params, budget=budget, clean_weeks_used=used)
+        for key, state, reason, params, budget, used in rows
+    }
+
+
+def bindings_from_inventory(rows: Iterable[Any]) -> list[ChannelBinding]:
+    """``ChannelBinding`` per inventory row of ``list_site_channels``.
+
+    Missing descriptor fields become empty strings (the binding holds plain
+    strings only); a missing role is ``unclassified``.
+    """
+    return [
+        ChannelBinding(
+            channel_key=str(r.channel_key),
+            role=str(r.role or "unclassified"),
+            quantity=str(r.quantity or ""),
+            unit=str(r.unit or ""),
+            location=str(r.location or ""),
+            status=str(r.status or ""),
+        )
+        for r in rows
+    ]
+
+
+def _plan_entries(entries: Any) -> list:
+    """Check the plan result: Bound / Inactive entries, first entry per binding key."""
+    out: list = []
+    seen: set[str] = set()
+    for e in list(entries):
+        if not isinstance(e, (Bound, Inactive)):
+            raise TypeError(f"plan returned {type(e).__name__}, expected Bound or Inactive")
+        if e.binding_key in seen:
+            continue
+        seen.add(e.binding_key)
+        out.append(e)
+    return out
+
+
+def _week_frames(
+    frame: pd.DataFrame, weeks: Sequence[tuple[dt.datetime, dt.datetime]]
+) -> dict[pd.Timestamp, pd.DataFrame]:
+    idx = frame.index
+    return {
+        pd.Timestamp(_utc(ws)): frame.loc[(idx >= _utc(ws)) & (idx < _utc(we))].copy()
+        for ws, we in sorted(weeks)
+    }
+
+
+def _calibrate_binding_sync(
+    detector: Any,
+    bound: Bound,
+    frame: pd.DataFrame,
+    weeks: Sequence[tuple[dt.datetime, dt.datetime]],
+) -> tuple[Any, dict[str, int]]:
+    """Calibrate on every clean week, then count out-of-fold episodes per week.
+
+    For each clean week the detector is calibrated on the OTHER weeks only and
+    detects on that week: no week is ever detected on with parameters it
+    helped to learn. Runs in a thread.
+    """
+    frames = _week_frames(frame, weeks)
+    params = detector.calibrate(bound, frames)
+    assert_json_value(params)
+    counts: dict[str, int] = {}
+    for week in frames:
+        others = {k: v for k, v in frames.items() if k != week}
+        fold_params = detector.calibrate(bound, others)
+        episodes = list(detector.detect(bound, frames[week], fold_params))
+        counts[_week_key(week.to_pydatetime())] = int(episodes_per_week(episodes, [week])[0])
+    return params, counts
+
+
+def _detect_sync(detector: Any, bound: Bound, frame: pd.DataFrame, params: Any) -> list[Episode]:
+    cols = [c for c in bound.channels if c in frame.columns]
+    episodes = list(detector.detect(bound, frame[cols], params))
+    for ep in episodes:
+        if not isinstance(ep, Episode):
+            raise TypeError(f"detect returned {type(ep).__name__}, expected Episode")
+        assert_json_value(dict(ep.evidence or {}))
+    return episodes
+
+
+def _ends_at_or_after(ep: Episode, span_start: dt.datetime) -> bool:
+    if ep.ongoing:
+        return True
+    end = _utc(ep.end) if ep.end is not None else None
+    if end is None:
+        return True
+    return end >= _utc(span_start)
+
+
+# --------------------------------------------------------------------------- #
+# calibration
+# --------------------------------------------------------------------------- #
+
+
+async def _plan(detector: Any, bindings: Sequence[ChannelBinding]) -> list:
+    return _plan_entries(await asyncio.to_thread(detector.plan, list(bindings)))
+
+
+async def _calibrate_detector(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    until: dt.datetime,
+    detector: Any,
+    entries: list,
+    bindings: Sequence[ChannelBinding],
+    clean_weeks: Optional[Sequence[tuple[dt.datetime, dt.datetime]]],
+) -> None:
+    """Store the lifecycle state of every planned binding of one detector kind."""
+    detector_id = detector.detector_id
+    status_by_key = {b.channel_key: b.status for b in bindings}
+    stored = await _stored_states(
+        db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, detector_id=detector_id
+    )
+    explicit = (
+        sorted((_utc(ws), _utc(we)) for ws, we in clean_weeks) if clean_weeks is not None else None
+    )
+
+    async def write(key: str, channels: Sequence[str] | None, state: str, reason: str, **kw: Any) -> None:
+        await upsert_detector_state(
+            db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            detector_id=detector_id,
+            binding_key=key,
+            state=state,
+            reason=reason,
+            channels=channels,
+            **kw,
+        )
+
+    candidates: list[_Candidate] = []
+    for entry in entries:
+        if isinstance(entry, Inactive):
+            await write(entry.binding_key, None, "inactive", entry.reason)
+            continue
+        bound: Bound = entry
+        channels = list(bound.channels)
+        suspect = [c for c in channels if status_by_key.get(c) == _SUSPECT]
+        if suspect:
+            await write(bound.binding_key, channels, "suspended", f"suspended: channel {suspect[0]} suspect")
+            continue
+
+        row = stored.get(bound.binding_key)
+        has_params = row is not None and row.params is not None
+        used = (row.clean_weeks_used or 0) if has_params else 0
+        if explicit is not None:
+            weeks = explicit
+        else:
+            weeks = await select_clean_weeks(
+                db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                channel_keys=channels,
+                until=until,
+                max_weeks=max(SITE_DETECTOR_TARGET_CLEAN_WEEKS, used + SITE_DETECTOR_MIN_CLEAN_WEEKS),
+            )
+        n = len(weeks)
+
+        if has_params and n < used + SITE_DETECTOR_MIN_CLEAN_WEEKS:
+            # Not enough new clean weeks: keep params and budget, re-decide the state.
+            budget = row.budget if isinstance(row.budget, dict) else {}
+            week_counts = budget.get("week_counts") if isinstance(budget.get("week_counts"), dict) else {}
+            candidates.append(
+                _Candidate(
+                    bound=bound,
+                    week_counts={str(k): int(v) for k, v in week_counts.items()},
+                    sticky_over_budget=(row.state == "shadow" and row.reason == REASON_OVER_BUDGET),
+                )
+            )
+            continue
+
+        if n < SITE_DETECTOR_MIN_CLEAN_WEEKS:
+            await write(
+                bound.binding_key,
+                channels,
+                "calibrating",
+                _calibrating_reason(n, SITE_DETECTOR_MIN_CLEAN_WEEKS),
+            )
+            continue
+
+        since = min(ws for ws, _ in weeks)
+        upto = max(we for _, we in weeks)
+        frame = await load_channel_frame(
+            db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            since=since,
+            until=upto,
+            channel_keys=channels,
+        )
+        params, week_counts = await asyncio.to_thread(
+            _calibrate_binding_sync, detector, bound, frame, list(weeks)
+        )
+        stats = budget_stats(list(week_counts.values()))
+        candidates.append(
+            _Candidate(
+                bound=bound,
+                week_counts=week_counts,
+                params=params,
+                budget={**stats, "week_counts": week_counts},
+                calibrated_from=since,
+                calibrated_to=upto,
+                clean_weeks_used=n,
+            )
+        )
+
+    if not candidates:
+        return
+
+    # Budget of the kind at this site: per-week counts summed over its bindings.
+    total: dict[str, int] = defaultdict(int)
+    for c in candidates:
+        for week, count in c.week_counts.items():
+            total[week] += int(count)
+    kind_meets_budget = meets_budget(budget_stats(list(total.values())))
+    switch_on = SITE_DETECTOR_ALERTING_ENABLED.get(detector_id) is True
+
+    for c in candidates:
+        if c.sticky_over_budget:
+            state, reason = "shadow", REASON_OVER_BUDGET
+        elif not switch_on:
+            state, reason = "shadow", REASON_NOT_ENABLED
+        elif not kind_meets_budget:
+            state, reason = "shadow", REASON_BUDGET_NOT_MET
+        else:
+            state, reason = "alerting", None
+        await write(
+            c.bound.binding_key,
+            list(c.bound.channels),
+            state,
+            reason,
+            params=c.params,
+            budget=c.budget,
+            calibrated_from=c.calibrated_from,
+            calibrated_to=c.calibrated_to,
+            clean_weeks_used=c.clean_weeks_used,
+        )
+
+
+async def _plan_and_calibrate(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    until: dt.datetime,
+    detectors: Sequence[Any],
+    bindings: Sequence[ChannelBinding],
+    calibrate: bool,
+    clean_weeks: Optional[Sequence[tuple[dt.datetime, dt.datetime]]],
+    raise_on_error: bool,
+) -> list[_DetectorPlan]:
+    """Plan (and calibrate) each detector in its own SAVEPOINT; return the plans that succeeded."""
+    plans: list[_DetectorPlan] = []
+    for detector in detectors:
+        detector_id = getattr(detector, "detector_id", repr(detector))
+        try:
+            async with db.begin_nested():
+                entries = await _plan(detector, bindings)
+                if calibrate:
+                    await _calibrate_detector(
+                        db,
+                        tenant_id=tenant_id,
+                        greenhouse_id=greenhouse_id,
+                        until=until,
+                        detector=detector,
+                        entries=entries,
+                        bindings=bindings,
+                        clean_weeks=clean_weeks,
+                    )
+            plans.append(_DetectorPlan(detector=detector, entries=entries))
+        except Exception:
+            logger.warning(
+                "site detector %s calibration failed for tenant=%s greenhouse=%s",
+                detector_id,
+                tenant_id,
+                greenhouse_id,
+                exc_info=True,
+            )
+            if raise_on_error:
+                raise
+    return plans
+
+
+async def _load_bindings(db: AsyncSession, *, tenant_id: str, greenhouse_id: str) -> list[ChannelBinding]:
+    rows = await list_site_channels(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+    return bindings_from_inventory(rows)
+
+
+async def calibrate_site_detectors(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    until: dt.datetime,
+    detectors: Optional[Sequence[Any]] = None,
+    clean_weeks: Optional[Sequence[tuple[dt.datetime, dt.datetime]]] = None,
+    raise_on_error: bool = False,
+) -> None:
+    """Plan and calibrate every detector kind of one greenhouse (ADR-030 §5 lifecycle).
+
+    ``detectors`` defaults to ``registered_detectors()`` (a test seam).
+    ``clean_weeks`` replaces ``select_clean_weeks`` with explicit
+    ``(start, end)`` spans (the PR-12 harness passes its calibration weeks).
+    Never commits; never raises unless ``raise_on_error=True``.
+    """
+    try:
+        async with db.begin_nested():
+            bindings = await _load_bindings(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+            await _plan_and_calibrate(
+                db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                until=until,
+                detectors=list(registered_detectors() if detectors is None else detectors),
+                bindings=bindings,
+                calibrate=True,
+                clean_weeks=clean_weeks,
+                raise_on_error=raise_on_error,
+            )
+    except Exception:
+        logger.warning(
+            "site detector calibration failed for tenant=%s greenhouse=%s",
+            tenant_id,
+            greenhouse_id,
+            exc_info=True,
+        )
+        if raise_on_error:
+            raise
+
+
+# --------------------------------------------------------------------------- #
+# detection
+# --------------------------------------------------------------------------- #
+
+
+async def _alert_counts_by_week(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    detector_id: str,
+    binding_key: str,
+    weeks: Sequence[tuple[dt.datetime, dt.datetime]],
+) -> list[int]:
+    """Alert-mode episodes of one binding per week, counted by onset."""
+    since = min(ws for ws, _ in weeks)
+    upto = max(we for _, we in weeks)
+    onsets = [
+        _utc(ts)
+        for (ts,) in (
+            await db.execute(
+                select(SiteDetectorEpisode.onset_ts).where(
+                    SiteDetectorEpisode.tenant_id == tenant_id,
+                    SiteDetectorEpisode.greenhouse_id == greenhouse_id,
+                    SiteDetectorEpisode.detector_id == detector_id,
+                    SiteDetectorEpisode.binding_key == binding_key,
+                    SiteDetectorEpisode.mode == "alert",
+                    SiteDetectorEpisode.onset_ts >= since,
+                    SiteDetectorEpisode.onset_ts < upto,
+                )
+            )
+        ).all()
+    ]
+    return [sum(1 for o in onsets if ws <= o < we) for ws, we in weeks]
+
+
+async def _detect_detector(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    span_start: dt.datetime,
+    span_end: dt.datetime,
+    trigger: str,
+    plan: _DetectorPlan,
+    frame: pd.DataFrame,
+    stored: Mapping[str, _StoredState],
+) -> int:
+    detector = plan.detector
+    detector_id = detector.detector_id
+    written = 0
+    # Demotion weeks: the two newest complete UTC weeks ending at or before span_end.
+    last_end = _monday_floor(span_end)
+    demotion_weeks = [(last_end - 2 * WEEK, last_end - WEEK), (last_end - WEEK, last_end)]
+
+    for entry in plan.entries:
+        if not isinstance(entry, Bound):
+            continue
+        row = stored.get(entry.binding_key)
+        if row is None or row.state not in _RUNNABLE_STATES:
+            continue
+        episodes = await asyncio.to_thread(_detect_sync, detector, entry, frame, row.params)
+        keep = [ep for ep in episodes if _ends_at_or_after(ep, span_start)]
+        if keep:
+            written += await upsert_episodes(
+                db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                detector_id=detector_id,
+                binding_key=entry.binding_key,
+                episodes=keep,
+                mode="alert" if row.state == "alerting" else "shadow",
+                trigger=trigger,
+            )
+
+    for entry in plan.entries:
+        await set_evaluated_to(
+            db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            detector_id=detector_id,
+            binding_key=entry.binding_key,
+            evaluated_to=span_end,
+        )
+
+    for entry in plan.entries:
+        if not isinstance(entry, Bound):
+            continue
+        row = stored.get(entry.binding_key)
+        if row is None or row.state != "alerting":
+            continue
+        counts = await _alert_counts_by_week(
+            db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            detector_id=detector_id,
+            binding_key=entry.binding_key,
+            weeks=demotion_weeks,
+        )
+        if all(c > SITE_DETECTOR_BUDGET_P90 for c in counts):
+            await upsert_detector_state(
+                db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                detector_id=detector_id,
+                binding_key=entry.binding_key,
+                state="shadow",
+                reason=REASON_OVER_BUDGET,
+                channels=list(entry.channels),
+            )
+    return written
+
+
+async def _run(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    span_start: dt.datetime,
+    span_end: dt.datetime,
+    trigger: str,
+    calibrate: bool,
+    detectors: Sequence[Any],
+    raise_on_error: bool,
+) -> int:
+    bindings = await _load_bindings(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+    plans = await _plan_and_calibrate(
+        db,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        until=span_end,
+        detectors=detectors,
+        bindings=bindings,
+        calibrate=calibrate,
+        clean_weeks=None,
+        raise_on_error=raise_on_error,
+    )
+    if not plans:
+        return 0
+
+    stored_by_detector: dict[str, dict[str, _StoredState]] = {}
+    union: dict[str, None] = {}
+    lookback_hours = 0.0
+    for p in plans:
+        did = p.detector.detector_id
+        stored = await _stored_states(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, detector_id=did)
+        stored_by_detector[did] = stored
+        lookback_hours = max(lookback_hours, float(getattr(p.detector, "lookback_hours", 0.0) or 0.0))
+        for e in p.entries:
+            if isinstance(e, Bound) and e.binding_key in stored and stored[e.binding_key].state in _RUNNABLE_STATES:
+                for c in e.channels:
+                    union[c] = None
+
+    if union:
+        frame = await load_channel_frame(
+            db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            since=_utc(span_start) - dt.timedelta(hours=lookback_hours),
+            until=_utc(span_end) + _INCLUSIVE_END,
+            channel_keys=list(union),
+        )
+    else:
+        frame = pd.DataFrame(index=pd.DatetimeIndex([], tz="UTC", name="timestamp"))
+
+    written = 0
+    for p in plans:
+        did = p.detector.detector_id
+        try:
+            async with db.begin_nested():
+                written_here = await _detect_detector(
+                    db,
+                    tenant_id=tenant_id,
+                    greenhouse_id=greenhouse_id,
+                    span_start=span_start,
+                    span_end=span_end,
+                    trigger=trigger,
+                    plan=p,
+                    frame=frame,
+                    stored=stored_by_detector[did],
+                )
+            written += written_here
+        except Exception:
+            logger.warning(
+                "site detector %s detection failed for tenant=%s greenhouse=%s trigger=%s",
+                did,
+                tenant_id,
+                greenhouse_id,
+                trigger,
+                exc_info=True,
+            )
+            if raise_on_error:
+                raise
+    return written
+
+
+async def run_site_detectors(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    span_start: dt.datetime,
+    span_end: dt.datetime,
+    trigger: str,
+    calibrate: bool = True,
+    detectors: Optional[Sequence[Any]] = None,
+    raise_on_error: bool = False,
+) -> int:
+    """Run the site detectors of one greenhouse over ``[span_start, span_end]``.
+
+    Returns the number of episodes upserted (inserted or updated). With
+    ``calibrate=True`` the detectors are first calibrated with
+    ``until=span_end``. One frame ``[span_start - max lookback_hours,
+    span_end]`` is loaded for the union of the bound channels of every
+    ``shadow`` / ``alerting`` binding. Episodes ending before ``span_start``
+    are not written; ``alerting`` bindings write ``mode='alert'``, ``shadow``
+    bindings ``mode='shadow'`` (an existing row keeps its mode).
+    ``evaluated_to`` is set to ``span_end`` for every planned binding. An
+    ``alerting`` binding whose alert-mode episodes exceed
+    ``SITE_DETECTOR_BUDGET_P90`` in each of the two newest complete UTC weeks
+    before ``span_end`` goes back to ``shadow`` ("shadow: over budget").
+    Last, inside the same SAVEPOINT, ``write_alert_rows`` gives every
+    alert-mode episode of the scope its ``anomaly_episodes`` row (ADR-030
+    §9.3); the returned count does not include those rows.
+
+    ``detectors`` defaults to ``registered_detectors()`` (a test seam). Never
+    commits; never raises unless ``raise_on_error=True`` (then 0 is not
+    returned and the exception propagates after the WARNING).
+    """
+    try:
+        async with db.begin_nested():
+            written = await _run(
+                db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                span_start=span_start,
+                span_end=span_end,
+                trigger=trigger,
+                calibrate=calibrate,
+                detectors=list(registered_detectors() if detectors is None else detectors),
+                raise_on_error=raise_on_error,
+            )
+            # ADR-030 §9.3: alert-mode episodes get their anomaly_episodes row.
+            await write_alert_rows(
+                db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, trigger=trigger
+            )
+            return written
+    except Exception:
+        logger.warning(
+            "site detectors failed for tenant=%s greenhouse=%s trigger=%s",
+            tenant_id,
+            greenhouse_id,
+            trigger,
+            exc_info=True,
+        )
+        if raise_on_error:
+            raise
+        return 0
+
+
+__all__ = [
+    "bindings_from_inventory",
+    "calibrate_site_detectors",
+    "run_site_detectors",
+]

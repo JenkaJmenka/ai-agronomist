@@ -8308,6 +8308,241 @@
           }
         }
       }
+    },
+    "/api/greenhouses/{greenhouse_id}/detectors": {
+      "get": {
+        "tags": [
+          "Site channels"
+        ],
+        "summary": "Get Site Detectors",
+        "description": "Detector states of one greenhouse, ordered by (detector_id, binding_key).\n\n``params`` is not returned. An unknown greenhouse gives an empty list.",
+        "operationId": "get_site_detectors_api_greenhouses__greenhouse_id__detectors_get",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteDetectorsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/greenhouses/{greenhouse_id}/detectors/episodes": {
+      "get": {
+        "tags": [
+          "Site channels"
+        ],
+        "summary": "Get Site Detector Episodes",
+        "description": "Site detector episodes of one greenhouse, newest onset first.",
+        "operationId": "get_site_detector_episodes_api_greenhouses__greenhouse_id__detectors_episodes_get",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "detector_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Detector Id"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "shadow",
+                    "alert"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteDetectorEpisodesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13953,6 +14188,293 @@
         ],
         "title": "SiteChannelsResponse",
         "description": "All channels of one greenhouse, ordered by channel key."
+      },
+      "SiteDetectorEpisodeItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "detector_id": {
+            "type": "string",
+            "title": "Detector Id"
+          },
+          "binding_key": {
+            "type": "string",
+            "title": "Binding Key"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "onset_ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Onset Ts"
+          },
+          "detected_ts": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Ts"
+          },
+          "end_ts": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ts"
+          },
+          "is_ongoing": {
+            "type": "boolean",
+            "title": "Is Ongoing"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "anomaly_episode_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anomaly Episode Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "detector_id",
+          "binding_key",
+          "mode",
+          "onset_ts",
+          "is_ongoing",
+          "trigger"
+        ],
+        "title": "SiteDetectorEpisodeItem",
+        "description": "One episode a site detector found (shadow or alert mode)."
+      },
+      "SiteDetectorEpisodesResponse": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "greenhouse_id": {
+            "type": "string",
+            "title": "Greenhouse Id"
+          },
+          "episodes": {
+            "items": {
+              "$ref": "#/components/schemas/SiteDetectorEpisodeItem"
+            },
+            "type": "array",
+            "title": "Episodes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "greenhouse_id",
+          "episodes"
+        ],
+        "title": "SiteDetectorEpisodesResponse",
+        "description": "Episodes of one greenhouse's detectors, newest onset first."
+      },
+      "SiteDetectorItem": {
+        "properties": {
+          "detector_id": {
+            "type": "string",
+            "title": "Detector Id"
+          },
+          "binding_key": {
+            "type": "string",
+            "title": "Binding Key"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "state_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Reason"
+          },
+          "calibrated_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibrated From"
+          },
+          "calibrated_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibrated To"
+          },
+          "clean_weeks_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Weeks Used"
+          },
+          "budget": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "evaluated_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluated To"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "alerting_enabled": {
+            "type": "boolean",
+            "title": "Alerting Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detector_id",
+          "binding_key",
+          "state",
+          "updated_at",
+          "alerting_enabled"
+        ],
+        "title": "SiteDetectorItem",
+        "description": "One ``site_detectors`` row, without tenant or greenhouse id and without ``params``.\n\n``params`` is internal and can be large, so it is never returned.\n``alerting_enabled`` is the kind's switch in ``SITE_DETECTOR_ALERTING_ENABLED``."
+      },
+      "SiteDetectorsResponse": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "greenhouse_id": {
+            "type": "string",
+            "title": "Greenhouse Id"
+          },
+          "detectors": {
+            "items": {
+              "$ref": "#/components/schemas/SiteDetectorItem"
+            },
+            "type": "array",
+            "title": "Detectors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "greenhouse_id",
+          "detectors"
+        ],
+        "title": "SiteDetectorsResponse",
+        "description": "All detector bindings of one greenhouse, ordered by (detector_id, binding_key)."
       },
       "StatisticalAnomalyDetail": {
         "properties": {

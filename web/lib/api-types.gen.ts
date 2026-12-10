@@ -2067,6 +2067,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/greenhouses/{greenhouse_id}/detectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Site Detectors
+         * @description Detector states of one greenhouse, ordered by (detector_id, binding_key).
+         *
+         *     ``params`` is not returned. An unknown greenhouse gives an empty list.
+         */
+        get: operations["get_site_detectors_api_greenhouses__greenhouse_id__detectors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/greenhouses/{greenhouse_id}/detectors/episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Site Detector Episodes
+         * @description Site detector episodes of one greenhouse, newest onset first.
+         */
+        get: operations["get_site_detector_episodes_api_greenhouses__greenhouse_id__detectors_episodes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4648,6 +4690,103 @@ export interface components {
             greenhouse_id: string;
             /** Channels */
             channels: components["schemas"]["SiteChannelItem"][];
+        };
+        /**
+         * SiteDetectorEpisodeItem
+         * @description One episode a site detector found (shadow or alert mode).
+         */
+        SiteDetectorEpisodeItem: {
+            /** Id */
+            id: string;
+            /** Detector Id */
+            detector_id: string;
+            /** Binding Key */
+            binding_key: string;
+            /** Channel */
+            channel?: string | null;
+            /** Channels */
+            channels?: string[] | null;
+            /** Mode */
+            mode: string;
+            /**
+             * Onset Ts
+             * Format: date-time
+             */
+            onset_ts: string;
+            /** Detected Ts */
+            detected_ts?: string | null;
+            /** End Ts */
+            end_ts?: string | null;
+            /** Is Ongoing */
+            is_ongoing: boolean;
+            /** Evidence */
+            evidence?: {
+                [key: string]: unknown;
+            } | null;
+            /** Trigger */
+            trigger: string;
+            /** Anomaly Episode Id */
+            anomaly_episode_id?: string | null;
+        };
+        /**
+         * SiteDetectorEpisodesResponse
+         * @description Episodes of one greenhouse's detectors, newest onset first.
+         */
+        SiteDetectorEpisodesResponse: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Greenhouse Id */
+            greenhouse_id: string;
+            /** Episodes */
+            episodes: components["schemas"]["SiteDetectorEpisodeItem"][];
+        };
+        /**
+         * SiteDetectorItem
+         * @description One ``site_detectors`` row, without tenant or greenhouse id and without ``params``.
+         *
+         *     ``params`` is internal and can be large, so it is never returned.
+         *     ``alerting_enabled`` is the kind's switch in ``SITE_DETECTOR_ALERTING_ENABLED``.
+         */
+        SiteDetectorItem: {
+            /** Detector Id */
+            detector_id: string;
+            /** Binding Key */
+            binding_key: string;
+            /** Channels */
+            channels?: string[] | null;
+            /** State */
+            state: string;
+            /** State Reason */
+            state_reason?: string | null;
+            /** Calibrated From */
+            calibrated_from?: string | null;
+            /** Calibrated To */
+            calibrated_to?: string | null;
+            /** Clean Weeks Used */
+            clean_weeks_used?: number | null;
+            /** Budget */
+            budget?: unknown | null;
+            /** Evaluated To */
+            evaluated_to?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Alerting Enabled */
+            alerting_enabled: boolean;
+        };
+        /**
+         * SiteDetectorsResponse
+         * @description All detector bindings of one greenhouse, ordered by (detector_id, binding_key).
+         */
+        SiteDetectorsResponse: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Greenhouse Id */
+            greenhouse_id: string;
+            /** Detectors */
+            detectors: components["schemas"]["SiteDetectorItem"][];
         };
         /**
          * StatisticalAnomalyDetail
@@ -8348,6 +8487,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteChannelEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_detectors_api_greenhouses__greenhouse_id__detectors_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteDetectorsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_detector_episodes_api_greenhouses__greenhouse_id__detectors_episodes_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                detector_id?: string | null;
+                mode?: ("shadow" | "alert") | null;
+                since?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteDetectorEpisodesResponse"];
                 };
             };
             /** @description Validation Error */
