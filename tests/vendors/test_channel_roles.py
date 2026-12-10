@@ -48,11 +48,36 @@ def test_co2_is_never_gas():
 
 
 def test_unknown_keys_unclassified():
-    for key in ("measured_plant_temp", "measured_hd",
-                "calculated_heating_temp", "measured_screen_1"):
+    # ADR-034 §2 "Index only": the patterns generalise over the number and
+    # nothing else, so these keys stay unclassified.
+    for key in ("weird_col", "measured_pipe_temp", "measured_vent_2",
+                "measured_pipe_1_temp_avg", "measured_greenhouse_temp"):
         d = _one(key)
-        assert d.role == "unclassified"
-        assert d.quantity is None
+        assert d.role == "unclassified", key
+        assert d.quantity is None, key
+        assert (d.unit, d.location) == (None, None), key
+
+
+# ADR-034 §2: (role, quantity, unit, location) of the interim Connext keys.
+CONNEXT_ROLES = {
+    "measured_hd": ("indoor_sensor", "humidity_deficit", "g/m³", None),
+    "measured_plant_temp": ("indoor_sensor", "canopy_temperature", "°C", None),
+    "calculated_heating_temp": ("setpoint", "heating_temperature_setpoint", "°C", None),
+    "measured_pipe_1_temp": ("heating_circuit", "pipe_temperature", "°C", "circuit:1"),
+    "measured_pipe_2_temp": ("heating_circuit", "pipe_temperature", "°C", "circuit:2"),
+    "measured_pipe_12_temp": ("heating_circuit", "pipe_temperature", "°C", "circuit:12"),
+    "measured_screen_1": ("actuator_state", "screen_position", "%", None),
+    "measured_leeward_vent_2": ("actuator_state", "vent_position", "%", None),
+    # contains "wind": must not fall through to exogenous_weather
+    "measured_windward_vent_1": ("actuator_state", "vent_position", "%", None),
+}
+
+
+@pytest.mark.parametrize("key", sorted(CONNEXT_ROLES))
+def test_connext_keys_have_roles(key):
+    d = _one(key)
+    assert (d.role, d.quantity, d.unit, d.location) == CONNEXT_ROLES[key]
+    assert (d.vendor_field, d.declared_by) == (None, "adapter")
 
 
 def test_output_sorted_distinct_with_null_vendor_field():

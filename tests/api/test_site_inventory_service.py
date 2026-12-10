@@ -26,7 +26,7 @@ from src.api.services.site_inventory import (
 )
 from src.api.services.site_inventory_settings import SiteInventorySettings
 from src.db.models import Base, RawReading, SiteChannel, SiteChannelEvent
-from src.vendors.channel_roles import ChannelDescriptor
+from src.vendors.channel_roles import ChannelDescriptor, declare_interim
 
 T0 = dt.datetime(2026, 3, 1, tzinfo=dt.timezone.utc)
 STEP = dt.timedelta(minutes=5)
@@ -190,6 +190,10 @@ _DOWN = ["placeholder", "sparse", "flatlined", "duplicate"]
         ("sparse", "placeholder", ("placeholder", None, True)),
         ("imputed", "measured", ("measured", None, True)),
         ("unclassified", "unclassified", ("unclassified", None, False)),
+        # ADR-034 §3: a role-derived status is not held by the calibrating hold.
+        ("unclassified", "calibrating", ("calibrating", None, True)),
+        ("derived", "calibrating", ("calibrating", None, True)),
+        ("unclassified", "measured", ("measured", None, True)),
     ],
 )
 def test_transition_table(current, computed, expected):
@@ -210,10 +214,14 @@ async def test_refresh_declares_and_classifies(db_session):
         "humidity": "measured",
         "light": "unclassified",
         "outdoor_temp": "measured",
-        "measured_plant_temp": "unclassified",
+        "measured_plant_temp": "measured",
         "co2": "placeholder",
     }
     assert ch["outdoor_temp"].role == "exogenous_weather"
+    # ADR-034 §2
+    assert (ch["measured_plant_temp"].role, ch["measured_plant_temp"].quantity) == (
+        "indoor_sensor", "canopy_temperature",
+    )
     assert ch["temperature"].metrics["finite_count"] == 576
     assert ch["temperature"].calibrated_from is not None
     assert len(events) == 6
@@ -696,3 +704,101 @@ async def test_events_newest_first_and_limited(db_session):
     assert [e.id for e in await list_site_channel_events(db_session, tenant_id=TENANT, greenhouse_id=GH, limit=2)] == [5, 4]
     only_a = await list_site_channel_events(db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key="a")
     assert [e.id for e in only_a] == [5, 3, 1]
+
+
+# ------------- ADR-034 §3: re-evaluation of existing rows ------------------ #
+
+
+def _connext(i: int) -> dict:
+    return {
+        "measured_plant_temp": 18 + math.sin(i / 9),
+        "measured_pipe_1_temp": 40 + 5 * math.cos(i / 11),
+    }
+
+
+def _adapter_unclassified(key: str, declared_by: str = "adapter") -> SiteChannel:
+    """A row as the old declarer stored it, before ADR-034 gave the key a role."""
+    return SiteChannel(
+        tenant_id=TENANT, greenhouse_id=GH, channel_key=key,
+        role="unclassified", quantity=None, declared_by=declared_by, status="unclassified",
+    )
+
+
+@pytest.mark.parametrize("trigger", ["upload", "daily"])
+async def test_existing_unclassified_adapter_row_is_reclassified(db_session, trigger):
+    db_session.add_all(
+        [_adapter_unclassified("measured_plant_temp"), _adapter_unclassified("measured_pipe_1_temp")]
+    )
+    db_session.add_all(_rows(576, _connext))
+    await db_session.commit()
+    events = await _refresh(db_session, trigger=trigger)
+    await db_session.commit()
+    ch = await _status(db_session)
+    want = {
+        "measured_plant_temp": ("indoor_sensor", "canopy_temperature", None),
+        "measured_pipe_1_temp": ("heating_circuit", "pipe_temperature", "circuit:1"),
+    }
+    assert set(ch) == set(want)
+    for key, (role, quantity, location) in want.items():
+        assert (ch[key].status, ch[key].role, ch[key].quantity, ch[key].location) == (
+            "measured", role, quantity, location,
+        ), key
+        assert ch[key].declared_by == "adapter"
+        assert (key, "unclassified", "measured") in events
+    assert sorted(events) == sorted((k, "unclassified", "measured") for k in want)
+    evs = await list_site_channel_events(db_session, tenant_id=TENANT, greenhouse_id=GH)
+    assert sorted((e.channel_key, e.old_status, e.new_status, e.trigger) for e in evs) == sorted(
+        (k, "unclassified", "measured", trigger) for k in want
+    )
+
+
+async def test_operator_declared_row_keeps_its_role(db_session):
+    db_session.add_all(
+        [
+            _adapter_unclassified("measured_plant_temp", declared_by="operator"),
+            _adapter_unclassified("measured_pipe_1_temp"),
+        ]
+    )
+    db_session.add_all(_rows(576, _connext))
+    await db_session.commit()
+    events = await _refresh(db_session, trigger="upload")
+    await db_session.commit()
+    ch = await _status(db_session)
+    plant = ch["measured_plant_temp"]
+    assert (plant.declared_by, plant.role, plant.quantity, plant.status) == (
+        "operator", "unclassified", None, "unclassified",
+    )
+    assert all(k != "measured_plant_temp" for k, _, _ in events)
+    evs = await list_site_channel_events(
+        db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key="measured_plant_temp"
+    )
+    assert evs == []
+    # Guards the test: the same refresh did re-classify the adapter row.
+    assert ch["measured_pipe_1_temp"].status == "measured"
+    assert ("measured_pipe_1_temp", "unclassified", "measured") in events
+
+    # The refresh hands an operator row its own descriptor, so the declared_by
+    # guard of _apply_descriptor is pinned directly: the ADR-034 descriptor of
+    # the key must not overwrite the operator's declaration.
+    (adapter_desc,) = declare_interim(["measured_plant_temp"])
+    assert adapter_desc.role == "indoor_sensor"
+    svc._apply_descriptor(plant, adapter_desc)
+    assert (plant.role, plant.quantity, plant.unit, plant.location) == ("unclassified", None, None, None)
+    await db_session.rollback()
+
+
+async def test_unclassified_row_on_short_span_becomes_calibrating(db_session):
+    db_session.add(_adapter_unclassified("measured_plant_temp"))
+    db_session.add_all(_rows(12, lambda i: {"measured_plant_temp": 18 + 0.1 * i}))
+    await db_session.commit()
+    events = await _refresh(db_session, n=12, trigger="upload")
+    await db_session.commit()
+    plant = (await _status(db_session))["measured_plant_temp"]
+    assert (plant.status, plant.role, plant.quantity) == (
+        "calibrating", "indoor_sensor", "canopy_temperature",
+    )
+    assert events == [("measured_plant_temp", "unclassified", "calibrating")]
+    evs = await list_site_channel_events(
+        db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key="measured_plant_temp"
+    )
+    assert [(e.old_status, e.new_status) for e in evs] == [("unclassified", "calibrating")]

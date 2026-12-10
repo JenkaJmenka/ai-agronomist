@@ -242,9 +242,31 @@ def test_vocabulary_has_the_adr_quantities():
         "soil_moisture", "ec", "ph",
     }
     assert len(adr_031_table) == 13
-    assert set(F1_SENSOR_VOCABULARY) == adr_031_table
+    # ADR-034 §4: the Connext role map adds humidity_deficit.
+    assert set(F1_SENSOR_VOCABULARY) == adr_031_table | {"humidity_deficit"}
+    assert len(F1_SENSOR_VOCABULARY) == 14
     for qid, terms in F1_SENSOR_VOCABULARY.items():
         assert len(terms) >= 1 and all(t.strip() for t in terms), qid
+
+
+def test_humidity_deficit_needs_a_measured_channel():
+    # ADR-034 §4: "humidity deficit" contains the term "humidity"; without its own
+    # vocabulary entry it would pass on a site that measures relative humidity only.
+    rh = InventoryItem(ref="ev2", channel_key="humidity", status="measured", quantity="relative_humidity")
+    hd = InventoryItem(ref="ev3", channel_key="measured_hd", status="measured", quantity="humidity_deficit")
+    answer = _answer(
+        likely_cause={"code": "ventilation_failure", "label": "Ventilation not keeping up", "confidence": "low"},
+        hypotheses=[{"code": "ventilation_failure", "label": "Humidity deficit fell while the vents stayed shut",
+                     "confidence": "low", "supports": ["ev1", "ev2"], "contradicts": []}],
+        missing_data=[],
+        checks=[{"step": "Ask the grower whether the vents moved", "kind": "ask_grower"}],
+    )
+    rejected = validate_f1(answer, _site(rh))
+    assert (rejected.status, rejected.rule) == ("unknown", "unmeasured_channel")
+    assert rejected.unknown_reason == "ungrounded_output:unmeasured_channel"
+
+    accepted = validate_f1(answer, _site(rh, hd))
+    assert (accepted.status, accepted.rule, accepted.unknown_reason) == ("explained", None, None)
 
 
 def test_explained_without_likely_cause_object_is_schema_parse():

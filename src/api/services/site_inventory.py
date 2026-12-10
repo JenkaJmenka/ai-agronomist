@@ -161,14 +161,23 @@ def classify(
 
 
 def apply_transition(current: str | None, computed: str) -> tuple[str, str | None, bool]:
-    """ADR-026 §4.4: (stored status, reason, write event)."""
+    """ADR-026 §4.4: (stored status, reason, write event).
+
+    ADR-034 §3: the calibrating hold keeps only a measurement-derived status.
+    ``unclassified`` and ``derived`` come from the role (classifier rules 1-2),
+    so a re-declared channel leaves them for the computed status.
+    """
     if current is None:
         return computed, None, True
     if current == "absent":
         if computed == "measured":
             return "measured", None, True
         return "absent", None, False
-    if computed == "calibrating" and current != "calibrating":
+    if (
+        computed == "calibrating"
+        and current != "calibrating"
+        and current not in ("unclassified", "derived")
+    ):
         return current, None, False
     if current in ("measured", "suspect"):
         if computed == "imputed":
