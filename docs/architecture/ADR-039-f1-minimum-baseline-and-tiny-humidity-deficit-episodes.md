@@ -1,17 +1,21 @@
 # ADR-039: A minimum baseline for the F1 pack; tiny humidity-deficit episodes
 
-- Status: **Proposed (2026-12-10). Plan only. Eugene has not chosen.** No task of this ADR is dispatched before his
-  choice is recorded in §8.
+- Status: **Part A accepted (Eugene, 2026-12-10: "yes baseline"). Part B proposed, not chosen. The per-upload cap
+  task `F1-UPLOAD-CAP` is cancelled: Eugene set the env var on Railway instead (§10.2 option 1).** Record: §8,
+  §10.2, §11. `DET-HD-MIN` is not dispatched before his choice for Part B is recorded in §8.
 - Date: 2026-12-10
-- Deciders: Eugene (choice open); architect (plan)
+- Deciders: Eugene (Part A and the cap decided on 2026-12-10; Part B open); architect (plan)
 - Related: ADR-031 §5 (window caps, `span_minutes`), ADR-037 (an upload re-queues `unknown` rows whose evidence
   hash changed), ADR-038 (`light`, same file `evidence.py`), ADR-018 §4.1 (what a pack may hold); ADR-030 (detection
   product plan, §0 principles, §6 dwell values, §7 pair checks, §15 release branch), ADR-016 §4.4 (alert budget)
 - Tasks: backend-engineer `F1-BASELINE-MIN`; qa-engineer `F1-BASELINE-MIN-QA`; ml-engineer `DET-HD-MIN`;
-  backend-engineer `F1-UPLOAD-CAP` (optional, §10.2)
+  backend-engineer `F1-UPLOAD-CAP` (optional, §10.2; cancelled 2026-12-10, §11.2)
 - Amended 2026-12-10 (second brief of the day, plan only): §10 added. It holds the pointer written into ADR-031 §5,
   the optional per-upload cap task, and the ruling on `PR-23` against `F1-FIX-LIGHT`. §1–§9 are unchanged except
   one cross-reference in §2.5.
+- Amended 2026-12-10 (third brief of the day, no code): §11 added; the status line, the two decision tables (§8,
+  §10.2) and two pointers (§5, §10.1) updated. §11 records Eugene's decisions and changes the first acceptance
+  criterion of `F1-BASELINE-MIN` and `F1-BASELINE-MIN-QA`.
 
 **What was read, what was not run.** Code and tests were read on the working tree of
 `claude/project-thread-o2ntji` on 2026-12-10. The architect has no shell: nothing was executed, and the tree was
@@ -182,6 +186,8 @@ humidity-deficit rows. Part B changes what the product detects, lands on the rel
   squash (ADR-030 §15.3).
 - Every task starts with a guard: the worker stops as blocked unless its brief carries Eugene's decision
   (`dispatch.sh --decision`, ADR-030 §15.2). The status is `todo`, the schema's value for not started.
+  (Since §11.3 the verifier of the two Part A tasks checks that line only; the §8 record is the orchestrator's
+  check.)
 
 **Known-red tests on `agent/F1-BASELINE-MIN`** (found by reading, not by a run):
 
@@ -225,8 +231,8 @@ The architect fills a row only from a decision by Eugene quoted in the orchestra
 
 | Part | Decision | By, date | Note |
 |---|---|---|---|
-| A (`F1-BASELINE-MIN`, `F1-BASELINE-MIN-QA`) | open | | |
-| B (`DET-HD-MIN`) | open | | rule (question 4) and selection rule (question 5) must be named |
+| A (`F1-BASELINE-MIN`, `F1-BASELINE-MIN-QA`) | **go** | Eugene, 2026-12-10, 14:56 Lisbon: "yes baseline" | Quoted in the orchestrator's brief of 2026-12-10 (third brief). The decision names the baseline and no value: the minimum is the 6 h of §2.3, the only value this ADR proposes. §7 question 2 (`span_minutes` at the start of the data) was not answered: the recommendation "keep" stands, and the tasks already pin it. See §11.1 |
+| B (`DET-HD-MIN`) | open (not chosen) | | rule (question 4) and selection rule (question 5) must be named. Still open after the brief of 2026-12-10 (§11.1); §7 questions 3 to 6 are unanswered |
 
 ## 9. Consequences (if chosen)
 
@@ -252,7 +258,8 @@ at the sentence.
 
 The pointer says "from the merge of `F1-BASELINE-MIN`", not "now": the brief of this amendment names the task but
 carries no quoted go from Eugene for Part A, so the §8 row stays `open` and the task stays `todo`. Until the task
-merges, ADR-031 §5 describes the code.
+merges, ADR-031 §5 describes the code. (The go came later the same day: §8, §11.1. The pointer's wording "from the
+merge of `F1-BASELINE-MIN`" is still right.)
 
 The rest of ADR-031 §5 holds: the 24 h episode window, the 48 h upper bound of the read, `span_minutes` as the
 requested window length, the provenance filter (N3), the day/night functions (N2).
@@ -306,7 +313,8 @@ other open task (it edits neither `evidence.py` nor `explain_enqueue.py`).
 
 | Part | Decision | By, date | Note |
 |---|---|---|---|
-| Per-upload cap (`F1-UPLOAD-CAP`) | open | | variant (A with a value, or B) must be named |
+| Per-upload cap | **option 1: env var set to 60 on Railway, no code** | Eugene, 2026-12-10: tapped "Set env var to 60 on Railway" on the decision card | The variable is Eugene's and Railway's; it is not a task. See §11.2 |
+| `F1-UPLOAD-CAP` (variant A or B) | **not chosen; task cancelled** | follows from the row above, 2026-12-10 | `cut_upload_cap` is 0 after two uploads (goal brief; the log was not read). The record stays in `tasks.json`, marked cancelled |
 
 ### 10.3 `PR-23` (ADR-030 §4.1) against `F1-FIX-LIGHT` (ADR-038 §2)
 
@@ -363,3 +371,87 @@ temperature, screen and vent) and `vendor_field`. `location` is part of the pack
 
 Before `PR-23` is dispatched the architect re-reads its spec on the release branch and plans that qa task. The
 note in the record says so. `PR-23` stays gated (`PR-G1`, `PR-1`, `PR-6`), so nothing is due now.
+
+## 11. Amendment (2026-12-10, third brief; decisions recorded, one acceptance criterion changed; no code)
+
+**What was read, what was not run.** Read on the working tree on 2026-12-10: this ADR, the four task records,
+`tasks/done/verifier-F1-BASELINE-MIN.json`, `tasks/done/worker-F1-BASELINE-MIN-QA.json`,
+`tasks/done/worker-F1-UPLOAD-CAP.json`, `scripts/agents/dispatch.sh:110-171`. Nothing was executed (no shell);
+`check-tasks.py` was not run by the architect. Eugene's words, the card tap and `cut_upload_cap = 0` are quoted
+from the orchestrator's brief; the card and the log were not read.
+
+### 11.1 Eugene's decisions of 2026-12-10
+
+| Subject | Decision | Source (orchestrator's brief) |
+|---|---|---|
+| Part A (`F1-BASELINE-MIN`, `F1-BASELINE-MIN-QA`) | go | "yes baseline", 14:56 Lisbon |
+| Per-upload cap | env var set to 60 on Railway, no code (§10.2 option 1) | tapped "Set env var to 60 on Railway" on the card |
+| `F1-UPLOAD-CAP` | not chosen; cancelled | follows from the row above |
+| Part B (`DET-HD-MIN`) | open, not chosen | the brief says so |
+
+The rows of §8 and §10.2 are filled accordingly. Nothing in §2 changes: the value is 6 h, a constant.
+
+### 11.2 The cap: what option 1 means, and what the cancelled task leaves behind
+
+- `LLM_EXPLAIN_MAX_PER_UPLOAD` is read by the process that finishes the upload: the API on the synchronous path,
+  the worker on the asynchronous one (§10.2). **The value has to be set in both Railway services.** The brief
+  does not say in which it was set. If only one has it, the two upload paths cut at different counts; no wrong
+  answer follows (§10.2, option 1).
+- 60 equals `_MAX_EVIDENCE_CHECKS` (ADR-037 §2), so "the bound is at or above the cap" still holds, with no
+  margin. A value above 60 on Railway would break it without any code change.
+- The costs listed for variant A in §10.2 apply to the env value as well: a first upload of a large file makes
+  up to 60 calls, and they share the one 5 s publish budget (ADR-031 §3).
+- `F1-UPLOAD-CAP` keeps its record in `tasks.json`, with title, spec and notes marked cancelled. The schema has
+  no status for "cancelled" (`.agents/README.md`), so the status is left as `dispatch.sh` set it (`failed`,
+  `attempts: 0`: its one worker run stopped as blocked for want of a decision and changed nothing). It is not a
+  failure of work.
+
+| Option for the cancelled record | For | Against |
+|---|---|---|
+| **Keep the record, mark it in title, spec and notes (done)** | §10.2 and the run history still resolve to a record; a mistaken dispatch stops at the first sentence of the spec | The status reads `failed`; a report that lists failed tasks shows it until the note is read |
+| Remove the record | A clean list | §10.2 and `tasks/done/worker-F1-UPLOAD-CAP.json` then point at nothing |
+| A new status value `cancelled` | Says what it is | `tasktool.py` is devops-lead's; a schema change for one record |
+
+**Open, not planned.** The cancelled task also carried the correction of the runbook row
+(`docs/runbooks/llm-gateway.md:39` names the worker only). With the variable now set by hand, that row matters
+more, not less. It is a devops-lead path; no task is planned for it here because the brief asks for none.
+
+### 11.3 Acceptance criterion 1 of the two Part A tasks
+
+**Finding.** The verifier of `F1-BASELINE-MIN` returned FAIL on criterion 1 only and found criteria 2 to 8 met
+(`tasks/done/verifier-F1-BASELINE-MIN.json`). Criterion 1 asked for two things: the decision line in the brief,
+which was there ("yes baseline"), and a go for Part A in §8 **on the base ref**, `origin/main`, which read
+`open`.
+
+**Why it could not pass.** The architect's edit of §8 is committed on the thread branch. It reaches `origin/main`
+only when the thread PR merges, and that PR also carries the code of the task, which may merge only after the
+verifier's PASS (CLAUDE.md rule 4). The criterion waited for a merge that waited for the criterion. This was a
+defect of the plan, not of the work.
+
+**Decision.** Criterion 1 of `F1-BASELINE-MIN` and of `F1-BASELINE-MIN-QA` now reads: the brief carries the line
+`Orchestrator brief: decision by Eugene: ...`, and that line names the baseline decision. The §8 record travels
+in the same PR and is checked by the orchestrator, not by the verifier. Every other criterion of both tasks is
+unchanged, and so are both specs (their opening guard "start only if your brief carries the line" already asks
+for the line only).
+
+| Option | For | Against |
+|---|---|---|
+| **The verifier checks the decision line in its brief; the orchestrator checks that the PR holds the §8 row (decided)** | Passable in the one-PR flow. The line is written verbatim by `dispatch.sh --decision` (`dispatch.sh:168-171`), so the verifier reads exactly what was typed. Eugene merges the PR himself and sees the §8 row in its diff | The verifier no longer has an independent source: it trusts a line the orchestrator typed. The check of the record moves to a step with no script behind it |
+| Merge the ADR change to `origin/main` first, in a PR of its own | The old criterion passes as written; the record is on `main` before any code | One more PR and one more merge by Eugene for every decision; the plan and the code of one thread are split over two PRs |
+| The verifier reads §8 on the thread branch | Independent of the brief | The verifier's worktree is the task branch, cut from `origin/main`; the thread branch has no fixed name the criterion could give, and the verifier's input is spec, acceptance and diff only |
+| Drop criterion 1 | Simplest | A worker run without any decision line could then pass on the diff alone; the gate of §5 would be gone |
+
+**What the orchestrator checks before the PR is opened** (by reading; no script enforces it): the §8 row for
+Part A says go with date and quote, and the quote is the one passed to `--decision` for the worker and the
+verifier of both tasks.
+
+**State of the two tasks.** `status`, `passes` and `attempts` were not edited by the architect.
+`F1-BASELINE-MIN` stands at `failed` with `attempts: 2`. The verifier dispatch has no attempts check
+(`dispatch.sh:160-166`), so a verifier run on the same branch with the same `--decision` is possible, and the
+code needs no change. Whether attempts spent on a defect of the plan should be counted is the orchestrator's and
+Eugene's call: `.agents/README.md` counts only FAILs "caused by the work".
+
+**Open, not changed here.** `DET-HD-MIN` criterion 1 has the same shape ("ADR-039 §8 records a go for Part B"),
+and its base is `origin/release/detection-v2`, where a §8 edit arrives even later. The task is not chosen and
+not dispatched; the architect rewrites that criterion when the Part B decision is recorded. The cancelled
+`F1-UPLOAD-CAP` has the same wording and is left as it is.

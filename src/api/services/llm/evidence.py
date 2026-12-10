@@ -10,6 +10,9 @@ identifier tokens only (ADR-018 §4.3 amendment). Every query filters
 Per ADR-038 §3-§4 a measured channel joins ``weather`` by stored role
 ``exogenous_weather`` or by weather name, and the per-row anomaly annotation
 fields are dropped from the inventory rows before anything is derived from them.
+Per ADR-039 §2 the baseline window is the episode window length clamped
+between ``BASELINE_MIN`` (6 h) and ``BASELINE_CAP`` (24 h), so a short or
+zero-length episode still gets 6 h of history.
 """
 from __future__ import annotations
 
@@ -41,6 +44,9 @@ from src.models.band_breach_detector import _is_day, _pick_band
 from src.models.cold_run_detector import is_exogenous_weather_column
 
 BASELINE_CAP = dt.timedelta(hours=24)
+# ADR-039 §2: the baseline is never shorter than 6 h. A module constant, not an
+# env setting: the API (enqueue, ADR-037) and the worker must build the same pack.
+BASELINE_MIN = dt.timedelta(hours=6)
 EPISODE_WINDOW_CAP = dt.timedelta(hours=24)
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 # Keys csv_persist.py writes into RawReading.data for the per-row anomaly
@@ -239,12 +245,15 @@ async def build_f1_evidence(
     unit_of = {c.channel_key: c.unit for c in site_rows}
 
     # Raw readings for baseline + episode, one tenant/greenhouse-scoped query.
-    # ADR-031 §5 (S3): the episode window is capped like the baseline, so one
-    # long merged episode never loads days of raw rows. episode.end and
-    # duration_minutes above still describe the whole episode.
+    # ADR-031 §5 (S3): the episode window is capped at 24 h, so one long merged
+    # episode never loads days of raw rows. episode.end and duration_minutes
+    # above still describe the whole episode. ADR-039 §2 (amends ADR-031 §5):
+    # the baseline is the episode window length clamped to [BASELINE_MIN,
+    # BASELINE_CAP], so it is always positive; span_minutes stays the requested
+    # length, also when the data starts later (count says how many rows).
     ep_len = min(span, EPISODE_WINDOW_CAP)
     win_end = onset + ep_len
-    base_len = min(ep_len, BASELINE_CAP)
+    base_len = min(max(ep_len, BASELINE_MIN), BASELINE_CAP)
     base_lo = onset - base_len
     ep_minutes = _minutes(ep_len)
     base_minutes = _minutes(base_len)
@@ -275,8 +284,7 @@ async def build_f1_evidence(
                     ref=refs.next(), channel=ch,
                     baseline=_window(
                         reading_rows, ch, base_lo, onset - dt.timedelta(microseconds=1), base_minutes
-                    )
-                    if base_len > dt.timedelta(0) else WindowStats(count=0, span_minutes=base_minutes),
+                    ),
                     episode=_window(reading_rows, ch, onset, win_end, ep_minutes),
                 )
             )
