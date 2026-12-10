@@ -2920,8 +2920,8 @@
       "notes": "Effort: M. Independent of every open task. One owner (backend-engineer: src/api/, src/workers/); no qa task: both test files are in scope under the CLAUDE.md rule that a worker may include the tests for its own change, the goal brief asks for it, and the mutation checks need code and tests together (ADR-036 §8). Mutation check 15 needs a stored unknown answer with a null unknown_reason: add to test (i) a third parameter, an answer equal to MODEL_UNKNOWN with unknown_reason null, if the schema accepts it (src/api/services/llm/f1.py:59-71 does by reading; not run by the architect). The pending reaper (src/api/services/llm/pending_reaper.py) and wipe_tenant_data are out of scope (ADR-036 §2, §5). Known limit, not to be solved here: rows that stay unknown keep their per-upload slot on every upload (ADR-036 §6, §7 question 1). The architect ran nothing: whether UPDATE ... RETURNING works on the SQLite of the test environment is for the worker to confirm; the existing insert already uses RETURNING there (:323-334).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
