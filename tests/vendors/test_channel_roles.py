@@ -91,3 +91,76 @@ def test_descriptor_is_frozen():
     assert isinstance(d, ChannelDescriptor)
     with pytest.raises(dataclasses.FrozenInstanceError):
         d.role = "gas"  # type: ignore[misc]
+
+
+# ADR-035 §2: keys equal to an entry of a src.config alias tuple.
+def _declared(key):
+    d = _one(key)
+    assert (d.vendor_field, d.declared_by) == (None, "adapter"), key
+    return (d.role, d.quantity, d.unit, d.location)
+
+
+def test_plant_temp_aliases_are_canopy_temperature():
+    from src.config import PLANT_TEMP_COLUMN_ALIASES
+
+    assert PLANT_TEMP_COLUMN_ALIASES
+    for key in PLANT_TEMP_COLUMN_ALIASES:
+        assert _declared(key) == ("indoor_sensor", "canopy_temperature", "°C", None), key
+
+
+def test_measured_hd_aliases_are_humidity_deficit():
+    from src.config import MEASURED_HD_COLUMN_ALIASES
+
+    assert MEASURED_HD_COLUMN_ALIASES
+    for key in MEASURED_HD_COLUMN_ALIASES:
+        assert _declared(key) == ("indoor_sensor", "humidity_deficit", "g/m³", None), key
+
+
+def test_heating_setpoint_aliases_use_the_quantity_name_on_main():
+    from src.config import SETPOINT_COLUMN_ALIASES
+
+    main_quantity = _one("calculated_heating_temp").quantity
+    assert main_quantity == "heating_temperature_setpoint"
+    assert SETPOINT_COLUMN_ALIASES
+    for key in SETPOINT_COLUMN_ALIASES:
+        assert _declared(key) == ("setpoint", main_quantity, "°C", None), key
+
+
+def test_ventilation_setpoint_aliases_have_role_setpoint():
+    from src.config import VENTILATION_SETPOINT_COLUMN_ALIASES
+
+    assert VENTILATION_SETPOINT_COLUMN_ALIASES
+    for key in VENTILATION_SETPOINT_COLUMN_ALIASES:
+        assert _declared(key) == (
+            "setpoint", "ventilation_temperature_setpoint", "°C", None,
+        ), key
+
+
+def test_outdoor_temp_aliases_are_weather_air_temperature():
+    from src.config import OUTDOOR_TEMP_COLUMN_ALIASES
+
+    assert OUTDOOR_TEMP_COLUMN_ALIASES
+    for key in OUTDOOR_TEMP_COLUMN_ALIASES:
+        assert _declared(key) == (
+            "exogenous_weather", "air_temperature", "°C", "meteo",
+        ), key
+
+
+def test_alias_lookup_is_exact_and_case_insensitive():
+    assert _declared("Plant_Temp") == _declared("plant_temp")
+    assert _declared("Plant_Temp")[0] == "indoor_sensor"
+    for key in ("plant_temp_2", "my_hd"):
+        assert _declared(key) == ("unclassified", None, None, None), key
+
+
+def test_solar_aliases_get_no_role():
+    from src.config import SOLAR_COLUMN_ALIASES
+
+    assert SOLAR_COLUMN_ALIASES
+    for key in SOLAR_COLUMN_ALIASES:
+        assert _one(key).role == "unclassified", key
+
+
+def test_wind_speed_keeps_quantity_none():
+    d = _one("wind_speed")
+    assert (d.role, d.location, d.quantity) == ("exogenous_weather", "meteo", None)
