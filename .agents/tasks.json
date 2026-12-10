@@ -2971,8 +2971,8 @@
       "notes": "Effort: S. Independent task; base is the branch of F1-FIX-REQUEUE2 (PR 257), not origin/main, because the failing test exists only there. Owner qa-engineer (tests/). No ADR: a test-isolation fix, no decision changes; ADR-037 (docs/architecture/ADR-037-requeue-only-unknown-rows-with-changed-evidence.md) stays as written. The architect ran nothing: that `-o log_level=INFO` reproduces the CI failure follows from reading (pytest sets the root logger to that level for each test and the module logger inherits it); acceptance 3 makes the verifier confirm it. The merge gate stays the CI full suite of PR 257.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
