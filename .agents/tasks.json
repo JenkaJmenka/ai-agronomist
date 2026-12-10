@@ -2840,8 +2840,8 @@
       "notes": "Effort: M. Stacked on agent/F1-FIX-ROLES; dispatch only after F1-FIX-ROLES has a verifier PASS, never merge that branch into its base before (lessons.md, T3). depends_on is empty because dispatch.sh accepts a dependency only when merged and the two tasks merge as one PR (ADR-031 §11.1, ADR-034 §8). The scope is two prefixes, not a file list, because the known-red list of F1-FIX-ROLES was found by reading and its verifier may name a further test; the diff criterion keeps the edits narrow. The statuses of the fixture's channels were not measured by the architect: by reading the file, temperature and both pipes vary over 12 days, which rule 7 of ADR-026 §4.1 calls measured; a constant screen, vent or setpoint column would read placeholder (ADR-034 §6).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
