@@ -153,13 +153,17 @@ def _fault_window(frame, day=3, start_hour=8, hours=12):
 # --- registry / config ---------------------------------------------------------------------
 
 
-def test_registered_after_stuck_tolerant_and_alerting_off():
+def test_registered_after_stuck_tolerant_and_alerting_on_for_pr_g3_ids():
     ids = [d.detector_id for d in registered_detectors()]
     assert ids == ["stuck_tolerant", "pair_psychrometric", "pair_air_canopy", "pair_redundant"]
     for det in registered_detectors()[1:]:
         assert isinstance(det, SiteDetector)
-        assert SITE_DETECTOR_ALERTING_ENABLED[det.detector_id] is False
         assert det.lookback_hours == max(RESIDUAL_RULE_WINDOW_MINUTES) / 60.0
+    # Gate PR-G3 (ADR-030 section 12, Eugene 2026-12-10) switched on stuck_tolerant and pair_air_canopy only.
+    assert SITE_DETECTOR_ALERTING_ENABLED["stuck_tolerant"] is True
+    assert SITE_DETECTOR_ALERTING_ENABLED["pair_psychrometric"] is False
+    assert SITE_DETECTOR_ALERTING_ENABLED["pair_air_canopy"] is True
+    assert SITE_DETECTOR_ALERTING_ENABLED["pair_redundant"] is False
 
 
 # --- psychrometric -------------------------------------------------------------------------
