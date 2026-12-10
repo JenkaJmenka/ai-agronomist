@@ -399,8 +399,57 @@ or "retire".
 | PR-G0 | go | Eugene, 2026-12-09 | Review of this plan. Eugene's words, as quoted in the architect's brief: "Plan approved" (2026-12-09 15:25:48Z). The approval covers the whole plan, including his three decisions of §13. He asked for no change, so no re-plan is needed. This row supersedes the "`PR-G0` is still open" sentences in the header and in §13 "Decisions", which are left as written (the `PR-G0` spec allows this row only) |
 | PR-G1 | go | Eugene, 2026-12-09 | Eugene's words, as quoted in the architect's brief: "Go for humidity only, then re-decide", chosen on the decision card "What do we do with the relation layer after RR-8?" (project thread, 2026-12-09 20:54:35Z). The RR-8 stop rule passed (ADR-029 §10) with model family boosted_trees on channel set S-roles (`boosted_trees:S-roles:12h:m0.95:d0`). The go is for humidity only (targets limited to humidity channels) and in shadow mode: no relation alerting. Eugene will re-decide after two weeks of shadow data. The pass rests on `humidity_offset` alone; the other three new families did not meet the condition. The tree model is stored as numbers in JSON params (ADR-033 §3), so no storage decision is open. The S-roles inputs reach the product through `PR-23` |
 | PR-G2 | open | | LSTM-VAE: keep as score, or retire |
-| PR-G3 | open | | Alerting for `stuck_tolerant` and the pair checks |
+| PR-G3 | go | Eugene, 2026-12-10 | Alerting go for detector ids `stuck_tolerant` and `pair_air_canopy` only; `PR-16` flips these two ids and no other. Not covered, switch stays False: `pair_psychrometric`, `pair_redundant`. The decision, as quoted in the architect's brief: "Chose 'pair_air_canopy and stuck_tolerant' on the G3 card (2026-12-10 18:21Z): the alerting go covers stuck_tolerant and pair_air_canopy. pair_psychrometric and pair_redundant are not active at tenant_1 and are not approved. Eugene saw the stuck_tolerant clean budget (test weeks: median 16, p90 21, max 33 episodes per week) before choosing." The committed report holds p90 20.9, not 21 (see "PR-G3 evidence" below); median and max are as quoted. The go is the kind switch of §9.1 only: a binding still alerts only when it meets the site's own budget (§5 lifecycle) |
 | PR-G4 | open | | Alerting for `relation_residual` |
+
+**PR-G3 evidence (2026-12-10).** Copied from the two committed harness reports for the approved ids, test weeks
+only, values as stored in the JSON files (not rounded). "Commit" is the `meta.commit` each report records for its
+run. Every injected family has 24 test events per variant; "hits" and "clean" are the counts `hits` and
+`clean_coincidence`, "recall" and "clean rate" the stored `recall` and `clean_coincidence_rate`, "found" the stored
+`detected_on_test_weeks` (stuck) or `found_on_test_weeks.pair_air_canopy` (pairs). Variants with identical figures
+share a row. Nothing here is a target.
+
+`stuck_tolerant` — `tests/research/results/product_stuck.json` (table form: `product_stuck.md`), commit
+`0c3455143e1a0803d10b6e23148f4ef4fb406d0e`. Clean budget on the test weeks (`budget.test`): 12 weeks, median 16.0,
+p90 20.9, max 33, sum 191 episodes per week.
+
+| Family | Variants | Hits / events | Recall | Clean / events | Clean rate | Found |
+|---|---|---|---|---|---|---|
+| temperature_stuck | `default` | 24 / 24 | 1.0 | 2 / 24 | 0.08333333333333333 | true |
+| humidity_stuck | `8h_sigma_0`, `8h_sigma_0.1`, `8h_sigma_0.3`, `8h_sigma_0.5` | 18 / 24 | 0.75 | 2 / 24 | 0.08333333333333333 | true |
+| humidity_stuck | `24h_sigma_0`, `24h_sigma_0.1`, `24h_sigma_0.3`, `24h_sigma_0.5` | 18 / 24 | 0.75 | 5 / 24 | 0.20833333333333334 | true |
+| channel_stuck | `measured_hd_8h_jitter_0`, `measured_hd_8h_jitter_0.5` | 18 / 24 | 0.75 | 3 / 24 | 0.125 | true |
+| channel_stuck | `measured_hd_8h_jitter_1` | 19 / 24 | 0.7916666666666666 | 3 / 24 | 0.125 | true |
+| channel_stuck | `measured_hd_24h_jitter_0`, `measured_hd_24h_jitter_0.5` | 18 / 24 | 0.75 | 9 / 24 | 0.375 | true |
+| channel_stuck | `measured_hd_24h_jitter_1` | 22 / 24 | 0.9166666666666666 | 9 / 24 | 0.375 | true |
+| channel_stuck | `measured_pipe_1_temp_8h_jitter_0`, `_0.5`, `_1` | 14 / 24 | 0.5833333333333334 | 5 / 24 | 0.20833333333333334 | true |
+| channel_stuck | `measured_pipe_1_temp_24h_jitter_0`, `_0.5`, `_1` | 14 / 24 | 0.5833333333333334 | 13 / 24 | 0.5416666666666666 | false |
+| channel_stuck | `measured_pipe_2_temp_8h_jitter_0`, `_0.5`, `_1` | 11 / 24 | 0.4583333333333333 | 3 / 24 | 0.125 | true |
+| channel_stuck | `measured_pipe_2_temp_24h_jitter_0`, `_0.5`, `_1` | 11 / 24 | 0.4583333333333333 | 6 / 24 | 0.25 | true |
+| channel_stuck | `measured_plant_temp_8h_jitter_0`, `measured_plant_temp_8h_jitter_0.5` | 19 / 24 | 0.7916666666666666 | 2 / 24 | 0.08333333333333333 | true |
+| channel_stuck | `measured_plant_temp_8h_jitter_1` | 4 / 24 | 0.16666666666666666 | 2 / 24 | 0.08333333333333333 | false |
+| channel_stuck | `measured_plant_temp_24h_jitter_0` | 19 / 24 | 0.7916666666666666 | 4 / 24 | 0.16666666666666666 | true |
+| channel_stuck | `measured_plant_temp_24h_jitter_0.5` | 20 / 24 | 0.8333333333333334 | 4 / 24 | 0.16666666666666666 | true |
+| channel_stuck | `measured_plant_temp_24h_jitter_1` | 17 / 24 | 0.7083333333333334 | 4 / 24 | 0.16666666666666666 | true |
+
+`pair_air_canopy` — `tests/research/results/product_pairs.json` (table form: `product_pairs.md`), commit
+`9d5a74b84f76b29a79c1ad0fd0372eafd58f4b86`. Clean budget on the test weeks (`budget.test.pair_air_canopy`): 12 weeks,
+median 1.0, p90 2.0, max 2, sum 11 episodes per week. Figures are the `by_detector.pair_air_canopy.test` blocks.
+
+| Family | Variants | Hits / events | Recall | Clean / events | Clean rate | Found |
+|---|---|---|---|---|---|---|
+| canopy_offset | `plus_2`, `plus_3` | 23 / 24 | 0.9583333333333334 | 1 / 24 | 0.041666666666666664 | true |
+| deficit_offset | `plus_1`, `plus_2` | 0 / 24 | 0.0 | 0 / 24 | 0.0 | false |
+| level_shift | `default` | 24 / 24 | 1.0 | 1 / 24 | 0.041666666666666664 | true |
+| rh_offset | `default` | 0 / 24 | 0.0 | 0 / 24 | 0.0 | false |
+| humidity_offset | `+10_12h`, `+10_72h`, `-10_12h`, `-10_72h` | 0 / 24 | 0.0 | 0 / 24 | 0.0 | false |
+| decouple_temp_up | `delta_2` | 4 / 24 | 0.16666666666666666 | 0 / 24 | 0.0 | true |
+| decouple_temp_up | `delta_3` | 13 / 24 | 0.5416666666666666 | 0 / 24 | 0.0 | true |
+| decouple_temp_up | `delta_4` | 20 / 24 | 0.8333333333333334 | 0 / 24 | 0.0 | true |
+
+The same report records why the other two ids are not covered: `pair_psychrometric` is `unusable` at tenant_1
+(reason `derived: humidity deficit is computed from temperature and humidity`) and `pair_redundant` is `inactive`
+(reason `missing: second indoor_sensor of one quantity`). A site where either becomes active needs its own go.
 
 ## 13. Tasks, effort, and what was rejected per task
 
