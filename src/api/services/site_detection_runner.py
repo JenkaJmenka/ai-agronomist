@@ -8,7 +8,9 @@
   out-of-fold alert budget and decide ``shadow`` or ``alerting``.
 - ``run_site_detectors``: calibrate (optional), detect over
   ``[span_start - lookback, span_end]``, upsert episodes, set ``evaluated_to``
-  and demote an ``alerting`` binding that runs over budget.
+  and demote an ``alerting`` binding that runs over budget; then write the
+  ``anomaly_episodes`` rows of alert-mode episodes (``write_alert_rows``,
+  ADR-030 §9.3).
 
 Rules of this module:
 
@@ -40,6 +42,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.services.site_detection_alerts import write_alert_rows
 from src.api.services.site_detection_data import (
     WEEK,
     load_channel_frame,
@@ -718,6 +721,9 @@ async def run_site_detectors(
     ``alerting`` binding whose alert-mode episodes exceed
     ``SITE_DETECTOR_BUDGET_P90`` in each of the two newest complete UTC weeks
     before ``span_end`` goes back to ``shadow`` ("shadow: over budget").
+    Last, inside the same SAVEPOINT, ``write_alert_rows`` gives every
+    alert-mode episode of the scope its ``anomaly_episodes`` row (ADR-030
+    §9.3); the returned count does not include those rows.
 
     ``detectors`` defaults to ``registered_detectors()`` (a test seam). Never
     commits; never raises unless ``raise_on_error=True`` (then 0 is not
@@ -725,7 +731,7 @@ async def run_site_detectors(
     """
     try:
         async with db.begin_nested():
-            return await _run(
+            written = await _run(
                 db,
                 tenant_id=tenant_id,
                 greenhouse_id=greenhouse_id,
@@ -736,6 +742,11 @@ async def run_site_detectors(
                 detectors=list(registered_detectors() if detectors is None else detectors),
                 raise_on_error=raise_on_error,
             )
+            # ADR-030 §9.3: alert-mode episodes get their anomaly_episodes row.
+            await write_alert_rows(
+                db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, trigger=trigger
+            )
+            return written
     except Exception:
         logger.warning(
             "site detectors failed for tenant=%s greenhouse=%s trigger=%s",
