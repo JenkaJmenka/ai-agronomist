@@ -4,7 +4,8 @@ S3: the episode window is capped at 24 h like the baseline, and span_minutes
 says how long each window is. N3: a real episode reads only real raw rows; a
 synthetic episode reads its injected rows too. N2: the Setpoint items show the
 band the band-breach detector itself would pick (its ``_is_day`` and
-``_pick_band``), never a re-implementation of them.
+``_pick_band``), never a re-implementation of them. ADR-039 §2: the baseline
+window is the episode window length clamped to at least 6 h and at most 24 h.
 """
 from __future__ import annotations
 
@@ -105,16 +106,17 @@ async def test_long_episode_window_is_capped(db_session):
     assert pack.episode.end == LONG_END
 
 
-async def test_short_episode_window_is_whole_episode(db_session):
+async def test_short_episode_window_and_minimum_baseline(db_session):
     end = ONSET + dt.timedelta(hours=2)
     rows = _series(ONSET - dt.timedelta(hours=4), end + dt.timedelta(hours=2), 10)
     await _seed(db_session, _episode(end=end), _chan(), *rows)
     w = _window(await _build(db_session))
 
     assert w.episode.span_minutes == 120.0
-    assert w.baseline.span_minutes == 120.0
+    # ADR-039 §2: a 2 h episode gets the 6 h minimum baseline; the rows start 4 h before the onset.
+    assert w.baseline.span_minutes == 360.0
     assert w.episode.count == _count_in(rows, ONSET, end) == 13
-    assert w.baseline.count == _count_in(rows, ONSET - dt.timedelta(hours=2), ONSET, hi_inclusive=False) == 12
+    assert w.baseline.count == _count_in(rows, ONSET - dt.timedelta(hours=6), ONSET, hi_inclusive=False) == 24
 
 
 async def test_zero_length_episode(db_session):
@@ -124,11 +126,13 @@ async def test_zero_length_episode(db_session):
     w = _window(pack)
 
     assert pack.episode.duration_minutes == 0.0
-    assert w.baseline.count == 0
-    assert w.baseline.span_minutes == 0.0
+    assert w.baseline.span_minutes == 360.0
     assert w.episode.span_minutes == 0.0
-    # Readings exist before the onset; a non-zero baseline would mean the empty window read them.
-    assert _count_in(rows, ONSET - dt.timedelta(hours=2), ONSET, hi_inclusive=False) > 0
+    # ADR-039 §2: a zero-length episode still gets the 6 h minimum baseline, which reads
+    # every row in [onset - 6 h, onset); the rows start 2 h before the onset.
+    expected_base = _count_in(rows, ONSET - dt.timedelta(hours=6), ONSET, hi_inclusive=False)
+    assert expected_base > 0
+    assert w.baseline.count == expected_base == 12
 
 
 async def test_query_reads_no_row_after_the_window(db_session):
