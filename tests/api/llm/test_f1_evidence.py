@@ -303,3 +303,72 @@ async def test_weather_capped(db_session):
     assert [w.channel for w in pack.channel_windows] == ["air_temp"]
     assert {i.channel_key for i in pack.inventory.items} == {"air_temp", *weather}
     assert len(pack.inventory.items) == CAP + 4
+
+
+# --- ADR-038 §3-§4: weather by stored role; annotation fields are not inventory items -------
+
+def _light(status="measured") -> SiteChannel:
+    return _chan("light", status=status, role="exogenous_weather", quantity="global_radiation", location="meteo")
+
+
+async def test_exogenous_role_channel_goes_to_weather(db_session):
+    await _seed(
+        db_session, _episode(), _chan("air_temp"), _light(), _chan("outside_temp"),
+        *_readings(["air_temp", "light", "outside_temp"]),
+    )
+    pack = await _build(db_session)
+    assert [w.channel for w in pack.weather] == ["light", "outside_temp"]
+    assert [w.channel for w in pack.channel_windows] == ["air_temp"]
+    (light_w,) = [w for w in pack.weather if w.channel == "light"]
+    assert light_w.episode.count > 0 and light_w.baseline.count > 0
+    (item,) = [i for i in pack.inventory.items if i.channel_key == "light"]
+    assert (item.status, item.role, item.quantity, item.unit, item.location) == (
+        "measured", "exogenous_weather", "global_radiation", None, "meteo",
+    )
+    text = pack.to_json()
+    assert "W/m" not in text
+    check_egress(text, tenant_id=TENANT, greenhouse_id=GH)
+
+
+async def test_unmeasured_exogenous_role_channel_gets_no_window(db_session):
+    await _seed(
+        db_session, _episode(), _chan("air_temp"), _light(status="calibrating"), _chan("outside_temp"),
+        *_readings(["air_temp", "light", "outside_temp"]),
+    )
+    pack = await _build(db_session)
+    assert "light" not in [w.channel for w in pack.weather]
+    assert "light" not in [w.channel for w in pack.channel_windows]
+    assert [w.channel for w in pack.weather] == ["outside_temp"]
+    assert [w.channel for w in pack.channel_windows] == ["air_temp"]
+    (item,) = [i for i in pack.inventory.items if i.channel_key == "light"]
+    assert item.status == "calibrating"
+
+
+async def test_annotation_fields_are_not_inventory_items(db_session):
+    from src.api.services.llm.f1 import validate_f1
+
+    await _seed(
+        db_session, _episode(), _chan("air_temp"),
+        _chan("anomaly_columns", status="unclassified"), _chan("anomaly_detectors", status="unclassified"),
+        _chan("weird_col", status="unclassified"), *_readings(["air_temp"]),
+    )
+    pack = await _build(db_session)
+    assert {i.channel_key for i in pack.inventory.items} == {"air_temp", "weird_col"}
+    text = pack.to_json()
+    assert "anomaly_columns" not in text and "anomaly_detectors" not in text
+
+    def answer(label: str) -> dict:
+        return {
+            "status": "explained",
+            "likely_cause": {"code": "sensor_fault", "label": label, "confidence": "medium"},
+            "hypotheses": [{"code": "sensor_fault", "label": label, "confidence": "medium",
+                            "supports": ["ev1"], "contradicts": []}],
+            "missing_data": [],
+            "checks": [{"step": "Ask the grower whether the vents moved", "kind": "ask_grower"}],
+            "unknown_reason": None,
+        }
+
+    ok = validate_f1(answer("Two anomaly detectors flagged the same window"), pack)
+    assert (ok.status, ok.rule) == ("explained", None)
+    bad = validate_f1(answer("The weird_col reading drifted"), pack)
+    assert (bad.status, bad.rule) == ("unknown", "unmeasured_channel")
