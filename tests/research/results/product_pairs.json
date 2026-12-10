@@ -1,0 +1,3049 @@
+{
+ "seed": 0,
+ "detector_ids": [
+  "pair_psychrometric",
+  "pair_air_canopy",
+  "pair_redundant"
+ ],
+ "attribution": "a pair episode counts on every channel its site_detector_episodes.channels lists (ADR-030 \u00a77: a pair check cannot say which probe is wrong)",
+ "families": {
+  "canopy_offset": {
+   "variants": {
+    "plus_2": {
+     "channel": "measured_plant_temp",
+     "kind": "add",
+     "hours": 12.0,
+     "clip": "band",
+     "settings": {
+      "amount": 2.0
+     },
+     "quantity": "canopy_temperature",
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 879,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 23,
+        "clean_coincidence": 1,
+        "recall": 0.9583333333333334,
+        "clean_coincidence_rate": 0.041666666666666664,
+        "recall_wilson95": [
+         0.7975819352134406,
+         0.9926065438344942
+        ],
+        "clean_coincidence_wilson95": [
+         0.0073934561655057685,
+         0.20241806478655938
+        ],
+        "weakened_events": 2,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 23,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 25,
+        "clean_coincidence": 0,
+        "recall": 0.9615384615384616,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.8110722109696524,
+         0.9931780150064564
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 70.0,
+        "any_channel_hits": 25,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 2,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 23,
+        "clean_coincidence": 1,
+        "recall": 0.9583333333333334,
+        "clean_coincidence_rate": 0.041666666666666664,
+        "recall_wilson95": [
+         0.7975819352134406,
+         0.9926065438344942
+        ],
+        "clean_coincidence_wilson95": [
+         0.0073934561655057685,
+         0.20241806478655938
+        ],
+        "weakened_events": 2,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 23,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 25,
+        "clean_coincidence": 0,
+        "recall": 0.9615384615384616,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.8110722109696524,
+         0.9931780150064564
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 70.0,
+        "any_channel_hits": 25,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 2,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": true,
+      "pair_psychrometric": false,
+      "pair_air_canopy": true,
+      "pair_redundant": false
+     },
+     "rules": null
+    },
+    "plus_3": {
+     "channel": "measured_plant_temp",
+     "kind": "add",
+     "hours": 12.0,
+     "clip": "band",
+     "settings": {
+      "amount": 3.0
+     },
+     "quantity": "canopy_temperature",
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 1564,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 23,
+        "clean_coincidence": 1,
+        "recall": 0.9583333333333334,
+        "clean_coincidence_rate": 0.041666666666666664,
+        "recall_wilson95": [
+         0.7975819352134406,
+         0.9926065438344942
+        ],
+        "clean_coincidence_wilson95": [
+         0.0073934561655057685,
+         0.20241806478655938
+        ],
+        "weakened_events": 5,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 23,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 26,
+        "clean_coincidence": 0,
+        "recall": 1.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.8712710781407846,
+         1.0
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 2,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 26,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 5,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 2,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 23,
+        "clean_coincidence": 1,
+        "recall": 0.9583333333333334,
+        "clean_coincidence_rate": 0.041666666666666664,
+        "recall_wilson95": [
+         0.7975819352134406,
+         0.9926065438344942
+        ],
+        "clean_coincidence_wilson95": [
+         0.0073934561655057685,
+         0.20241806478655938
+        ],
+        "weakened_events": 5,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 23,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 26,
+        "clean_coincidence": 0,
+        "recall": 1.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.8712710781407846,
+         1.0
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 2,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 26,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 5,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 2,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": true,
+      "pair_psychrometric": false,
+      "pair_air_canopy": true,
+      "pair_redundant": false
+     },
+     "rules": null
+    }
+   },
+   "reason": null
+  },
+  "deficit_offset": {
+   "variants": {
+    "plus_1": {
+     "channel": "measured_hd",
+     "kind": "add",
+     "hours": 12.0,
+     "clip": "band",
+     "settings": {
+      "amount": 1.0
+     },
+     "quantity": "humidity_deficit",
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 369,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": false,
+      "pair_psychrometric": false,
+      "pair_air_canopy": false,
+      "pair_redundant": false
+     },
+     "rules": null
+    },
+    "plus_2": {
+     "channel": "measured_hd",
+     "kind": "add",
+     "hours": 12.0,
+     "clip": "band",
+     "settings": {
+      "amount": 2.0
+     },
+     "quantity": "humidity_deficit",
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 1170,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": false,
+      "pair_psychrometric": false,
+      "pair_air_canopy": false,
+      "pair_redundant": false
+     },
+     "rules": null
+    }
+   },
+   "reason": null
+  },
+  "level_shift": {
+   "variants": {
+    "default": {
+     "channel": "temperature",
+     "kind": "add",
+     "hours": 12.0,
+     "clip": null,
+     "settings": {
+      "amount": 3.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 0,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 24,
+        "clean_coincidence": 1,
+        "recall": 1.0,
+        "clean_coincidence_rate": 0.041666666666666664,
+        "recall_wilson95": [
+         0.8620237953250198,
+         1.0
+        ],
+        "clean_coincidence_wilson95": [
+         0.0073934561655057685,
+         0.20241806478655938
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 24,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 26,
+        "clean_coincidence": 0,
+        "recall": 1.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.8712710781407846,
+         1.0
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 26,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 24,
+        "clean_coincidence": 1,
+        "recall": 1.0,
+        "clean_coincidence_rate": 0.041666666666666664,
+        "recall_wilson95": [
+         0.8620237953250198,
+         1.0
+        ],
+        "clean_coincidence_wilson95": [
+         0.0073934561655057685,
+         0.20241806478655938
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 24,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 26,
+        "clean_coincidence": 0,
+        "recall": 1.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.8712710781407846,
+         1.0
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 45.0,
+        "any_channel_hits": 26,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": true,
+      "pair_psychrometric": false,
+      "pair_air_canopy": true,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 24,
+       "clean_coincidence": 0,
+       "recall": 1.0,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.8620237953250198,
+        1.0
+       ],
+       "clean_coincidence_wilson95": [
+        1.3877787807814457e-17,
+        0.13797620467498017
+       ],
+       "median_delay_minutes": 5.0
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 26,
+       "clean_coincidence": 0,
+       "recall": 1.0,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.8712710781407846,
+        1.0
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": 5.0
+      }
+     }
+    }
+   },
+   "reason": null
+  },
+  "rh_offset": {
+   "variants": {
+    "default": {
+     "channel": "humidity",
+     "kind": "add",
+     "hours": 12.0,
+     "clip": "oob",
+     "settings": {
+      "amount": -10.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 0,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": false,
+      "pair_psychrometric": false,
+      "pair_air_canopy": false,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 1,
+       "clean_coincidence": 0,
+       "recall": 0.041666666666666664,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.0073934561655057685,
+        0.20241806478655938
+       ],
+       "clean_coincidence_wilson95": [
+        1.3877787807814457e-17,
+        0.13797620467498017
+       ],
+       "median_delay_minutes": 70.0
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 0,
+       "clean_coincidence": 0,
+       "recall": 0.0,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": null
+      }
+     }
+    }
+   },
+   "reason": null
+  },
+  "humidity_offset": {
+   "variants": {
+    "+10_12h": {
+     "channel": "humidity",
+     "kind": "add",
+     "hours": 12.0,
+     "clip": "oob",
+     "settings": {
+      "amount": 10.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 189,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": false,
+      "pair_psychrometric": false,
+      "pair_air_canopy": false,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 1,
+       "clean_coincidence": 0,
+       "recall": 0.041666666666666664,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.0073934561655057685,
+        0.20241806478655938
+       ],
+       "clean_coincidence_wilson95": [
+        1.3877787807814457e-17,
+        0.13797620467498017
+       ],
+       "median_delay_minutes": 75.0
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 1,
+       "clean_coincidence": 0,
+       "recall": 0.038461538461538464,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.006821984993543487,
+        0.18892778903034757
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": 10.0
+      }
+     }
+    },
+    "+10_72h": {
+     "channel": "humidity",
+     "kind": "add",
+     "hours": 72.0,
+     "clip": "oob",
+     "settings": {
+      "amount": 10.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 1221,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 10,
+        "clean_any_channel_coincidence": 10
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 5,
+        "clean_any_channel_coincidence": 5
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 10,
+        "clean_any_channel_coincidence": 10
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 5,
+        "clean_any_channel_coincidence": 5
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": false,
+      "pair_psychrometric": false,
+      "pair_air_canopy": false,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 5,
+       "clean_coincidence": 1,
+       "recall": 0.20833333333333334,
+       "clean_coincidence_rate": 0.041666666666666664,
+       "recall_wilson95": [
+        0.09244825352851857,
+        0.40470453253188665
+       ],
+       "clean_coincidence_wilson95": [
+        0.0073934561655057685,
+        0.20241806478655938
+       ],
+       "median_delay_minutes": 2075.0
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 0,
+       "clean_coincidence": 0,
+       "recall": 0.0,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": null
+      }
+     }
+    },
+    "-10_12h": {
+     "channel": "humidity",
+     "kind": "add",
+     "hours": 12.0,
+     "clip": "oob",
+     "settings": {
+      "amount": -10.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 0,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 1,
+        "clean_any_channel_coincidence": 1
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": false,
+      "pair_psychrometric": false,
+      "pair_air_canopy": false,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 1,
+       "clean_coincidence": 0,
+       "recall": 0.041666666666666664,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.0073934561655057685,
+        0.20241806478655938
+       ],
+       "clean_coincidence_wilson95": [
+        1.3877787807814457e-17,
+        0.13797620467498017
+       ],
+       "median_delay_minutes": 70.0
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 0,
+       "clean_coincidence": 0,
+       "recall": 0.0,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": null
+      }
+     }
+    },
+    "-10_72h": {
+     "channel": "humidity",
+     "kind": "add",
+     "hours": 72.0,
+     "clip": "oob",
+     "settings": {
+      "amount": -10.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 0,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 10,
+        "clean_any_channel_coincidence": 10
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 5,
+        "clean_any_channel_coincidence": 5
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 10,
+        "clean_any_channel_coincidence": 10
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 5,
+        "clean_any_channel_coincidence": 5
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": false,
+      "pair_psychrometric": false,
+      "pair_air_canopy": false,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 2,
+       "clean_coincidence": 1,
+       "recall": 0.08333333333333333,
+       "clean_coincidence_rate": 0.041666666666666664,
+       "recall_wilson95": [
+        0.023158815297043306,
+        0.25848802193210685
+       ],
+       "clean_coincidence_wilson95": [
+        0.0073934561655057685,
+        0.20241806478655938
+       ],
+       "median_delay_minutes": 1157.5
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 0,
+       "clean_coincidence": 0,
+       "recall": 0.0,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": null
+      }
+     }
+    }
+   },
+   "reason": null
+  },
+  "decouple_temp_up": {
+   "variants": {
+    "delta_2": {
+     "channel": "temperature",
+     "kind": "ramp_hold",
+     "hours": 4.0,
+     "clip": "band",
+     "settings": {
+      "delta": 2.0,
+      "ramp_hours": 3.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 167,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 4,
+        "clean_coincidence": 0,
+        "recall": 0.16666666666666666,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.06678676328632951,
+         0.3585307064969906
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": 137.5,
+        "any_channel_hits": 4,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 12,
+        "clean_coincidence": 0,
+        "recall": 0.46153846153846156,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.2875585353039122,
+         0.6454206125314121
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 167.5,
+        "any_channel_hits": 12,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 4,
+        "clean_coincidence": 0,
+        "recall": 0.16666666666666666,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.06678676328632951,
+         0.3585307064969906
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": 137.5,
+        "any_channel_hits": 4,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 12,
+        "clean_coincidence": 0,
+        "recall": 0.46153846153846156,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.2875585353039122,
+         0.6454206125314121
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 167.5,
+        "any_channel_hits": 12,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": true,
+      "pair_psychrometric": false,
+      "pair_air_canopy": true,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 2,
+       "clean_coincidence": 0,
+       "recall": 0.08333333333333333,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.023158815297043306,
+        0.25848802193210685
+       ],
+       "clean_coincidence_wilson95": [
+        1.3877787807814457e-17,
+        0.13797620467498017
+       ],
+       "median_delay_minutes": 192.5
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 5,
+       "clean_coincidence": 0,
+       "recall": 0.19230769230769232,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.0850706114894241,
+        0.3787625711931699
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": 245.0
+      }
+     }
+    },
+    "delta_3": {
+     "channel": "temperature",
+     "kind": "ramp_hold",
+     "hours": 4.0,
+     "clip": "band",
+     "settings": {
+      "delta": 3.0,
+      "ramp_hours": 3.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 292,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 13,
+        "clean_coincidence": 0,
+        "recall": 0.5416666666666666,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.3507486535891948,
+         0.72108666268789
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": 155.0,
+        "any_channel_hits": 13,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 20,
+        "clean_coincidence": 0,
+        "recall": 0.7692307692307693,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.5794844592105632,
+         0.8896615059421671
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 145.0,
+        "any_channel_hits": 20,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 13,
+        "clean_coincidence": 0,
+        "recall": 0.5416666666666666,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.3507486535891948,
+         0.72108666268789
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": 155.0,
+        "any_channel_hits": 13,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 20,
+        "clean_coincidence": 0,
+        "recall": 0.7692307692307693,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.5794844592105632,
+         0.8896615059421671
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": 145.0,
+        "any_channel_hits": 20,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 3,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 0,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": true,
+      "pair_psychrometric": false,
+      "pair_air_canopy": true,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 16,
+       "clean_coincidence": 0,
+       "recall": 0.6666666666666666,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.4670631683813174,
+        0.8202780967270225
+       ],
+       "clean_coincidence_wilson95": [
+        1.3877787807814457e-17,
+        0.13797620467498017
+       ],
+       "median_delay_minutes": 245.0
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 24,
+       "clean_coincidence": 0,
+       "recall": 0.9230769230769231,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.7585844622837095,
+        0.9786449115277238
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": 245.0
+      }
+     }
+    },
+    "delta_4": {
+     "channel": "temperature",
+     "kind": "ramp_hold",
+     "hours": 4.0,
+     "clip": "band",
+     "settings": {
+      "delta": 4.0,
+      "ramp_hours": 3.0
+     },
+     "events_scheduled": 50,
+     "events_outside_frame": 0,
+     "clipped_samples": 515,
+     "by_detector": {
+      "total": {
+       "test": {
+        "events": 24,
+        "hits": 20,
+        "clean_coincidence": 0,
+        "recall": 0.8333333333333334,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.6414692935030095,
+         0.9332132367136705
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 7,
+        "median_delay_minutes": 150.0,
+        "any_channel_hits": 20,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 25,
+        "clean_coincidence": 0,
+        "recall": 0.9615384615384616,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.8110722109696524,
+         0.9931780150064564
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 1,
+        "median_delay_minutes": 130.0,
+        "any_channel_hits": 25,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_psychrometric": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 7,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 1,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_air_canopy": {
+       "test": {
+        "events": 24,
+        "hits": 20,
+        "clean_coincidence": 0,
+        "recall": 0.8333333333333334,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.6414692935030095,
+         0.9332132367136705
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 7,
+        "median_delay_minutes": 150.0,
+        "any_channel_hits": 20,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 25,
+        "clean_coincidence": 0,
+        "recall": 0.9615384615384616,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.8110722109696524,
+         0.9931780150064564
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 1,
+        "median_delay_minutes": 130.0,
+        "any_channel_hits": 25,
+        "clean_any_channel_coincidence": 0
+       }
+      },
+      "pair_redundant": {
+       "test": {
+        "events": 24,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "clean_coincidence_wilson95": [
+         1.3877787807814457e-17,
+         0.13797620467498017
+        ],
+        "weakened_events": 7,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       },
+       "calibration": {
+        "events": 26,
+        "hits": 0,
+        "clean_coincidence": 0,
+        "recall": 0.0,
+        "clean_coincidence_rate": 0.0,
+        "recall_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "clean_coincidence_wilson95": [
+         0.0,
+         0.1287289218592153
+        ],
+        "weakened_events": 1,
+        "median_delay_minutes": null,
+        "any_channel_hits": 0,
+        "clean_any_channel_coincidence": 0
+       }
+      }
+     },
+     "found_on_test_weeks": {
+      "total": true,
+      "pair_psychrometric": false,
+      "pair_air_canopy": true,
+      "pair_redundant": false
+     },
+     "rules": {
+      "test": {
+       "events": 24,
+       "hits": 18,
+       "clean_coincidence": 0,
+       "recall": 0.75,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.55100555994846,
+        0.8800063377140499
+       ],
+       "clean_coincidence_wilson95": [
+        1.3877787807814457e-17,
+        0.13797620467498017
+       ],
+       "median_delay_minutes": 240.0
+      },
+      "calibration": {
+       "events": 26,
+       "hits": 24,
+       "clean_coincidence": 0,
+       "recall": 0.9230769230769231,
+       "clean_coincidence_rate": 0.0,
+       "recall_wilson95": [
+        0.7585844622837095,
+        0.9786449115277238
+       ],
+       "clean_coincidence_wilson95": [
+        0.0,
+        0.1287289218592153
+       ],
+       "median_delay_minutes": 240.0
+      }
+     }
+    }
+   },
+   "reason": null
+  }
+ },
+ "detector": "site_run:pair_psychrometric+pair_air_canopy+pair_redundant",
+ "inventory": [
+  {
+   "channel_key": "anomaly_columns",
+   "role": "unclassified",
+   "quantity": null,
+   "status": "unclassified",
+   "location": null
+  },
+  {
+   "channel_key": "anomaly_detectors",
+   "role": "unclassified",
+   "quantity": null,
+   "status": "unclassified",
+   "location": null
+  },
+  {
+   "channel_key": "calculated_heating_temp",
+   "role": "setpoint",
+   "quantity": "heating_temperature_setpoint",
+   "status": "measured",
+   "location": null
+  },
+  {
+   "channel_key": "co2",
+   "role": "indoor_sensor",
+   "quantity": "co2",
+   "status": "imputed",
+   "location": null
+  },
+  {
+   "channel_key": "humidity",
+   "role": "indoor_sensor",
+   "quantity": "relative_humidity",
+   "status": "measured",
+   "location": null
+  },
+  {
+   "channel_key": "light",
+   "role": "unclassified",
+   "quantity": null,
+   "status": "unclassified",
+   "location": null
+  },
+  {
+   "channel_key": "measured_hd",
+   "role": "indoor_sensor",
+   "quantity": "humidity_deficit",
+   "status": "measured",
+   "location": null
+  },
+  {
+   "channel_key": "measured_leeward_vent_2",
+   "role": "actuator_state",
+   "quantity": "vent_position",
+   "status": "measured",
+   "location": null
+  },
+  {
+   "channel_key": "measured_pipe_1_temp",
+   "role": "heating_circuit",
+   "quantity": "pipe_temperature",
+   "status": "measured",
+   "location": "circuit:1"
+  },
+  {
+   "channel_key": "measured_pipe_2_temp",
+   "role": "heating_circuit",
+   "quantity": "pipe_temperature",
+   "status": "measured",
+   "location": "circuit:2"
+  },
+  {
+   "channel_key": "measured_plant_temp",
+   "role": "indoor_sensor",
+   "quantity": "canopy_temperature",
+   "status": "measured",
+   "location": null
+  },
+  {
+   "channel_key": "measured_screen_1",
+   "role": "actuator_state",
+   "quantity": "screen_position",
+   "status": "measured",
+   "location": null
+  },
+  {
+   "channel_key": "outdoor_temp",
+   "role": "exogenous_weather",
+   "quantity": "air_temperature",
+   "status": "measured",
+   "location": "meteo"
+  },
+  {
+   "channel_key": "temperature",
+   "role": "indoor_sensor",
+   "quantity": "air_temperature",
+   "status": "measured",
+   "location": null
+  },
+  {
+   "channel_key": "wind_speed",
+   "role": "exogenous_weather",
+   "quantity": null,
+   "status": "measured",
+   "location": "meteo"
+  }
+ ],
+ "checks": {
+  "pair_psychrometric": {
+   "active": false,
+   "status": "unusable",
+   "reason": "derived: humidity deficit is computed from temperature and humidity",
+   "window_minutes": null,
+   "k": null,
+   "bindings": [
+    {
+     "binding_key": "temperature|humidity|measured_hd",
+     "channels": [
+      "temperature",
+      "humidity",
+      "measured_hd"
+     ],
+     "stored_state": "shadow",
+     "stored_reason": "shadow: alerting not enabled",
+     "status": "unusable",
+     "reason": "derived: humidity deficit is computed from temperature and humidity",
+     "clean_weeks_used": 13,
+     "calibrated_weeks": [
+      0,
+      24
+     ],
+     "params": {
+      "usable": false,
+      "reason": "derived: humidity deficit is computed from temperature and humidity",
+      "weeks": 13
+     }
+    }
+   ]
+  },
+  "pair_air_canopy": {
+   "active": true,
+   "status": "active",
+   "reason": "shadow: alerting not enabled",
+   "window_minutes": 60.0,
+   "k": 2.5,
+   "bindings": [
+    {
+     "binding_key": "temperature|measured_plant_temp",
+     "channels": [
+      "temperature",
+      "measured_plant_temp"
+     ],
+     "stored_state": "shadow",
+     "stored_reason": "shadow: alerting not enabled",
+     "status": "active",
+     "reason": "shadow: alerting not enabled",
+     "clean_weeks_used": 13,
+     "calibrated_weeks": [
+      0,
+      24
+     ],
+     "params": {
+      "usable": true,
+      "weeks": 13,
+      "window_minutes": 60.0,
+      "k": 2.5,
+      "share": 0.8
+     }
+    }
+   ]
+  },
+  "pair_redundant": {
+   "active": false,
+   "status": "inactive",
+   "reason": "missing: second indoor_sensor of one quantity",
+   "window_minutes": null,
+   "k": null,
+   "bindings": [
+    {
+     "binding_key": "pair_redundant",
+     "channels": [],
+     "stored_state": "inactive",
+     "stored_reason": "missing: second indoor_sensor of one quantity",
+     "status": "inactive",
+     "reason": "missing: second indoor_sensor of one quantity",
+     "clean_weeks_used": null,
+     "calibrated_weeks": null,
+     "params": {}
+    }
+   ]
+  }
+ },
+ "pair_fault_channels": {
+  "canopy_offset": {
+   "quantity": "canopy_temperature",
+   "channel": "measured_plant_temp",
+   "reason": null
+  },
+  "deficit_offset": {
+   "quantity": "humidity_deficit",
+   "channel": "measured_hd",
+   "reason": null
+  }
+ },
+ "budget": {
+  "test": {
+   "pair_psychrometric": {
+    "weeks": 12,
+    "median": 0.0,
+    "p90": 0.0,
+    "max": 0,
+    "sum": 0
+   },
+   "pair_air_canopy": {
+    "weeks": 12,
+    "median": 1.0,
+    "p90": 2.0,
+    "max": 2,
+    "sum": 11
+   },
+   "pair_redundant": {
+    "weeks": 12,
+    "median": 0.0,
+    "p90": 0.0,
+    "max": 0,
+    "sum": 0
+   },
+   "total": {
+    "weeks": 12,
+    "median": 1.0,
+    "p90": 2.0,
+    "max": 2,
+    "sum": 11,
+    "per_week": {
+     "25": 0,
+     "26": 0,
+     "27": 1,
+     "28": 0,
+     "29": 2,
+     "30": 0,
+     "33": 2,
+     "34": 2,
+     "35": 2,
+     "37": 1,
+     "41": 1,
+     "42": 0
+    }
+   }
+  },
+  "calibration": {
+   "pair_psychrometric": {
+    "weeks": 13,
+    "median": 0.0,
+    "p90": 0.0,
+    "max": 0,
+    "sum": 0
+   },
+   "pair_air_canopy": {
+    "weeks": 13,
+    "median": 0.0,
+    "p90": 2.0,
+    "max": 2,
+    "sum": 9
+   },
+   "pair_redundant": {
+    "weeks": 13,
+    "median": 0.0,
+    "p90": 0.0,
+    "max": 0,
+    "sum": 0
+   },
+   "total": {
+    "weeks": 13,
+    "median": 0.0,
+    "p90": 2.0,
+    "max": 2,
+    "sum": 9,
+    "per_week": {
+     "0": 0,
+     "1": 0,
+     "4": 0,
+     "5": 2,
+     "6": 0,
+     "8": 2,
+     "13": 2,
+     "16": 0,
+     "18": 1,
+     "20": 0,
+     "21": 2,
+     "23": 0,
+     "24": 0
+    }
+   }
+  }
+ },
+ "clean_episode_rows": 77,
+ "repeated_frames_identical": true,
+ "product_path_calls": 19,
+ "run": {
+  "replacement": "row replacement (SiteRunDetector.replace_rows), equal to a full re-upload by test_row_replacement_equals_full_reupload",
+  "prepare_seconds": 118.5,
+  "evaluate_seconds": {
+   "canopy_offset": 18.2,
+   "deficit_offset": 18.8,
+   "level_shift": 10.9,
+   "rh_offset": 10.6,
+   "humidity_offset": 42.1,
+   "decouple_temp_up": 31.8
+  },
+  "duration_seconds": 251.0
+ },
+ "meta": {
+  "commit": "9d5a74b84f76b29a79c1ad0fd0372eafd58f4b86",
+  "commit_date": "2026-12-10T17:15:49+00:00",
+  "tracked_changes_at_run": false,
+  "run_started_utc": "2026-12-10T17:15:52+00:00",
+  "selection": "all",
+  "tenant_rows": 105121,
+  "tenant_sha256": "92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267",
+  "duration_seconds": 251.0,
+  "calibration_weeks": [
+   0,
+   1,
+   4,
+   5,
+   6,
+   8,
+   13,
+   16,
+   18,
+   20,
+   21,
+   23,
+   24
+  ],
+  "test_weeks": [
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   33,
+   34,
+   35,
+   37,
+   41,
+   42
+  ]
+ }
+}
