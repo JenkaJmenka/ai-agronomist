@@ -418,7 +418,7 @@ def render_markdown(report: dict) -> str:
     ]
     for did in ids:
         c = report["checks"][did]
-        binding = ", ".join(b["binding_key"] for b in c["bindings"]) or "–"
+        binding = ", ".join(b["binding_key"].replace("|", "\\|") for b in c["bindings"]) or "–"
         used = ", ".join(_num(b["clean_weeks_used"]) for b in c["bindings"]) or "–"
         lines.append(f"| {did} | {'yes' if c['active'] else 'no'} | {c['status']} | {c['reason'] or '–'} | "
                      f"{binding} | {_num(c['window_minutes'])} | {_num(c['k'])} | {used} |")

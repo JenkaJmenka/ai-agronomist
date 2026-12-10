@@ -139,6 +139,9 @@ def test_markdown_states_checks_and_recall_next_to_coincidence(synthetic_run) ->
     r["meta"] = {**r["meta"], "tenant_sha256": "0" * 64}
     md = rpp.render_markdown(r)
     assert "| pair_air_canopy | yes | active |" in md
+    state_row = next(line for line in md.splitlines() if line.startswith("| pair_air_canopy | yes |"))
+    assert "temperature\\|measured_plant_temp" in state_row  # a binding key's "|" must not split the cell
+    assert state_row.replace("\\|", "").count("|") == 9
     assert f"| pair_psychrometric | no | unusable | {DERIVED_REASON} |" in md
     assert f"| pair_redundant | no | inactive | {REDUNDANT_MISSING_REASON} |" in md
     for family in r["families"]:
