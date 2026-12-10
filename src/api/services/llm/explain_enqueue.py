@@ -17,9 +17,17 @@ is logged at WARNING. The caller must commit its own pending work before the
 call; the upload call sites do so explicitly. An optional ``db_guard`` is
 entered around each DB phase, never around the publish loop (ADR-031 §8).
 
+Re-queue (ADR-036 §2): episode ids are stable across a re-upload, so on
+``reason="upload"`` an id whose row is ``failed`` or ``unknown`` is set back to
+``pending`` (error cleared, ``created_at`` reset, the stored answer and evidence
+hash kept) and published again; it goes after the ids without a row and through
+the same per-upload and daily filters. An ``explained`` or ``pending`` row, and
+on ``reason="live"`` any row, is left alone. The consumer restores the stored
+answer without a provider call when the evidence did not change (ADR-036 §3).
+
 Every call that returns logs exactly one ``llm explain enqueue summary`` line
 with the counts per filter and the outcome, at WARNING when the daily cap cut
-ids (ADR-035 §2).
+ids (ADR-035 §2); ``requeued`` counts the rows set back to pending (ADR-036 §4).
 """
 from __future__ import annotations
 
@@ -45,8 +53,11 @@ logger = logging.getLogger(__name__)
 _SUMMARY_FORMAT = (
     "llm explain enqueue summary tenant=%s greenhouse=%s reason=%s outcome=%s enabled=%s "
     "offered=%s unknown_episode=%s had_row=%s cut_upload_cap=%s cut_daily_cap=%s "
-    "calls_today=%s pending=%s daily_cap=%s inserted=%s published=%s publish_failed=%s"
+    "calls_today=%s pending=%s daily_cap=%s inserted=%s published=%s publish_failed=%s requeued=%s"
 )
+
+# Row statuses an upload enqueue sets back to pending (ADR-036 §2).
+_REQUEUE_STATUSES = ("failed", "unknown")
 
 
 @dataclass
@@ -59,6 +70,7 @@ class _EnqueueStats:
     cut_daily_cap: int | None = None
     calls_today: int | None = None
     pending: int | None = None
+    requeued: int = 0  # rows the re-queue UPDATE changed (ADR-036 §4)
 
 
 def _log_summary(
@@ -72,6 +84,7 @@ def _log_summary(
     stats: _EnqueueStats | None,
     inserted: int = 0,
     publish_failed: int = 0,
+    requeued: int = 0,
 ) -> None:
     """Emit the one summary record of a call (ADR-035 §2); never raises.
 
@@ -84,7 +97,7 @@ def _log_summary(
 
         st = stats if stats is not None else _EnqueueStats()
         if outcome is None:
-            if inserted > 0:
+            if inserted + requeued > 0:
                 outcome = "enqueued"
             elif (st.cut_daily_cap or 0) > 0:
                 outcome = "daily_cap"
@@ -107,7 +120,7 @@ def _log_summary(
             v(st.unknown_episode), v(st.had_row), v(st.cut_upload_cap), v(st.cut_daily_cap),
             v(st.calls_today), v(st.pending),
             "-" if settings is None else settings.daily_calls_per_tenant,
-            inserted, inserted - publish_failed, publish_failed,
+            inserted, inserted + requeued - publish_failed, publish_failed, requeued,
         )
     except Exception:  # the summary must never break the call
         pass
@@ -136,9 +149,10 @@ async def enqueue_explanations(
 
     Settings are read first: when the feature is disabled, ``episode_ids`` is
     empty, or an ``LLM_*`` value is malformed (logged), it returns without
-    touching ``db``. Otherwise the pending rows are inserted in a SAVEPOINT and
-    committed by this function, then one message per inserted row is
-    published within one time budget for the whole loop
+    touching ``db``. Otherwise the pending rows are inserted, and on
+    ``reason="upload"`` the ``failed`` / ``unknown`` rows of offered ids are set
+    back to ``pending`` (ADR-036 §2), in a SAVEPOINT committed by this function;
+    then one message per inserted or re-queued row is published within one time budget for the whole loop
     (``publish_timeout_seconds``; ids reached after it ran out are not
     published); rows whose publish failed or was skipped are marked ``failed`` /
     ``publish_failed`` in a second SAVEPOINT, again committed here. The
@@ -190,6 +204,8 @@ async def enqueue_explanations(
         )
         return
 
+    # ``inserted`` holds the new ids, then the re-queued ids (ADR-036 §2): both
+    # are published, and marked publish_failed, alike.
     # One time budget for the whole publish loop of this call (ADR-031 §3):
     # publish_json has no timeout of its own and this runs inside the upload
     # request and on the live path.
@@ -240,7 +256,8 @@ async def enqueue_explanations(
     _log_summary(
         tenant_id=tenant_id, greenhouse_id=greenhouse_id, reason=reason,
         outcome=None, settings=settings, episode_ids=episode_ids, stats=stats,
-        inserted=len(inserted), publish_failed=len(failed),
+        inserted=len(inserted) - stats.requeued, publish_failed=len(failed),
+        requeued=stats.requeued,
     )
 
 
@@ -254,9 +271,11 @@ async def _insert_pending(
     reason: Literal["upload", "live"],
     stats: _EnqueueStats | None = None,
 ) -> list[str]:
-    """Insert the pending rows; return the ids actually inserted, in order.
+    """Insert the pending rows and re-queue rows; return the ids to publish.
 
-    Never commits: the caller (``enqueue_explanations``) runs it inside a
+    The returned list is the ids actually inserted, in offered order, then the
+    ids the re-queue UPDATE changed (``reason="upload"`` only, ADR-036 §2), in
+    offered order. Never commits: the caller (``enqueue_explanations``) runs it inside a
     SAVEPOINT and commits afterwards. ``stats``, when given, receives the count
     each filter dropped as it is computed (for the summary line, ADR-035 §2).
     """
@@ -278,20 +297,25 @@ async def _insert_pending(
     before = len(ids)
     ids = [i for i in ids if i in existing_eps]
     st.unknown_episode = before - len(ids)
-    # An episode that already has a row takes no new row and no cap slot.
-    has_row = set(
+    # An episode that already has a row takes no new row and no cap slot,
+    # except on an upload whose row is failed or unknown: that row is a
+    # re-queue candidate, after the ids without a row (ADR-036 §2).
+    row_status = dict(
         (
             await db.execute(
-                select(EpisodeExplanation.episode_id).where(
+                select(EpisodeExplanation.episode_id, EpisodeExplanation.status).where(
                     EpisodeExplanation.tenant_id == tenant_id,
                     EpisodeExplanation.episode_id.in_(ids),
                 )
             )
-        ).scalars()
-    ) if ids else set()
-    before = len(ids)
-    ids = [i for i in ids if i not in has_row]
-    st.had_row = before - len(ids)
+        ).all()
+    ) if ids else {}
+    new_ids = [i for i in ids if i not in row_status]
+    requeue = (
+        [i for i in ids if row_status.get(i) in _REQUEUE_STATUSES] if reason == "upload" else []
+    )
+    st.had_row = len(ids) - len(new_ids) - len(requeue)
+    ids = new_ids + requeue
     if not ids:
         return []
 
@@ -320,16 +344,42 @@ async def _insert_pending(
     if not ids:
         return []
 
-    stmt = (
-        dialect_insert(db)(EpisodeExplanation)
-        .values(
-            [
-                {"episode_id": i, "tenant_id": tenant_id, "greenhouse_id": greenhouse_id, "status": "pending"}
-                for i in ids
-            ]
+    requeue_set = set(requeue)
+    new_kept = [i for i in ids if i not in requeue_set]
+    requeue_kept = [i for i in ids if i in requeue_set]
+    inserted: list[str] = []
+    if new_kept:
+        stmt = (
+            dialect_insert(db)(EpisodeExplanation)
+            .values(
+                [
+                    {"episode_id": i, "tenant_id": tenant_id, "greenhouse_id": greenhouse_id, "status": "pending"}
+                    for i in new_kept
+                ]
+            )
+            .on_conflict_do_nothing(index_elements=["episode_id"])
+            .returning(EpisodeExplanation.episode_id)
         )
-        .on_conflict_do_nothing(index_elements=["episode_id"])
-        .returning(EpisodeExplanation.episode_id)
-    )
-    got = set((await db.execute(stmt)).scalars())
-    return [i for i in ids if i in got]
+        got = set((await db.execute(stmt)).scalars())
+        inserted = [i for i in new_kept if i in got]
+    requeued: list[str] = []
+    if requeue_kept:
+        # The status condition skips a row another transaction changed since the
+        # read above; only the ids RETURNING reports are published and counted.
+        changed = set(
+            (
+                await db.execute(
+                    update(EpisodeExplanation)
+                    .where(
+                        EpisodeExplanation.tenant_id == tenant_id,
+                        EpisodeExplanation.episode_id.in_(requeue_kept),
+                        EpisodeExplanation.status.in_(_REQUEUE_STATUSES),
+                    )
+                    .values(status="pending", error=None, created_at=func.now())
+                    .returning(EpisodeExplanation.episode_id)
+                )
+            ).scalars()
+        )
+        requeued = [i for i in requeue_kept if i in changed]
+    st.requeued = len(requeued)
+    return inserted + requeued
