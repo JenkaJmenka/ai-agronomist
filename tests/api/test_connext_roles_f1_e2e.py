@@ -28,7 +28,7 @@ from src.api.services.llm.evidence import build_f1_evidence
 from src.api.services.llm.f1 import ALLOWED_CAUSE_CODES, validate_f1
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.settings import LlmSettings
-from src.api.services.llm.types import EvidencePack
+from src.api.services.llm.types import EvidencePack, InventoryItem
 from src.api.services.site_inventory import list_site_channels
 from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation
 from src.mq.schemas import LlmExplainMessage
@@ -73,7 +73,7 @@ DESCRIPTORS = {
     "measured_leeward_vent_2": ("actuator_state", "vent_position", "%", None),
     "temperature": ("indoor_sensor", "air_temperature", "°C", None),
     "humidity": ("indoor_sensor", "relative_humidity", "%", None),
-    "light": ("unclassified", None, "W/m²", None),
+    "light": ("exogenous_weather", "global_radiation", None, "meteo"),  # ADR-038 §2
     "outdoor_temp": ("exogenous_weather", "air_temperature", "°C", "meteo"),
     "wind_speed": ("exogenous_weather", None, None, "meteo"),
     "co2": ("indoor_sensor", "co2", "ppm", None),
@@ -85,7 +85,7 @@ DESCRIPTORS = {
 STATUSES = {
     "calculated_heating_temp": "measured",
     "humidity": "measured",
-    "light": "unclassified",
+    "light": "measured",
     "measured_hd": "measured",
     "measured_leeward_vent_2": "measured",
     "measured_pipe_1_temp": "measured",
@@ -104,7 +104,7 @@ SEVEN_ADR_034_KEYS = (
     "measured_hd", "measured_plant_temp", "calculated_heating_temp", "measured_pipe_1_temp",
     "measured_pipe_2_temp", "measured_screen_1", "measured_leeward_vent_2",
 )
-WEATHER = ("outdoor_temp", "wind_speed")
+WEATHER = ("outdoor_temp", "wind_speed", "light")  # ADR-038 §3: light is weather by role
 CAUSE = "heating_efficiency_loss"
 
 
@@ -221,7 +221,7 @@ async def test_fixture_upload_declares_connext_roles(uploaded) -> None:
     for key in SEVEN_ADR_034_KEYS:
         assert ch[key].status != "unclassified", key
         assert ch[key].role != "unclassified", key
-    assert ch["light"].status == "unclassified"
+    assert ch["light"].status == "measured", (ch["light"].status, ch["light"].metrics)
 
 
 async def test_pipe_episode_pack_lists_measured_channels(uploaded, monkeypatch) -> None:
@@ -301,3 +301,151 @@ async def test_consumer_explains_pipe_episode(uploaded, monkeypatch) -> None:
     assert "pipe_temperature" in payload
     assert "circuit:2" in payload
     assert PIPE in payload
+
+
+# --------------------------------------------------------------------------- #
+# ADR-038: light is measured weather evidence; annotation fields leave the pack.
+
+ANNOTATION_KEYS = ("anomaly_columns", "anomaly_detectors")
+
+
+def _light_weather_ref(pack: EvidencePack) -> str:
+    refs = [w.ref for w in pack.weather if w.channel == "light"]
+    assert len(refs) == 1, [w.channel for w in pack.weather]
+    return refs[0]
+
+
+def _cited_answer(refs: list[str], label: str, step: str) -> str:
+    """As ``_answer``, citing every ref of ``refs`` after ``ev1``."""
+    assert CAUSE in ALLOWED_CAUSE_CODES
+    return json.dumps({
+        "status": "explained",
+        "likely_cause": {"code": CAUSE, "label": label, "confidence": "low"},
+        "hypotheses": [{"code": CAUSE, "label": label, "confidence": "low",
+                        "supports": ["ev1", *refs], "contradicts": []}],
+        "missing_data": [],
+        "checks": [{"step": step, "kind": "inspect"}],
+        "unknown_reason": None,
+    })
+
+
+def _answer_l(pipe: str, light: str) -> str:  # "light", "light sensor"
+    return _cited_answer(
+        [pipe, light], "Strong light around midday warmed the heating pipe",
+        "Compare the light sensor with a handheld meter",
+    )
+
+
+def _answer_r(pipe: str, light: str) -> str:  # "solar radiation", "light intensity"
+    return _cited_answer(
+        [pipe, light], "Solar radiation raised the humidity deficit while the vents stayed closed",
+        "Compare the light intensity with the outdoor reading",
+    )
+
+
+def _answer_d(pipe: str, light: str) -> str:  # "anomaly detectors"
+    return _cited_answer(
+        [pipe, light], "Two anomaly detectors flagged the same window",
+        "Inspect the heating pipe sensor of circuit 2",
+    )
+
+
+async def test_light_is_weather_evidence_in_the_pack(uploaded, monkeypatch) -> None:
+    pack = await _pipe_episode_pack(uploaded, monkeypatch)
+
+    items = {i.channel_key: i for i in pack.inventory.items}
+    light = items["light"]
+    assert (light.status, light.role, light.quantity, light.unit, light.location) == (
+        "measured", "exogenous_weather", "global_radiation", None, "meteo",
+    )
+
+    windows = [w for w in pack.weather if w.channel == "light"]
+    assert len(windows) == 1, [w.channel for w in pack.weather]
+    assert windows[0].episode is not None and windows[0].episode.count > 0
+    assert windows[0].baseline is not None and windows[0].baseline.count > 0
+    assert pack.channel_windows, "no channel window"
+    assert "light" not in [w.channel for w in pack.channel_windows]
+    assert "W/m" not in pack.to_json()
+
+
+async def test_annotation_fields_stay_out_of_the_pack(uploaded, monkeypatch) -> None:
+    ch = await _channels(uploaded)
+    for key in ANNOTATION_KEYS:
+        assert key in ch, key  # the inventory itself is unchanged (ADR-038 §7 q1)
+
+    pack = await _pipe_episode_pack(uploaded, monkeypatch)
+    keys = {i.channel_key for i in pack.inventory.items}
+    assert PIPE in keys and "light" in keys
+    assert not keys & set(ANNOTATION_KEYS), keys
+    blob = pack.to_json()
+    for key in ANNOTATION_KEYS:
+        assert key not in blob, key
+
+
+async def test_validator_accepts_light_and_solar_radiation_answer(uploaded, monkeypatch) -> None:
+    pack = await _pipe_episode_pack(uploaded, monkeypatch)
+    pipe = _pipe_window_ref(pack)
+    light = _light_weather_ref(pack)
+    answer_l, answer_r, answer_d = (
+        _answer_l(pipe, light), _answer_r(pipe, light), _answer_d(pipe, light),
+    )
+
+    for answer in (answer_l, answer_r, answer_d):
+        res = validate_f1(answer, pack)
+        assert (res.status, res.rule, res.unknown_reason) == ("explained", None, None), (answer, res)
+
+    # Control (i): the production state before ADR-038 (light unclassified, no quantity).
+    before = pack.model_copy(update={
+        "inventory": pack.inventory.model_copy(update={
+            "items": [
+                i.model_copy(update={"status": "unclassified", "quantity": None})
+                if i.channel_key == "light" else i
+                for i in pack.inventory.items
+            ]
+        })
+    })
+    assert sum(
+        i.channel_key == "light" and i.status == "unclassified" for i in before.inventory.items
+    ) == 1
+    for answer in (answer_l, answer_r):
+        res = validate_f1(answer, before)
+        assert (res.status, res.rule) == ("unknown", "unmeasured_channel"), answer
+
+    # Control (ii): an annotation field as an inventory item rejects the detector wording.
+    with_annotation = pack.model_copy(update={
+        "inventory": pack.inventory.model_copy(update={
+            "items": [
+                *pack.inventory.items,
+                InventoryItem(ref="ev9999", channel_key="anomaly_detectors",
+                              role="unclassified", status="unclassified"),
+            ]
+        })
+    })
+    res = validate_f1(answer_d, with_annotation)
+    assert (res.status, res.rule) == ("unknown", "unmeasured_channel"), answer_d
+
+
+async def test_consumer_explains_episode_with_solar_radiation_answer(uploaded, monkeypatch) -> None:
+    pack = await _pipe_episode_pack(uploaded, monkeypatch)
+    provider = RecordingProvider(_answer_r(_pipe_window_ref(pack), _light_weather_ref(pack)))
+    async with uploaded() as db:
+        db.add(EpisodeExplanation(episode_id=EPISODE_ID, tenant_id=TENANT, greenhouse_id=GH, status="pending"))
+        await db.commit()
+
+    msg = LlmExplainMessage(episode_id=EPISODE_ID, tenant_id=TENANT, greenhouse_id=GH, reason="upload")
+    gateway = LlmGateway(LlmSettings.from_env(), provider=provider, sleep=_nosleep)
+    async with uploaded() as db:
+        await handle_llm_explain(msg, db, gateway=gateway)
+    async with uploaded() as db:
+        row = (await db.execute(
+            select(EpisodeExplanation).where(EpisodeExplanation.episode_id == EPISODE_ID)
+        )).scalar_one()
+
+    assert provider.calls == 1
+    assert (row.status, row.unknown_reason, row.error) == ("explained", None, None)
+    assert row.likely_cause_code == CAUSE
+    payload = provider.payloads[0]
+    assert "global_radiation" in payload
+    assert "meteo" in payload
+    for absent in ("anomaly_columns", "anomaly_detectors", "W/m"):
+        assert absent not in payload, absent

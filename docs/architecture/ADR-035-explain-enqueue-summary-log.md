@@ -7,6 +7,8 @@
   rows), ADR-034 §5 (outcome line of the consumer), §6 (a stored row is never re-driven), ADR-020 (what logs may
   carry)
 - Tasks: backend-engineer `F1-FIX-ENQLOG`
+- Amended by ADR-036 §4 (2026-12-10): the line gets `requeued=`; on an upload `had_row` no longer counts `failed`
+  and `unknown` rows, which are re-queued.
 
 **What was read, what was not run.** Code references were read on the working tree on 2026-12-10. The architect has
 no shell: nothing was executed and the tree was not compared with `origin/main`. The production rows and logs were

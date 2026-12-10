@@ -976,6 +976,46 @@ class EpisodeExplanation(Base):
         return f"<EpisodeExplanation(episode_id={self.episode_id!r}, status={self.status!r})>"
 
 
+class EpisodeVerdict(Base):
+    """Operator verdict on one persisted upload ``anomaly_episodes`` row (ADR-040 section 2.3).
+
+    One row per episode; a second verdict overwrites the first (``created_at``
+    stays). Deleted with its episode. The row stores the label only: it feeds
+    no learner and touches no ``Incident`` (ADR-040 section 2.6).
+
+    Migration: 038_episode_verdicts.py
+    """
+
+    __tablename__ = "episode_verdicts"
+
+    episode_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("anomaly_episodes.id", ondelete="CASCADE"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    verdict: Mapped[str] = mapped_column(
+        String(32), nullable=False, doc="confirmed_anomaly | false_positive")
+    operator_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    operator_confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    pattern_type_observed: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    actual_root_cause: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), server_default=func.now(),
+        onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "verdict IN ('confirmed_anomaly', 'false_positive')",
+            name="ck_episode_verdicts_verdict",
+        ),
+        Index("ix_episode_verdicts_tenant_gh", "tenant_id", "greenhouse_id"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<EpisodeVerdict(episode_id={self.episode_id!r}, verdict={self.verdict!r})>"
+
+
 class LlmDailyUsage(Base):
     """Per-tenant count of LLM provider calls for one day (ADR-031 section 4).
 
@@ -1413,7 +1453,7 @@ class SiteChannelEvent(Base):
 
 # ADR-030 section 5: lifecycle states of a site detector, the episode modes and
 # the triggers of a detection run. The states equal
-# src.models.site_detection.contracts.STATES (pinned by a test); migration 038
+# src.models.site_detection.contracts.STATES (pinned by a test); migration 039
 # hard-codes the same literals.
 SITE_DETECTOR_STATES = ("inactive", "calibrating", "shadow", "alerting", "suspended")
 SITE_DETECTOR_EPISODE_MODES = ("shadow", "alert")
@@ -1431,7 +1471,7 @@ class SiteDetector(Base):
     or binary (ADR-030 section 5). ``evaluated_to`` is the end of the last
     span the detector ran on.
 
-    Migration: 038_site_detectors.py (ADR-030 section 5)
+    Migration: 039_site_detectors.py (ADR-030 section 5)
     """
 
     __tablename__ = "site_detectors"
@@ -1483,7 +1523,7 @@ class SiteDetectorEvent(Base):
 
     ``old_state`` is NULL on the first event of a detector.
 
-    Migration: 038_site_detectors.py (ADR-030 section 5)
+    Migration: 039_site_detectors.py (ADR-030 section 5)
     """
 
     __tablename__ = "site_detector_events"
@@ -1535,7 +1575,7 @@ class SiteDetectorEpisode(Base):
     ``anomaly_episodes`` row once one exists. ``evidence`` is a JSON value of
     aggregates only (ADR-030 section 4).
 
-    Migration: 038_site_detectors.py (ADR-030 section 5)
+    Migration: 039_site_detectors.py (ADR-030 section 5)
     """
 
     __tablename__ = "site_detector_episodes"

@@ -904,6 +904,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/feedback/review-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review Queue
+         * @description Open incidents and unlabelled upload episodes, newest first.
+         */
+        get: operations["get_review_queue_api_feedback_review_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/feedback/episode-verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Episode Verdict
+         * @description Insert or overwrite the operator verdict on one open upload episode.
+         */
+        post: operations["post_episode_verdict_api_feedback_episode_verdict_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/monitoring/metrics": {
         parameters: {
             query?: never;
@@ -3224,6 +3264,59 @@ export interface components {
             updated_at: string;
         };
         /**
+         * EpisodeVerdictRequest
+         * @description Operator verdict on one upload episode row.
+         */
+        EpisodeVerdictRequest: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Episode Id */
+            episode_id: string;
+            /** Is True Anomaly */
+            is_true_anomaly: boolean;
+            /** Operator Id */
+            operator_id: string;
+            /**
+             * Operator Confidence
+             * @default 0.8
+             */
+            operator_confidence: number;
+            /** Pattern Type Observed */
+            pattern_type_observed?: string | null;
+            /** Actual Root Cause */
+            actual_root_cause?: string | null;
+        };
+        /**
+         * EpisodeVerdictResponse
+         * @description The stored verdict. ``learning_triggered`` is always False (ADR-040 section 2.6).
+         */
+        EpisodeVerdictResponse: {
+            /**
+             * Status
+             * @default verdict_recorded
+             */
+            status: string;
+            /** Episode Id */
+            episode_id: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "confirmed_anomaly" | "false_positive";
+            /** Operator Id */
+            operator_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Learning Triggered
+             * @default false
+             */
+            learning_triggered: boolean;
+        };
+        /**
          * FeedbackMarkRequest
          * @description Request body for POST /api/feedback/mark.
          */
@@ -4321,6 +4414,68 @@ export interface components {
              * @description Mean minutes to resolve this cause
              */
             avg_time_to_resolve_minutes?: number | null;
+        };
+        /**
+         * ReviewQueueItem
+         * @description One open item: an unresolved Incident or an unlabelled upload episode row.
+         */
+        ReviewQueueItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "incident" | "episode";
+            /** Id */
+            id: string;
+            /** Tenant Id */
+            tenant_id: string;
+            /** Greenhouse Id */
+            greenhouse_id: string;
+            /**
+             * Detected At
+             * Format: date-time
+             * @description Incident detected_at; episode onset_ts
+             */
+            detected_at: string;
+            /** End Ts */
+            end_ts?: string | null;
+            /**
+             * Anomaly Score
+             * @description Incident anomaly_score; episode peak_score (may be null)
+             */
+            anomaly_score?: number | null;
+            /** Fault Type */
+            fault_type?: string | null;
+            /** Root Cause */
+            root_cause?: string | null;
+            /** Root Cause Details */
+            root_cause_details?: {
+                [key: string]: unknown;
+            } | null;
+            /** Channel */
+            channel?: string | null;
+            /** Detector */
+            detector?: string | null;
+            /** Severity */
+            severity?: string | null;
+            /** Is Ongoing */
+            is_ongoing?: boolean | null;
+            /** Explanation Status */
+            explanation_status?: ("pending" | "explained" | "unknown" | "failed") | null;
+            /** Likely Cause Label */
+            likely_cause_label?: string | null;
+            /** Explanation Confidence */
+            explanation_confidence?: ("low" | "medium" | "high") | null;
+        };
+        /**
+         * ReviewQueueResponse
+         * @description Newest-first open items, capped by ``limit``; ``open_count`` is uncapped.
+         */
+        ReviewQueueResponse: {
+            /** Items */
+            items: components["schemas"]["ReviewQueueItem"][];
+            /** Open Count */
+            open_count: number;
         };
         /** RollbackRequest */
         RollbackRequest: {
@@ -6569,6 +6724,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MarkAnomalyIntegratedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_review_queue_api_feedback_review_queue_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQueueResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_episode_verdict_api_feedback_episode_verdict_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EpisodeVerdictRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeVerdictResponse"];
                 };
             };
             /** @description Validation Error */

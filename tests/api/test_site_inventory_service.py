@@ -212,11 +212,15 @@ async def test_refresh_declares_and_classifies(db_session):
     assert {k: c.status for k, c in ch.items()} == {
         "temperature": "measured",
         "humidity": "measured",
-        "light": "unclassified",
+        "light": "measured",
         "outdoor_temp": "measured",
         "measured_plant_temp": "measured",
         "co2": "placeholder",
     }
+    # ADR-038 §2
+    assert (ch["light"].role, ch["light"].quantity, ch["light"].unit, ch["light"].location) == (
+        "exogenous_weather", "global_radiation", None, "meteo",
+    )
     assert ch["outdoor_temp"].role == "exogenous_weather"
     # ADR-034 §2
     assert (ch["measured_plant_temp"].role, ch["measured_plant_temp"].quantity) == (
@@ -320,7 +324,7 @@ async def test_daily_zero_rows_changes_nothing(db_session):
     assert out == []
     assert await _count(db_session, SiteChannelEvent) == events_before
     assert {c.status for c in (await _status(db_session)).values()} == {
-        "measured", "unclassified", "placeholder",
+        "measured", "placeholder",
     }
 
 
@@ -374,6 +378,80 @@ async def test_operator_declared_row_keeps_descriptor(db_session):
     )
     assert light.declared_by == "operator"
     assert light.status == "measured"
+
+
+# ADR-038 §5: a stored unclassified light row (the production state before
+# ADR-038) is re-evaluated by the next refresh that sees light rows.
+LIGHT_DESCRIPTOR = ("exogenous_weather", "global_radiation", None, "meteo")
+
+
+def _stale_light_row() -> SiteChannel:
+    return SiteChannel(
+        tenant_id=TENANT,
+        greenhouse_id=GH,
+        channel_key="light",
+        declared_by="adapter",
+        role="unclassified",
+        quantity=None,
+        unit="W/m²",
+        status="unclassified",
+    )
+
+
+def _descriptor(c: SiteChannel) -> tuple:
+    return (c.role, c.quantity, c.unit, c.location)
+
+
+@pytest.mark.parametrize("trigger", ["upload", "daily"])
+async def test_existing_unclassified_light_row_is_reclassified(db_session, trigger):
+    db_session.add(_stale_light_row())
+    db_session.add_all(_rows(576, _varying))
+    await db_session.commit()
+    events = await _refresh(db_session, trigger=trigger)
+    await db_session.commit()
+    light = (await _status(db_session))["light"]
+    assert light.status == "measured"
+    assert _descriptor(light) == LIGHT_DESCRIPTOR  # the stale W/m² is overwritten
+    assert light.declared_by == "adapter"
+    assert ("light", "unclassified", "measured") in events
+    evs = await list_site_channel_events(
+        db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key="light"
+    )
+    assert [(e.old_status, e.new_status, e.trigger) for e in evs] == [
+        ("unclassified", "measured", trigger)
+    ]
+
+
+async def test_unclassified_light_row_on_short_span_becomes_calibrating(db_session):
+    db_session.add(_stale_light_row())
+    db_session.add_all(_rows(12, _varying))
+    await db_session.commit()
+    events = await _refresh(db_session, n=12, trigger="upload")
+    await db_session.commit()
+    light = (await _status(db_session))["light"]
+    assert light.status == "calibrating"
+    assert light.role == "exogenous_weather"
+    assert _descriptor(light) == LIGHT_DESCRIPTOR
+    assert ("light", "unclassified", "calibrating") in events
+
+
+async def test_daily_leaves_absent_unclassified_light_row_alone(db_session):
+    db_session.add(_stale_light_row())
+    later = T0 + dt.timedelta(days=10)
+    db_session.add_all(_rows(300, lambda i: {"temperature": 20 + math.sin(i / 3)}, start=later))
+    await db_session.commit()
+    events = await _daily(db_session, later, 300)
+    await db_session.commit()
+    ch = await _status(db_session)
+    assert ch["temperature"].status == "measured"  # the daily run did act on this scope
+    assert events, "the daily run wrote no event"
+    light = ch["light"]
+    assert (light.role, light.unit, light.status) == ("unclassified", "W/m²", "unclassified")
+    assert light.quantity is None
+    assert not [e for e in events if e[0] == "light"], events
+    assert await list_site_channel_events(
+        db_session, tenant_id=TENANT, greenhouse_id=GH, channel_key="light"
+    ) == []
 
 
 async def test_synthetic_rows_ignored(db_session):
@@ -497,7 +575,7 @@ async def test_daily_leaves_unmeasured_statuses_untouched(db_session):
                 "temperature": 20 + math.sin(i / 10),
                 "humidity": 60 + math.cos(i / 7),
                 "wind_speed": 3.0,
-                "light": 100 + (i % 50),
+                "weird_col": 100 + (i % 50),
             },
         )
     )
@@ -508,11 +586,11 @@ async def test_daily_leaves_unmeasured_statuses_untouched(db_session):
     assert {k: c.status for k, c in ch.items()} == {
         "co2": "imputed",
         "wind_speed": "placeholder",
-        "light": "unclassified",
+        "weird_col": "unclassified",
         "temperature": "measured",
         "humidity": "measured",
     }
-    untouched = ("co2", "wind_speed", "light")
+    untouched = ("co2", "wind_speed", "weird_col")
     before = {k: _snapshot(ch[k]) for k in untouched}
     assert all(before[k][2] for k in untouched)  # metrics were written by the upload
     events_before = {

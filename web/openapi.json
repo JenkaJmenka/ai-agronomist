@@ -3636,6 +3636,186 @@
         }
       }
     },
+    "/api/feedback/review-queue": {
+      "get": {
+        "tags": [
+          "review-queue"
+        ],
+        "summary": "Get Review Queue",
+        "description": "Open incidents and unlabelled upload episodes, newest first.",
+        "operationId": "get_review_queue_api_feedback_review_queue_get",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewQueueResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/feedback/episode-verdict": {
+      "post": {
+        "tags": [
+          "review-queue"
+        ],
+        "summary": "Post Episode Verdict",
+        "description": "Insert or overwrite the operator verdict on one open upload episode.",
+        "operationId": "post_episode_verdict_api_feedback_episode_verdict_post",
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodeVerdictRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeVerdictResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/monitoring/metrics": {
       "get": {
         "tags": [
@@ -11118,6 +11298,114 @@
         "title": "EpisodeExplanationResponse",
         "description": "The ``episode_explanations`` row without ``raw_output``."
       },
+      "EpisodeVerdictRequest": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tenant Id"
+          },
+          "episode_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Episode Id"
+          },
+          "is_true_anomaly": {
+            "type": "boolean",
+            "title": "Is True Anomaly"
+          },
+          "operator_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Operator Id"
+          },
+          "operator_confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Operator Confidence",
+            "default": 0.8
+          },
+          "pattern_type_observed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern Type Observed"
+          },
+          "actual_root_cause": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Root Cause"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "episode_id",
+          "is_true_anomaly",
+          "operator_id"
+        ],
+        "title": "EpisodeVerdictRequest",
+        "description": "Operator verdict on one upload episode row."
+      },
+      "EpisodeVerdictResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "verdict_recorded"
+          },
+          "episode_id": {
+            "type": "string",
+            "title": "Episode Id"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "confirmed_anomaly",
+              "false_positive"
+            ],
+            "title": "Verdict"
+          },
+          "operator_id": {
+            "type": "string",
+            "title": "Operator Id"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "learning_triggered": {
+            "type": "boolean",
+            "title": "Learning Triggered",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "episode_id",
+          "verdict",
+          "operator_id",
+          "updated_at"
+        ],
+        "title": "EpisodeVerdictResponse",
+        "description": "The stored verdict. ``learning_triggered`` is always False (ADR-040 section 2.6)."
+      },
       "FeedbackMarkRequest": {
         "properties": {
           "incident_id": {
@@ -13213,6 +13501,215 @@
         ],
         "title": "RecurringIssue",
         "description": "A root cause that keeps re-occurring for a tenant."
+      },
+      "ReviewQueueItem": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "incident",
+              "episode"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "greenhouse_id": {
+            "type": "string",
+            "title": "Greenhouse Id"
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Detected At",
+            "description": "Incident detected_at; episode onset_ts"
+          },
+          "end_ts": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ts"
+          },
+          "anomaly_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anomaly Score",
+            "description": "Incident anomaly_score; episode peak_score (may be null)"
+          },
+          "fault_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fault Type"
+          },
+          "root_cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Cause"
+          },
+          "root_cause_details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Cause Details"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "detector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detector"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "is_ongoing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Ongoing"
+          },
+          "explanation_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "explained",
+                  "unknown",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation Status"
+          },
+          "likely_cause_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likely Cause Label"
+          },
+          "explanation_confidence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation Confidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "tenant_id",
+          "greenhouse_id",
+          "detected_at"
+        ],
+        "title": "ReviewQueueItem",
+        "description": "One open item: an unresolved Incident or an unlabelled upload episode row."
+      },
+      "ReviewQueueResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "open_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Open Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "open_count"
+        ],
+        "title": "ReviewQueueResponse",
+        "description": "Newest-first open items, capped by ``limit``; ``open_count`` is uncapped."
       },
       "RollbackRequest": {
         "properties": {

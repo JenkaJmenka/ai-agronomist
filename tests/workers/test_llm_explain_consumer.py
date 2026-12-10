@@ -479,3 +479,176 @@ async def test_no_outcome_line_for_skips(db, factory, outcome_log, published):
     await handle_llm_explain(_msg(), db, gateway=gw)
     assert provider.calls == 1
     assert len(_outcomes(outcome_log)) == 1
+
+
+# --- ADR-036 §3: a re-queued row with unchanged evidence gets its stored answer back ---
+
+
+async def _set_row(factory, **values) -> None:
+    async with factory() as s:
+        await s.execute(update(EpisodeExplanation).where(EpisodeExplanation.episode_id == "ep-1").values(**values))
+        await s.commit()
+
+
+async def _requeue(factory) -> None:
+    """What an upload enqueue does to a failed or unknown row (ADR-036 §2)."""
+    await _set_row(factory, status="pending", error=None)
+
+
+@pytest.mark.parametrize("answer", [MODEL_UNKNOWN, UNGROUNDED], ids=["model_unknown", "ungrounded"])
+async def test_requeued_unknown_same_evidence_restored_without_provider_call(db, factory, outcome_log, answer):
+    await _seed(db)
+    provider = FakeProvider(answer, GROUNDED)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    first = await _row(factory)
+    assert first.status == "unknown" and first.evidence_hash
+    await _requeue(factory)
+    assert (await _row(factory)).status == "pending"
+    before = len(_outcomes(outcome_log))
+
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    row = await _row(factory)
+    assert provider.calls == 1
+    assert await _calls(factory) == 1
+    assert (row.status, row.error) == ("unknown", None)
+    assert (row.unknown_reason, row.raw_output, row.evidence_hash, row.output_tokens) == (
+        first.unknown_reason, first.raw_output, first.evidence_hash, first.output_tokens)
+    records = _outcomes(outcome_log)[before:]
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "status=unknown" in text and "reason=evidence_unchanged " in text
+    assert first.evidence_hash[:12] in text
+    assert "output_tokens=- " in text and text.endswith("model=-")
+
+
+async def test_requeued_unknown_changed_evidence_is_explained(db, factory):
+    await _seed(db)
+    provider = FakeProvider(MODEL_UNKNOWN, GROUNDED)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    first_hash = (await _row(factory)).evidence_hash
+    await _requeue(factory)
+    await _set_episode(factory, end_ts=ONSET + timedelta(hours=3))
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    row = await _row(factory)
+    assert provider.calls == 2
+    assert await _calls(factory) == 2
+    assert row.status == "explained" and row.unknown_reason is None
+    assert row.evidence_hash and row.evidence_hash != first_hash
+
+
+async def test_reaped_requeued_row_same_evidence_restored(db, factory):
+    await _seed(db)
+    provider = FakeProvider(MODEL_UNKNOWN, GROUNDED)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    assert (await _row(factory)).status == "unknown"
+    await _set_row(factory, status="failed", error="stale_pending")
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    row = await _row(factory)
+    assert (row.status, row.error) == ("unknown", None)
+    assert provider.calls == 1
+
+
+async def test_restore_gives_explained_back(db, factory):
+    await _seed(db)
+    provider = FakeProvider(GROUNDED, MODEL_UNKNOWN)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    assert (await _row(factory)).status == "explained"
+    await _set_row(factory, status="failed", error="boom")
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    row = await _row(factory)
+    assert (row.status, row.error, row.likely_cause_code) == ("explained", None, "sensor_fault")
+    assert provider.calls == 1
+    assert await _calls(factory) == 1
+
+
+_UNKNOWN_NULL_REASON = json.dumps({
+    "status": "unknown", "likely_cause": None, "hypotheses": [], "missing_data": [], "checks": [],
+    "unknown_reason": None,
+})
+
+
+async def test_restore_unknown_answer_with_null_reason(db, factory):
+    """The stored status is told by likely_cause_code, not unknown_reason (the model may give no reason)."""
+    await _seed(db)
+    provider = FakeProvider(_UNKNOWN_NULL_REASON, GROUNDED)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    first = await _row(factory)
+    assert (first.status, first.unknown_reason, first.likely_cause_code) == ("unknown", None, None)
+    await _requeue(factory)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    row = await _row(factory)
+    assert (row.status, row.error) == ("unknown", None)
+    assert provider.calls == 1
+
+
+async def test_failed_row_without_hash_is_explained(db, factory):
+    await _seed(db, pending=False)
+    db.add(EpisodeExplanation(episode_id="ep-1", tenant_id=TENANT, greenhouse_id=GH, status="failed", error="boom"))
+    await db.commit()
+    provider = FakeProvider(GROUNDED)
+    await handle_llm_explain(_msg(), db, gateway=_gateway(provider))
+    row = await _row(factory)
+    assert provider.calls == 1
+    assert (row.status, row.error) == ("explained", None)
+
+
+async def test_upload_requeue_end_to_end(db, factory, monkeypatch):
+    from src.api.services.llm import explain_enqueue
+    from src.api.services.llm.explain_enqueue import enqueue_explanations
+
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    recorded: list[LlmExplainMessage] = []
+
+    async def record(routing_key, payload, *, attempt=0):
+        recorded.append(payload)
+
+    monkeypatch.setattr(explain_enqueue, "publish_json", record)
+
+    async def enqueue() -> None:
+        await enqueue_explanations(db, tenant_id=TENANT, greenhouse_id=GH, episode_ids=["ep-1"], reason="upload")
+
+    await _seed(db)
+    provider = FakeProvider(MODEL_UNKNOWN, GROUNDED, GROUNDED)
+    gw = _gateway(provider)
+    await handle_llm_explain(_msg(), db, gateway=gw)
+    stored = await _row(factory)
+    assert stored.status == "unknown" and stored.evidence_hash
+
+    # ADR-037 §2: the hash the consumer stored equals the hash the enqueue
+    # computes, so an upload with unchanged evidence re-queues nothing.
+    await enqueue()
+    assert recorded == []
+    row = await _row(factory)
+    assert (row.status, row.evidence_hash) == ("unknown", stored.evidence_hash)
+    await enqueue()
+    assert recorded == []
+    assert provider.calls == 1
+    assert await _calls(factory) == 1
+
+    # A failed row is re-queued without a comparison; the consumer restores it.
+    await _set_row(factory, status="failed", error="stale_pending")
+    await enqueue()
+    assert [m.episode_id for m in recorded] == ["ep-1"]
+    assert (await _row(factory)).status == "pending"
+    await handle_llm_explain(recorded[-1], db, gateway=gw)
+    row = await _row(factory)
+    assert (row.status, row.error) == ("unknown", None)
+    assert provider.calls == 1
+
+    # Changed evidence: the unknown row is re-queued and explained by a second call.
+    await _set_episode(factory, end_ts=ONSET + timedelta(hours=3))
+    await enqueue()
+    assert len(recorded) == 2
+    assert (await _row(factory)).status == "pending"
+    provider.answers = [GROUNDED]
+    await handle_llm_explain(recorded[-1], db, gateway=gw)
+    assert (await _row(factory)).status == "explained"
+    assert provider.calls == 2
+
+    await enqueue()
+    assert len(recorded) == 2

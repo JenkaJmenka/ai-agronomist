@@ -23,11 +23,21 @@ def test_interim_map_canonical_keys():
         "humidity": ("indoor_sensor", "relative_humidity", "%", None),
         "co2": ("indoor_sensor", "co2", "ppm", None),
         "vpd": ("derived", "vapour_pressure_deficit", "kPa", None),
-        "light": ("unclassified", None, "W/m²", None),
+        "light": ("exogenous_weather", "global_radiation", None, "meteo"),
     }
     for key, want in expected.items():
         d = _one(key)
         assert (d.role, d.quantity, d.unit, d.location) == want
+
+
+def test_light_lookalike_keys_stay_unclassified():
+    # ADR-038 §2: the map has one exact key 'light', no substring rule.
+    assert _one("light").role == "exogenous_weather"
+    for key in ("light_intensity", "lights", "light_2", "par"):
+        d = _one(key)
+        assert (d.role, d.quantity, d.unit, d.location) == (
+            "unclassified", None, None, None,
+        ), key
 
 
 def test_weather_keys_are_exogenous():
@@ -156,8 +166,12 @@ def test_alias_lookup_is_exact_and_case_insensitive():
 def test_solar_aliases_get_no_role():
     from src.config import SOLAR_COLUMN_ALIASES
 
-    assert SOLAR_COLUMN_ALIASES
-    for key in SOLAR_COLUMN_ALIASES:
+    # Main's ADR-038 §2 (PR 259) declares the exact key 'light' as the meteo light sensor; the other solar names stay unclassified.
+    assert "light" in SOLAR_COLUMN_ALIASES
+    others = [key for key in SOLAR_COLUMN_ALIASES if key != "light"]
+    assert others
+    assert _declared("light") == ("exogenous_weather", "global_radiation", None, "meteo")
+    for key in others:
         assert _one(key).role == "unclassified", key
 
 

@@ -3,19 +3,22 @@
 import { useState } from "react";
 
 import { Chip } from "@/components/ui/Chip";
-import type { OpenIncident, VerdictInput } from "@/features/feedback/api/feedback";
+import type { ReviewQueueItem, VerdictInput } from "@/features/feedback/api/feedback";
+import { EpisodeQueueRow } from "@/features/feedback/components/EpisodeQueueRow";
 import { VerdictForm } from "@/features/feedback/components/VerdictForm";
 import { FAULT_LABELS, getSeverity } from "@/lib/severity";
 
 const VERDICT_THRESHOLD_HINT = 0.15;
 
 interface ReviewQueueProps {
-  readonly incidents: OpenIncident[];
+  readonly items: ReviewQueueItem[];
+  /** Uncapped number of open items; larger than items.length when the server capped the list. */
+  readonly openCount: number;
   readonly onSubmit: (input: Omit<VerdictInput, "tenant">) => void;
   readonly isSubmitting: boolean;
 }
 
-function describeIncident(incident: OpenIncident): string {
+function describeIncident(incident: ReviewQueueItem): string {
   const details = incident.root_cause_details ?? {};
   const summary = details.hint_summary || details.reasoning;
   if (summary) return summary.slice(0, 120);
@@ -25,69 +28,95 @@ function describeIncident(incident: OpenIncident): string {
   return "—";
 }
 
-/** Open incidents with an expandable verdict form per row. */
-export function ReviewQueue({ incidents, onSubmit, isSubmitting }: ReviewQueueProps) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+function selectionKey(item: ReviewQueueItem): string {
+  return `${item.kind}:${item.id}`;
+}
 
-  if (incidents.length === 0) {
+/** Open incidents and upload episodes, in server order, with a verdict form per row. */
+export function ReviewQueue({ items, openCount, onSubmit, isSubmitting }: ReviewQueueProps) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  if (items.length === 0) {
     return (
       <p className="py-8 text-center text-sm text-text-muted">
-        No open incidents to review. Incidents are created when comprehensive inference runs on
-        uploaded data.
+        No open incidents or episodes to review. Episodes come from uploaded data and incidents from
+        live monitoring.
       </p>
     );
   }
 
+  const toggle = (key: string, isSelected: boolean) => setSelectedKey(isSelected ? null : key);
+
   return (
-    <ul className="space-y-3" data-testid="review-queue">
-      {incidents.map((incident) => {
-        const score = incident.anomaly_score ?? 0;
-        const isSelected = selectedId === incident.id;
-        return (
-          <li
-            key={incident.id}
-            data-testid={`incident-${incident.id}`}
-            className="rounded-[var(--radius-card)] border border-border bg-bg-elevated p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm">
-                  <span className="tabular-nums">
-                    {(incident.detected_at ?? "").replace("T", " ").slice(0, 19) || "—"}
-                  </span>{" "}
-                  <Chip severity={getSeverity({ score, threshold: VERDICT_THRESHOLD_HINT })}>
-                    {score.toFixed(3)}
-                  </Chip>{" "}
-                  {incident.fault_type ? (
-                    <span className="text-text-muted">
-                      {FAULT_LABELS[incident.fault_type] ?? incident.fault_type}
-                    </span>
-                  ) : null}
-                </p>
-                <p className="mt-1 text-sm text-text-muted">{describeIncident(incident)}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedId(isSelected ? null : incident.id)}
-                aria-expanded={isSelected}
-                data-testid={`label-${incident.id}`}
-                className="rounded-[var(--radius-control)] border border-border px-3 py-1.5 text-sm hover:border-accent"
+    <div className="space-y-3">
+      {openCount > items.length ? (
+        <p className="text-sm text-text-muted tabular-nums" data-testid="review-queue-total">
+          Showing {items.length} of {openCount} open
+        </p>
+      ) : null}
+      <ul className="space-y-3" data-testid="review-queue">
+        {items.map((item) => {
+          const key = selectionKey(item);
+          const isSelected = selectedKey === key;
+          const form = (
+            <VerdictForm
+              itemId={item.id}
+              kind={item.kind}
+              onSubmit={onSubmit}
+              isSubmitting={isSubmitting}
+            />
+          );
+          if (item.kind === "episode") {
+            return (
+              <EpisodeQueueRow
+                key={key}
+                item={item}
+                isSelected={isSelected}
+                onToggle={() => toggle(key, isSelected)}
               >
-                {isSelected ? "Close" : "Label incident"}
-              </button>
-            </div>
-            {isSelected ? (
-              <div className="mt-3 border-t border-border pt-3">
-                <VerdictForm
-                  incidentId={incident.id}
-                  onSubmit={onSubmit}
-                  isSubmitting={isSubmitting}
-                />
+                {form}
+              </EpisodeQueueRow>
+            );
+          }
+          const score = item.anomaly_score ?? 0;
+          return (
+            <li
+              key={key}
+              data-testid={`incident-${item.id}`}
+              className="rounded-[var(--radius-card)] border border-border bg-bg-elevated p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm">
+                    <span className="tabular-nums">
+                      {(item.detected_at ?? "").replace("T", " ").slice(0, 19) || "—"}
+                    </span>{" "}
+                    <Chip severity={getSeverity({ score, threshold: VERDICT_THRESHOLD_HINT })}>
+                      {score.toFixed(3)}
+                    </Chip>{" "}
+                    {item.fault_type ? (
+                      <span className="text-text-muted">
+                        {FAULT_LABELS[item.fault_type] ?? item.fault_type}
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="mt-1 text-sm text-text-muted">{describeIncident(item)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggle(key, isSelected)}
+                  aria-expanded={isSelected}
+                  data-testid={`label-${item.id}`}
+                  className="rounded-[var(--radius-control)] border border-border px-3 py-1.5 text-sm hover:border-accent"
+                >
+                  {isSelected ? "Close" : "Label incident"}
+                </button>
               </div>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
+              {isSelected ? <div className="mt-3 border-t border-border pt-3">{form}</div> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

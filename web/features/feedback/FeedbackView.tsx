@@ -11,15 +11,24 @@ import { useScope } from "@/lib/useScope";
 
 function FeedbackBody() {
   const { tenant, gh } = useScope();
-  const { incidents, isLoading, isError, error, submit, isSubmitting, submitError, lastVerdict } =
-    useReviewQueue(tenant, gh);
+  const {
+    items,
+    openCount,
+    isLoading,
+    isError,
+    error,
+    submit,
+    isSubmitting,
+    submitError,
+    lastVerdict,
+  } = useReviewQueue(tenant, gh);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Operator Feedback</h1>
         <p className="text-sm text-text-muted tabular-nums">
-          {tenant} · {gh} · review open incidents, label verdicts, track learning
+          {tenant} · {gh} · review open incidents and episodes, label verdicts, track learning
         </p>
       </div>
 
@@ -32,10 +41,16 @@ function FeedbackBody() {
           Verdict failed and was rolled back: {submitError.message}
         </p>
       ) : null}
-      {lastVerdict ? (
+      {lastVerdict?.kind === "incident" ? (
         <p role="status" className="text-sm text-sev-normal" data-testid="verdict-result">
-          Verdict recorded ({lastVerdict.status}) · {lastVerdict.progress_to_retrain} toward retrain
-          {lastVerdict.learning_triggered ? " · retraining triggered" : ""}
+          Verdict recorded ({lastVerdict.response.status}) ·{" "}
+          {lastVerdict.response.progress_to_retrain} toward retrain
+          {lastVerdict.response.learning_triggered ? " · retraining triggered" : ""}
+        </p>
+      ) : lastVerdict?.kind === "episode" ? (
+        <p role="status" className="text-sm text-sev-normal" data-testid="verdict-result">
+          Verdict recorded ({lastVerdict.response.verdict}). Episode verdicts are stored as labels
+          and do not count toward retraining.
         </p>
       ) : null}
 
@@ -47,12 +62,17 @@ function FeedbackBody() {
       ) : isError ? (
         <Card>
           <p role="alert" className="py-4 text-center text-sm text-sev-critical">
-            Could not load incidents: {error?.message}
+            Could not load the review queue: {error?.message}
           </p>
         </Card>
       ) : (
         <Card title="Review queue">
-          <ReviewQueue incidents={incidents} onSubmit={submit} isSubmitting={isSubmitting} />
+          <ReviewQueue
+            items={items}
+            openCount={openCount}
+            onSubmit={submit}
+            isSubmitting={isSubmitting}
+          />
         </Card>
       )}
     </div>
