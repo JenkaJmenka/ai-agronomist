@@ -177,6 +177,7 @@ Do them in this order. The dependencies are real, not bureaucratic.
 | 4 | Add the new detectors to uploads | `STEP-4-detector-fanout.md` | **Step 3** |
 | 5 | One incident per event, not per row | `STEP-5-episode-incidents.md` | Step 4 |
 | — | **Deploy mixed-version safety** | `deploy.md` | before any production deploy |
+| — | **Release detection-v2: deploy and rollback** | `release-detection-v2-deploy-rollback.md` | before Eugene merges `release/detection-v2` into `main` |
 | — | **LLM gateway operations** | `llm-gateway.md` | before enabling `LLM_ENABLED` |
 
 Each runbook names the agent prompt it uses; all five live in
