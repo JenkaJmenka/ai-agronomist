@@ -278,3 +278,62 @@ def test_explained_without_likely_cause_object_is_schema_parse():
     res = validate_f1(exp, _pack())
     assert (res.status, res.rule) == ("unknown", "schema_parse")
     assert res.unknown_reason == "ungrounded_output:schema_parse"
+
+
+# --- ADR-038 §2, §4: light / radiation wording and annotation-field items ------------------
+# The validator does not change in ADR-038; these pin the contract the fix relies on.
+
+LIGHT_TEXTS = {
+    "T1": "Solar radiation warmed the greenhouse around midday",
+    "T2": "Strong light around midday warmed the greenhouse",
+    "T3": "Light intensity rose sharply before the episode",
+    "T4": "Check the light sensor against a handheld meter",
+}
+LIGHT_MEASURED = InventoryItem(
+    ref="ev3", channel_key="light", role="exogenous_weather", quantity="global_radiation",
+    location="meteo", status="measured",
+)
+
+
+@pytest.mark.parametrize("where", WHERE)
+@pytest.mark.parametrize("tid", list(LIGHT_TEXTS))
+def test_light_and_radiation_may_be_named_when_light_is_measured(where, tid):
+    res = validate_f1(_naming(where, LIGHT_TEXTS[tid]), _site(AIR_TEMP, LIGHT_MEASURED))
+    assert (res.status, res.rule, res.unknown_reason) == ("explained", None, None)
+
+
+@pytest.mark.parametrize("where", WHERE)
+@pytest.mark.parametrize("tid", list(LIGHT_TEXTS))
+def test_unclassified_light_rejects_light_and_radiation(where, tid):
+    # The production state before ADR-038.
+    light = LIGHT_MEASURED.model_copy(update={"role": "unclassified", "quantity": None, "status": "unclassified"})
+    res = validate_f1(_naming(where, LIGHT_TEXTS[tid]), _site(AIR_TEMP, light))
+    assert (res.status, res.rule) == ("unknown", "unmeasured_channel")
+
+
+@pytest.mark.parametrize("status", ["calibrating", "placeholder", "sparse"])
+@pytest.mark.parametrize("tid", list(LIGHT_TEXTS))
+def test_light_that_is_not_measured_rejects_light_and_radiation(status, tid):
+    light = LIGHT_MEASURED.model_copy(update={"status": status})
+    res = validate_f1(_naming("hypothesis", LIGHT_TEXTS[tid]), _site(AIR_TEMP, light))
+    assert (res.status, res.rule) == ("unknown", "unmeasured_channel")
+
+
+@pytest.mark.parametrize("where", WHERE)
+@pytest.mark.parametrize("tid", ["T1", "T3", "T4"])
+def test_radiation_terms_rejected_without_a_light_channel(where, tid):
+    # T2 is deliberately absent: on a site without a light key the bare word "light" is not a
+    # vocabulary term (ADR-038 §7 question 2); not pinned either way.
+    res = validate_f1(_naming(where, LIGHT_TEXTS[tid]), _air_temp_only())
+    assert (res.status, res.rule) == ("unknown", "unmeasured_channel")
+
+
+def test_annotation_field_item_rejects_detector_wording():
+    # The premise of ADR-038 §4: an annotation field declared as an unclassified item
+    # rejects ordinary detector wording.
+    answer = _naming("hypothesis", "Two anomaly detectors flagged the same window")
+    ok = validate_f1(answer, _air_temp_only())
+    assert (ok.status, ok.rule) == ("explained", None)
+    item = InventoryItem(ref="ev3", channel_key="anomaly_detectors", role="unclassified", status="unclassified")
+    bad = validate_f1(answer, _site(AIR_TEMP, item))
+    assert (bad.status, bad.rule) == ("unknown", "unmeasured_channel")

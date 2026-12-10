@@ -7,6 +7,9 @@ hypothesis evidence) is written from fixed templates whose slots hold
 identifier tokens only (ADR-018 §4.3 amendment). Every query filters
 ``tenant_id`` and ``greenhouse_id``. The inventory is read only through
 ``list_site_channels`` (ADR-026 §6). No DB writes.
+Per ADR-038 §3-§4 a measured channel joins ``weather`` by stored role
+``exogenous_weather`` or by weather name, and the per-row anomaly annotation
+fields are dropped from the inventory rows before anything is derived from them.
 """
 from __future__ import annotations
 
@@ -40,6 +43,10 @@ from src.models.cold_run_detector import is_exogenous_weather_column
 BASELINE_CAP = dt.timedelta(hours=24)
 EPISODE_WINDOW_CAP = dt.timedelta(hours=24)
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+# Keys csv_persist.py writes into RawReading.data for the per-row anomaly
+# annotation; they are not channels, so they never become inventory items of the
+# pack (ADR-038 §4). No other key is dropped.
+_ANNOTATION_KEYS: frozenset[str] = frozenset({"anomaly_columns", "anomaly_detectors"})
 
 
 class EpisodeNotFound(LookupError):
@@ -210,7 +217,11 @@ async def build_f1_evidence(
         skip_reason="no_model" if rec.peak_score is None else None,
     )
 
-    site_rows = await list_site_channels(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+    site_rows = [
+        c
+        for c in await list_site_channels(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+        if c.channel_key not in _ANNOTATION_KEYS
+    ]
     inv_items = [
         InventoryItem(
             ref=refs.next(), channel_key=c.channel_key, role=c.role, quantity=c.quantity,
@@ -220,6 +231,11 @@ async def build_f1_evidence(
     ]
     inventory = Inventory(items=inv_items)
     measured = [c.channel_key for c in site_rows if c.status == "measured"]
+    # ADR-038 §3: weather by stored role or by name; the order of `measured` is kept.
+    weather_keys = {
+        c.channel_key for c in site_rows
+        if c.status == "measured" and (c.role == "exogenous_weather" or is_exogenous_weather_column(c.channel_key))
+    }
     unit_of = {c.channel_key: c.unit for c in site_rows}
 
     # Raw readings for baseline + episode, one tenant/greenhouse-scoped query.
@@ -266,9 +282,9 @@ async def build_f1_evidence(
             )
         return out
 
-    plain = [c for c in measured if not is_exogenous_weather_column(c)]
+    plain = [c for c in measured if c not in weather_keys]
     channel_windows = windows(_ordered(channels, plain))
-    weather = windows([c for c in measured if is_exogenous_weather_column(c)])
+    weather = windows([c for c in measured if c in weather_keys])
 
     setpoints: list[Setpoint] = []
     cfg = await _load_setpoints(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)

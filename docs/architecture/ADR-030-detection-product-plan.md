@@ -188,6 +188,12 @@ five column families, read from the **original header**, which carries the vendo
 
 Vocabulary of ADR-016 §2.1. `vendor_field` is the original header (ADR-026 §1 left it NULL "until P1a").
 
+> **Amended by ADR-039 §10.3 (2026-12-10).** The unit of the `Light Intensity` row is `None`, not `W/m²`, so that
+> it equals the interim declaration of the key `light` (ADR-038 §2). Since ADR-034 and ADR-038 the interim
+> declarer already gives all five families their role and quantity; the statements below that the declarer
+> leaves them `unclassified` describe 2026-12-09. What `PR-23` still adds: the `METEO` condition, `vendor_field`,
+> the compartment locations.
+
 **Why the header and not the stored key.** The declarer sees only cleaned keys today: `_clean_col_name` removes the
 tag (`csv_adapter.py:364`) and `Light Intensity … [connext2:METEO LIGHT SENSOR]` is stored as `light` (`:394`).
 ADR-026 §3 left `light` unclassified because nothing in the key says indoor PAR or outdoor radiation. The tag
