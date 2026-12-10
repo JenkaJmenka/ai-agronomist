@@ -106,6 +106,99 @@ jobs:
             exit 1
           fi
 
+      # ADR-045 section 3.1 / RD-2: the release rollback downgrades production
+      # from 039 to 038 before the old code is redeployed. 038 is typed on
+      # purpose: it is the revision the old production code stands on. Runs on
+      # tables that hold rows and a foreign key, then upgrades back to head so
+      # the HNSW assertion and pytest below still see a database at head.
+      - name: Prove the rollback of migration 039 (downgrade to 038, upgrade to head)
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/test_db
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          q() { psql -h localhost -U postgres -d test_db -v ON_ERROR_STOP=1 -tAc "$1"; }
+          tables="site_detectors site_detector_events site_detector_episodes"
+
+          # (1) the database is at the single head
+          heads=$(alembic heads | awk '/\(head\)/ {print $1}')
+          if [ "$(printf '%s\n' "$heads" | grep -c .)" != "1" ]; then
+            echo "::error::expected exactly one alembic head, got: '$heads'"
+            exit 1
+          fi
+          head="$heads"
+          version=$(q "SELECT version_num FROM alembic_version;")
+          if [ "$version" != "$head" ]; then
+            echo "::error::expected alembic_version '$head' (alembic heads) before the downgrade, got '$version'"
+            exit 1
+          fi
+          echo "database at head: $head"
+
+          # (2) rows and a foreign key in the tables the downgrade drops
+          q "INSERT INTO site_detectors (tenant_id, greenhouse_id, detector_id, binding_key, state)
+               VALUES ('t', 'g', 'd', 'b', 'shadow');
+             INSERT INTO site_detector_events (tenant_id, greenhouse_id, detector_id, binding_key, new_state)
+               VALUES ('t', 'g', 'd', 'b', 'shadow');
+             INSERT INTO site_detector_episodes (id, tenant_id, greenhouse_id, detector_id, binding_key,
+                                                 mode, onset_ts, trigger)
+               VALUES ('00000000-0000-0000-0000-000000000001', 't', 'g', 'd', 'b',
+                       'shadow', '2026-01-01T00:00:00Z', 'upload');"
+          for t in $tables; do
+            n=$(q "SELECT count(*) FROM $t;")
+            if [ "$n" != "1" ]; then
+              echo "::error::expected 1 seeded row in $t before the downgrade, got $n"
+              exit 1
+            fi
+          done
+
+          # (3) the rollback
+          alembic downgrade 038
+
+          # (4) 039's tables are gone, 038's are intact
+          for t in $tables; do
+            reg=$(q "SELECT to_regclass('public.$t');")
+            if [ -n "$reg" ]; then
+              echo "::error::expected table $t to be dropped by alembic downgrade 038, it still exists"
+              exit 1
+            fi
+          done
+          version=$(q "SELECT version_num FROM alembic_version;")
+          if [ "$version" != "038" ]; then
+            echo "::error::expected alembic_version '038' after the downgrade, got '$version'"
+            exit 1
+          fi
+          for t in episode_verdicts site_channels; do
+            reg=$(q "SELECT to_regclass('public.$t');")
+            if [ -z "$reg" ]; then
+              echo "::error::expected table $t to survive alembic downgrade 038, it is missing"
+              exit 1
+            fi
+          done
+          echo "downgraded to 038: 039 tables dropped, episode_verdicts and site_channels intact"
+
+          # (5) forward again
+          alembic upgrade head
+
+          # (6) the tables are back, empty, and the database is at the same head
+          for t in $tables; do
+            reg=$(q "SELECT to_regclass('public.$t');")
+            if [ -z "$reg" ]; then
+              echo "::error::expected table $t to exist after alembic upgrade head, it is missing"
+              exit 1
+            fi
+            n=$(q "SELECT count(*) FROM $t;")
+            if [ "$n" != "0" ]; then
+              echo "::error::expected table $t to be empty after the re-upgrade, got $n row(s)"
+              exit 1
+            fi
+          done
+          version=$(q "SELECT version_num FROM alembic_version;")
+          if [ "$version" != "$head" ]; then
+            echo "::error::expected alembic_version '$head' after alembic upgrade head, got '$version'"
+            exit 1
+          fi
+          echo "upgraded back to head: $head"
+
       # Must run before pytest: the pg_db fixture drops and recreates the schema
       # via Base.metadata, which destroys the index the migration just built.
       - name: Assert migration 027 produced the HNSW vector index
