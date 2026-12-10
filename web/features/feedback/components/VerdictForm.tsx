@@ -3,18 +3,19 @@
 import { type FormEvent, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
-import type { VerdictInput } from "@/features/feedback/api/feedback";
+import type { ReviewItemKind, VerdictInput } from "@/features/feedback/api/feedback";
 
 const DEFAULT_CONFIDENCE = 0.85;
 
 interface VerdictFormProps {
-  readonly incidentId: string;
+  readonly itemId: string;
+  readonly kind: ReviewItemKind;
   readonly onSubmit: (input: Omit<VerdictInput, "tenant">) => void;
   readonly isSubmitting: boolean;
 }
 
 /** Operator verdict form — submission is optimistic in useReviewQueue. */
-export function VerdictForm({ incidentId, onSubmit, isSubmitting }: VerdictFormProps) {
+export function VerdictForm({ itemId, kind, onSubmit, isSubmitting }: VerdictFormProps) {
   const [isTrueAnomaly, setIsTrueAnomaly] = useState(true);
   const [operatorId, setOperatorId] = useState("operator_1");
   const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE);
@@ -25,7 +26,8 @@ export function VerdictForm({ incidentId, onSubmit, isSubmitting }: VerdictFormP
     event.preventDefault();
     if (!operatorId.trim()) return;
     onSubmit({
-      incidentId,
+      kind,
+      itemId,
       isTrueAnomaly,
       operatorId: operatorId.trim(),
       confidence,

@@ -12,6 +12,10 @@ provider call and no retry. The slot is given back only when the gateway made
 no provider call (``LlmDisabled``, ``EgressViolation``). A settle re-publish, a
 missing row or episode, and an evidence-hash skip reserve nothing.
 
+A row re-queued by an upload (ADR-036 §3) whose stored evidence hash equals the
+current one gets its stored answer back (``explained`` when it has a likely
+cause, else ``unknown``) with no reservation and no provider call.
+
 Each outcome written to the row also emits one INFO ``llm_explain outcome`` line
 (status, reason, evidence-hash prefix, output size, model; never the answer
 text) on ``worker.llm_explain`` (ADR-034 §5).
@@ -124,7 +128,14 @@ async def handle_llm_explain(
     except EpisodeNotFound:
         return
     ev_hash = evidence_hash(pack.to_json())
-    if row.evidence_hash == ev_hash and row.status in ("explained", "unknown"):
+    if row.evidence_hash == ev_hash:
+        if row.status in ("explained", "unknown"):
+            return
+        # Re-queued (or reaped) row whose answer is for this very evidence: the
+        # hash is written only with an answer, so restore it (ADR-036 §3).
+        restored = "explained" if row.likely_cause_code is not None else "unknown"
+        await _save(db, msg, status=restored, error=None)
+        _log_outcome(msg.episode_id, restored, "evidence_unchanged", ev_hash, None, None, None)
         return
     evidence = pack.model_dump(mode="json")
 

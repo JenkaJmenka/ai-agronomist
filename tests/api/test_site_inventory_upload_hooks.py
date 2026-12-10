@@ -81,7 +81,8 @@ async def test_sync_upload_populates_inventory() -> None:
         assert by_key["temperature"].quantity == "air_temperature"
         assert by_key["humidity"].status == "measured"
         assert by_key["co2"].status == "imputed"
-        assert by_key["light"].status == "unclassified"
+        assert by_key["light"].status == "measured"  # ADR-038 §2
+        assert by_key["light"].role == "exogenous_weather"
         for key in ("outdoor_temp", "wind_speed"):
             assert by_key[key].status == "measured"
             assert by_key[key].role == "exogenous_weather"

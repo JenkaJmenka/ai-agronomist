@@ -23,11 +23,21 @@ def test_interim_map_canonical_keys():
         "humidity": ("indoor_sensor", "relative_humidity", "%", None),
         "co2": ("indoor_sensor", "co2", "ppm", None),
         "vpd": ("derived", "vapour_pressure_deficit", "kPa", None),
-        "light": ("unclassified", None, "W/m²", None),
+        "light": ("exogenous_weather", "global_radiation", None, "meteo"),
     }
     for key, want in expected.items():
         d = _one(key)
         assert (d.role, d.quantity, d.unit, d.location) == want
+
+
+def test_light_lookalike_keys_stay_unclassified():
+    # ADR-038 §2: the map has one exact key 'light', no substring rule.
+    assert _one("light").role == "exogenous_weather"
+    for key in ("light_intensity", "lights", "light_2", "par"):
+        d = _one(key)
+        assert (d.role, d.quantity, d.unit, d.location) == (
+            "unclassified", None, None, None,
+        ), key
 
 
 def test_weather_keys_are_exogenous():
