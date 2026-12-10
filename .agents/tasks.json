@@ -1971,8 +1971,8 @@
       "notes": "Effort: S. Gate task (ADR-030 §12): passes only with 'go'. Dispatch as for PR-G0.",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
