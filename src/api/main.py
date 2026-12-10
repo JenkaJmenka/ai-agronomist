@@ -60,6 +60,7 @@ from src.api.routes import (
     network_anomalies,
     operational_config,
     readings,
+    review_queue,
     seasonal_baselines,
     site_channels,
     upload,
@@ -422,6 +423,7 @@ app.include_router(incidents.router)
 app.include_router(learning.router)
 app.include_router(feedback.router)
 app.include_router(feedback_integrated.router)
+app.include_router(review_queue.router)
 app.include_router(monitoring.router)
 app.include_router(gas_anomalies.router)
 app.include_router(jobs.router)
