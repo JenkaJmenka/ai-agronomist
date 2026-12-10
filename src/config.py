@@ -2962,3 +2962,42 @@ SITE_INVENTORY_MIN_DECISION_SPAN_HOURS: float = 24.0
 # Trailing window of the daily inventory refresh: the 24 h decision span plus
 # 2 h slack for edge samples and a late run.
 SITE_INVENTORY_DAILY_WINDOW_HOURS: float = 26.0
+
+# =============================================================================
+# Site detectors on stored readings (ADR-030 §4, §5, §9.1)
+# =============================================================================
+# Read by src/models/site_detection/. Plain constants, no environment
+# override.
+
+# Alert budget per detector and per site, in episodes per clean week
+# (ADR-016 §4.4): median <= 1 and p90 <= 3.
+SITE_DETECTOR_BUDGET_MEDIAN: float = 1.0
+SITE_DETECTOR_BUDGET_P90: float = 3.0
+
+# Clean weeks a calibration needs: at least 4, target 8 (ADR-016 §4.2).
+SITE_DETECTOR_MIN_CLEAN_WEEKS: int = 4
+SITE_DETECTOR_TARGET_CLEAN_WEEKS: int = 8
+
+# Roles a per-channel detector may score (ADR-016 §4.1).
+SITE_DETECTOR_SCORABLE_ROLES: Tuple[str, ...] = ("indoor_sensor", "heating_circuit")
+
+# Channel statuses that satisfy a requirement (ADR-016 §2.2, ADR-030 §4).
+SITE_DETECTOR_USABLE_STATUSES: Tuple[str, ...] = ("measured", "suspect")
+
+# Alert-sample runs less than this many minutes apart are one episode
+# (ADR-029 §2.3 item 5).
+SITE_DETECTOR_EPISODE_GAP_MINUTES: int = 60
+
+# Longest list allowed in detector params/evidence: evidence holds aggregates,
+# never a series. Same as the LLM_MAX_SERIES_LEN default (ADR-018 §4.3).
+SITE_DETECTOR_EVIDENCE_MAX_LIST: int = 8
+
+# Coverage floor of the bound channels for a UTC week to count as clean
+# (ADR-030 §5). A default, NOT a calibrated value.
+SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE: float = 0.9
+
+# Alerting switch per detector kind, keyed by detector id (ADR-030 §9.1).
+# Every detector id is added here with False by its own task. A True needs a
+# recorded gate (ADR-030 §9, §12). Not a tuning knob: no env override (the
+# LEGACY_* convention above).
+SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {}
