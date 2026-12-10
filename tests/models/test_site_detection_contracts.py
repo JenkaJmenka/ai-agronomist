@@ -36,8 +36,10 @@ def _b(key: str, role: str = "indoor_sensor", quantity: str = "air_temperature",
     return ChannelBinding(channel_key=key, role=role, quantity=quantity, unit="degC", location="", status=status)
 
 
-def test_registry_is_empty():
-    assert registered_detectors() == ()
+def test_registry_lists_registered_kinds():
+    dets = registered_detectors()
+    assert [d.detector_id for d in dets] == ["stuck_tolerant"]
+    assert all(isinstance(d, SiteDetector) for d in dets)
 
 
 def test_scorable_needs_role_and_status():
