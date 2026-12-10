@@ -160,5 +160,5 @@ async def test_exactly_one_drift_query_per_page(db):
         event.remove(eng, "before_cursor_execute", listener)
     assert sum(e["detector"] == "drift_watch" for e in eps) == 2
     assert len([s for s in seen if "drift_watch_episodes" in s]) == 1
-    # flagged-row query, recovery-release query, drift join, record/explanation join.
-    assert len(seen) == 4
+    # flagged-row query, recovery-release query, drift join, site-detector alert query, record/explanation join.
+    assert len(seen) == 5
