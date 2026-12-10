@@ -612,3 +612,188 @@ async def test_summary_line_carries_no_episode_ids(db, factory, llm_on, monkeypa
         assert marker not in repr(r.args)
     # The publish-failed WARNING does carry the id: it is not a summary record.
     assert any(marker in r.getMessage() for r in caplog.records if r not in recs)
+
+
+# --- ADR-036 §2, §4: an upload re-queues failed and unknown rows ---
+
+
+def _xrow(eid, status, **kw):
+    return EpisodeExplanation(episode_id=eid, tenant_id=TENANT, greenhouse_id=GH, status=status, **kw)
+
+
+async def _seed_five_rows(db):
+    await _seed(
+        db, _episode("f1"), _episode("f2", onset_min=1), _episode("u1", onset_min=2),
+        _episode("x1", onset_min=3), _episode("p1", onset_min=4),
+    )
+    await _seed(
+        db,
+        _xrow("f1", "failed", error="boom"),
+        _xrow("f2", "failed", error="publish_failed"),
+        _xrow("u1", "unknown", evidence_hash="h1", unknown_reason="thin", raw_output="raw",
+              evidence={"k": 1}, provider="anthropic", model="m"),
+        _xrow("x1", "explained", likely_cause_code="sensor_fault", evidence_hash="h2"),
+        _xrow("p1", "pending"),
+    )
+
+
+async def test_upload_requeues_failed_and_unknown_rows(db, factory, pub, llm_on):
+    await _seed_five_rows(db)
+    await _enqueue(db, ["f1", "f2", "u1", "x1", "p1"], reason="upload")
+    rows = await _explanations(factory)
+    for eid in ("f1", "f2", "u1"):
+        assert (rows[eid].status, rows[eid].error) == ("pending", None), eid
+    u1 = rows["u1"]
+    assert (u1.evidence_hash, u1.unknown_reason, u1.raw_output, u1.evidence, u1.provider, u1.model) == (
+        "h1", "thin", "raw", {"k": 1}, "anthropic", "m")
+    x1 = rows["x1"]
+    assert (x1.status, x1.likely_cause_code, x1.evidence_hash, x1.error) == (
+        "explained", "sensor_fault", "h2", None)
+    assert rows["p1"].status == "pending"
+    assert [m.episode_id for _, m in pub.calls] == ["f1", "f2", "u1"]
+
+
+async def test_live_enqueue_requeues_nothing(db, factory, pub, llm_on):
+    await _seed_five_rows(db)
+    before = {k: (r.status, r.error) for k, r in (await _explanations(factory)).items()}
+    await _enqueue(db, ["f1", "f2", "u1", "x1", "p1"], reason="live")
+    after = {k: (r.status, r.error) for k, r in (await _explanations(factory)).items()}
+    assert after == before
+    assert before["f1"] == ("failed", "boom") and before["u1"] == ("unknown", None)
+    assert pub.calls == []
+
+
+async def test_requeue_goes_after_new_rows_under_upload_cap(db, factory, pub, llm_on, monkeypatch):
+    monkeypatch.setenv("LLM_EXPLAIN_MAX_PER_UPLOAD", "2")
+    await _seed(db, *[_episode(e, onset_min=i) for i, e in enumerate(["r1", "n1", "r2", "n2"])])
+    await _seed(db, _xrow("r1", "failed"), _xrow("r2", "failed"))
+    await _enqueue(db, ["r1", "n1", "r2", "n2"])
+    rows = await _explanations(factory)
+    assert (rows["n1"].status, rows["n2"].status) == ("pending", "pending")
+    assert (rows["r1"].status, rows["r2"].status) == ("failed", "failed")
+    assert [m.episode_id for _, m in pub.calls] == ["n1", "n2"]
+
+    monkeypatch.setenv("LLM_EXPLAIN_MAX_PER_UPLOAD", "3")
+    pub.calls.clear()
+    await _seed(db, *[_episode(e, onset_min=10 + i) for i, e in enumerate(["r3", "n3", "r4", "n4"])])
+    await _seed(db, _xrow("r3", "failed"), _xrow("r4", "failed"))
+    await _enqueue(db, ["r3", "n3", "r4", "n4"])
+    rows = await _explanations(factory)
+    assert [m.episode_id for _, m in pub.calls] == ["n3", "n4", "r3"]
+    assert rows["r3"].status == "pending"
+    assert rows["r4"].status == "failed"
+
+
+async def test_requeue_respects_daily_filter_and_counts_as_pending(
+    db, factory, pub, llm_on, monkeypatch, caplog,
+):
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "3")
+    await _seed_daily_usage_and_pending(db, 1, "r1", "r2")
+    await _seed(db, _xrow("r1", "failed", error="boom"), _xrow("r2", "unknown"))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["r1", "r2"])
+    rows = await _explanations(factory)
+    assert rows["r1"].status == "pending"
+    assert rows["r2"].status == "unknown"
+    assert [m.episode_id for _, m in pub.calls] == ["r1"]
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "WARNING"
+    _assert_fields(f, cut_daily_cap=1, pending=1, requeued=1, inserted=0, outcome="enqueued")
+
+    caplog.clear()
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["r2"])
+    assert (await _explanations(factory))["r2"].status == "unknown"
+    assert len(pub.calls) == 1
+    _rec, f = _one_summary(caplog)
+    _assert_fields(f, outcome="daily_cap", pending=2, requeued=0)
+
+
+async def test_requeue_publish_failure_marks_failed(db, factory, llm_on, monkeypatch, caplog):
+    pub = FakePublisher(fail_for={"r1"})
+    monkeypatch.setattr(explain_enqueue, "publish_json", pub)
+    await _seed(db, _episode("r1"))
+    await _seed(db, _xrow("r1", "unknown", evidence_hash="h1"))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["r1"])
+    row = (await _explanations(factory))["r1"]
+    assert (row.status, row.error, row.evidence_hash) == ("failed", "publish_failed", "h1")
+    _rec, f = _one_summary(caplog)
+    _assert_fields(f, requeued=1, published=0, publish_failed=1)
+
+
+async def test_summary_line_requeued_counts(db, factory, pub, llm_on, monkeypatch, caplog):
+    await _seed(db, _episode("f1"), _episode("x1", onset_min=1), _episode("p1", onset_min=2),
+                _episode("n1", onset_min=3))
+    await _seed(db, _xrow("f1", "failed"), _xrow("x1", "explained"), _xrow("p1", "pending"))
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["f1", "x1", "p1", "n1"])
+    rec, f = _one_summary(caplog)
+    assert rec.levelname == "INFO"
+    _assert_fields(f, outcome="enqueued", offered=4, had_row=2, inserted=1, requeued=1, published=2,
+                   publish_failed=0)
+    assert f["publish_failed"] == "0" and rec.getMessage().endswith("requeued=1")
+
+    caplog.clear()
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["f1", "x1", "p1", "n1"])
+    _rec, f = _one_summary(caplog)
+    _assert_fields(f, outcome="nothing_new", had_row=4, inserted=0, requeued=0)
+
+    monkeypatch.setenv("LLM_ENABLED", "false")
+    caplog.clear()
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["f1", "x1", "p1", "n1"])
+    _rec, f = _one_summary(caplog)
+    _assert_fields(f, outcome="disabled", requeued=0)
+
+
+def _as_utc(ts: datetime) -> datetime:
+    return ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+
+
+async def test_requeue_resets_created_at(db, factory, pub, llm_on):
+    old = datetime.now(timezone.utc) - timedelta(days=2)
+    await _seed(db, _episode("f1"), _episode("x1", onset_min=1))
+    await _seed(db, _xrow("f1", "failed", created_at=old), _xrow("x1", "explained", created_at=old))
+    await _enqueue(db, ["f1", "x1"])
+    rows = await _explanations(factory)
+    assert rows["f1"].status == "pending"
+    now = datetime.now(timezone.utc)
+    assert now - timedelta(minutes=5) <= _as_utc(rows["f1"].created_at) <= now + timedelta(minutes=1)
+    assert abs(_as_utc(rows["x1"].created_at) - old) < timedelta(seconds=1)
+
+
+async def test_requeue_skips_row_changed_since_the_read(db, factory, pub, llm_on, monkeypatch, caplog):
+    """The UPDATE's status condition: a row that became explained after the read is not re-queued.
+
+    SQLite allows one writer, so the concurrent change is run on the same
+    connection, just before the re-queue UPDATE reaches the database.
+    """
+    from sqlalchemy import update as sa_update
+    from sqlalchemy.sql.dml import Update
+
+    await _seed(db, _episode("r1"))
+    await _seed(db, _xrow("r1", "failed", error="boom"))
+    real_execute = db.execute
+    fired: list[bool] = []
+
+    async def execute(stmt, *args, **kwargs):
+        if isinstance(stmt, Update) and stmt.table.name == "episode_explanations" and not fired:
+            fired.append(True)
+            await real_execute(
+                sa_update(EpisodeExplanation)
+                .where(EpisodeExplanation.episode_id == "r1")
+                .values(status="explained", likely_cause_code="sensor_fault", error=None)
+            )
+        return await real_execute(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db, "execute", execute)
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["r1"])
+    assert fired == [True], "the re-queue UPDATE was not reached"
+    row = (await _explanations(factory))["r1"]
+    assert (row.status, row.likely_cause_code) == ("explained", "sensor_fault")
+    assert pub.calls == []
+    _rec, f = _one_summary(caplog)
+    _assert_fields(f, requeued=0, inserted=0, published=0)
