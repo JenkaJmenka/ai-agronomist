@@ -32,15 +32,11 @@ starts inside a fault still sees its onset (ADR-030 §3.1 frame
 
 from __future__ import annotations
 
-import asyncio
 import datetime as dt
 import functools
-import logging
 import math
-import os
-from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Sequence
-from unittest import mock
+from dataclasses import dataclass
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
@@ -53,9 +49,7 @@ from src.api.services import site_detection_timer as timer_mod
 from src.api.services.csv_persist import persist_readings_chunk
 from src.api.services.site_detection_runner import run_site_detectors
 from src.api.services.site_inventory import refresh_site_inventory
-from src.config import SITE_DETECTOR_ALERTING_ENABLED
 from src.db.models import (
-    AnomalyEpisodeRecord,
     Base,
     SiteChannel,
     SiteDetector,
