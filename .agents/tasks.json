@@ -2948,8 +2948,8 @@
       "notes": "Effort: M. Independent of every open task. One owner (backend-engineer: src/api/); no qa task: both test files exist and are in scope under the CLAUDE.md rule that a worker may include the tests for its own change, the goal brief asks for it, and the mutation checks need code and tests together (ADR-037 §6). src/workers/llm_explain_consumer.py is deliberately out of scope: it does not change (ADR-037 §2); if the worker finds it must change, stop and report. The architect has no shell and ran nothing: the summary figures of test (f) are derived by reading, the existing tests that seed unknown rows with evidence_hash 'h1' or None (tests/api/llm/test_explain_enqueue.py:633, :692, :716) are expected to keep passing because those rows count as changed or are cut by a full cap, and whether a nested begin_nested inside the enqueue's savepoint works on the SQLite of the tests is for the worker to confirm. Known limits, not to be solved here: failed rows that fail the same way on every upload still take slots ahead of changed unknown rows; more than 60 unchanged unknown rows can hide a changed one (ADR-037 §4, §5).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
