@@ -3243,7 +3243,7 @@
       "notes": "Effort: S-M. PLAN ONLY (ADR-040). Stacked on agent/RQ-1: dispatch only after RQ-1's verifier PASS, never merge agent/RQ-1 into its base before (lessons.md, T3); depends_on is empty because dispatch.sh accepts a dependency only when merged and the tasks merge as one PR (the ADR-034 §8 precedent). Sibling of RQ-2 on the same base, disjoint paths. If a test here exposes a defect in RQ-1's code, do not work around it in the test: report it; the orchestrator re-dispatches RQ-1 with the evidence. Not measured by the architect (no shell): how many anomaly_episodes rows the fixture upload persists (the spec stops the task above 200), that the fixture yields a persisted stuck_fault row with the mock detector (the fixture's name and tests/api/test_upload_episode_persistence.py:260-277 suggest it; if it does not, report it and drop only test 2), that GET /api/anomalies/episodes returns a non-null record_id on this fixture, and that learning-progress answers for a tenant without state (src/api/routes/feedback.py:104-124 returns zeros when total_feedback is 0).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     }
