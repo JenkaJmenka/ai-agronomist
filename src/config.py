@@ -3000,10 +3000,14 @@ SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE: float = 0.9
 # Every detector id is added here with False by its own task. A True needs a
 # recorded gate (ADR-030 §9, §12). Not a tuning knob: no env override (the
 # LEGACY_* convention above).
+# Gate PR-G3: go, Eugene, 2026-12-10 (ADR-030 §12) for stuck_tolerant and
+# pair_air_canopy only. Evidence: tests/research/results/product_stuck.md,
+# tests/research/results/product_pairs.md. A site still alerts only while it
+# meets its own out-of-fold budget (run_site_detectors), otherwise shadow.
 SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
-    "stuck_tolerant": False,
+    "stuck_tolerant": True,
     "pair_psychrometric": False,
-    "pair_air_canopy": False,
+    "pair_air_canopy": True,
     "pair_redundant": False,
 }
 
