@@ -882,6 +882,10 @@ async def test_unknown_changed_evidence_is_requeued(db, factory, pub, llm_on, ca
     assert pub.calls == []
 
     await _change_episode(factory, "uu")
+    # The setup _enqueue above logs its own summary when the logger is at INFO
+    # outside this block (log level left by another test, -o log_level=INFO):
+    # read only the measured call's record.
+    caplog.clear()
     with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
         await _enqueue(db, ["uu"])
     assert (await _explanations(factory))["uu"].status == "pending"
