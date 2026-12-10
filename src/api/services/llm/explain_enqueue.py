@@ -16,11 +16,16 @@ committed by this module. An error rolls back only that phase's savepoint and
 is logged at WARNING. The caller must commit its own pending work before the
 call; the upload call sites do so explicitly. An optional ``db_guard`` is
 entered around each DB phase, never around the publish loop (ADR-031 §8).
+
+Every call that returns logs exactly one ``llm explain enqueue summary`` line
+with the counts per filter and the outcome, at WARNING when the daily cap cut
+ids (ADR-035 §2).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from typing import Any, AsyncContextManager, Callable, Literal
 
 from sqlalchemy import func, select, update
@@ -35,6 +40,77 @@ from src.mq.schemas import LlmExplainMessage
 from src.mq.topology import LLM_EXPLAIN_QUEUE
 
 logger = logging.getLogger(__name__)
+
+
+_SUMMARY_FORMAT = (
+    "llm explain enqueue summary tenant=%s greenhouse=%s reason=%s outcome=%s enabled=%s "
+    "offered=%s unknown_episode=%s had_row=%s cut_upload_cap=%s cut_daily_cap=%s "
+    "calls_today=%s pending=%s daily_cap=%s inserted=%s published=%s publish_failed=%s"
+)
+
+
+@dataclass
+class _EnqueueStats:
+    """Counts per filter, filled by ``_insert_pending`` as it goes (``None`` = not computed)."""
+
+    unknown_episode: int | None = None
+    had_row: int | None = None
+    cut_upload_cap: int | None = None
+    cut_daily_cap: int | None = None
+    calls_today: int | None = None
+    pending: int | None = None
+
+
+def _log_summary(
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    reason: str,
+    outcome: str | None,
+    settings: LlmSettings | None,
+    episode_ids: list[str],
+    stats: _EnqueueStats | None,
+    inserted: int = 0,
+    publish_failed: int = 0,
+) -> None:
+    """Emit the one summary record of a call (ADR-035 §2); never raises.
+
+    ``outcome`` is ``None`` when it follows from the counts. Carries no episode
+    id, no settings value other than ``daily_calls_per_tenant`` and no exception.
+    """
+    try:
+        def v(x: int | None) -> object:
+            return "-" if x is None else x
+
+        st = stats if stats is not None else _EnqueueStats()
+        if outcome is None:
+            if inserted > 0:
+                outcome = "enqueued"
+            elif (st.cut_daily_cap or 0) > 0:
+                outcome = "daily_cap"
+            elif (st.cut_upload_cap or 0) > 0:
+                outcome = "upload_cap"
+            else:
+                outcome = "nothing_new"
+        # The error paths already logged their WARNING; their summary is INFO.
+        level = (
+            logging.WARNING
+            if outcome not in ("settings_invalid", "insert_failed")
+            and st.cut_daily_cap is not None and st.cut_daily_cap > 0
+            else logging.INFO
+        )
+        logger.log(
+            level, _SUMMARY_FORMAT,
+            tenant_id, greenhouse_id, reason, outcome,
+            "-" if settings is None else ("true" if settings.enabled else "false"),
+            len(dict.fromkeys(episode_ids or ())),
+            v(st.unknown_episode), v(st.had_row), v(st.cut_upload_cap), v(st.cut_daily_cap),
+            v(st.calls_today), v(st.pending),
+            "-" if settings is None else settings.daily_calls_per_tenant,
+            inserted, inserted - publish_failed, publish_failed,
+        )
+    except Exception:  # the summary must never break the call
+        pass
 
 
 class _NoGuard:
@@ -72,6 +148,9 @@ async def enqueue_explanations(
     ``db_guard``, when given, is a factory of an async context manager entered
     around each DB phase (savepoint plus commit); it is not held while
     ``publish_json`` is awaited.
+
+    Every return is preceded by exactly one ``llm explain enqueue summary`` log
+    record with the counts per filter and the outcome (ADR-035 §2).
     """
     try:
         settings = LlmSettings.from_env()
@@ -80,21 +159,35 @@ async def enqueue_explanations(
             "llm explain enqueue skipped for %s/%s: invalid LLM settings",
             tenant_id, greenhouse_id, exc_info=True,
         )
+        _log_summary(
+            tenant_id=tenant_id, greenhouse_id=greenhouse_id, reason=reason,
+            outcome="settings_invalid", settings=None, episode_ids=episode_ids, stats=None,
+        )
         return
     if not settings.enabled or not episode_ids:
+        _log_summary(
+            tenant_id=tenant_id, greenhouse_id=greenhouse_id, reason=reason,
+            outcome="disabled" if not settings.enabled else "no_episodes",
+            settings=settings, episode_ids=episode_ids, stats=None,
+        )
         return
     guard = db_guard if db_guard is not None else _NoGuard
+    stats = _EnqueueStats()
 
     try:
         async with guard():
             async with db.begin_nested():
                 inserted = await _insert_pending(
                     db, settings, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-                    episode_ids=episode_ids, reason=reason,
+                    episode_ids=episode_ids, reason=reason, stats=stats,
                 )
             await db.commit()
     except Exception:
         logger.warning("llm explain enqueue failed for %s/%s", tenant_id, greenhouse_id, exc_info=True)
+        _log_summary(
+            tenant_id=tenant_id, greenhouse_id=greenhouse_id, reason=reason,
+            outcome="insert_failed", settings=settings, episode_ids=episode_ids, stats=stats,
+        )
         return
 
     # One time budget for the whole publish loop of this call (ADR-031 §3):
@@ -144,6 +237,11 @@ async def enqueue_explanations(
                 await db.commit()
         except Exception:
             logger.warning("could not mark %d explanation rows publish_failed", len(failed), exc_info=True)
+    _log_summary(
+        tenant_id=tenant_id, greenhouse_id=greenhouse_id, reason=reason,
+        outcome=None, settings=settings, episode_ids=episode_ids, stats=stats,
+        inserted=len(inserted), publish_failed=len(failed),
+    )
 
 
 async def _insert_pending(
@@ -154,12 +252,15 @@ async def _insert_pending(
     greenhouse_id: str,
     episode_ids: list[str],
     reason: Literal["upload", "live"],
+    stats: _EnqueueStats | None = None,
 ) -> list[str]:
     """Insert the pending rows; return the ids actually inserted, in order.
 
     Never commits: the caller (``enqueue_explanations``) runs it inside a
-    SAVEPOINT and commits afterwards.
+    SAVEPOINT and commits afterwards. ``stats``, when given, receives the count
+    each filter dropped as it is computed (for the summary line, ADR-035 §2).
     """
+    st = stats if stats is not None else _EnqueueStats()
     ids = list(dict.fromkeys(episode_ids))
 
     # Only this tenant's persisted episodes (also keeps the foreign key valid).
@@ -174,7 +275,9 @@ async def _insert_pending(
             )
         ).scalars()
     )
+    before = len(ids)
     ids = [i for i in ids if i in existing_eps]
+    st.unknown_episode = before - len(ids)
     # An episode that already has a row takes no new row and no cap slot.
     has_row = set(
         (
@@ -186,12 +289,16 @@ async def _insert_pending(
             )
         ).scalars()
     ) if ids else set()
+    before = len(ids)
     ids = [i for i in ids if i not in has_row]
+    st.had_row = before - len(ids)
     if not ids:
         return []
 
+    before = len(ids)
     if reason == "upload":
         ids = ids[: max(settings.explain_max_per_upload, 0)]
+    st.cut_upload_cap = before - len(ids)
     # This is a filter so that over-cap episodes get no row; the consumer
     # enforces the cap atomically (ADR-031 §4). Used = provider calls already
     # counted today plus this tenant's rows still waiting for their call.
@@ -203,8 +310,13 @@ async def _insert_pending(
             )
         )
     ).scalar_one()
-    used = await calls_today(db, tenant_id=tenant_id) + int(pending)
+    st.pending = int(pending)
+    counted = await calls_today(db, tenant_id=tenant_id)
+    st.calls_today = counted
+    used = counted + int(pending)
+    before = len(ids)
     ids = ids[: max(settings.daily_calls_per_tenant - used, 0)]
+    st.cut_daily_cap = before - len(ids)
     if not ids:
         return []
 
