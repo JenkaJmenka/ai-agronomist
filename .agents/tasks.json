@@ -1694,8 +1694,8 @@
       "notes": "Effort: M. Alternatives rejected: a timer in the worker, a cron service, an MQ queue (weighed in ADR-026 §5.3 for the same kind of job); ADR-030 §3.2.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "failed",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 1
     },
     {
@@ -1861,7 +1861,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (calling detect directly). Needs PASS1_TENANT_CSV on the machine. With the interim role map plus PR-1, few tenant_1 channels have a scorable role (ADR-030 §4); the report lists the bound channels so this is visible.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -1917,7 +1917,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (tenant-only checks).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -1946,7 +1946,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §9 table (a mode column on anomaly_episodes; a new path value). If the episode list API schema changes, stop and report: that needs an OpenAPI regeneration task for frontend-engineer.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -2261,7 +2261,7 @@
       "notes": "Effort: S. Alternatives rejected: ADR-030 §3.3 table (a new response field with a backend task and an OpenAPI regeneration; running the detectors on previews). Depends on PR-6 so the text is not shipped before the per-site checks really run after an ingest. The e2e suite is CI-only (web/AGENTS.md); this task adds no e2e test.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -2960,8 +2960,8 @@
       "notes": "Effort: S. ADR-038. Built on origin/main and merged to main. tests/api/golden/ is in files_scope by the goal brief, but the golden must not change: acceptance 2 requires an empty diff there. PR-6 (base origin/release/detection-v2, status failed on this test alone) sees the fix only after main is merged into the release branch; PR-6 itself is not edited (ADR-038 §4). The cause (builtin sum() of floats: Python 3.11 in CI, 3.13 locally) was found by reading, not by a run; the worker measures it. Alternatives rejected (ADR-038 §2): regenerating the golden, math.fsum under src/, rounding or pytest.approx on the tree, skip/xfail by Python version, keeping the per-task ADR-027 §2 rule. Open for Eugene: aligning the local venv with CI's Python (ADR-038 §5).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
