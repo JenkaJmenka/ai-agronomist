@@ -1665,7 +1665,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §3.2 (stream stage + live tick; extend drift watch) and §13 table (lifecycle inside each detector).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -1781,7 +1781,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §7 table. Depends on PR-7 only because both tasks edit registry.py and src/config.py. tests/models/test_site_detection_contracts.py is in scope only to update its check of the registered ids. Not gated on the ADR-029 spike.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -1806,7 +1806,7 @@
       "notes": "Effort: S. No web UI is planned in ADR-030; the coverage panel is ADR-016 P3. Merges only together with PR-11.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -2934,8 +2934,8 @@
       "notes": "Effort: S. ADR-037 §3 records two differences from the goal brief, both forced by dispatch.sh: (a) depends_on is empty, not [PR-8], because dispatch.sh:130-147 refuses a worker whose dependency branch is not an ancestor of the base ref, and agent/PR-8 not being merged is the reason for this task (PR-8 has passes=true; the worker checks the commit id instead); (b) the merge commit is made on agent/PR-8M in the PR-8M worktree (PR-8 merged into the release tip), not on agent/PR-8, because the scope guard and the verifier's diff both use the task's own worktree. residual_rule.py and response.py are in files_scope only because verifier.md:19 fails any path of the diff outside it; the worker edits src/config.py only. After the verifier PASS: merge agent/PR-8M into release/detection-v2; agent/PR-8 is then an ancestor of the release branch and PR-9's dependency check passes. Do not merge or fast-forward anything before the PASS (lessons.md, T3).",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
