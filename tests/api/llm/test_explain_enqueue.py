@@ -526,6 +526,15 @@ async def test_summary_line_publish_failure(db, factory, llm_on, monkeypatch, ca
     _rec, f = _one_summary(caplog)
     _assert_fields(f, outcome="enqueued", inserted=2, published=1, publish_failed=1)
 
+    # published != publish_failed: three inserted, one failing -> 2 vs 1.
+    pub.fail_for.add("f1")
+    await _seed(db, _episode("f1", onset_min=20), _episode("f2", onset_min=30), _episode("f3", onset_min=40))
+    caplog.clear()
+    with caplog.at_level("INFO", logger=explain_enqueue.logger.name):
+        await _enqueue(db, ["f1", "f2", "f3"])
+    _rec, f = _one_summary(caplog)
+    _assert_fields(f, outcome="enqueued", inserted=3, published=2, publish_failed=1)
+
 
 async def test_summary_line_unknown_episode(db, factory, pub, llm_on, caplog):
     await _seed(db, _episode("x1", tenant=OTHER))
