@@ -3055,7 +3055,7 @@
       "notes": "Effort: S. PLAN ONLY (ADR-039, status Proposed): do not dispatch before Eugene's choice for Part A is recorded in ADR-039 §8 by the architect; then dispatch with --decision. Depends on F1-FIX-LIGHT because both edit src/api/services/llm/evidence.py; dispatch.sh needs agent/F1-FIX-LIGHT to be an ancestor of origin/main, so that PR must land as a merge commit, not a squash (ADR-030 §15.3). One owner (backend-engineer: src/api/); the test file is in scope for NEW tests of its own change only. The existing pins and the golden packs are qa-engineer's task F1-BASELINE-MIN-QA, stacked on this branch; both merge as one PR, so CI never sees this branch alone (ADR-031 §11.3 known-red rule). The architect has no shell and ran nothing: the known-red list, the counts (72 rows in 6 h at 5 minutes) and the claim that the 6 h to 72 h cases pass on origin/main come from reading. After deploy the evidence hash of every episode shorter than 6 h differs, so the next upload re-queues their unknown rows (ADR-037), at most LLM_EXPLAIN_MAX_PER_UPLOAD per upload; explained rows are not asked again. If this and F1-FIX-LIGHT are deployed before the next upload, the unknown rows are asked once instead of twice (ADR-039 §2.5). 6 h is the brief's value, not a measured one (ADR-039 §7 question 1).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -3137,7 +3137,7 @@
       "notes": "Effort: S. OPTIONAL, PLAN ONLY (ADR-039 §10.2): do not dispatch before Eugene's choice is recorded in the decision table of ADR-039 §10.2 by the architect; then dispatch with --decision. No code is needed for today's three rows: one more upload asks them, or LLM_EXPLAIN_MAX_PER_UPLOAD can be set on Railway in the API and the worker (ADR-039 §10.2, options 0 and 1); the architect recommends those first and variant A only if cut_upload_cap stays above 0 after the re-ask waves of ADR-038 and ADR-039 Part A. Trade-off of A: an unmeasured value; a first upload of a large file makes N calls instead of 20; more messages share the 5 s publish budget (ADR-031 §3). Variant B (paging until the offered list is exhausted, bound by the daily cap) removes the per-upload bound of ADR-018 §7.3 step 2 and has three open design choices (where the pass runs, the per-call bound of 60 comparisons, one summary line per call); it is deliberately not specified here, and this task blocks on it. One owner (backend-engineer: src/api/); the test file is in scope for NEW tests of its own change only; the runbook row is in scope by the CLAUDE.md boundary note on docs/runbooks/ (the LLM runbook describes backend's area), with a fallback if the hook refuses. Independent of every other open task: it edits neither evidence.py nor explain_enqueue.py. Not measured by the architect (no shell): that no existing test relies on the unset default of 20 (by grep, no test names explain_max_per_upload and the tests that need a cap set the variable), the helper line numbers beyond those read, and cut_upload_cap=3 (quoted from the goal brief).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     }
