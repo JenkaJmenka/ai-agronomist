@@ -1639,8 +1639,8 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §5 table (operator-marked clean periods; Pass-1 clean rows) and §13 table (drift watch's hourly loader).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -1751,8 +1751,8 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (importing RR-3's research code). Not gated on the ADR-029 spike: the pair checks need this rule whatever the spike says.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -2904,6 +2904,38 @@
       "assignee_model": "claude-opus-5-5",
       "status": "done",
       "passes": true,
+      "attempts": 0
+    },
+    {
+      "id": "PR-8M",
+      "title": "Merge agent/PR-8 with release/detection-v2: resolve src/config.py as the pure union",
+      "spec": "ADR-037. PR-8 passed its verifier (branch agent/PR-8, one commit 9c2558d) but conflicts with origin/release/detection-v2 in src/config.py since PR-7 was merged: both sides add lines right after SITE_DETECTOR_ALERTING_ENABLED. PR-8 side (.claude/worktrees/PR-8/src/config.py:3003-3037): the dict stays `= {}`, followed by the banner comment 'Shared persistent-residual rule and response test' and RESIDUAL_RULE_WINDOW_MINUTES, RESIDUAL_RULE_SHARE, RESIDUAL_RULE_K_GRID, RESIDUAL_RULE_MAD_TO_SIGMA, RESIDUAL_RULE_SCALE_FLOOR_FRACTION, RESIDUAL_RULE_MIN_WINDOW_FILL, RESPONSE_MIN_SAMPLES, RESPONSE_SPREAD_RATIO_MAX, each with its comment. Release side (as in .claude/worktrees/PR-7/src/config.py:3003-3017): the dict is `{\"stuck_tolerant\": False}` on three lines, followed by the comment 'Jitter-tolerant stuck detector ...' and STUCK_TOLERANT_MIN_HOURS_GRID, STUCK_TOLERANT_TOLERANCE_FACTORS. Line numbers are of the worktrees read on 2026-12-10; find the places by content. STEPS, all in YOUR worktree (branch agent/PR-8M, created from origin/release/detection-v2); do not work in or change .claude/worktrees/PR-8 or the branch agent/PR-8. (1) `git fetch origin release/detection-v2`; check `git rev-parse --short agent/PR-8` prints 9c2558d and `git merge-base --is-ancestor origin/release/detection-v2 HEAD` exits 0. If agent/PR-8 is at another commit, stop and report blocked. If HEAD is behind origin/release/detection-v2 (a retry after the release branch moved), first `git merge origin/release/detection-v2`. (2) `git merge --no-ff agent/PR-8`. Expected: one conflict, in src/config.py. If any other file conflicts, run `git merge --abort` and report blocked with the list. If the merge is clean, go on to (4). (3) Resolve src/config.py as the pure union, in this order: the dict with `\"stuck_tolerant\": False` exactly as on the release side; one blank line; the whole PR-8 block (from its banner comment to RESPONSE_SPREAD_RATIO_MAX) exactly as in 9c2558d; one blank line; the STUCK_TOLERANT comment and its two constants exactly as on the release side. No value, name or comment of either side is changed, added or dropped, and nothing else in the file is touched. `git add src/config.py`, then commit the merge with the message `merge: agent/PR-8 into release/detection-v2, union of src/config.py (PR-8M)` (never --no-verify; if a hook cannot run, stop and report). (4) The other three files of PR-8 (src/models/site_detection/residual_rule.py, src/models/site_detection/response.py, tests/models/test_site_detection_residual_rule.py) come from the merge and must stay byte-identical to 9c2558d; they are in files_scope only because the verifier's diff lists them. Do not edit them. If a test fails after the merge, do not change code, tests or values to make it pass: report the failure with its output. (5) Run the commands of the acceptance criteria and report what you measured, with the raw `git status --short`.",
+      "acceptance": [
+        "`grep -nE '^(<<<<<<<|=======$|>>>>>>>)' src/config.py` prints nothing (exit code 1), and `git status --short` prints nothing",
+        "`git diff origin/release/detection-v2...HEAD --name-only` lists exactly src/config.py, src/models/site_detection/residual_rule.py, src/models/site_detection/response.py and tests/models/test_site_detection_residual_rule.py",
+        "`git merge-base --is-ancestor 9c2558d HEAD` exits 0 and `git merge-base --is-ancestor origin/release/detection-v2 HEAD` exits 0 (if the release branch moved after the worker's commit, the verifier uses the release commit that is the merge commit's parent and says so)",
+        "`git diff 9c2558d HEAD -- src/models/site_detection/residual_rule.py src/models/site_detection/response.py tests/models/test_site_detection_residual_rule.py` prints nothing",
+        "Release side kept: `git diff --numstat origin/release/detection-v2 HEAD -- src/config.py` shows 0 deleted lines (second column)",
+        "PR-8 side kept and nothing else added: `diff <(git diff $(git merge-base origin/release/detection-v2 9c2558d) 9c2558d -- src/config.py | grep '^+[^+]') <(git diff origin/release/detection-v2 HEAD -- src/config.py | grep '^+[^+]')` prints nothing (run with bash)",
+        "Each of SITE_DETECTOR_ALERTING_ENABLED, RESIDUAL_RULE_WINDOW_MINUTES, RESIDUAL_RULE_SHARE, RESIDUAL_RULE_K_GRID, RESIDUAL_RULE_MAD_TO_SIGMA, RESIDUAL_RULE_SCALE_FLOOR_FRACTION, RESIDUAL_RULE_MIN_WINDOW_FILL, RESPONSE_MIN_SAMPLES, RESPONSE_SPREAD_RATIO_MAX, STUCK_TOLERANT_MIN_HOURS_GRID and STUCK_TOLERANT_TOLERANCE_FACTORS is assigned exactly once at the start of a line in src/config.py (`grep -cE '^<NAME>\\b' src/config.py` prints 1), and by `grep -n` their line numbers increase in this order: SITE_DETECTOR_ALERTING_ENABLED, RESIDUAL_RULE_WINDOW_MINUTES, RESPONSE_SPREAD_RATIO_MAX, STUCK_TOLERANT_MIN_HOURS_GRID",
+        "Values unchanged (constants as read in both worktrees on 2026-12-10): `scripts/agents/venv-python.sh -c \"import src.config as c; assert c.SITE_DETECTOR_ALERTING_ENABLED == {'stuck_tolerant': False}; assert c.RESIDUAL_RULE_WINDOW_MINUTES == (60, 180, 360); assert c.RESIDUAL_RULE_SHARE == 0.8; assert c.RESIDUAL_RULE_K_GRID == tuple(2.0 + 0.5 * i for i in range(13)); assert c.RESIDUAL_RULE_MAD_TO_SIGMA == 1.4826; assert c.RESIDUAL_RULE_SCALE_FLOOR_FRACTION == 0.1; assert c.RESIDUAL_RULE_MIN_WINDOW_FILL == 0.5; assert c.RESPONSE_MIN_SAMPLES == 6; assert c.RESPONSE_SPREAD_RATIO_MAX == 2.0; assert c.STUCK_TOLERANT_MIN_HOURS_GRID == (2.0, 4.0, 6.0, 12.0); assert c.STUCK_TOLERANT_TOLERANCE_FACTORS == (0.0, 1.0, 2.0, 4.0, 8.0)\"` exits 0",
+        "`scripts/agents/venv-python.sh -m pytest tests/models/test_site_detection_residual_rule.py tests/models/test_site_detection_stuck_tolerant.py tests/models/test_site_detection_contracts.py -q` passes, with tests collected from each of the three files and none failed",
+        "`scripts/agents/affected-tests.sh --full` exits 0",
+        "`git rev-parse --short agent/PR-8` still prints 9c2558d and `git -C <main checkout>/.claude/worktrees/PR-8 status --short` prints nothing: the PR-8 branch and worktree were not touched"
+      ],
+      "files_scope": [
+        "src/config.py",
+        "tests/models/test_site_detection_residual_rule.py",
+        "src/models/site_detection/residual_rule.py",
+        "src/models/site_detection/response.py"
+      ],
+      "depends_on": [],
+      "base_ref": "origin/release/detection-v2",
+      "notes": "Effort: S. ADR-037 §3 records two differences from the goal brief, both forced by dispatch.sh: (a) depends_on is empty, not [PR-8], because dispatch.sh:130-147 refuses a worker whose dependency branch is not an ancestor of the base ref, and agent/PR-8 not being merged is the reason for this task (PR-8 has passes=true; the worker checks the commit id instead); (b) the merge commit is made on agent/PR-8M in the PR-8M worktree (PR-8 merged into the release tip), not on agent/PR-8, because the scope guard and the verifier's diff both use the task's own worktree. residual_rule.py and response.py are in files_scope only because verifier.md:19 fails any path of the diff outside it; the worker edits src/config.py only. After the verifier PASS: merge agent/PR-8M into release/detection-v2; agent/PR-8 is then an ancestor of the release branch and PR-9's dependency check passes. Do not merge or fast-forward anything before the PASS (lessons.md, T3).",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
       "attempts": 0
     }
   ]
