@@ -7,7 +7,7 @@ import pytest
 
 from tests.research.injection.detector_api import evaluate
 from tests.research.injection.faults import FAMILIES
-from tests.research.injection.weeks import CLEAN_WEEKS_CALIBRATION
+from tests.research.injection.weeks import CLEAN_WEEKS_CALIBRATION, week_of, week_start
 from tests.research.relation.response import VERDICTS
 from tests.research.relation.response_diagnosis import CAUSES
 from tests.research.relation.rule_v2 import EARLY_WEEKS, LATE_WEEKS
@@ -17,6 +17,18 @@ from tests.research.relation.spike_v2 import ModelSetPair, SpikeDetectorV2
 from tests.research.relation.test_relation_residual import TABLE, sim_week
 
 TEST_WEEK = 25
+# The RR-8 end-to-end tests (response figures over every family) read the first RR8_HOURS_PER_WEEK hours of
+# each simulated week, 5-minute samples, all 13 calibration weeks and the test week (ADR-036, RR-9). Day 3
+# 18:00 is the end of the latest fixed-hour event (decouple_temp_up, 14:00 + 4 h), so every family still has
+# events and alert windows in the frame; the day-5 events and the tails of the 24 h and 72 h humidity events
+# fall outside it. On the whole weeks those tails held most of the ~380 000 alert-window reads of
+# response_report.collect (about 3 minutes).
+RR8_HOURS_PER_WEEK = 66
+
+
+def first_hours(frame: pd.DataFrame, week: int, hours: float) -> pd.DataFrame:
+    """Rows of one simulated week whose timestamp lies in its first ``hours`` hours."""
+    return frame[frame["Timestamp"] < week_start(week) + pd.Timedelta(hours=hours)].reset_index(drop=True)
 
 
 @pytest.fixture(scope="module")
@@ -27,6 +39,17 @@ def site():
 @pytest.fixture(scope="module")
 def pair(site):
     return ModelSetPair(TABLE, "ridge").fit(site)
+
+
+@pytest.fixture(scope="module")
+def rr8_site():
+    return pd.concat([first_hours(sim_week(k), k, RR8_HOURS_PER_WEEK)
+                      for k in (*CLEAN_WEEKS_CALIBRATION, TEST_WEEK)], ignore_index=True)
+
+
+@pytest.fixture(scope="module")
+def rr8_pair(rr8_site):
+    return ModelSetPair(TABLE, "ridge").fit(rr8_site)
 
 
 def test_pair_fits_forward_on_early_weeks_and_scores_late_weeks(pair):
@@ -54,11 +77,17 @@ def test_v2_detector_at_d0_equals_rr4_detector(site, pair):
         assert len(res["forward"]["episodes_per_week"]) == len(LATE_WEEKS)
 
 
-def test_v2_evaluate_and_response_figures(site, pair, sim_response):
+def test_v2_evaluate_and_response_figures(rr8_site, rr8_pair, sim_response):
+    site, pair = rr8_site, rr8_pair
+    # The shortened weeks keep the split the pair needs: fit on the 13 calibration weeks, forward on the early ones.
+    assert sorted({week_of(ts) for ts in site["Timestamp"]}) == sorted((*CLEAN_WEEKS_CALIBRATION, TEST_WEEK))
+    assert pair.all.weeks == CLEAN_WEEKS_CALIBRATION and pair.forward.weeks == EARLY_WEEKS
     k = pair.calibrate(180, 0.8, [0])[0]["k"]
     det = SpikeDetectorV2(pair, 180, 0.8, 0, k, name="sim")
     rep = evaluate(det, site, ["humidity_offset", "humidity_stuck"], seed=0)
     assert set(rep["families"]) == {"humidity_offset", "humidity_stuck"}
+    for fam in ("humidity_offset", "humidity_stuck"):
+        assert sum(b["all"]["events"] for b in rep["families"][fam].values()) > 0
     pt = per_target_budget(det.alerts(site))
     assert set(pt) == {"test", "calibration"}
     assert all(set(b) >= {"median", "p90", "per_week"} for split in pt.values() for b in split.values())
@@ -67,6 +96,10 @@ def test_v2_evaluate_and_response_figures(site, pair, sim_response):
     assert resp["k"] == k and resp["window_minutes"] == 180
     assert resp["response_window_choice"]["chosen"]["response_minutes"] > 180
     for phase in ("before", "after"):
+        # Every source has alert windows to read except spike (one 5-minute sample never fills a 180-minute window,
+        # on the whole weeks either), so the checks below are not 0 <= 0 <= 0.
+        for source in ("clean", *(f for f in fams if f != "spike")):
+            assert sum(resp["undefined_share"][phase][source][s]["alert_windows"] for s in ("test", "calibration")) > 0
         for source in ("clean", *fams):
             for split in ("test", "calibration"):
                 block = resp["undefined_share"][phase][source][split]
@@ -94,10 +127,10 @@ def test_cli_v2_without_tenant_file_exits_2(monkeypatch, tmp_path):
 
 
 @pytest.fixture(scope="module")
-def sim_response(site, pair):
-    k = pair.calibrate(180, 0.8, [0])[0]["k"]
-    det = SpikeDetectorV2(pair, 180, 0.8, 0, k, name="sim")
-    return response_figures(site, pair.all, det.score, 180, k, seed=0, families=list(FAMILIES))
+def sim_response(rr8_site, rr8_pair):
+    k = rr8_pair.calibrate(180, 0.8, [0])[0]["k"]
+    det = SpikeDetectorV2(rr8_pair, 180, 0.8, 0, k, name="sim")
+    return response_figures(rr8_site, rr8_pair.all, det.score, 180, k, seed=0, families=list(FAMILIES))
 
 
 def made_up_full_report(response_block: dict) -> dict:
