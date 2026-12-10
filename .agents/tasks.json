@@ -1694,9 +1694,9 @@
       "notes": "Effort: M. Alternatives rejected: a timer in the worker, a cron service, an MQ queue (weighed in ADR-026 §5.3 for the same kind of job); ADR-030 §3.2.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
+      "status": "failed",
       "passes": false,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "PR-7",
@@ -1830,8 +1830,8 @@
       "notes": "Effort: S.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -2936,6 +2936,32 @@
       "assignee_model": "claude-opus-5-5",
       "status": "done",
       "passes": true,
+      "attempts": 0
+    },
+    {
+      "id": "QA-A8",
+      "title": "a8 golden tests: compare floats with math.isclose (rel_tol 1e-9), everything else exactly",
+      "spec": "ADR-038 (read it first). Problem: tests/api/test_a8_fault_type_column.py::test_labels_match_pre_change_golden (:82-95) asserts `snap == json.loads(GOLDEN.read_text())` (:86) and fails in the local venv (Python 3.13.18), on origin/main too, on one last-digit float: golden slope_per_hour -3.4800000000000004 (tests/api/golden/a8_fault_labels.json:1678), computed -3.480000000000001. _slope_per_hour sums floats with the builtin sum() (src/api/services/anomaly_episode_trend.py:34-37); CI runs Python 3.11 (.github/actions/python-deps/action.yml:21) and passes. So every local verifier run of affected-tests.sh on an upload-path task fails for a reason outside the task (PR-6: tasks/done/verifier-PR-6.json). test_pre_change_null_rows_keep_their_label (:98-101) makes the same comparison and failed in the same control run; whether it has the same cause is not yet shown. Tests only: change no file under src/, do not edit or regenerate tests/api/golden/a8_fault_labels.json, do not run with A8_WRITE_GOLDEN=1 (on this Python it would write the new digit into the golden), add no skip, xfail or timeout mark. Line numbers are of the tree read on 2026-12-10; find the places by content if they moved. STEP 1, before any edit, in your fresh worktree (origin/main): print `scripts/agents/venv-python.sh -V`, then run `env -u PASS1_TENANT_CSV scripts/agents/venv-python.sh -m pytest tests/api/test_a8_fault_type_column.py -q -vv -p no:randomly` and keep the output. For EACH of the two golden tests list every differing value of the assertion diff (path or key, golden value, computed value). STEP 2, decide: (a) a test's differences are all pairs of floats that agree with math.isclose(rel_tol=1e-9): the float cause; (b) any difference in a key, a key set, a string, an int, a bool, a null, a list length, or a float pair beyond that tolerance: another cause. If test_pre_change_null_rows_keep_their_label (or the first test) shows (b), STOP: change nothing, write status blocked and report the full differing output. If both tests pass before any edit, say so with the Python version and go on (ADR-038 §5 item 2). STEP 3, the change, in tests/api/test_a8_fault_type_column.py only: add one module-level helper (for example `_golden_mismatches(actual, expected) -> list[str]`, returning one line per mismatch with the path, the golden value and the actual value) with exactly these rules (ADR-038 §2): dict against dict: the key sets must be equal (a missing or an extra key is a mismatch), then each value recursively; list against list: the lengths must be equal, then element by element in order; two numbers of which at least one is a float (a bool is NOT a number here: test bool first) are equal when math.isclose(a, b, rel_tol=1e-9, abs_tol=0.0); every other pair, including a container against a non-container, is compared with `==` as today. No abs_tol other than 0.0, no rounding, no pytest.approx, no key or path that is exempt, no tolerance for anything but floats. Replace the two golden assertions (:86 and :101) by an assertion that the helper returns no mismatch, with the mismatch lines in the assertion message. Everything else in the two tests stays: the A8_WRITE_GOLDEN branch (:84-85), the stored fault_type check (:87-95), the NULL update (:99-100). _snapshot (:46-77) and test_032_up_down_up (:104-121) are not changed. Add one sentence to the module docstring (:1-7): floats are compared with rel_tol 1e-9 because the last digit of a float sum differs between Python versions (ADR-038); labels, keys and every other value are compared exactly. STEP 4, tests of the helper in the same file, plain functions that need no database and no fixture, working on `json.loads(GOLDEN.read_text())` and deep copies of it in memory (the golden file is never written): test_golden_compare_accepts_identical_tree; test_golden_compare_accepts_last_digit_float_difference (the golden against a copy in which the value -3.4800000000000004 is replaced by -3.480000000000001: no mismatch; the test asserts first that the golden holds that value, so it cannot pass on a missing value); test_golden_compare_rejects_float_changed_by_1e6_relative (for every non-zero float leaf of the golden, one at a time: a copy with that leaf multiplied by (1 + 1e-6) gives a mismatch that names that leaf's path; the test asserts that it visited at least one float leaf); test_golden_compare_rejects_changed_zero_float (a golden 0.0 leaf replaced by 1e-12 is a mismatch); test_golden_compare_rejects_changed_label (for every string leaf of the golden, one at a time: a copy with that string changed gives a mismatch; the test asserts that it visited at least one string leaf); test_golden_compare_rejects_structure_changes (a removed key, an added key, a list with one element removed, an int leaf changed by 1, a bool leaf flipped, a null replaced by 0.0: each is a mismatch). STEP 5: run the STEP 1 command again and keep the output; run the acceptance commands. REPORT, as measured: the Python version; the STEP 1 output before the change and the same command's output after it; per golden test the list of differing values found in STEP 1; and one explicit sentence saying whether test_pre_change_null_rows_keep_their_label shares the float cause; the raw `git status --short`. Commit on the task branch before the report.",
+      "acceptance": [
+        "`env -u PASS1_TENANT_CSV scripts/agents/venv-python.sh -m pytest tests/api/test_a8_fault_type_column.py -q` exits 0 with no test failed, skipped, xfailed or deselected; with `-v` the run lists as PASSED test_labels_match_pre_change_golden, test_pre_change_null_rows_keep_their_label, test_032_up_down_up, test_golden_compare_accepts_identical_tree, test_golden_compare_accepts_last_digit_float_difference, test_golden_compare_rejects_float_changed_by_1e6_relative, test_golden_compare_rejects_changed_zero_float, test_golden_compare_rejects_changed_label and test_golden_compare_rejects_structure_changes",
+        "`git diff origin/main...HEAD --name-only` lists only tests/api/test_a8_fault_type_column.py; `git diff origin/main...HEAD --stat -- tests/api/golden/ src/` prints nothing; `git status --short` prints nothing",
+        "`git diff origin/main...HEAD -- tests/api/test_a8_fault_type_column.py | grep -nE '^\\+.*(skip|xfail|timeout|approx|round\\()'` prints nothing (exit code 1), and `grep -n 'rel_tol=1e-9' tests/api/test_a8_fault_type_column.py` prints at least one line",
+        "Reading the diff: both golden assertions go through one helper; the helper requires equal key sets and equal list lengths, applies math.isclose with rel_tol 1e-9 and abs_tol 0.0 only to a pair of numbers of which at least one is a float (bool excluded), compares every other pair with ==, and has no exempt key or path; _snapshot, the A8_WRITE_GOLDEN branch, the stored fault_type loop and test_032_up_down_up are unchanged",
+        "Mutation checks by the verifier in a scratch copy of the worktree (the verifier does not write into the worktree; each mutation alone, on a fresh copy), run there with `env -u PASS1_TENANT_CSV <main checkout>/venv/bin/python -m pytest tests/api/test_a8_fault_type_column.py -q -p no:randomly`: (1) in tests/api/golden/a8_fault_labels.json the value -3.4800000000000004 replaced by -3.4800034800000004 (a change of 1e-6 relative) makes test_labels_match_pre_change_golden and test_pre_change_null_rows_keep_their_label fail; (2) one label string of the golden changed (a value of a fault-type or label key, one character added) makes both tests fail; (3) one key of the golden renamed makes both tests fail; (4) in the helper, rel_tol changed to 1e-3 makes test_golden_compare_rejects_float_changed_by_1e6_relative fail; (5) in the helper, the key-set check removed makes test_golden_compare_rejects_structure_changes fail",
+        "The worker's report contains the Python version, the pytest output of the file before the change and after it, the list of differing values per golden test before the change, and a sentence saying whether test_pre_change_null_rows_keep_their_label shares the float cause. The verifier checks the 'before' claim on a pristine copy of origin/main, read-only for git: `PY=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/venv/bin/python\"; D=\"$(mktemp -d /tmp/qa-a8-main-XXXXXX)\"; git archive origin/main | tar -x -C \"$D\"; (cd \"$D\" && env -u PASS1_TENANT_CSV \"$PY\" -m pytest tests/api/test_a8_fault_type_column.py -q -vv -p no:randomly)`: for each of the two golden tests, every differing value in that output is a pair of floats that agree within 1e-9 relative (or the test passes there). A differing key, string, int, null or list length in either test means the worker had to stop with status blocked: FAIL",
+        "`scripts/agents/affected-tests.sh` exits 0 (its python list contains tests/api/test_a8_fault_type_column.py: `scripts/agents/affected-tests.sh --full --list`)"
+      ],
+      "files_scope": [
+        "tests/api/test_a8_fault_type_column.py",
+        "tests/api/golden/"
+      ],
+      "depends_on": [],
+      "base_ref": "origin/main",
+      "notes": "Effort: S. ADR-038. Built on origin/main and merged to main. tests/api/golden/ is in files_scope by the goal brief, but the golden must not change: acceptance 2 requires an empty diff there. PR-6 (base origin/release/detection-v2, status failed on this test alone) sees the fix only after main is merged into the release branch; PR-6 itself is not edited (ADR-038 §4). The cause (builtin sum() of floats: Python 3.11 in CI, 3.13 locally) was found by reading, not by a run; the worker measures it. Alternatives rejected (ADR-038 §2): regenerating the golden, math.fsum under src/, rounding or pytest.approx on the tree, skip/xfail by Python version, keeping the per-task ADR-027 §2 rule. Open for Eugene: aligning the local venv with CI's Python (ADR-038 §5).",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
       "attempts": 0
     }
   ]
