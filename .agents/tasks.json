@@ -1522,7 +1522,7 @@
       "notes": "Effort: S. Re-scoped 2026-12-10 (ADR-035) after PR 241 / ADR-034 landed on main and was merged into release/detection-v2. DROPPED, because main already has it: the roles of measured_plant_temp, measured_hd and calculated_heating_temp (INTERIM_ROLE_MAP); the pin change in tests/api/test_site_inventory_service.py (it already expects 'measured' at :217), so that file is out of files_scope again; the old test name test_pipe_temperature_stays_unclassified (pipes have a role since ADR-034). The earlier FAIL (tests/api/test_site_inventory_e2e.py pinned 'unclassified') came from this overlap and that pin is fixed on main too; status reset to todo, attempts to 0. RENAMED: quantity heating_setpoint -> heating_temperature_setpoint (the name on main); ventilation_setpoint -> ventilation_temperature_setpoint, to match it (ADR-035 §2; one word to change back if Eugene prefers the short name). KEPT: the alias names main does not map yet. Of these, only the plant-temperature and humidity-deficit names matter for the stuck check and the pair checks; the two setpoint tuples and the outdoor quantity give the F1 pack and the relation inputs (PR-19) a declared channel and are not read by any pair or stuck check. No Connext key changes role by this task; at tenant_1 only outdoor_temp changes (quantity and unit). NEW in scope: tests/api/test_connext_roles_f1_e2e.py, for the one outdoor_temp pin (qa-engineer's file, carried as the test of this change). The earlier branch agent/PR-1 was cut before ADR-034: start from a fresh worktree on the release branch, do not rebase it. Built on release/detection-v2 (ADR-030 §15): dispatch with AGENT_BASE_REF=origin/release/detection-v2. Side effect to expect: a site that uses one of the alias names gets more 'measured' channels, so the F1 evidence pack may carry windows for them inside its existing cap, and the evidence hash of episodes at a site with an outdoor temperature changes after the next refresh.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
@@ -1581,7 +1581,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §9 (a mode flag on anomaly_episodes) and §13 table (reuse drift_watch tables).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -1691,7 +1691,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §6 table. tests/models/test_site_detection_contracts.py is in scope only to change test_registry_is_empty into a check of the registered ids. Not gated on the ADR-029 spike.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
