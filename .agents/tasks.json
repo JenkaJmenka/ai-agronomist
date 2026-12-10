@@ -1861,9 +1861,9 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §13 table (calling detect directly). Needs PASS1_TENANT_CSV on the machine. With the interim role map plus PR-1, few tenant_1 channels have a scorable role (ADR-030 §4); the report lists the bound channels so this is visible.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
+      "status": "failed",
       "passes": false,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "PR-13",
