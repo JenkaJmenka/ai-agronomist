@@ -1505,8 +1505,8 @@
       "notes": "Effort: S-M. ADR-036. The 60 s limit and every duration in the spec come from Eugene's goal brief of 2026-12-10; the architect measured nothing (no shell). The local limit is a proxy for the CI runner: the check that counts is the CI full suite on the PR (ADR-036 §4.2). CI does not print durations today (ADR-036 §4.1). Needs no tenant file. The M2, M3 and base-ref runs execute the slow test as it is today (minutes each): run them in the foreground, never beside a full suite.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -1639,7 +1639,7 @@
       "notes": "Effort: M. Alternatives rejected: ADR-030 §5 table (operator-marked clean periods; Pass-1 clean rows) and §13 table (drift watch's hourly loader).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
