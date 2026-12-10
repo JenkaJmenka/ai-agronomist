@@ -128,3 +128,25 @@ brief's `git merge-base --is-ancestor origin/main HEAD`) and `git show --remerge
    `main` holds another ADR-038 or an ADR-039, the ADR numbers collide and this file is renumbered.
 5. **The verifier hook blocks read-only git commands** (`merge-base`, `merge-tree`, and by ADR-037's verdict
    `fetch`). A fix belongs to devops-lead (`.claude/hooks/`); not decided here.
+
+## 6. Addendum (2026-12-10, after the first worker run): the solar-alias test, task `REL-M2`
+
+The `REL-M1` worker committed the merge (`7b40440`) and the renumber (`96d7431`) on `agent/REL-M1` and reported
+`blocked`: acceptance item 13 fails on `tests/vendors/test_channel_roles.py::test_solar_aliases_get_no_role`, a
+release-side test that contradicts main's `light` pin only on the merged tree (`tasks/done/worker-REL-M1.json`).
+Git reported no conflict there, so §3.3 never applied to it.
+
+- **Decision (Eugene, card 2026-12-10 16:21):** the test follows `main`. The fix is **not** folded into `REL-M1`:
+  it is the new task `REL-M2` (qa-engineer), built on `agent/REL-M1`. Reasons, order of the steps and the
+  alternatives are in `ADR-041-rel-m2-solar-alias-test-follows-main-light-pin.md`.
+- **`REL-M1` stays as it is until `REL-M2` has a verifier PASS.** Then the orchestrator fast-forwards
+  `agent/REL-M1` to `agent/REL-M2` and dispatches the `REL-M1` verifier. No `depends_on` is set in either
+  direction (ADR-041 §3.1: `dispatch.sh` would deadlock on both).
+- **Edits to `REL-M1` today:** `notes` (the sequence); one sentence in `spec` and one in acceptance item 7,
+  saying that the single commit of `REL-M2` on `tests/vendors/test_channel_roles.py` belongs to the branch and
+  was judged by `REL-M2`'s verifier. Nothing else: the thirteen checks and the `files_scope` are unchanged.
+- **§5 point 4 is answered.** `main` does hold its own ADR-038 (the `light` pin: unit `None`, location `meteo`),
+  ADR-039 and ADR-040. The numbers of this file and of this checkout's ADR-038 collide with them; the renumber
+  is open (ADR-041 §6.1).
+- **§5 points 1 and 2** were the orchestrator's checks before dispatch; the worker's run found one conflict, in
+  the file §3.3 named.
