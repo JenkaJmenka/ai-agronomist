@@ -3002,6 +3002,9 @@ SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE: float = 0.9
 # LEGACY_* convention above).
 SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
     "stuck_tolerant": False,
+    "pair_psychrometric": False,
+    "pair_air_canopy": False,
+    "pair_redundant": False,
 }
 
 # -----------------------------------------------------------------------------

@@ -10,9 +10,15 @@ from __future__ import annotations
 from typing import Tuple
 
 from src.models.site_detection.contracts import SiteDetector
+from src.models.site_detection.pair_checks import AirCanopyPairCheck, PsychrometricPairCheck, RedundantPairCheck
 from src.models.site_detection.stuck_tolerant import StuckTolerantDetector
 
-_DETECTORS: Tuple[SiteDetector, ...] = (StuckTolerantDetector(),)
+_DETECTORS: Tuple[SiteDetector, ...] = (
+    StuckTolerantDetector(),
+    PsychrometricPairCheck(),
+    AirCanopyPairCheck(),
+    RedundantPairCheck(),
+)
 
 
 def registered_detectors() -> Tuple[SiteDetector, ...]:
