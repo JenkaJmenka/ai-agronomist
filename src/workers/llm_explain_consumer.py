@@ -11,6 +11,10 @@ fails. When the cap is reached the row ends ``failed`` / ``daily_cap`` with no
 provider call and no retry. The slot is given back only when the gateway made
 no provider call (``LlmDisabled``, ``EgressViolation``). A settle re-publish, a
 missing row or episode, and an evidence-hash skip reserve nothing.
+
+Each outcome written to the row also emits one INFO ``llm_explain outcome`` line
+(status, reason, evidence-hash prefix, output size, model; never the answer
+text) on ``worker.llm_explain`` (ADR-034 §5).
 """
 from __future__ import annotations
 
@@ -61,6 +65,26 @@ async def _save(db: AsyncSession, msg: LlmExplainMessage, **values: Any) -> None
     await db.commit()
 
 
+def _log_outcome(
+    episode_id: str,
+    status: str,
+    reason: str | None,
+    ev_hash: str | None,
+    output_tokens: int | None,
+    output_chars: int | None,
+    model: str | None,
+) -> None:
+    """One INFO record per written outcome (ADR-034 §5). Never the answer text."""
+    def _v(value: Any) -> Any:
+        return "-" if value is None else value
+
+    logger.info(
+        "llm_explain outcome episode=%s status=%s reason=%s evidence=%s output_tokens=%s output_chars=%s model=%s",
+        _v(episode_id), _v(status), _v(reason), _v(ev_hash[:12] if ev_hash else None),
+        _v(output_tokens), _v(output_chars), _v(model),
+    )
+
+
 async def handle_llm_explain(
     msg: LlmExplainMessage, db: AsyncSession, *, gateway: LlmGateway | None = None
 ) -> None:
@@ -109,6 +133,7 @@ async def handle_llm_explain(
     now = dt.datetime.now(dt.timezone.utc)
     if not await reserve_call(db, tenant_id=msg.tenant_id, cap=settings.daily_calls_per_tenant, now=now):
         await _save(db, msg, status="failed", error="daily_cap")  # no provider call, no retry
+        _log_outcome(msg.episode_id, "failed", "daily_cap", ev_hash, None, None, None)
         return
     await db.commit()
 
@@ -140,6 +165,7 @@ async def handle_llm_explain(
         # No provider call was made: give the slot back.
         await release_call(db, tenant_id=msg.tenant_id, now=now)
         await _save(db, msg, status="failed", error=failure)
+        _log_outcome(msg.episode_id, "failed", failure, ev_hash, None, None, None)
         return
 
     common = dict(
@@ -153,6 +179,12 @@ async def handle_llm_explain(
             output_tokens=schema_error.output_tokens, latency_ms=schema_error.latency_ms,
             likely_cause_code=None, likely_cause_label=None, confidence=None, result=None,
             **common,
+        )
+        _log_outcome(
+            msg.episode_id, "unknown", "ungrounded_output:schema", ev_hash,
+            schema_error.output_tokens,
+            len(schema_error.raw_text) if schema_error.raw_text is not None else 0,
+            schema_error.model,
         )
         return
 
@@ -174,8 +206,19 @@ async def handle_llm_explain(
         latency_ms=resp.latency_ms,
         **common,
     )
+    if verdict.rule is not None:
+        reason: str | None = f"ungrounded_output:{verdict.rule}"
+    elif verdict.status == "unknown":
+        reason = "model_unknown"  # the model's own unknown_reason is model output: not logged
+    else:
+        reason = None
+    _log_outcome(
+        msg.episode_id, verdict.status, reason, ev_hash,
+        resp.output_tokens, len(resp.raw_text), resp.model,
+    )
 
 
 async def _terminal_llm_explain(db: AsyncSession, msg: LlmExplainMessage, error: str, attempt: int) -> None:
     """Retries exhausted: the row ends ``failed`` with the last error."""
     await _save(db, msg, status="failed", error=error)
+    _log_outcome(msg.episode_id, "failed", "retries_exhausted", None, None, None, None)

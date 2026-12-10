@@ -391,7 +391,7 @@ or "retire".
 | Gate | Decision | By, date | Note |
 |---|---|---|---|
 | PR-G0 | go | Eugene, 2026-12-09 | Review of this plan. Eugene's words, as quoted in the architect's brief: "Plan approved" (2026-12-09 15:25:48Z). The approval covers the whole plan, including his three decisions of §13. He asked for no change, so no re-plan is needed. This row supersedes the "`PR-G0` is still open" sentences in the header and in §13 "Decisions", which are left as written (the `PR-G0` spec allows this row only) |
-| PR-G1 | open | | RR-4 stop-rule result read; channel set and model family that passed |
+| PR-G1 | go | Eugene, 2026-12-09 | Eugene's words, as quoted in the architect's brief: "Go for humidity only, then re-decide", chosen on the decision card "What do we do with the relation layer after RR-8?" (project thread, 2026-12-09 20:54:35Z). The RR-8 stop rule passed (ADR-029 §10) with model family boosted_trees on channel set S-roles (`boosted_trees:S-roles:12h:m0.95:d0`). The go is for humidity only (targets limited to humidity channels) and in shadow mode: no relation alerting. Eugene will re-decide after two weeks of shadow data. The pass rests on `humidity_offset` alone; the other three new families did not meet the condition. The tree model is stored as numbers in JSON params (ADR-033 §3), so no storage decision is open. The S-roles inputs reach the product through `PR-23` |
 | PR-G2 | open | | LSTM-VAE: keep as score, or retire |
 | PR-G3 | open | | Alerting for `stuck_tolerant` and the pair checks |
 | PR-G4 | open | | Alerting for `relation_residual` |

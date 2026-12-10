@@ -1,6 +1,7 @@
 # ADR-029: Relation-residual layer — offline spike
 
-**Status:** Proposed (2026-12-09). Research only. Nothing in this ADR changes product behaviour.
+**Status:** Adopted for product planning: humidity channels only, shadow mode (2026-12-09). Outcome: §10.
+Research only. Nothing in this ADR changes product behaviour.
 The first stop-rule read failed (RR-4, 2026-12-09). Eugene chose one more bounded iteration (2026-12-09):
 §9A, task RR-8. Its stop-rule read is the last one.
 **Scope:** an offline harness and three offline experiments under `tests/research/`. No change to `src/`,
@@ -494,3 +495,117 @@ the report says so.
 - PR-G1 now also depends on RR-8. Its spec still names RR-4's `relation_spike.json` as the source of the
   verdict. Before PR-G1 is dispatched it must read the RR-8 file instead: the binding verdict is the one in
   `tests/research/results/relation_spike_v2.json`. The RR-4 figures are recorded beside it as the first read.
+
+---
+
+## 10. Outcome
+
+Recorded by gate PR-G1 on 2026-12-09. The RR-8 figures are copied from
+`tests/research/results/relation_spike_v2.json`, the RR-4 figures from
+`tests/research/results/relation_spike.json`, both as committed on `origin/main` (`911333b`). Nothing is
+adjusted. Eugene's decision on this outcome is in ADR-030 §12 (row `PR-G1`) and §13 decision 4.
+
+### 10.1 The binding stop-rule verdict (RR-8)
+
+**Verdict: pass** (`verdict.result`), configuration `boosted_trees:S-roles:12h:m0.95:d0`, read on the test
+weeks. Run on commit `9db5573e1186710a020214e9983fd2e20dacc2f3`, commit date `2026-12-09T18:52:08+00:00`
+(`meta.commit`, `meta.commit_date`).
+
+The three condition lines, copied from `verdict.conditions[].line`:
+
+1. `budget: episodes per clean test week in total median 0.0 (<= 1), p90 1.0 (<= 3), max 2 over 12 weeks -> met`
+2. `beats the rules (test weeks, lower Wilson bound of relation recall above the rules' upper bound and above its own clean coincidence's upper bound): decouple_temp_up 0/72 [0.000, 0.051] vs rules 36/72 [0.387, 0.613], own coincidence 0/72 [0.000, 0.051]; decouple_light_down 0/48 [0.000, 0.074] vs rules 0/48 [0.000, 0.074], own coincidence 0/48 [0.000, 0.074]; humidity_stuck 4/144 [0.011, 0.069] vs rules 62/144 [0.353, 0.512], own coincidence 0/144 [0.000, 0.026]; humidity_offset 43/96 [0.352, 0.547] vs rules 9/96 [0.050, 0.169], own coincidence 6/96 [0.029, 0.130] -> met by humidity_offset`
+3. `does not rest on an ablation: selected boosted_trees:S-roles:12h:m0.95:d0 (channel set S-roles, humidity deficit as predictor False, target lags False, ablation None); the optimistic and target-lag runs are not read -> met`
+
+### 10.2 The selected configuration
+
+From `selected`:
+
+| Field | Value |
+|---|---|
+| `config_id` | `boosted_trees:S-roles:12h:m0.95:d0` |
+| Model family | `boosted_trees` |
+| Channel set | `S-roles` |
+| Window minutes | 720 |
+| Share | 0.95 |
+| Minimum episode minutes | 0 |
+| `k` | 2.25 |
+
+### 10.3 Beats-the-rules condition, one line per new family (test weeks)
+
+From the `families` list of the `beats_rules` condition:
+
+- `decouple_temp_up`: relation 0/72, rules 36/72, own clean coincidence 0/72 — not met.
+- `decouple_light_down`: relation 0/48, rules 0/48, own clean coincidence 0/48 — not met.
+- `humidity_stuck` (the six jitter variants): relation 4/144, rules 62/144, own clean coincidence 0/144 — not met.
+- `humidity_offset`: relation 43/96, rules 9/96, own clean coincidence 6/96 — met.
+
+Only `humidity_offset` met the condition; `decouple_light_down` is 0 by construction, because light is a
+covariate and not a target (§9A.7).
+
+### 10.4 Budget on the test weeks
+
+Episodes per clean test week, 12 weeks, selected configuration (`report.budget.test.total` and
+`clean_budget_by_target.test` of that configuration):
+
+| Scope | Median | p90 | Max | Sum |
+|---|---|---|---|---|
+| Total over the targets | 0.0 | 1.0 | 2 | 5 |
+| Humidity target | 0.0 | 1.0 | 2 | 5 |
+
+All five episodes are on humidity (weeks 28, 29, 30 and 34 have 1, 1, 2 and 1). Temperature and plant
+temperature have none.
+
+### 10.5 Response test (stuck or offset)
+
+After the fix of §9A.4, 18041 of the selected configuration's 19046 alert windows read `undefined`
+(94.7 %). The two counts are the sums of `undefined` and `alert_windows` over every source (clean and each
+fault family) and both splits in `response.selected.undefined_share.after`; the JSON has no single field for
+the total. The report's own conclusion (`relation_spike_v2.md`, "Is the response test usable on this site?"):
+**not usable on this site**, 18041 of 19046. The response verdict stays a label and gates no alert (§9A.4
+item 3).
+
+### 10.6 Runs not read by the stop rule
+
+The same configuration on `S-interim`, and the two ablations, beside the `S-roles` result. Test weeks; hits
+are pooled over the stop rule's variants (for `humidity_stuck`, the six jitter variants), with the clean
+coincidence count in brackets. **None of the three lower rows is read by the stop rule.**
+
+| Configuration | `k` | Test budget median / p90 / max | `decouple_temp_up` | `decouple_light_down` | `humidity_stuck` | `humidity_offset` |
+|---|---|---|---|---|---|---|
+| `boosted_trees:S-roles:12h:m0.95:d0` (selected, the verdict) | 2.25 | 0.0 / 1.0 / 2 | 0/72 (0) | 0/48 (0) | 4/144 (0) | 43/96 (6) |
+| `boosted_trees:S-interim:12h:m0.95:d0` (not read) | 1.75 | 1.0 / 1.0 / 2 | 0/72 (3) | 0/48 (0) | 18/144 (3) | 42/96 (14) |
+| `boosted_trees:S-roles:12h:m0.95:d0:optimistic` (ablation, humidity deficit as predictor; not read) | 1.75 | 0.0 / 0.0 / 0 | 0/72 (0) | 0/48 (0) | 55/144 (0) | 96/96 (0) |
+| `boosted_trees:S-roles:12h:m0.95:d0:target_lags` (ablation, target lags as inputs; not read) | 2.25 | 0.0 / 0.0 / 0 | 0/72 (0) | 0/48 (0) | 0/144 (0) | 11/96 (0) |
+
+### 10.7 RR-4, the first read
+
+From `tests/research/results/relation_spike.json`, run on commit
+`5d84ef12ceb5c9ba3fc1e3a6f51ab961c9ba252e` (commit date `2026-12-09T15:49:17+00:00`):
+
+- Configuration `boosted_trees:S-roles:1h` (family `boosted_trees`, channel set `S-roles`, window 60 minutes,
+  window share 0.8), `k` 4.5.
+- Verdict: **fail**.
+- Test-week budget, in total: median 1.0, p90 6.700000000000001 (limit 3), max 8, over 12 weeks — not met.
+
+This first read is recorded beside the RR-8 verdict, not instead of it. The binding verdict is §10.1 (§9A.10).
+
+### 10.8 RR-5, the pretrained-model comparison
+
+**Not run.** The preflight report exists (`tests/research/results/foundation_preflight.md`, 2026-12-09): both
+candidate packages install, and the proxy refuses the weight download from `huggingface.co` for both, so the
+zero-shot comparison of §4 did not run and no `foundation_model.json` exists.
+
+### 10.9 Limits
+
+As §9A.9 says, the test weeks were not unseen in the second iteration: the addendum was written after the
+RR-4 test-week figures were read, so this pass is weaker evidence than a first-read pass, and shadow on clean
+live weeks (§8) remains the real check.
+
+### 10.10 Where the report and the JSON differ
+
+The JSON wins. `relation_spike_v2.md` prints RR-4's test p90 as 6.7; both JSON files hold
+6.700000000000001. The report prints medians and p90 values without the decimal (0, 1); the JSON holds 0.0 and
+1.0. The words "not usable on this site" and the totals 18041 and 19046 appear only in the report; the JSON
+holds the per-source counts they are summed from (§10.5). Among the figures recorded in this section, no
+count of hits, events or episodes differs between the report and the JSON.
