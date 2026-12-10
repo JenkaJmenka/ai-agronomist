@@ -243,6 +243,7 @@ async def write_alert_rows(
 
     rows: list[dict[str, Any]] = []
     key_of_episode: list[tuple[SiteDetectorEpisode, tuple[str, str, dt.datetime]]] = []
+    seen_keys: set[tuple[str, str, dt.datetime]] = set()
     for ep in unlinked:
         channel = _channel_of(ep)
         onset, end, detected, duration = _span(ep)
@@ -260,6 +261,13 @@ async def write_alert_rows(
                 },
             )
             continue
+        key = (channel, ep.detector_id, onset)
+        key_of_episode.append((ep, key))
+        if key in seen_keys:
+            # Two bindings of one kind with the same channel and onset share
+            # one row: one ON CONFLICT statement may not touch a row twice.
+            continue
+        seen_keys.add(key)
         source = await _synthetic_source_for_window(
             db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, start_dt=onset, end_dt=end
         )
@@ -285,7 +293,6 @@ async def write_alert_rows(
                 "source": source,
             }
         )
-        key_of_episode.append((ep, (channel, ep.detector_id, onset)))
 
     if not rows:
         return []
