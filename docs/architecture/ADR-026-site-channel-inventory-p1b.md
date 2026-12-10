@@ -110,6 +110,11 @@ Keys not in the table: `gas` (quantity = the key) when `is_gas_column` is true
 This is the dependency on P1a: P1b works without it, and P1a improves the roles of `light`, `measured_hd`,
 pipe and plant temperatures, setpoints and actuators, which stay `unclassified` until then.
 
+**Amended by ADR-034 (2026-12-09):** seven Connext keys (`measured_hd`, `measured_plant_temp`,
+`calculated_heating_temp`, pipe temperatures, screens, vents) get a role in the interim declarer, and a status of
+`unclassified` or `derived` is no longer held when the computed status is `calibrating` (§4.4). `light` stays
+`unclassified`. P1a still replaces the interim tables.
+
 ## 4. Measurement check: minimal defaults, P1c calibrates
 
 Decision: **minimal defaults, not a stub.** P1b computes every statistic of ADR-016 §2.2 that needs no threshold and

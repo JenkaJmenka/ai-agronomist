@@ -148,6 +148,7 @@ F1_SENSOR_VOCABULARY: dict[str, tuple[str, ...]] = {
     "soil_moisture": ("soil moisture", "substrate moisture"),
     "ec": ("ec", "electrical conductivity"),
     "ph": ("ph",),
+    "humidity_deficit": ("humidity deficit",),
 }
 
 
