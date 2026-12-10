@@ -7,6 +7,9 @@
   is not held), §4 (known looseness of the name check); ADR-031 §2 (sensor vocabulary); ADR-026 §3, §4.1;
   ADR-037 (an upload re-queues `unknown` rows whose evidence changed); ADR-018 §4.1 (what a pack may hold)
 - Tasks: backend-engineer `F1-FIX-LIGHT`; qa-engineer `F1-FIX-LIGHT-QA`
+- See ADR-039 §10.3 (2026-12-10): `PR-23` (ADR-030 §4.1, Connext map from the tagged header) declares the same
+  channel. It does not replace §2 here. Its light rule must give the same role, quantity and location, and unit
+  `None`; the `PR-23` record was changed to say so.
 
 **What was read, what was not run.** Code and tests were read on the working tree on 2026-12-10. The architect has
 no shell: nothing was executed and the tree was not compared with `origin/main`. Every status below that is not

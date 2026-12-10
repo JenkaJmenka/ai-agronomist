@@ -7,7 +7,11 @@
 - Related: ADR-031 §5 (window caps, `span_minutes`), ADR-037 (an upload re-queues `unknown` rows whose evidence
   hash changed), ADR-038 (`light`, same file `evidence.py`), ADR-018 §4.1 (what a pack may hold); ADR-030 (detection
   product plan, §0 principles, §6 dwell values, §7 pair checks, §15 release branch), ADR-016 §4.4 (alert budget)
-- Tasks: backend-engineer `F1-BASELINE-MIN`; qa-engineer `F1-BASELINE-MIN-QA`; ml-engineer `DET-HD-MIN`
+- Tasks: backend-engineer `F1-BASELINE-MIN`; qa-engineer `F1-BASELINE-MIN-QA`; ml-engineer `DET-HD-MIN`;
+  backend-engineer `F1-UPLOAD-CAP` (optional, §10.2)
+- Amended 2026-12-10 (second brief of the day, plan only): §10 added. It holds the pointer written into ADR-031 §5,
+  the optional per-upload cap task, and the ruling on `PR-23` against `F1-FIX-LIGHT`. §1–§9 are unchanged except
+  one cross-reference in §2.5.
 
 **What was read, what was not run.** Code and tests were read on the working tree of
 `claude/project-thread-o2ntji` on 2026-12-10. The architect has no shell: nothing was executed, and the tree was
@@ -97,7 +101,7 @@ provenance filter, the prompt, `PROMPT_VERSION`, the pack schema.
 - The pack of every episode shorter than 6 h changes, so its evidence hash changes. The next upload that offers
   those ids re-queues their `unknown` rows (ADR-037 §2), after new and `failed` rows, at most
   `LLM_EXPLAIN_MAX_PER_UPLOAD` (20) per upload and at most 60 comparisons. With 18 `unknown` rows: one upload,
-  if new and `failed` rows leave the slots free.
+  if new and `failed` rows leave the slots free. (They did not on the latest upload: §10.2.)
 - `explained` rows are not asked again; their stored answer was made with the old baseline.
 - **Order with `F1-FIX-LIGHT`.** Both tasks edit `evidence.py` and both change the hash. `F1-BASELINE-MIN` depends
   on `F1-FIX-LIGHT` (merged first). If both are deployed before the next upload, the `unknown` rows are asked
@@ -230,3 +234,132 @@ The architect fills a row only from a decision by Eugene quoted in the orchestra
   rows; three golden packs and two tests change; no schema, prompt, setting or migration.
 - Part B: today's rolling-z rule gets its first measured minimum for one quantity, on the release branch; rows
   already stored are untouched; a qa task follows from the verifier's list.
+
+## 10. Amendment (2026-12-10, second brief; plan only)
+
+**What was read, what was not run.** Read on the working tree on 2026-12-10: `explain_enqueue.py`, `settings.py`,
+`src/vendors/channel_roles.py`, `docs/runbooks/llm-gateway.md:36-40`, `:118-120`, ADR-030 §4.1 and §15, ADR-031 §5,
+ADR-034 §2, ADR-038, the task records `PR-23`, `F1-FIX-LIGHT`, `F1-FIX-LIGHT-QA`, and parts of
+`tests/api/llm/test_explain_enqueue.py`. Nothing was executed (no shell). This tree does not hold `F1-FIX-LIGHT`
+yet (`channel_roles.py:54` still reads `unclassified`); its task record says `done`. `cut_upload_cap=3` is quoted
+from the goal brief; the log line was not read.
+
+### 10.1 ADR-031 §5 now points here
+
+ADR-031 §5 (S3) says "The baseline keeps the same length as the episode window". §2.3 of this ADR replaces that
+with `clamp(episode length, 6 h, 24 h)`. ADR-031 keeps its text and gets an "Amended by" line in its header and
+at the sentence.
+
+The pointer says "from the merge of `F1-BASELINE-MIN`", not "now": the brief of this amendment names the task but
+carries no quoted go from Eugene for Part A, so the §8 row stays `open` and the task stays `todo`. Until the task
+merges, ADR-031 §5 describes the code.
+
+The rest of ADR-031 §5 holds: the 24 h episode window, the 48 h upper bound of the read, `span_minutes` as the
+requested window length, the provenance filter (N3), the day/night functions (N2).
+
+### 10.2 Optional: the per-upload cap (`F1-UPLOAD-CAP`, not chosen, not dispatched)
+
+**Finding (goal brief).** The latest upload logged `cut_upload_cap=3`: three candidates got no slot, and a second
+upload is needed to ask them.
+
+**What the code does.**
+
+- One enqueue call takes at most `explain_max_per_upload` candidates (`explain_enqueue.py:383`): ids without a
+  row first, then `failed` rows (`:382-386`), then `unknown` rows whose evidence changed, each counted in
+  `cut_upload_cap` when no slot is left (`:393-397`). Offered order is severity order, so the least severe are cut.
+- Default 20 (`settings.py:37`, `:57`), read from the environment on every call (`explain_enqueue.py:202`) in the
+  process that runs the enqueue: the API on the synchronous upload path (`cold_run_upload.py:422`), the worker on
+  the asynchronous one (`upload_consumer.py:700`). The runbook names the worker only (`llm-gateway.md:39`).
+- The daily cap (200, `settings.py:36`) is a second filter here and is enforced by the consumer (ADR-031 §4).
+- Nothing drives a cut id later except the next upload that offers it (ADR-018 §7.3 step 2, ADR-036 §2).
+
+Every change of the pack (ADR-038, §2.5 above) re-asks all `unknown` rows of a site at once, so the cap is met
+more often now than when it was set.
+
+| Option | For | Against |
+|---|---|---|
+| 0. Leave it; upload again | No change. The cut rows are the least severe | The operator has to know that a second upload is needed; every pack change repeats it |
+| 1. Set `LLM_EXPLAIN_MAX_PER_UPLOAD` on Railway, in the API and the worker | No code, no task, reversible in a minute | Per environment. If only one service gets it, the two upload paths cut differently (no wrong answer, only a different count) |
+| **A. Raise the default** (task, variant A) | Two lines; the same in every environment | The value is not measured. A first upload of a large file makes that many calls instead of 20 (the ADR-036 §1 case offered 76). More messages share the one 5 s publish budget (ADR-031 §3); what is not published ends `publish_failed` and waits for the next upload. `_MAX_EVIDENCE_CHECKS = 60` was set as three times the default (ADR-037 §2): it must stay at or above the cap, so A is limited to 60 unless that bound moves too |
+| B. Page: follow-up passes until the offered list is exhausted, bound by the daily cap | No second upload, ever | It removes the per-upload bound of ADR-018 §7.3 ("the rest get no row"): one upload can spend the tenant's whole day, and live episodes of that day then end `daily_cap`. It is not specified to task level; see below |
+
+**Why B is not a task yet.** Three choices are open, and each changes what is built:
+
+1. *Where the next pass runs.* A loop inside the same call is the cap removed, and on the synchronous path the
+   upload request waits for it. A pass started by the consumer after a batch needs the offered list, which is not
+   stored: either a new message carries it (`src/mq/`), or the pass re-derives "episodes of this scope without a
+   row", which also picks up what earlier uploads left out on purpose.
+2. *The 60-comparison bound* (ADR-037 §2) is per call. Per pass, it no longer bounds one upload.
+3. *The summary line* is one per call (ADR-035 §2). With passes, one upload logs several, and the counts of §3 of
+   ADR-037 have to be read as a sum.
+
+**Recommendation.** For today's three rows: option 0 or 1. Variant A only if `cut_upload_cap` stays above 0 after
+the re-ask waves of ADR-038 and Part A are through; then with a value Eugene names (20 < value ≤ 60). B only if
+Eugene wants every episode of an upload explained; that replaces ADR-018 §7.3 step 2 and gets its own plan.
+
+**Task.** `F1-UPLOAD-CAP` (backend-engineer, from `origin/main`, `todo`). It starts only with a quoted decision
+that names the variant, and for A the value. With variant B the worker stops as blocked and the architect plans
+it. The task also corrects the runbook row (default, and "api and worker"): `docs/runbooks/` is devops-lead's
+row, and the CLAUDE.md boundary note lets another agent add to its own area's runbook when its task says so. If
+the hook refuses the path, the worker reports it and the row becomes a devops-lead task. Independent of every
+other open task (it edits neither `evidence.py` nor `explain_enqueue.py`).
+
+| Part | Decision | By, date | Note |
+|---|---|---|---|
+| Per-upload cap (`F1-UPLOAD-CAP`) | open | | variant (A with a value, or B) must be named |
+
+### 10.3 `PR-23` (ADR-030 §4.1) against `F1-FIX-LIGHT` (ADR-038 §2)
+
+**Does `PR-23` cover the same change?** In part, and it does not replace it.
+
+| | `F1-FIX-LIGHT` (ADR-038, `main`) | `PR-23` (ADR-030 §4.1, `release/detection-v2`, gated on `PR-G1`) |
+|---|---|---|
+| Keyed on | the cleaned key `light`, every vendor | the original header: field `Light Intensity`, tag contains `METEO` |
+| Role / quantity / location | `exogenous_weather` / `global_radiation` / `meteo` | the same |
+| Unit | `None` | `W/m²` as written on 2026-12-09 |
+| `vendor_field` | NULL | the original header |
+| Edits `INTERIM_ROLE_MAP` | yes | no (its acceptance requires an empty diff of `channel_roles.py`) |
+| Pack: weather list by role, annotation fields dropped | yes (ADR-038 §3, §4) | no |
+| Reaches production | with the next deploy of `main` | only with the release branch (ADR-030 §15.1) |
+
+After both, a tagged Connext upload takes the `PR-23` descriptor (order: operator, this upload's Connext
+declaration, stored vendor declaration, interim; ADR-030 §4.1), and every other source keeps the interim one.
+`PR-23` still adds what the interim row cannot: the `METEO` condition and `vendor_field`. The trade-off row of
+ADR-038 §2 ("a generic CSV whose light column is an indoor PAR sensor") is not removed by `PR-23`: the interim row
+stays for untagged files.
+
+**What must match.** For the key `light`, the `PR-23` rule must give role `exogenous_weather`, quantity
+`global_radiation`, unit `None`, location `meteo`. Role, quantity and location already match. **The unit does not,
+and `PR-23` changes: `None`.**
+
+| Option for the unit in `PR-23` | For | Against |
+|---|---|---|
+| **`None` (ruling)** | The rule matches the field name and the tag, not the unit in the header, so `W/m²` would be a typed constant, as in ADR-038 §2. The pack item of `light` is then identical with and without the tag: no change of the evidence hash, no further re-ask wave from this channel. The tests of `F1-FIX-LIGHT-QA` on the tagged December fixture stay green (`unit None`, `'W/m'` not in the pack) | A tagged Connext pack does not show a unit that its header states |
+| `W/m²` as written | The header of the two fixtures says it | Wrong for a Connext export with another unit; changes the hash of every episode of the site; turns the `F1-FIX-LIGHT-QA` pins red on the release branch |
+| Read the unit from the header's parenthesis | Honest for every file | A unit parser per channel is the full ADR-016 P1a, which is not planned (ADR-030 §4.1, third option) |
+
+**Edits made to the `PR-23` record** (the architect may edit task content; the task is `todo` and was never
+dispatched, as in ADR-030 §13 note 4):
+
+1. Spec part (1): the light row's unit is `None`.
+2. Acceptance: `test_untagged_file_in_fresh_scope_keeps_interim_roles` no longer expects `unclassified` for
+   `light` and `measured_pipe_1_temp`. That was true on 2026-12-09 and is false since ADR-034 (pipe) and ADR-038
+   (light). It now compares with what `declare_interim` returns.
+3. A note at the end of the spec: this section, the stale "leaves … unclassified" sentence, the unit, and the
+   open point below.
+
+ADR-030 §4.1 gets an "Amended by" line under its table. ADR-038 gets one in its header.
+
+**Open, not planned here: the other four rows of `PR-23`.** Since ADR-034 the interim declarer already gives the
+plant temperature, the pipes, the screen and the vents the same role, quantity and unit as `PR-23`. What `PR-23`
+still changes for them on a tagged upload is `location` (`compartment:<n>` in place of NULL for the plant
+temperature, screen and vent) and `vendor_field`. `location` is part of the pack's inventory item, so:
+
+- the existing pins of `tests/api/test_connext_roles_f1_e2e.py` (`DESCRIPTORS`, `:65-76`) turn red on the release
+  branch once it holds `main` and `PR-23`. They are qa-engineer's; `PR-23` has no such file in scope. A stacked
+  qa task is needed, and it cannot be written before `PR-1` and `PR-6` have shaped the branch;
+- the evidence hash of every episode of a Connext site changes once more, so one more re-ask wave follows the
+  release.
+
+Before `PR-23` is dispatched the architect re-reads its spec on the release branch and plans that qa task. The
+note in the record says so. `PR-23` stays gated (`PR-G1`, `PR-1`, `PR-6`), so nothing is due now.

@@ -13,6 +13,8 @@
 - Tasks: backend-engineer `F1R-B1`, `F1R-S5`, `F1R-S6a`, `F1R-S6b`, `F1R-N5`, `F1R-S4`, `F1R-LIVE`, `F1R-EV1`,
   `F1R-EV2`, `F1R-B2`, `F1R-S1`, `F1R-WR`; qa-engineer `F1R-QA-writer`, `F1R-QA-enqueue`, `F1R-QA-cap`,
   `F1R-QA-live`, `F1R-QA-pack`, `F1R-QA-windows`, `F1R-QA-validator`, `F1R-QA-worker`.
+- Amended by ADR-039 §2.3, §10.1 (2026-12-10; task `F1-BASELINE-MIN`): §5 S3, the baseline length. In force from
+  the merge of that task. The original text of §5 is kept.
 
 All code references were read on the working tree (it holds F1-b, F1-c, F1-d) on 2026-12-09.
 
@@ -175,6 +177,14 @@ the upload cap.
   is bounded by these two limits, so it reads at most 48 h of rows. `WindowStats` gets `span_minutes`: the
   length of the window the statistics were computed over. With `episode.duration_minutes` next to it the model
   can see that a three-day episode is described by its first day.
+  > **Amended by ADR-039 §2.3 (2026-12-10, task `F1-BASELINE-MIN`).** "The baseline keeps the same length as the
+  > episode window" is replaced by: baseline length = clamp(episode window length, 6 h minimum, 24 h cap), that
+  > is `min(max(ep_len, BASELINE_MIN), BASELINE_CAP)`. A 0-minute or 5-minute episode gets 6 h of history instead
+  > of none or 5 minutes; from 6 h upward nothing changes. In force from the merge of `F1-BASELINE-MIN`; until
+  > then the sentence above describes the code. Unchanged: the 24 h episode window, the 48 h upper bound of the
+  > read, and `span_minutes` as the requested window length (ADR-039 §2.4 limit 1). Reasons and trade-offs:
+  > ADR-039 §2.
+
   *Trade-off.* Aggregating in SQL needs JSON extraction per key, which differs between PostgreSQL and SQLite and
   fails on non-numeric values; the slope needs four more sums per channel. Selecting only the needed JSON keys
   has the same dialect risk. A bounded window removes the unbounded read with no dialect code. The first 24 h
