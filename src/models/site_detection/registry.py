@@ -10,8 +10,9 @@ from __future__ import annotations
 from typing import Tuple
 
 from src.models.site_detection.contracts import SiteDetector
+from src.models.site_detection.stuck_tolerant import StuckTolerantDetector
 
-_DETECTORS: Tuple[SiteDetector, ...] = ()
+_DETECTORS: Tuple[SiteDetector, ...] = (StuckTolerantDetector(),)
 
 
 def registered_detectors() -> Tuple[SiteDetector, ...]:
