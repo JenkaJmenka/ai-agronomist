@@ -243,3 +243,20 @@ table {
     animation: tile-flash 0.7s ease-out forwards;
   }
 }
+
+/* Anomaly explanation popover: slides down, never shifts the page layout. */
+@keyframes explanation-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .explanation-popover {
+    animation: explanation-slide-down 180ms ease-out;
+  }
+}
