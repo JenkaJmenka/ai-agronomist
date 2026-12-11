@@ -35,6 +35,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     title: "Configuration",
     entries: [
       { href: "/greenhouse-profile", label: "Greenhouse Profile" },
+      { href: "/coverage", label: "Sensors & coverage" },
       { href: "/app-configuration", label: "App Configuration" },
     ],
   },
