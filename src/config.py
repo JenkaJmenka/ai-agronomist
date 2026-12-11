@@ -187,6 +187,8 @@ def lstm_vae_enabled_from_env(raw: Optional[str]) -> bool:
 
 
 LSTM_VAE_ENABLED: bool = lstm_vae_enabled_from_env(os.environ.get(LSTM_VAE_ENABLED_ENV))
+# ADR-059 D3: switch-off reason (upload threshold_method/training_skipped_reason, live lstm_skip_reason); no src.api import
+LSTM_DISABLED_REASON: str = "lstm_disabled"
 
 # =============================================================================
 # Reproducibility & Global Settings
