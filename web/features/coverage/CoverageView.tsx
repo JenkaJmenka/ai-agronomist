@@ -6,8 +6,12 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { ChannelEditSheet } from "@/features/coverage/components/ChannelEditSheet";
 import { ChannelsSection } from "@/features/coverage/components/ChannelsSection";
 import { DetectorsSection } from "@/features/coverage/components/DetectorsSection";
+import { MappingSection } from "@/features/coverage/components/MappingSection";
+import type { DescriptorSave } from "@/features/coverage/components/ProposalEditForm";
 import { useChannels, useDetectors } from "@/features/coverage/hooks/useCoverage";
+import { useDecideProposal, useMappingRuns } from "@/features/coverage/hooks/useMappingRuns";
 import { useOpenChannel } from "@/features/coverage/hooks/useOpenChannel";
+import { useOpenProposal } from "@/features/coverage/hooks/useOpenProposal";
 import { useScope } from "@/lib/useScope";
 
 /** Reserves the side panel width (20rem at md, 28rem from lg) so the list stays usable beside it. */
@@ -17,6 +21,36 @@ function CoverageBody() {
   const detectors = useDetectors(tenant, gh);
   const [openKey, setOpenKey] = useOpenChannel();
   const openChannel = channels.data?.find((c) => c.channel_key === openKey);
+  // "Edit and confirm" / "Set manually": the sheet saves through the proposal, not the declaration.
+  const runs = useMappingRuns(tenant, gh);
+  const decide = useDecideProposal(tenant, gh);
+  const [proposalId, setProposalId] = useOpenProposal();
+  const editing = runs.data?.runs
+    .flatMap((r) => r.proposals)
+    .find(
+      (p) =>
+        p.id === proposalId &&
+        p.channel_key === openKey &&
+        (p.status === "proposed" || p.status === "unknown"),
+    );
+  const waitingForProposal = proposalId !== null && runs.isPending;
+
+  function openRow(key: string | null) {
+    setProposalId(null);
+    setOpenKey(key);
+  }
+
+  async function saveProposal(input: DescriptorSave) {
+    if (!editing) return;
+    await decide.mutateAsync({
+      tenant,
+      gh,
+      proposal_id: editing.id,
+      decision: "confirm",
+      ...input,
+    });
+    openRow(null);
+  }
 
   return (
     <div className={`mx-auto max-w-6xl space-y-6 ${openKey ? "md:pr-[20rem] lg:pr-[28rem]" : ""}`}>
@@ -34,7 +68,17 @@ function CoverageBody() {
         isLoading={channels.isPending}
         error={channels.error}
         openKey={openKey}
-        onOpen={setOpenKey}
+        onOpen={openRow}
+      />
+
+      <MappingSection
+        tenant={tenant}
+        gh={gh}
+        channels={channels.data}
+        onEdit={(p) => {
+          setProposalId(p.id);
+          setOpenKey(p.channel_key);
+        }}
       />
 
       <DetectorsSection
@@ -45,12 +89,24 @@ function CoverageBody() {
 
       {openKey ? (
         <ChannelEditSheet
+          key={editing ? `proposal-${editing.id}` : "channel"}
           channelKey={openKey}
           channel={openChannel}
-          channelsLoading={channels.isPending}
+          channelsLoading={channels.isPending || waitingForProposal}
           tenant={tenant}
           gh={gh}
-          onClose={() => setOpenKey(null)}
+          onClose={() => openRow(null)}
+          prefill={
+            editing && editing.status === "proposed"
+              ? {
+                  role: editing.role ?? "unclassified",
+                  quantity: editing.quantity ?? null,
+                  unit: editing.unit ?? null,
+                  location: editing.location ?? null,
+                }
+              : undefined
+          }
+          onSave={editing ? saveProposal : undefined}
         />
       ) : null}
     </div>

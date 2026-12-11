@@ -5,6 +5,10 @@ import { type ReactNode, useRef } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { SiteChannel } from "@/features/coverage/api/coverage";
 import { ChannelEditForm } from "@/features/coverage/components/ChannelEditForm";
+import {
+  type DescriptorSave,
+  ProposalEditForm,
+} from "@/features/coverage/components/ProposalEditForm";
 import { useVocabulary } from "@/features/coverage/hooks/useCoverage";
 import { useFocusTrap } from "@/features/coverage/hooks/useFocusTrap";
 import { useIsWide } from "@/features/coverage/hooks/useIsWide";
@@ -18,6 +22,10 @@ interface ChannelEditSheetProps {
   readonly tenant: string;
   readonly gh: string;
   readonly onClose: () => void;
+  /** Descriptor fields that replace the channel's stored ones in the form (e.g. an AI suggestion). */
+  readonly prefill?: Partial<Pick<SiteChannel, "role" | "quantity" | "unit" | "location">>;
+  /** When given, saving calls this instead of the declaration endpoint. */
+  readonly onSave?: (input: DescriptorSave) => Promise<unknown>;
 }
 
 /**
@@ -31,6 +39,8 @@ export function ChannelEditSheet({
   tenant,
   gh,
   onClose,
+  prefill,
+  onSave,
 }: ChannelEditSheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, onClose);
@@ -59,11 +69,20 @@ export function ChannelEditSheet({
         This channel is not known for this greenhouse.
       </p>
     );
+  } else if (onSave) {
+    body = (
+      <ProposalEditForm
+        key={channel.channel_key}
+        channel={{ ...channel, ...prefill }}
+        vocabulary={vocabulary.data}
+        onSave={onSave}
+      />
+    );
   } else {
     body = (
       <ChannelEditForm
         key={channel.channel_key}
-        channel={channel}
+        channel={prefill ? { ...channel, ...prefill } : channel}
         vocabulary={vocabulary.data}
         tenant={tenant}
         gh={gh}
