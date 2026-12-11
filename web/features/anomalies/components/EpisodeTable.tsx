@@ -156,9 +156,8 @@ export function EpisodeTable({
     }
 
     if (state.episodes.length === 0) {
-      const emptyPad = openRecordId ? "md:pr-[29rem]" : "";
       return (
-        <div className={`space-y-3 ${emptyPad}`} data-testid="episode-empty">
+        <div className="space-y-3" data-testid="episode-empty">
           <p className="py-8 text-center text-sm text-text-muted">
             No anomaly episodes in this window.
           </p>
@@ -177,10 +176,7 @@ export function EpisodeTable({
     const isCapped = state.episodes.length >= ANOMALY_EPISODE_MAX;
 
     return (
-      <div
-        className={`space-y-3 ${openRecordId ? "md:pr-[29rem]" : ""}`}
-        data-testid="episode-table"
-      >
+      <div className="space-y-3" data-testid="episode-table">
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted tabular-nums">
           <span>
             {state.episodes.length.toLocaleString()} episode

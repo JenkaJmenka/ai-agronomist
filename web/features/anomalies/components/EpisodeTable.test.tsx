@@ -116,7 +116,7 @@ describe("EpisodeTable — explanation panel is independent of the list state", 
 
   it("opens exactly one panel for a loaded list", () => {
     renderTable({ episodes: [episode()] }, OPEN);
-    expect(screen.getByTestId("episode-table").className).toContain("md:pr-[29rem]");
+    expect(screen.getByTestId("episode-table").className).not.toContain("md:pr-");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
@@ -125,14 +125,9 @@ describe("EpisodeTable — explanation panel is independent of the list state", 
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("pads the empty state when the panel is open", () => {
+  it("does not shift the empty state when the popover is open", () => {
     renderTable({}, OPEN);
-    expect(screen.getByTestId("episode-empty").className).toContain("md:pr-[29rem]");
-  });
-
-  it("does not pad the empty state without the explanation param", () => {
-    renderTable({}, "?tenant=t&gh=g");
-    expect(screen.getByTestId("episode-empty").className).not.toContain("md:pr-[29rem]");
+    expect(screen.getByTestId("episode-empty").className).not.toContain("md:pr-");
   });
 });
 
