@@ -21,6 +21,7 @@ UPLOAD_FINALIZE_QUEUE = "upload.finalize"
 TRAINING_ONLINE_QUEUE = "training.online"
 TRAINING_RETRAIN_QUEUE = "training.retrain"
 LLM_EXPLAIN_QUEUE = "llm.explain"
+LLM_MAP_QUEUE = "llm.map"  # ADR-041 section 5.1: F2 channel-role suggestions
 
 MAIN_QUEUES = (
     UPLOAD_PREPARE_QUEUE,      # NEW — declared first
@@ -29,6 +30,7 @@ MAIN_QUEUES = (
     TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     LLM_EXPLAIN_QUEUE,
+    LLM_MAP_QUEUE,
 )
 
 ATTEMPT_HEADER = "x-attempt"

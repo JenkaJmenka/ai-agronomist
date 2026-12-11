@@ -20,9 +20,9 @@ def _msg(**over):
     return LlmExplainMessage(**data)
 
 
-def test_llm_explain_is_last_main_queue():
-    assert MAIN_QUEUES[-1] == "llm.explain"
-    assert MAIN_QUEUES[:-1] == (
+def test_llm_queues_are_last():
+    assert MAIN_QUEUES[-2:] == ("llm.explain", "llm.map")
+    assert MAIN_QUEUES[:-2] == (
         "upload.prepare",
         "upload.portions",
         "upload.finalize",

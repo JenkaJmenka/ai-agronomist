@@ -34,6 +34,8 @@ from src.api.services.live_scope_state_service import (
     store_desired_state,
 )
 from src.db.models import (
+    ChannelMappingProposal,
+    ChannelMappingRun,
     Incident,
     IncidentAction,
     LearningLog,
@@ -196,6 +198,17 @@ async def wipe_tenant_data(
             delete(site_detector_model).where(
                 site_detector_model.tenant_id == tenant_id,
                 site_detector_model.greenhouse_id == greenhouse_id,
+            )
+        )
+    # F2 channel mapping (ADR-041 section 5.7): proposals before their runs
+    # (they also cascade, but SQLite enforces the FK only with PRAGMA
+    # foreign_keys=ON). Their evidence summarises the wiped readings.
+    # site_channels are deliberately not wiped.
+    for channel_mapping_model in (ChannelMappingProposal, ChannelMappingRun):
+        await db.execute(
+            delete(channel_mapping_model).where(
+                channel_mapping_model.tenant_id == tenant_id,
+                channel_mapping_model.greenhouse_id == greenhouse_id,
             )
         )
     await db.commit()

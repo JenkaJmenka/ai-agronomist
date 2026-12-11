@@ -136,3 +136,18 @@ class LlmExplainMessage(BaseModel):
     greenhouse_id: str
     reason: Literal["upload", "live"]
     schema_version: int = 1
+
+
+class LlmMapMessage(BaseModel):
+    """Ask the llm.map worker to run one F2 channel-mapping run.
+
+    The ``channel_mapping_runs`` row is committed BEFORE this message is
+    published (ADR-041 §5.1), so the consumer can always load it by
+    ``run_id`` and ``tenant_id``. Carries ids only: no evidence and no sensor
+    values.
+    """
+
+    run_id: str = Field(min_length=1, max_length=36)
+    tenant_id: str
+    greenhouse_id: str
+    schema_version: int = 1
