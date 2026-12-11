@@ -9,18 +9,28 @@ from __future__ import annotations
 import datetime
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src import config
 from src.api.auth import enforce_tenant_access, require_api_key
 from src.api.schemas.site_channels import (
+    ChannelDeclarationRequest,
+    ChannelVocabularyResponse,
     SiteChannelEventsResponse,
+    SiteChannelItem,
     SiteChannelsResponse,
 )
 from src.api.schemas.site_detectors import (
     SiteDetectorEpisodesResponse,
     SiteDetectorsResponse,
+)
+from src.api.services.site_channel_declaration import (
+    ChannelNotFound,
+    InvalidDescriptor,
+    NotSuspect,
+    declare_site_channel,
+    rerun_site_detectors_after_declaration,
 )
 from src.api.services.site_detector_store import get_detector_states, list_episodes
 from src.api.services.site_inventory import (
@@ -28,6 +38,7 @@ from src.api.services.site_inventory import (
     list_site_channels,
 )
 from src.db.session import get_db
+from src.vendors.channel_vocabulary import vocabulary_payload
 
 router = APIRouter(prefix="/api/greenhouses", tags=["Site channels"])
 
@@ -124,3 +135,59 @@ async def get_site_detector_episodes(
         limit=limit,
     )
     return {"tenant_id": tenant_id, "greenhouse_id": greenhouse_id, "episodes": rows}
+
+
+@router.put("/{greenhouse_id}/channels/declaration", response_model=SiteChannelItem)
+async def put_site_channel_declaration(
+    greenhouse_id: str,
+    body: ChannelDeclarationRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Any:
+    """Declare a channel's descriptor, reset it to the adapter's, or confirm removal.
+
+    ADR-041 §3.2. The route always writes source='manual' with no proposal id;
+    the F2 confirm path calls the service directly. After a successful commit
+    the site detectors re-run in the background (ADR-041 §6).
+    """
+    enforce_tenant_access(auth_tenant, body.tenant_id)
+    try:
+        row = await declare_site_channel(
+            db,
+            tenant_id=body.tenant_id,
+            greenhouse_id=greenhouse_id,
+            channel_key=body.channel_key,
+            operator_id=body.operator_id,
+            action=body.action,
+            role=body.role,
+            quantity=body.quantity,
+            unit=body.unit,
+            location=body.location,
+            source="manual",
+            proposal_id=None,
+        )
+    except ChannelNotFound:
+        await db.rollback()
+        raise HTTPException(status_code=404, detail="Channel not found")
+    except InvalidDescriptor as exc:
+        await db.rollback()
+        raise HTTPException(status_code=422, detail=f"invalid_descriptor:{exc.rule}")
+    except NotSuspect:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="channel_not_suspect")
+    await db.commit()
+    await db.refresh(row)
+    background_tasks.add_task(
+        rerun_site_detectors_after_declaration, body.tenant_id, greenhouse_id
+    )
+    return row
+
+
+@router.get("/{greenhouse_id}/channels/vocabulary", response_model=ChannelVocabularyResponse)
+async def get_site_channel_vocabulary(
+    greenhouse_id: str,
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Any:
+    """Roles, quantities with their roles and units, and the location pattern (ADR-041 §3.1)."""
+    return vocabulary_payload()
