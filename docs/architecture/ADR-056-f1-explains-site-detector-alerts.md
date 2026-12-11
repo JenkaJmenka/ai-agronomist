@@ -1,13 +1,18 @@
 # ADR-056: F1 explains alert-mode site-detector episodes (tasks `SDX-1` to `SDX-3`)
 
-- Status: Proposed (2026-12-11). Goal by Eugene, 2026-12-11 (architect brief)
-- Date: 2026-12-11
+- Status: Accepted (2026-12-11, Eugene's goal brief for the review round: every note of
+  `docs/review/claude-project-thread-m5ig7t.md` is applied in the same PR, none deferred), pending merge: it takes
+  effect when branch `claude/project-thread-m5ig7t` (SDX-1, SDX-2, SDX-4) merges into `main`. Until then `main` still
+  behaves as before this ADR.
+- Date: 2026-12-11 (§2 D2 corrected, D8, D9 and §5 items 4-5 added the same day after the code review)
 - Deciders: Eugene (goal: run F1 for `pair_air_canopy` and `stuck_tolerant` alerts, fixed pair text, confidence
-  cap, unknown on thin evidence, no equipment claim from a pair check); architect (everything else below)
+  cap, unknown on thin evidence, no equipment claim from a pair check; review round: re-offer a site alert on later
+  uploads, record the "explained once" limit, apply N3-N6 and both nits in one task SDX-4); architect (everything
+  else below)
 - Amends: ADR-030 §10 (the template text, the prompt, where the enqueue happens); ADR-018 §5.3 (three validator
   rules for site detectors). Keeps: ADR-018 §4 (pack allowlist, guard), §7.3 (commit before publish), ADR-031 §1
   (enqueue in its own savepoints after the caller's commit), ADR-035..ADR-037 (enqueue filters and summary log).
-- Tasks: `SDX-1`, `SDX-2` (backend-engineer), `SDX-3` (qa-engineer). `PR-17` is cancelled (replaced by these);
+- Tasks: `SDX-1`, `SDX-2`, `SDX-4` (backend-engineer), `SDX-3` (qa-engineer). `PR-17` is cancelled (replaced by these);
   `PR-18` now depends on `SDX-1` and `SDX-2` and drops the two tests `SDX-3` writes (§7).
 - **Number.** 055 is held for the draft ADR-048 (`ADR-NUMBERING-2026-12-11.md` D4), so this is 056. If `origin/main`
   already holds a 056, the orchestrator renumbers this file before the PR (the architect cannot run git).
@@ -22,6 +27,15 @@ No shell; nothing was run. Read in the main checkout: `src/api/services/site_det
 `stuck_tolerant.py:760-788`, `src/config.py:3003-3059`, the doubles in `tests/api/test_site_detection_triggers.py`,
 `test_site_channel_declaration_api.py:493-561`, `tests/research/product/test_site_run_detector.py:55`,
 `test_real_data_check.py:453`. Every task starts with a STEP 0 that checks its edit points on `origin/main` by content.
+
+Review round (2026-12-11, D8, D9), read in the checkout of branch `claude/project-thread-m5ig7t` with SDX-1 and
+SDX-2 on it: `docs/review/claude-project-thread-m5ig7t.md`; `site_detection_alerts.py:198-335`;
+`cold_run_upload.py:390-471`; `upload_consumer.py:663-744`; `site_detection_timer.py:102-152`;
+`site_channel_declaration.py:232-274`; `explain_enqueue.py` (whole file, the filters at `:316-471`);
+`site_detection_data.py:226-245` (the alert-mode span-overlap query); `src/db/models.py:1716-1761`
+(`SiteDetectorEpisode`); `llm/evidence.py:1-30`; `llm/f1.py:196-260`; `llm/site_detectors.py:17-26`;
+`tests/api/llm/test_f1_site_detectors.py`; `tests/api/test_site_detection_enqueue.py`; the autouse fixtures of
+`tests/api/test_site_detection_triggers.py:36-39` and `test_site_inventory_upload_hooks.py:33-35`.
 
 ## 1. Problem
 
@@ -44,21 +58,30 @@ int; the research spies forward `**kw` to the real function, so a keyword list p
 unchanged and a double simply leaves it empty. *Why not enqueue inside `write_alert_rows`:* it runs inside the run's
 SAVEPOINT, before the caller's commit (ADR-018 §7.3, ADR-031 §1 forbid publishing an uncommitted row). *Why not
 re-query "alert rows without an explanation row" at the call site:* it would offer rows of other runs on every
-upload, and it needs a new query for a gap this run already knows.
+upload, and it needs a new query for a gap this run already knows. (D8 adds one bounded query on uploads, but only
+for alerts that already have a row. It does not replace this list.)
 
 **D2. Who enqueues, with which reason and caps.** Unchanged `enqueue_explanations` (`explain_enqueue.py:170`),
 so `LLM_ENABLED`, the per-upload cap, the daily cap, re-queue and the summary line behave as today.
 
 | Call site | When | `reason` | Ids |
 |---|---|---|---|
-| `cold_run_upload.py` (sync upload) | the existing call after `persist_db.commit()` (`:449-456`) | `upload` | one call: `upload_episode_ids`, then the alert ids not already in it |
+| `cold_run_upload.py` (sync upload) | the existing call after `persist_db.commit()` (`:449-456`) | `upload` | one call: `upload_episode_ids`, then the alert ids this run inserted, then (D8) the linked alert rows in the upload span; each id once, first position kept |
 | `upload_consumer.py` (async finalize) | the existing call after `db.commit()` (`:724-731`) | `upload` | same |
 | `site_detection_timer.py` `_run_scope` | after `await db.commit()` (`:128`), only when the list is non-empty | `live` | the alert ids |
 | `site_channel_declaration.py` `_rerun_once` | after `await db.commit()` (`:254`), only when non-empty | `live` | the alert ids |
 
 - One upload call, not two: `LLM_EXPLAIN_MAX_PER_UPLOAD` then bounds the upload as a whole ("same caps"). Exact-rule
-  episodes come first because the pair check is still noisy (§5); an alert cut by the cap is offered again on a
-  re-upload only if it has no row yet, as any other episode.
+  episodes come first because the pair check is still noisy (§5).
+- *Corrected 2026-12-11 (review N1).* The first version of this bullet said that "an alert cut by the cap is offered
+  again on a re-upload only if it has no row yet, as any other episode". That was wrong for SDX-1 as built.
+  `write_alert_rows` returns only the rows it inserts (`site_detection_alerts.py:203-205`, `:330-332`). An alert
+  that already has a row is linked, and its id is not returned. So with SDX-1 alone, a site alert reaches
+  `enqueue_explanations` only once: on the run that creates its row. An alert cut by the per-upload or daily cap,
+  written while `LLM_ENABLED` was off, or whose row ended `failed` / `publish_failed`, was never offered again.
+  Exact-rule episodes differ: `persist_upload_episodes` returns their existing ids on a re-upload
+  (`anomaly_episode_writer.py:314-315`), so the ADR-036/037 re-queue reaches them. D8 gives site alerts the same
+  behaviour on uploads.
 - `live` has no per-call cap, only the daily cap, exactly like the live sink (`episode_store.py:292-300`); the
   consumer's settle wait for `live` (`llm_explain_consumer.py:117-122`) applies. A new scope's first timer span (up
   to 7 days) can offer several alerts at once; the daily cap and the site's own alert budget bound it.
@@ -66,7 +89,10 @@ so `LLM_ENABLED`, the per-upload cap, the daily cap, re-queue and the summary li
   inserted there is linked at once, so no later run returns its id and it would never be explained. Same cause,
   same owner, four lines: included.
 - The timer and the declaration re-run import `enqueue_explanations` inside the function, as the upload sites and the
-  live sink do, and log-and-swallow any exception, so an enqueue problem never fails a scope or a re-run.
+  live sink do, and log-and-swallow any exception, so an enqueue problem never fails a scope or a re-run. Each
+  site logs its own enqueue message. In SDX-1 the declaration re-run's enqueue sat in the re-run's outer `try`, so
+  an enqueue error was logged as "re-run failed" after the run had already committed. SDX-4 gives it its own `try`
+  and message, as the timer has (D9, review N3).
 
 **D3. Pair-check reasoning is fixed text, no numbers, no extra query.** In `build_f1_evidence` the `RuleHit` of a
 pair-check detector id gets, instead of `Detector {d} contributed to this episode` (`evidence.py:213-219`):
@@ -114,6 +140,84 @@ untouched: none of the three rules runs for them.
 `EvidencePack` leaves: no new pack field, no change to `types.py`, `guard.py` or `explain_enqueue.py`, no series,
 no tenant or greenhouse id.
 
+**D8. An upload also offers the linked alert rows that overlap its span (review N1, Eugene's recommendation).**
+New function in `src/api/services/site_detection_alerts.py`:
+`linked_alert_episode_ids(db, *, tenant_id, greenhouse_id, span_start, span_end) -> list[str]`.
+
+- **What it returns.** The distinct `anomaly_episode_id` values of `site_detector_episodes` rows of this scope with
+  `mode = 'alert'`, `anomaly_episode_id IS NOT NULL`, and a span that overlaps the upload span:
+  `onset_ts <= span_end` and (`is_ongoing` or `end_ts IS NULL` or `end_ts >= span_start`). The overlap test is
+  the one `site_detection_data.py:237-242` already uses for alert episodes. The ids are ordered by `onset_ts`, then
+  the detector episode `id`.
+- **Errors.** The read runs in its own SAVEPOINT. An error rolls back only that SAVEPOINT, is logged at WARNING
+  (tenant, greenhouse, `exc_info`) and returns `[]`. It never raises, so it can never fail an upload or leave the
+  upload's transaction aborted before the commit.
+- **Where it is called.** Both upload sites (`cold_run_upload.py`, `upload_consumer.py`) call it inside the
+  existing `SiteDetectionSettings.from_env().enabled` block, after the `run_site_detectors` guard and before the
+  commit, over the same `_inv_start` / `_inv_end` span. It reads the links that the run just wrote.
+- **The one enqueue call.** The single `enqueue_explanations` call (`reason="upload"`, after the commit) gets
+  `upload_episode_ids`, then the inserted alert ids (`site_alert_ids`), then the linked ids. Each id appears once,
+  at its first position. The merge is order-preserving and hash-based (`dict.fromkeys`), which also fixes the
+  review nit about the list scan. There is still exactly one enqueue call per upload.
+- **What then happens to an offered row.** `enqueue_explanations` is unchanged, so its filters decide
+  (`explain_enqueue.py:316-471`):
+
+| Row state | Outcome |
+|---|---|
+| Linked alert with no explanation row (cut by a cap, or `LLM_ENABLED` was off) | A new candidate. Takes a slot behind the upload's own new ids |
+| `failed` / `publish_failed` row | Re-queued (ADR-036 §2) |
+| `unknown` row whose evidence changed | Re-queued (ADR-037 §2) |
+| `explained` or `pending` row | Left alone; takes no slot |
+| `unknown` row with unchanged evidence | Left alone; takes no slot. Costs one bounded evidence build (`_MAX_EVIDENCE_CHECKS`) |
+
+- **Caps.** No LLM call happens outside `LLM_EXPLAIN_MAX_PER_UPLOAD` and the daily cap.
+- **Why bound it to the upload span.** It matches exact-rule episodes: a re-upload offers the episodes of the data
+  it covers again, not every episode the site ever had. It also keeps the `IN` list and the evidence checks bounded
+  per upload. *Rejected:* offering every linked alert row of the scope on each upload. The list would grow without
+  limit, and an upload of June would re-check January's unknown rows.
+- **Why not change `write_alert_rows` to return linked ids too.** The timer and the declaration re-run would then
+  offer every linked row of the scope, with no span bound, on every tick. Their `reason="live"` re-queues nothing
+  anyway (ADR-036 §2 is upload-only). The D1 contract also stays "ids this run inserted", which SDX-1's tests pin.
+- **Why not also in the timer and the declaration re-run.** `live` re-queues no row (`explain_enqueue.py:31-32`,
+  `:354-358`), so a re-offer there helps only alerts that have no row yet. The timer span moves forward from the
+  scope's mark, so it rarely covers an old alert anyway. §5 item 5 records what remains.
+
+**D9. The other review notes, all in task SDX-4 (backend-engineer).**
+
+- **N3.** `site_channel_declaration.py:258-267`: the enqueue gets its own inner `try` and its own WARNING message
+  (`"Explanation enqueue after site detector re-run failed for tenant=%s greenhouse=%s"`, as the timer's
+  `site_detection_timer.py:145-151`). It still runs only after the commit and only for a non-empty list. The outer
+  message is then logged only when the re-run itself fails.
+- **N4.** Keep the `pair_air_canopy` literal in `site_detectors.py:19` and `f1.py`. The night note is a statement
+  about that one detector, and the review asks for a guard, not a removal.
+  - The registry test `test_site_and_pair_ids_follow_the_registry` asserts `"pair_air_canopy" in
+    sd.PAIR_CHECK_IDS` and `sd.PAIR_ALLOWED_CAUSES <= f1.ALLOWED_CAUSE_CODES`.
+  - If ml-engineer renames or splits the detector, CI fails and the literal must be updated in the same PR.
+- **N5.** A test pins that `site_confidence_above_low` applies whatever the status. A status-`unknown` answer with a
+  `medium` hypothesis is stored with `ungrounded_output:site_confidence_above_low`. The same answer with every
+  confidence `low` keeps the model's own `unknown_reason`.
+- **N6, test coupling.** New `tests/api/_site_detection_helpers.py` (the repo's `tests/api/_*_fixtures.py`
+  pattern; pytest does not collect it).
+  - It is the one module that imports the private doubles of the other test modules. Each source module and name is
+    listed in its docstring.
+  - It holds the doubles that `test_site_detection_enqueue.py` defines today (`_EnqueueSpy`, `enqueue_spy`,
+    `_FailingRelease`, `_UploadSpies`, `_AlertRun`, `_alert_ids`).
+  - It re-exports the autouse `_enabled` fixture of `test_site_detection_triggers.py:36-39`. That fixture covers
+    both variables that `test_site_inventory_upload_hooks.py:33-35` also clears. `test_site_detection_enqueue.py`
+    imports it instead of keeping its own copy `_env`. The environment is then the same fixture, not a copy that
+    must be kept in step.
+  - `test_site_detection_enqueue.py` imports only from this module.
+  - *Rejected:* moving the definitions out of the four source test modules. That would edit test modules of other,
+    already merged changes. The CLAUDE.md "own change" rule lets the backend worker edit only the tests of this
+    ADR's changes. The source modules are therefore left untouched.
+- **N6, type hints.** Every non-test function, method and fixture in `test_f1_site_detectors.py`,
+  `test_site_detection_enqueue.py` and the new helper module gets parameter and return hints.
+- **Nit 1.** The `evidence.py:16` docstring cites D3 (the template), not D4.
+- **Nit 2.** The `i not in _upload_ids` list scans are replaced by the D8 merge.
+- **Test ownership.** The tests of N3, N4, N5, N6 and D8 sit in the two test files that SDX-1 and SDX-2 created for
+  this ADR, plus the new helper. They are tests of this ADR's own backend change, so they are in SDX-4's
+  `files_scope` under the CLAUDE.md rule. No other test module is edited.
+
 ## 3. Edit points and owners
 
 | Edit point | Owner (CLAUDE.md) | Task |
@@ -121,7 +225,9 @@ no tenant or greenhouse id.
 | `src/api/services/site_detection_runner.py` (`run_site_detectors`, D1) | backend-engineer | SDX-1 |
 | `src/api/services/cold_run_upload.py`, `src/workers/upload_consumer.py` (D2) | backend-engineer | SDX-1 |
 | `src/api/services/site_detection_timer.py`, `site_channel_declaration.py` (D2) | backend-engineer | SDX-1 |
-| `src/api/services/site_detection_alerts.py` | backend-engineer | none: already returns the ids |
+| `src/api/services/site_detection_alerts.py` | backend-engineer | SDX-1: none (already returns the ids); SDX-4: new `linked_alert_episode_ids` (D8) |
+| `cold_run_upload.py`, `upload_consumer.py` (D8 call and merge), `site_channel_declaration.py` (N3), `llm/evidence.py` (nit) | backend-engineer | SDX-4 |
+| `tests/api/test_site_detection_enqueue.py`, `tests/api/llm/test_f1_site_detectors.py`, new `tests/api/_site_detection_helpers.py` (D8, N3-N6) | qa-engineer row; written by the backend worker for this ADR's own change (D9) | SDX-4 |
 | `src/api/services/llm/site_detectors.py` (new), `evidence.py`, `f1.py` (D3-D6) | backend-engineer | SDX-2 |
 | `src/models/site_detection/registry.py`, `pair_checks.py`, `src/config.py` | ml-engineer | none: read only |
 | `tests/api/test_site_detection_enqueue.py` (new) and listed existing tests | qa-engineer row; written by the backend worker for its own change (CLAUDE.md "a worker may include the tests for its own change") | SDX-1 |
@@ -132,9 +238,19 @@ No edit point is without an owner. `SDX-1` and `SDX-2` share no file and can run
 merged. `SDX-1` edits `cold_run_upload.py` and `upload_consumer.py`, like `PR-23` (ADR-031 §11.2): not in parallel
 with it.
 
+`SDX-4` (D8, D9) works on top of branch `claude/project-thread-m5ig7t`, where SDX-1 and SDX-2 already are. It
+edits files of both, so it runs after them and alone. `SDX-3` (a new test file only) shares no file with SDX-4,
+and none of its expected outcomes changes with D8: the alert that SDX-3's upload test expects is inserted by the
+run and also linked, and the merge offers it once. So SDX-3 does not depend on SDX-4.
+
 ## 4. Consequences
 
-- Every alert of an `alerting` site binding gets one F1 call, inside the existing caps. With rule 8 and D6 most pair
+- Every alert of an `alerting` site binding is offered to F1 when its row is written, inside the existing caps.
+  With D8, an upload that overlaps the alert offers it again. That retry applies to an alert cut by a cap, an alert
+  written with the LLM off, and a `failed` row; an `unknown` row is retried only when its evidence changed. An
+  `explained` row is not offered again.
+- One more read per upload, in the site-detector block only: one select on `site_detector_episodes`, filtered by scope and mode, for
+  the upload span. With rule 8 and D6 most pair
   answers will be `unknown` or low-confidence `sensor_fault`; that is the honest answer for a pair check.
 - `PROMPT_VERSION` changes for every F1 row written after the deploy. Rows already `explained` are not re-run
   (re-queue covers only `failed` and changed `unknown`, ADR-037).
@@ -150,6 +266,21 @@ with it.
 2. A regime token (`day`/`night`) in the pair reasoning (D3 rejected alternative) is a follow-up.
 3. `PR-21`'s text says relation alerts get "PR-17's relation template"; after this ADR they get the generic sentence
    (D4) until a relation template is planned.
+4. **An ongoing alert is explained once, at first sight (review N2).**
+   - `write_alert_rows` copies `is_ongoing` from the episode (`site_detection_alerts.py:291`). `_extend_linked`
+     (`:231`) extends linked rows later without handing their ids out.
+   - So an alert first written while still ongoing gets its F1 explanation from a partial window. Nothing re-explains
+     an `explained` row once the alert has ended.
+   - For `live`, the consumer's settle wait (`llm_explain_consumer.py:117-122`) softens this. For an alert first
+     offered with `reason="upload"`, nothing does.
+   - D8 helps only partly. A later overlapping upload re-queues the row when it ended `unknown` with changed evidence
+     (ADR-037), or `failed`. An `explained` row stays as it is.
+   - Re-explaining a row whose window grew needs its own rule (for example "re-queue `explained` rows whose
+     `end_ts` moved after the explanation"). That rule touches ADR-036/037 for every episode type, and Eugene
+     decides it.
+5. A site alert written only by the timer or the declaration re-run, and cut by the daily cap or written with
+   `LLM_ENABLED` off, is offered again only by a later upload that overlaps it (D8). A site that only streams live
+   data never re-offers it. This is the same as `reason="live"` everywhere: ADR-036 §2 re-queues only on uploads.
 
 ## 6. Alternatives (summary)
 
@@ -161,6 +292,11 @@ with it.
 | Numeric reasoning from stored evidence (ADR-030 §10, PR-17) | Numbers in free text break ADR-018 §4.3; needs a join |
 | Clamp confidence to "low" in the validator | Stored parsed answer would differ from the raw text |
 | A second prompt for site detectors | Two prompts to keep grounded; one conditional rule suffices |
+| **Re-offer the linked alert rows that overlap the upload span, in the one upload enqueue call (D8, chosen)** | Same reach as exact-rule episodes; bounded per upload; caps unchanged |
+| Re-offer every linked alert row of the scope on each upload | Grows without limit; re-checks old unknown rows on every upload |
+| `write_alert_rows` also returns the linked ids | Timer and re-run would offer every linked row on each tick; breaks the D1 contract that SDX-1 pins |
+| Only correct the ADR text, no re-offer | Leaves alerts cut by a cap, written with the LLM off, or `failed` unexplained forever; Eugene wants N1 fixed |
+| Move the shared test doubles out of the four source test modules (N6) | Edits tests of other merged changes, which the "own change" rule does not cover |
 
 ## 7. Task changes
 
@@ -169,3 +305,9 @@ with it.
   texts that name PR-17 (`PR-16` notes, `PR-21`, `PR-23`, `F1R-B1` notes) now mean `SDX-1`/`SDX-2`.
 - `PR-18`: `depends_on` `PR-17` → `SDX-1`, `SDX-2`; its tests `test_pair_alert_reaches_provider_once` and
   `test_shadow_episode_never_reaches_provider` are dropped (written by `SDX-3`); a note says so.
+- Review round (2026-12-11): new `SDX-4` (D8, D9; backend-engineer). Its `base_ref` is
+  `origin/claude/project-thread-m5ig7t`, and it has no `depends_on`: SDX-1 and SDX-2 are already on that branch, and
+  its STEP 0 checks this by content. SDX-1, SDX-2 and SDX-3 are unchanged. SDX-3 does not depend on SDX-4 (§3).
+- Review N7 (process): the Status line above now says Accepted pending merge. Recording the verifier PASS of SDX-1
+  and SDX-2 (`status`, `passes`) is `dispatch.sh`'s job, and the commit trailer `agent-role: architect` is the
+  orchestrator's. Neither is a task field the architect edits.
