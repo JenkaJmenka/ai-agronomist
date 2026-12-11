@@ -3103,31 +3103,3 @@ RESPONSE_SPREAD_RATIO_MAX: float = 2.0
 # min_hours is also the detector's lookback_hours.
 STUCK_TOLERANT_MIN_HOURS_GRID: Tuple[float, ...] = (2.0, 4.0, 6.0, 12.0)
 STUCK_TOLERANT_TOLERANCE_FACTORS: Tuple[float, ...] = (0.0, 1.0, 2.0, 4.0, 8.0)
-
-# stuck_tolerant and a rest at saturation (ADR-048 D5). These are PHYSICAL
-# CONSTANTS AND DEFINITIONS, not values tuned on data; none has an environment
-# override. A flat window resting at one of these levels is left alone only
-# when the light channel or the operator's humidity band explains the rest.
-# Saturation state of air, keyed by inventory quantity: (level, side, required
-# unit or None for any unit). Relative humidity is 100 at saturation (only in
-# '%'); the humidity deficit is 0 at saturation. A physical fact.
-SITE_SATURATION_REST_LEVELS: Dict[str, Tuple[float, str, Optional[str]]] = {
-    "relative_humidity": (100.0, "upper", "%"),
-    "humidity_deficit": (0.0, "lower", None),
-}
-# Inventory quantities that measure light (a definition: the ADR-038 vocabulary).
-SITE_CONTEXT_LIGHT_QUANTITIES: Tuple[str, ...] = ("global_radiation", "par")
-# Definition of "dark": at or below this quantile of the light channel's own
-# clean samples plus its noise floor; no radiation value is typed (ADR-048 D5).
-SITE_CONTEXT_DARK_QUANTILE: float = 0.10
-# Definition of "most of the rest is dark": at least this share of the rest's
-# finite light samples is dark (a majority rule, ADR-048 D5).
-SITE_SATURATION_DARK_SHARE: float = 0.5
-# Definition of "light is known over the rest": finite light for at least this
-# share of the rest's samples (half, ADR-048 D5).
-SITE_SATURATION_MIN_LIGHT_COVERAGE: float = 0.5
-# The stored setpoint key of the humidity band (the operational config schema),
-# and the band's upper bound at which the operator runs the house up to
-# saturation on purpose (relative humidity 100 %, a physical fact).
-SITE_SATURATION_SETPOINT_KEY: str = "humidity"
-SITE_SATURATION_SETPOINT_LEVEL: float = 100.0
