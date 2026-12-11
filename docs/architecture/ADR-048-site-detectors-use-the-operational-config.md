@@ -5,7 +5,9 @@
 - Touches: ADR-030 §4 (detector protocol), §5 (clean weeks, lifecycle), §6 (`stuck_tolerant`), §7 (pair checks),
   §9 (shadow to alerts); ADR-047 (`REAL-1`, the measurement this plan answers); the ADR "`light` is a measured
   weather channel" (number 038 on `origin/main`, see §0)
-- Tasks: `CTX-1` to `CTX-5` in `.agents/tasks.json`; `CTX-3T` (§7) and `CTX-4T` (§8) added on 2026-12-11
+- Tasks: `CTX-1` to `CTX-5` in `.agents/tasks.json`; `CTX-3T` (§7) and `CTX-4T` (§8) added on 2026-12-11;
+  `CTX-6T`, `CTX-6`, `CTX-6R`, `CTX-7` (§9) added on 2026-12-11 after the `CTX-5` result. **§9 replaces D4 for
+  `stuck_tolerant`.**
 - Not changed here: `SITE_DETECTOR_ALERTING_ENABLED` and the kill switch (ADR-045 §5). Alerting of the two kinds
   stays Eugene's decision. The merge of this work needs his approval.
 
@@ -419,3 +421,177 @@ way it already wraps `_upload`.
 
 **Not changed by the architect:** `status` and `attempts` of `CTX-4`. **Not run:** any test or git command; commit
 ids are from `.git/logs/refs/heads/agent/CTX-3` and `agent/CTX-4`.
+
+## 9. Addendum, 2026-12-11: after `CTX-5`, `stuck_tolerant` does not calibrate per season (tasks `CTX-6T`, `CTX-6`, `CTX-6R`, `CTX-7`)
+
+Eugene chose option A on 2026-12-11 10:01, after reading the `CTX-5` result. The text above is left as decided;
+this section replaces D4 **for `stuck_tolerant` only** and adds four tasks on top of the stack.
+
+### 9.1 What `CTX-5` measured
+
+`tests/research/results/real_data_recheck.md` on `agent/CTX-5` (`9929c5d`), verifier PASS, tenant_1, one upload
+per arm. **The stored document was the code default, not gh_A's saved config** (`config_source: code default`).
+
+| arm | `stuck_tolerant` (shadow) true / false / unclear / total | `pair_air_canopy` (alert) true / false / unclear / total |
+|---|---|---|
+| before (REAL-1) | 41 / 364 / 13 / 418 | 41 / 19 / 58 / 118 |
+| `no_config` | 33 / 357 / 21 / 411 | 41 / 19 / 58 / 118 |
+| `day_window_only` | 33 / 357 / 21 / 411 | 26 / 5 / 47 / 78 |
+| `season_map_only` | 49 / 509 / 54 / 612 | 28 / 0 / 39 / 67 |
+| `full` | 49 / 509 / 54 / 612 | 23 / 3 / 36 / 62 |
+
+- `pair_air_canopy` got quieter (false 19 to 3) and lost 20 REAL-1 true episodes in `full`, each with a reason.
+- `stuck_tolerant` got **worse**, and only in the two arms with a season map: 194 more false episodes than
+  REAL-1. With a season map every binding was calibrated on 16 clean weeks (2026-03-16 to 2026-11-09), summer
+  and winter both usable. Without one: 8 weeks, as in REAL-1.
+- In `no_config` all 41 REAL-1 true `stuck_tolerant` episodes still have an overlapping episode
+  (`true_still_covered` 41, lost 0), but the true count is 33: the light rule removed 7 episodes, and 8 episodes
+  with an unchanged span changed verdict (the REAL-1 rules compare with neighbouring days; limit stated in the
+  report). Which 8, and from which verdict, is not in the Markdown; `CTX-7` lists them.
+
+### 9.2 Decision 1 (Eugene): one pooled calibration for `stuck_tolerant`
+
+- `stuck_tolerant` keeps the saturation-rest rule (D5) and loses the per-season calibration (D4): one
+  calibration over the clean weeks it is given, as before `CTX-3`. Its params have no `seasonal` and no
+  `pooled_usable` key, its episodes are never `shadow_only` and carry no `season` / `calibration` evidence.
+- `pair_air_canopy` keeps D3 and D4 unchanged.
+- The `SiteContext` contract (D1) is unchanged: `stuck_tolerant` still takes `context=` and reads the bindings,
+  the setpoints and the day window from it for D5. It does not read `season_map`.
+- Its context signature is the digest of the `limit_rest` rule alone. A season map saved or edited by the
+  operator no longer recalibrates `stuck_tolerant`. For a context without a season map the digest is the same
+  value as before (the helper drops `None` parts, `site_context.py:226-232`).
+
+Consequence, stated because D4 promised the opposite: **a `stuck_tolerant` episode in a season the site has
+never seen clean is no longer forced to shadow.** That is the behaviour before ADR-048. `stuck_tolerant` is
+`True` in `SITE_DETECTOR_ALERTING_ENABLED` (`src/config.py:3011-3016`); in every arm of `CTX-5` its bindings are
+`shadow: budget not yet met`. Whether it may alert stays Eugene's decision at the kill switch.
+
+### 9.3 Decision 2: the runner must stop handing per-season weeks to `stuck_tolerant` (task `CTX-6R`)
+
+**This is an addition to the goal, which named an ml-engineer task only.** Found by reading
+`site_detection_runner.py:385-415` on `agent/CTX-5`: for *every* kind that accepts context the runner selects
+the newest `max_weeks` clean weeks **of each season** when a season map is stored (`:388-406`). That is where
+the 16 weeks come from. If only the detector changes, `stuck_tolerant` with a season map is calibrated on one
+pool of 16 weeks from March to November. That pool was never measured: in `CTX-5` both seasons were usable, so
+the pooled params were never used for detection. It is neither REAL-1 (8 weeks) nor the 612-episode arm.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Opt-in class attribute `calibrates_per_season = True` on `AirCanopyPairCheck`; the runner selects per season only for such a kind (tested with `is True`, like `accepts_site_context`) | `stuck_tolerant` with a season map gets exactly the weeks it gets without one: the measured `no_config` behaviour, and "ignores season" is true end to end. A future kind that forgets the attribute gets today's weeks, not a silently wider pool. The upload gets faster again for the six `stuck_tolerant` bindings | One backend task (`src/api/`), one more attribute in the D1 contract | **yes** |
+| Detector only: pool whatever weeks the runner hands over | No backend task; the literal task list of the goal | Unmeasured 16-week pool; a season map still changes `stuck_tolerant`; the success test of `CTX-7` would rest on nothing measured | no |
+| Detector trims to the newest 8 of the weeks it is given | No backend task; reproduces the first calibration | The runner's own rule is `max(8, used + 4)` weeks (`:385`), which the detector cannot know; `clean_weeks_used`, `calibrated_from` and the out-of-fold budget would describe 16 weeks while 8 were used | no |
+| Opt-out attribute (per season unless a kind says no) | No edit to the fake detector of `CTX-4`'s test | The unsafe default is the one a new kind gets by forgetting | no |
+
+The runner is backend-engineer's by the ownership table; the edit point has an owner, so this is not a stop.
+`CTX-6R` also gives the accepting fake of `tests/api/test_site_detection_runner_context.py` the attribute for
+`test_clean_weeks_are_selected_per_season`; that file is `CTX-4`'s own test file and is in the task's scope.
+
+### 9.4 Decision 3: the review note of `CTX-2` (UTC hour of the regime centre) goes into `CTX-6`
+
+The `CTX-2` verifier noted that `params["regime"][day|night]["centre"]` reads `pooled.index.hour`
+(`pair_checks.py:442`) without the UTC conversion that `hour_scale` and `regime_scale` apply.
+
+What reading shows: `pooled` is built from `self.residual(...)`, which builds its index with `_column`
+(`pair_checks.py:93-101`: `pd.to_datetime(frame.index, utc=True)`). So for `AirCanopyPairCheck` the index is
+already UTC and the value is, by reading, **not wrong today**; it is right only through a property of another
+function. The note is applied as: the conversion is made explicit at the three places that hand index hours to
+`is_day` (`pair_checks.py:442`, `:473`, `stuck_tolerant.py:491`, all the same pattern), and one test pins the
+centre for a clean frame with a non-UTC tz-aware index. The worker reports whether that test fails on the
+unchanged code; the architect expects that it does not. It is in `CTX-6`, not a task of its own: `CTX-6` edits
+both files anyway, and Eugene wants review notes in the same pull request.
+
+### 9.5 Decision 4: tests that pin what changes
+
+Searched with the Grep tool over `tests/` of `.claude/worktrees/CTX-5` for `seasonal`, `season_map`,
+`shadow_only`, `site_context_signature`, `accepts_site_context` and `context=`:
+
+| Test | Pins | Answer |
+|---|---|---|
+| `tests/models/test_site_detection_stuck_context.py` `:289-310`, `:313-338`, `:341-359` | `seasonal` params, `shadow_only`, a signature that differs with a season map | `CTX-3`'s own test file (ml-engineer wrote it, it was in that task's scope): rewritten in `CTX-6`, same file |
+| `tests/api/test_site_detection_runner_context.py::test_clean_weeks_are_selected_per_season` (`:411-424`) | per-season weeks for any accepting fake | `CTX-4`'s own test file: the fake gets the attribute in `CTX-6R` |
+| `tests/research/product/test_real_data_recheck.py:335-337` | `any(params_has_seasonal)` over **all** bindings of arm `full` on a synthetic file | qa-engineer's file. It stays green only if the synthetic file's `pair_air_canopy` binding is calibrated; that was not provable by reading. **Task `CTX-6T` first** narrows the assertion to the `pair_air_canopy` bindings |
+| `tests/research/product/test_site_run_detector.py:67-80` (the `calibrate` spy) | `calibrate(self, bound, frames, context=None)` | signature unchanged; nothing to do |
+| `tests/models/test_site_detection_stuck_tolerant.py::test_calibrate_signature_has_no_fault_input` | the four-name signature while `accepts_site_context` is True | unchanged; nothing to do |
+| committed-file tests of `test_real_data_recheck.py` (`:351-406`) | the committed `real_data_recheck.json` | the file is not rewritten (9.6); nothing to do |
+
+### 9.6 Decision 5: the second measurement (`CTX-7`, qa-engineer)
+
+- **`CTX-5`'s two result files stay as they are**: they are the "previous" side, as REAL-1's file is the
+  "before" side. The new run writes `real_data_recheck_ctx7.json` / `.md` with the unchanged `CTX-5` runner
+  (same four arms, same REAL-1 rules).
+- A new pure tool reads the three committed JSON files (REAL-1, `CTX-5`, `CTX-7`) and writes the follow-up
+  report. It needs no tenant file, so CI and the verifier can reproduce it byte for byte.
+- The follow-up holds: counts per arm, detector and mode, previous next to current; two checks that are true by
+  design and are reported first if they fail; every REAL-1 true episode that has no overlapping true episode
+  now, with its kind and reason; and Eugene's success test, computed.
+
+| Check | Meaning | If false |
+|---|---|---|
+| `stuck_season_ignored` | the `stuck_tolerant` episodes of `season_map_only` equal those of `no_config`, and those of `full` equal `day_window_only` (binding, onset, end, mode) | a finding against 9.2 / 9.3, first line of the report and of the verdict |
+| `pair_unchanged_vs_previous` | per arm, the `pair_air_canopy` episodes equal `CTX-5`'s | a finding: `CTX-6` or `CTX-6R` changed the pair check |
+
+**The success test, as Eugene worded it**, per arm for `stuck_tolerant`: false count not above REAL-1's, and
+true count not below REAL-1's minus the episodes with a stated reason. The two REAL-1 figures (364 false, 41
+true, measured 2026-12-11 on `7925d76`) are read from the committed file, never typed into the tool.
+
+What to expect, said before the run and **not a target**: if 9.2 and 9.3 hold, every arm of `stuck_tolerant`
+equals `CTX-5`'s `no_config` arm, measured at 33 true / 357 false / 21 unclear. So the true count will most
+likely be 33, not 41, with all 41 REAL-1 true episodes still overlapped; the difference is then verdict changes
+on unchanged spans, and each one is listed with its old and new rule. Whether those reasons are good enough to
+merge is Eugene's reading, not the verifier's. The task passes on a complete and reproducible report, whatever
+the test says; the worker changes no detector, constant or rule after seeing a number.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| New result files + a pure follow-up tool over committed files (chosen) | `CTX-5`'s evidence is kept; no existing file or test is edited; the comparison is reproducible without the tenant file | Two more result files | **yes** |
+| Overwrite `real_data_recheck.json` / `.md` | One report | The result that led to option A exists only in git history; the committed-file tests then judge a different run | no |
+| Make the success test an acceptance criterion | A red task when the result is bad | Pushes the measuring agent toward a number (rule 3 of `common.md`); the decision is Eugene's | no |
+
+**gh_A's real saved config.** No agent has it. The run uses the code default unless
+`REAL_CHECK_OPERATIONAL_CONFIG` names a JSON file outside the repository; the follow-up says which, for both
+runs, in its first lines, and holds the instructions:
+
+1. Export the **stored row**: `config_json` of table `operational_config` for gh_A's tenant and greenhouse. The
+   API's `GET .../operational` returns the row merged with code defaults (`routes/operational_config.py:90-106`);
+   its `sources` field says which keys are overrides. If there is no row, or `season_map` and `day_window` are
+   both `default`, production behaves as arm `no_config` for those parts and no extra run is needed.
+2. Save it outside the repository and run
+   `REAL_CHECK_OPERATIONAL_CONFIG=<file> PASS1_TENANT_CSV=<tenant file> scripts/agents/venv-python.sh -m
+   tests.research.product.run_real_data_recheck --out <out.json>`, then the follow-up tool on the result.
+3. If the variable is set when `CTX-7` is dispatched, the worker makes that second run too and commits it as
+   `real_data_recheck_ctx7_saved_config.*`. The code-default run is always made: only it is like for like with
+   `CTX-5`.
+
+### 9.7 Order, bases, merge
+
+| Task | Owner | What | Base |
+|---|---|---|---|
+| `CTX-6T` | qa-engineer | one assertion of `test_real_data_recheck.py` narrowed to `pair_air_canopy` | `agent/CTX-5` |
+| `CTX-6` | ml-engineer | `stuck_tolerant` pooled; `calibrates_per_season` on `AirCanopyPairCheck`; explicit UTC hours | `agent/CTX-6T` |
+| `CTX-6R` | backend-engineer | runner: per-season weeks only for a kind with `calibrates_per_season` | `agent/CTX-6` |
+| `CTX-7` | qa-engineer | the run, the follow-up report | `agent/CTX-6R` |
+
+The attribute is added in `CTX-6` before the runner asks for it in `CTX-6R`; in the other order
+`pair_air_canopy` would lose its per-season weeks for one commit. No task branch is merged into its base
+before its verifier PASS. **One pull request, `agent/CTX-7` into `main`**, carrying REAL-1 and `CTX-1` to
+`CTX-7`: code review, CI full suite green, then Eugene's approval. No task touches
+`SITE_DETECTOR_ALERTING_ENABLED` or the kill switch.
+
+### 9.8 Risks and open points for Eugene
+
+1. **`CTX-6R` is a backend task the goal did not name** (9.3). Without it the plan does not do what option A
+   says.
+2. **The true count of `stuck_tolerant` will probably be 33, not 41** (9.6), each difference listed.
+3. **`stuck_tolerant` loses the "uncalibrated season stays in shadow" guard** (9.2).
+4. Both measurements use the code default document unless the saved config is exported (9.6).
+5. `pair_air_canopy` is unchanged by this section: its 20 lost true episodes in `full` stand as `CTX-5` reported
+   them, and its binding is `shadow: over budget` in every arm.
+6. Stored params with a `seasonal` key for `stuck_tolerant` exist only in scratch databases (the stack was
+   never merged), so no migration and no reader for the old shape is planned.
+7. The draft `ADR-048-site-detectors-use-the-greenhouse-operational-config.md` (tasks `SC-1` to `SC-5`) is
+   still in this directory and still not in force (§7).
+
+**Not read, not run.** The architect has no shell: no test, no git command, no tenant file. Code and results
+were read in `.claude/worktrees/CTX-5` (`agent/CTX-5`, `9929c5d` by `.git/refs/heads/agent/CTX-5`).
+`origin/main` past `dc17af5` was not read. `tests/research/results/real_data_recheck.json` was not read, only
+the Markdown and the two verdict files.
