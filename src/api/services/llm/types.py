@@ -1,7 +1,8 @@
-"""Provider-neutral LLM types and the typed EvidencePack (ADR-018 §3.1, §4.1).
+"""Provider-neutral LLM types and the typed evidence packs (ADR-018 §3.1, §4.1; ADR-041 §5.2).
 
-Nothing Anthropic-specific lives here. The EvidencePack is the only thing a
-builder may fill; ``extra='forbid'`` rejects any other key.
+Nothing Anthropic-specific lives here. The packs (F1's EvidencePack, F2's
+MappingEvidencePack) are the only things a builder may fill; ``extra='forbid'``
+rejects any other key.
 """
 from __future__ import annotations
 
@@ -154,6 +155,71 @@ class EvidencePack(_Strict):
         return json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
+# --- F2 mapping pack (ADR-041 §5.2) ---------------------------------------
+
+
+Num = float | int | None
+
+
+class ChannelStats(_Strict):
+    """Inventory metrics of one channel, copied by name (ADR-041 §5.2). Never a series."""
+
+    span_hours: Num = None
+    coverage_ratio: Num = None
+    distinct_values: Num = None
+    mode_share: Num = None
+    longest_constant_run: Num = None
+    min_nonzero_step: Num = None
+    diff_robust_std: Num = None
+    min: Num = None
+    max: Num = None
+    mean: Num = None
+    diurnal_amplitude: Num = None
+    diurnal_peak_hour_utc: Num = None
+    diurnal_corr_light: Num = None
+    diurnal_corr_outdoor_temp: Num = None
+
+
+class MappingChannel(_Item):
+    channel_key: str
+    vendor_field: str | None = Field(default=None, max_length=128)
+    role: str | None = None
+    quantity: str | None = None
+    unit: str | None = None
+    location: str | None = None
+    status: str
+    declared_by: Literal["adapter", "operator"]
+    stats: ChannelStats
+
+
+class MappingEvidencePack(_Strict):
+    site: SiteEvidence | None = None
+    targets: list[MappingChannel] = Field(default_factory=list)
+    context: list[MappingChannel] = Field(default_factory=list)
+
+    def _items(self) -> list[_Item]:
+        out: list[_Item] = [*self.targets, *self.context]
+        if self.site is not None:
+            out.append(self.site)
+        return out
+
+    def refs(self) -> list[str]:
+        return [i.ref for i in self._items()]
+
+    @model_validator(mode="after")
+    def _refs_unique(self) -> "MappingEvidencePack":
+        refs = self.refs()
+        if len(refs) != len(set(refs)):
+            raise ValueError("evidence refs must be unique within a pack")
+        return self
+
+    def to_json(self) -> str:
+        """Canonical serialisation: sorted keys, no whitespace. Done once per call."""
+        import json
+
+        return json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
 # --- request / response / provider ---------------------------------------
 
 
@@ -161,7 +227,7 @@ class EvidencePack(_Strict):
 class LlmRequest:
     task: LlmTask
     system: str
-    evidence: EvidencePack
+    evidence: EvidencePack | MappingEvidencePack
     output_schema: type[BaseModel]
     max_output_tokens: int
     timeout_s: float
