@@ -1,0 +1,829 @@
+{
+ "meta": {
+  "paths": {
+   "before": "tests/research/results/real_data_check.json",
+   "previous": "tests/research/results/real_data_recheck_ctx7.json",
+   "current": "tests/research/results/real_data_recheck_heating_rest.json"
+  },
+  "commits": {
+   "before": "7925d76c44c704116c05167fb096c09384eb0211",
+   "previous": "fefe7b1c5ffa2fa36435331d2242960510d51ea4",
+   "current": "56f030c6490462227e47581c873216f350c570e8"
+  },
+  "config_source": {
+   "before": null,
+   "previous": "code default",
+   "current": "code default"
+  },
+  "limits": [
+   "the code default document is not the greenhouse's saved config",
+   "the REAL-1 rules compare an episode with neighbouring days that hold no other episode of the binding, so the verdict of an unchanged episode can change when other episodes disappear",
+   "a pipe probe that freezes while heating is not demanded cannot be told from a resting pipe by these readings (ADR-055 4.5)",
+   "the success test is computed and reported; whether the drop is clear is Eugene's judgement"
+  ]
+ },
+ "summary": {
+  "no_config": {
+   "pipe_false_previous": 99,
+   "pipe_false_now": 25,
+   "pipe_false_dropped": true,
+   "pipe_true_previous": 16,
+   "pipe_true_now": 18,
+   "stuck_true_before": 41,
+   "stuck_true_covered": 32,
+   "all_true_covered": false
+  },
+  "day_window_only": {
+   "pipe_false_previous": 99,
+   "pipe_false_now": 25,
+   "pipe_false_dropped": true,
+   "pipe_true_previous": 16,
+   "pipe_true_now": 18,
+   "stuck_true_before": 41,
+   "stuck_true_covered": 32,
+   "all_true_covered": false
+  },
+  "season_map_only": {
+   "pipe_false_previous": 99,
+   "pipe_false_now": 25,
+   "pipe_false_dropped": true,
+   "pipe_true_previous": 16,
+   "pipe_true_now": 18,
+   "stuck_true_before": 41,
+   "stuck_true_covered": 32,
+   "all_true_covered": false
+  },
+  "full": {
+   "pipe_false_previous": 99,
+   "pipe_false_now": 25,
+   "pipe_false_dropped": true,
+   "pipe_true_previous": 16,
+   "pipe_true_now": 18,
+   "stuck_true_before": 41,
+   "stuck_true_covered": 32,
+   "all_true_covered": false
+  }
+ },
+ "channel_table": [
+  {
+   "binding_key": "measured_pipe_1_temp",
+   "before": {
+    "true": 8,
+    "false": 32,
+    "unclear": 0,
+    "total": 40
+   },
+   "arms": {
+    "no_config": {
+     "previous": {
+      "true": 8,
+      "false": 32,
+      "unclear": 0,
+      "total": 40
+     },
+     "current": {
+      "true": 7,
+      "false": 4,
+      "unclear": 0,
+      "total": 11
+     }
+    },
+    "day_window_only": {
+     "previous": {
+      "true": 8,
+      "false": 32,
+      "unclear": 0,
+      "total": 40
+     },
+     "current": {
+      "true": 7,
+      "false": 4,
+      "unclear": 0,
+      "total": 11
+     }
+    },
+    "season_map_only": {
+     "previous": {
+      "true": 8,
+      "false": 32,
+      "unclear": 0,
+      "total": 40
+     },
+     "current": {
+      "true": 7,
+      "false": 4,
+      "unclear": 0,
+      "total": 11
+     }
+    },
+    "full": {
+     "previous": {
+      "true": 8,
+      "false": 32,
+      "unclear": 0,
+      "total": 40
+     },
+     "current": {
+      "true": 7,
+      "false": 4,
+      "unclear": 0,
+      "total": 11
+     }
+    }
+   }
+  },
+  {
+   "binding_key": "measured_pipe_2_temp",
+   "before": {
+    "true": 8,
+    "false": 67,
+    "unclear": 0,
+    "total": 75
+   },
+   "arms": {
+    "no_config": {
+     "previous": {
+      "true": 8,
+      "false": 67,
+      "unclear": 0,
+      "total": 75
+     },
+     "current": {
+      "true": 11,
+      "false": 21,
+      "unclear": 0,
+      "total": 32
+     }
+    },
+    "day_window_only": {
+     "previous": {
+      "true": 8,
+      "false": 67,
+      "unclear": 0,
+      "total": 75
+     },
+     "current": {
+      "true": 11,
+      "false": 21,
+      "unclear": 0,
+      "total": 32
+     }
+    },
+    "season_map_only": {
+     "previous": {
+      "true": 8,
+      "false": 67,
+      "unclear": 0,
+      "total": 75
+     },
+     "current": {
+      "true": 11,
+      "false": 21,
+      "unclear": 0,
+      "total": 32
+     }
+    },
+    "full": {
+     "previous": {
+      "true": 8,
+      "false": 67,
+      "unclear": 0,
+      "total": 75
+     },
+     "current": {
+      "true": 11,
+      "false": 21,
+      "unclear": 0,
+      "total": 32
+     }
+    }
+   }
+  }
+ ],
+ "true_coverage": {
+  "no_config": {
+   "true_before": 41,
+   "covered": 32,
+   "not_covered": [
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-04T13:10:00+00:00",
+     "end": "2026-07-04T17:35:00+00:00",
+     "duration_hours": 4.416667,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-09T02:35:00+00:00",
+     "end": "2026-07-09T06:55:00+00:00",
+     "duration_hours": 4.333333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-25T03:35:00+00:00",
+     "end": "2026-07-25T08:20:00+00:00",
+     "duration_hours": 4.75,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-08-11T09:45:00+00:00",
+     "end": "2026-08-11T16:45:00+00:00",
+     "duration_hours": 7.0,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T00:45:00+00:00",
+     "end": "2026-11-06T05:35:00+00:00",
+     "duration_hours": 4.833333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T18:10:00+00:00",
+     "end": "2026-11-06T22:40:00+00:00",
+     "duration_hours": 4.5,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T22:30:00+00:00",
+     "end": "2026-11-07T03:00:00+00:00",
+     "duration_hours": 4.5,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_2_temp",
+     "onset": "2026-08-09T04:40:00+00:00",
+     "end": "2026-08-09T07:15:00+00:00",
+     "duration_hours": 2.583333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_2_temp",
+     "onset": "2026-12-31T06:40:00+00:00",
+     "end": "2026-12-31T09:10:00+00:00",
+     "duration_hours": 2.5,
+     "rule": "S6"
+    }
+   ],
+   "pipe": {
+    "true_before": 16,
+    "covered": 7,
+    "not_covered": [
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6"
+     }
+    ]
+   }
+  },
+  "day_window_only": {
+   "true_before": 41,
+   "covered": 32,
+   "not_covered": [
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-04T13:10:00+00:00",
+     "end": "2026-07-04T17:35:00+00:00",
+     "duration_hours": 4.416667,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-09T02:35:00+00:00",
+     "end": "2026-07-09T06:55:00+00:00",
+     "duration_hours": 4.333333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-25T03:35:00+00:00",
+     "end": "2026-07-25T08:20:00+00:00",
+     "duration_hours": 4.75,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-08-11T09:45:00+00:00",
+     "end": "2026-08-11T16:45:00+00:00",
+     "duration_hours": 7.0,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T00:45:00+00:00",
+     "end": "2026-11-06T05:35:00+00:00",
+     "duration_hours": 4.833333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T18:10:00+00:00",
+     "end": "2026-11-06T22:40:00+00:00",
+     "duration_hours": 4.5,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T22:30:00+00:00",
+     "end": "2026-11-07T03:00:00+00:00",
+     "duration_hours": 4.5,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_2_temp",
+     "onset": "2026-08-09T04:40:00+00:00",
+     "end": "2026-08-09T07:15:00+00:00",
+     "duration_hours": 2.583333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_2_temp",
+     "onset": "2026-12-31T06:40:00+00:00",
+     "end": "2026-12-31T09:10:00+00:00",
+     "duration_hours": 2.5,
+     "rule": "S6"
+    }
+   ],
+   "pipe": {
+    "true_before": 16,
+    "covered": 7,
+    "not_covered": [
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6"
+     }
+    ]
+   }
+  },
+  "season_map_only": {
+   "true_before": 41,
+   "covered": 32,
+   "not_covered": [
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-04T13:10:00+00:00",
+     "end": "2026-07-04T17:35:00+00:00",
+     "duration_hours": 4.416667,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-09T02:35:00+00:00",
+     "end": "2026-07-09T06:55:00+00:00",
+     "duration_hours": 4.333333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-25T03:35:00+00:00",
+     "end": "2026-07-25T08:20:00+00:00",
+     "duration_hours": 4.75,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-08-11T09:45:00+00:00",
+     "end": "2026-08-11T16:45:00+00:00",
+     "duration_hours": 7.0,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T00:45:00+00:00",
+     "end": "2026-11-06T05:35:00+00:00",
+     "duration_hours": 4.833333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T18:10:00+00:00",
+     "end": "2026-11-06T22:40:00+00:00",
+     "duration_hours": 4.5,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T22:30:00+00:00",
+     "end": "2026-11-07T03:00:00+00:00",
+     "duration_hours": 4.5,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_2_temp",
+     "onset": "2026-08-09T04:40:00+00:00",
+     "end": "2026-08-09T07:15:00+00:00",
+     "duration_hours": 2.583333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_2_temp",
+     "onset": "2026-12-31T06:40:00+00:00",
+     "end": "2026-12-31T09:10:00+00:00",
+     "duration_hours": 2.5,
+     "rule": "S6"
+    }
+   ],
+   "pipe": {
+    "true_before": 16,
+    "covered": 7,
+    "not_covered": [
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6"
+     }
+    ]
+   }
+  },
+  "full": {
+   "true_before": 41,
+   "covered": 32,
+   "not_covered": [
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-04T13:10:00+00:00",
+     "end": "2026-07-04T17:35:00+00:00",
+     "duration_hours": 4.416667,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-09T02:35:00+00:00",
+     "end": "2026-07-09T06:55:00+00:00",
+     "duration_hours": 4.333333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-07-25T03:35:00+00:00",
+     "end": "2026-07-25T08:20:00+00:00",
+     "duration_hours": 4.75,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-08-11T09:45:00+00:00",
+     "end": "2026-08-11T16:45:00+00:00",
+     "duration_hours": 7.0,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T00:45:00+00:00",
+     "end": "2026-11-06T05:35:00+00:00",
+     "duration_hours": 4.833333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T18:10:00+00:00",
+     "end": "2026-11-06T22:40:00+00:00",
+     "duration_hours": 4.5,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_1_temp",
+     "onset": "2026-11-06T22:30:00+00:00",
+     "end": "2026-11-07T03:00:00+00:00",
+     "duration_hours": 4.5,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_2_temp",
+     "onset": "2026-08-09T04:40:00+00:00",
+     "end": "2026-08-09T07:15:00+00:00",
+     "duration_hours": 2.583333,
+     "rule": "S6"
+    },
+    {
+     "detector": "stuck_tolerant",
+     "binding_key": "measured_pipe_2_temp",
+     "onset": "2026-12-31T06:40:00+00:00",
+     "end": "2026-12-31T09:10:00+00:00",
+     "duration_hours": 2.5,
+     "rule": "S6"
+    }
+   ],
+   "pipe": {
+    "true_before": 16,
+    "covered": 7,
+    "not_covered": [
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6"
+     },
+     {
+      "detector": "stuck_tolerant",
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6"
+     }
+    ]
+   }
+  }
+ }
+}
