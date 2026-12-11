@@ -133,7 +133,11 @@ async def test_serialized_pack_has_no_series_ids_or_forbidden_fields(db_session)
 
     walk(json.loads(text))
     assert lists and len(pack.targets) == CAP and len(pack.context) == CAP
+    # The counter is the guard's own; prove it sees a too-long list, then that the pack has none.
+    assert _numeric_leaves(list(range(CAP + 1))) > CAP
     assert all(_numeric_leaves(x) <= CAP for x in lists)
+    # Every list in the pack is a list of channels, each at most CAP long.
+    assert all(len(x) <= CAP for x in lists)
 
 
 async def test_no_targets_without_unclassified_channels(db_session):
@@ -154,3 +158,9 @@ def test_select_targets_drops_keys_with_open_proposal():
     assert "u_bravo" not in got and "u_leak" not in got and "u_alpha" in got
     assert got == sorted(got)
     assert select_targets(rows, {"u_bravo"}, ["u_bravo", "u_echo", "z_air"]) == ["u_echo"]
+
+
+def test_select_targets_empty_requested_selects_nothing():
+    rows = _site_rows()
+    assert select_targets(rows, set(), None) != []
+    assert select_targets(rows, set(), []) == []

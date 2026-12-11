@@ -5,7 +5,7 @@ import json
 import re
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from src.api.services.llm.f2 import (
     F2_SYSTEM_PROMPT,
@@ -110,6 +110,38 @@ def test_unknown_proposal_with_reason_kept_as_written():
     assert r.status == "done"
     assert p.status == "unknown" and p.unknown_reason == reason
     assert p.role is None and p.confidence is None and p.evidence_refs == ["ev1"]
+
+
+def test_unknown_proposal_drops_any_descriptor_the_model_attached():
+    r = validate_f2(_answer(_prop("ev1", status="unknown", role="indoor_sensor", quantity="air_temperature",
+                                  unit="°C", location="row_1", confidence=None, unknown_reason="two candidates")),
+                    _pack())
+    p = _by_key(r)["col_a"]
+    assert (p.status, p.unknown_reason) == ("unknown", "two candidates")
+    assert (p.role, p.quantity, p.unit, p.location, p.confidence) == (None, None, None, None, None)
+
+
+def test_model_reason_over_255_characters_is_a_schema_failure():
+    ok = validate_f2(_answer(_prop("ev1", status="unknown", confidence=None, unknown_reason="r" * 255)), _pack())
+    assert ok.status == "done" and _by_key(ok)["col_a"].unknown_reason == "r" * 255
+    r = validate_f2(_answer(_prop("ev1", status="unknown", confidence=None, unknown_reason="r" * 256)), _pack())
+    assert (r.status, r.rule, r.proposals) == ("unknown", "schema", [])
+
+
+@pytest.mark.parametrize("reason", ["ungrounded_output:range_conflict", "  Ungrounded_Output:x"])
+def test_model_reason_with_validator_prefix_is_a_schema_failure(reason):
+    r = validate_f2(_answer(_prop("ev1", status="unknown", confidence=None, unknown_reason=reason)), _pack())
+    assert (r.status, r.rule, r.proposals) == ("unknown", "schema", [])
+
+
+def test_accepts_other_pydantic_model_input():
+    class Foreign(BaseModel):
+        proposals: list[dict]
+
+    r = validate_f2(Foreign(proposals=[_prop("ev1")]), _pack())
+    assert r.status == "done" and _by_key(r)["col_a"].status == "proposed"
+    bad = validate_f2(Foreign(proposals=[{"channel_ref": "ev1"}]), _pack())
+    assert (bad.status, bad.rule) == ("unknown", "schema")
 
 
 def test_accepts_dict_input():

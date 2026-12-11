@@ -16,11 +16,10 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.services.llm.types import ChannelStats, MappingChannel, MappingEvidencePack
+from src.api.services.llm.types import VENDOR_FIELD_MAX, ChannelStats, MappingChannel, MappingEvidencePack
 from src.api.services.site_inventory import list_site_channels
 from src.db.models import SiteChannel
 
-VENDOR_FIELD_MAX = 128
 _STATS_FIELDS: tuple[str, ...] = tuple(ChannelStats.model_fields)
 _CONTEXT_STATUSES = frozenset({"measured", "suspect"})
 _CONTEXT_ROLE_ORDER = {"exogenous_weather": 0, "indoor_sensor": 1}
@@ -56,10 +55,14 @@ def select_targets(
     newest_open_proposal_keys: Collection[str],
     requested: Collection[str] | None = None,
 ) -> list[str]:
-    """Unclassified keys, minus keys whose newest proposal is undecided, within ``requested`` when given."""
+    """Unclassified keys, minus keys whose newest proposal is undecided, within ``requested`` when given.
+
+    ``requested=None`` means no filter; an empty ``requested`` is given and selects nothing (ADR-041 §5.6:
+    the API answers 422 ``no_targets``), the same as ``build_mapping_pack`` with no keys.
+    """
     keys = {r.channel_key for r in rows if r.status == "unclassified"}
     keys -= set(newest_open_proposal_keys)
-    if requested:
+    if requested is not None:
         keys &= set(requested)
     return sorted(keys)
 

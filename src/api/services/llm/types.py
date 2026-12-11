@@ -158,31 +158,34 @@ class EvidencePack(_Strict):
 # --- F2 mapping pack (ADR-041 §5.2) ---------------------------------------
 
 
-Num = float | int | None
+_Num = float | int | None
+
+# The one cap on a vendor field in a mapping pack; the builder truncates to it.
+VENDOR_FIELD_MAX = 128
 
 
 class ChannelStats(_Strict):
     """Inventory metrics of one channel, copied by name (ADR-041 §5.2). Never a series."""
 
-    span_hours: Num = None
-    coverage_ratio: Num = None
-    distinct_values: Num = None
-    mode_share: Num = None
-    longest_constant_run: Num = None
-    min_nonzero_step: Num = None
-    diff_robust_std: Num = None
-    min: Num = None
-    max: Num = None
-    mean: Num = None
-    diurnal_amplitude: Num = None
-    diurnal_peak_hour_utc: Num = None
-    diurnal_corr_light: Num = None
-    diurnal_corr_outdoor_temp: Num = None
+    span_hours: _Num = None
+    coverage_ratio: _Num = None
+    distinct_values: _Num = None
+    mode_share: _Num = None
+    longest_constant_run: _Num = None
+    min_nonzero_step: _Num = None
+    diff_robust_std: _Num = None
+    min: _Num = None
+    max: _Num = None
+    mean: _Num = None
+    diurnal_amplitude: _Num = None
+    diurnal_peak_hour_utc: _Num = None
+    diurnal_corr_light: _Num = None
+    diurnal_corr_outdoor_temp: _Num = None
 
 
 class MappingChannel(_Item):
     channel_key: str
-    vendor_field: str | None = Field(default=None, max_length=128)
+    vendor_field: str | None = Field(default=None, max_length=VENDOR_FIELD_MAX)
     role: str | None = None
     quantity: str | None = None
     unit: str | None = None

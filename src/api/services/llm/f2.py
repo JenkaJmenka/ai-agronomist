@@ -12,9 +12,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from src.api.services.llm.types import MappingChannel, MappingEvidencePack
+from src.vendors.channel_roles import ROLES
 from src.vendors.channel_vocabulary import (
     LOCATION_PATTERN,
     PLAUSIBLE_RANGES,
@@ -24,14 +25,20 @@ from src.vendors.channel_vocabulary import (
     ROLES_WITHOUT_QUANTITY,
     validate_descriptor,
 )
-from src.vendors.channel_roles import ROLES
 
-PROMPT_VERSION = "f2-2026-12-11.1"
+PROMPT_VERSION = "f2-2026-12-11.2"
 
 Confidence = Literal["low", "medium", "high"]
 
 # The role a proposal may never name: it is the absence of a role.
 _NO_ROLE = "unclassified"
+
+# The validator's own reasons start with this prefix; a model reason may not, so a stored
+# reason always tells a validator rejection from the model's own words.
+UNGROUNDED_PREFIX = "ungrounded_output:"
+# channel_mapping_proposals.unknown_reason is String(255) (ADR-041 §5.7); a longer model
+# reason is a schema failure, never a truncation error at write time.
+UNKNOWN_REASON_MAX = 255
 
 
 class _Strict(BaseModel):
@@ -47,7 +54,14 @@ class ChannelProposal(_Strict):
     location: str | None = None
     confidence: Confidence | None = None
     supports: list[str] = Field(default_factory=list)
-    unknown_reason: str | None = None
+    unknown_reason: str | None = Field(default=None, max_length=UNKNOWN_REASON_MAX)
+
+    @field_validator("unknown_reason")
+    @classmethod
+    def _reason_not_validator_prefixed(cls, v: str | None) -> str | None:
+        if v is not None and v.strip().lower().startswith(UNGROUNDED_PREFIX):
+            raise ValueError(f"unknown_reason may not start with {UNGROUNDED_PREFIX!r}")
+        return v
 
     @model_validator(mode="after")
     def _confidence_iff_proposed(self) -> "ChannelProposal":
@@ -98,7 +112,7 @@ Rules:
    you use.
 5. When the evidence fits more than one role or quantity, when the key is opaque and the statistics are not
    decisive, or when the target may be a copy of a context channel, answer status "unknown" with a short
-   `unknown_reason`. A wrong role is worse than no role: it makes a detector watch the wrong thing.
+   `unknown_reason` (at most {UNKNOWN_REASON_MAX} characters). A wrong role is worse than no role: it makes a detector watch the wrong thing.
 6. Never detect. Do not judge whether a sensor is faulty, stuck or a placeholder: that is the inventory's status.
    Do not propose thresholds or alerts.
 7. Confidence is "low", "medium" or "high". Never give a number or a percentage. Confidence is null when the
@@ -139,7 +153,7 @@ class F2ValidationResult:
 
     @property
     def unknown_reason(self) -> str | None:
-        return f"ungrounded_output:{self.rule}" if self.rule else None
+        return f"{UNGROUNDED_PREFIX}{self.rule}" if self.rule else None
 
 
 def _run_unknown(rule: str, raw: str) -> F2ValidationResult:
@@ -149,7 +163,7 @@ def _run_unknown(rule: str, raw: str) -> F2ValidationResult:
 def _rejected(target: MappingChannel, rule: str, refs: list[str]) -> ValidatedProposal:
     return ValidatedProposal(
         channel_key=target.channel_key, status="unknown", role=None, quantity=None, unit=None,
-        location=None, confidence=None, evidence_refs=refs, unknown_reason=f"ungrounded_output:{rule}",
+        location=None, confidence=None, evidence_refs=refs, unknown_reason=f"{UNGROUNDED_PREFIX}{rule}",
     )
 
 

@@ -12,13 +12,17 @@ from pydantic import BaseModel
 
 from src.api.services.llm.errors import EgressViolation
 from src.api.services.llm.settings import LlmSettings
-from src.api.services.llm.types import EvidencePack
+from src.api.services.llm.types import EvidencePack, MappingEvidencePack
 
 # Ids of at least this length match inside a string when no letter/digit touches them;
 # shorter ids match only a whole key or value.
 MIN_EMBEDDED_ID_LEN = 4
 # Route defaults that are ordinary words, never an identifying value.
 GENERIC_IDS = frozenset({"default"})
+
+# The closed registry of packs the guard knows (ADR-041 §5.2). Adding a pack is a reviewed
+# edit here; any other class, a subclass included, is refused with rule ``unknown_pack``.
+PACK_TYPES: frozenset[type[BaseModel]] = frozenset({EvidencePack, MappingEvidencePack})
 
 _EMAIL = re.compile(r"[\w.%+\-]+@[\w\-]+(?:\.[\w\-]+)+")
 
@@ -33,7 +37,12 @@ def _models_in(annotation: Any) -> list[type[BaseModel]]:
 
 
 def allowed_keys(pack_type: type[BaseModel] = EvidencePack) -> frozenset[str]:
-    """Every field name of ``pack_type`` (default EvidencePack) and its nested models (ADR-041 §5.2)."""
+    """Every field name of ``pack_type`` (default EvidencePack) and its nested models (ADR-041 §5.2).
+
+    Raises EgressViolation('unknown_pack') for a class outside PACK_TYPES (exact type, not issubclass).
+    """
+    if pack_type not in PACK_TYPES:
+        raise EgressViolation("unknown_pack")
     return _allowed_keys_of(pack_type)
 
 
@@ -131,7 +140,10 @@ def check_egress(
     """Raise EgressViolation when the payload breaks a §4.3 rule. Never logs the payload.
 
     ``pack_type`` selects the key allowlist (ADR-041 §5.2); the rules are the same for every pack.
+    A class outside PACK_TYPES is refused with ``unknown_pack`` before the payload is read.
     """
+    if pack_type not in PACK_TYPES:
+        raise EgressViolation("unknown_pack")
     limit = LlmSettings.from_env().max_series_len if max_series_len is None else max_series_len
 
     try:

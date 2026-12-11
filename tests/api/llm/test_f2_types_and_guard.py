@@ -1,13 +1,14 @@
 """F2 mapping pack types, guard allowlist per pack class, gateway and LLM_F2_ENABLED (ADR-041 §5.2, §5.8)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
 from src.api.services.llm.errors import EgressViolation
-from src.api.services.llm.guard import allowed_keys, check_egress
+from src.api.services.llm.guard import PACK_TYPES, allowed_keys, check_egress
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import (
     ChannelStats,
@@ -71,7 +72,9 @@ def test_vendor_field_capped_at_128():
 def test_mapping_pack_to_json_is_canonical():
     pack = mapping_pack()
     text = pack.to_json()
-    assert " " not in text.replace("tomato", "")
+    assert ": " not in text and ", " not in text
+    assert text == json.dumps(json.loads(text), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    assert text.index('"context"') < text.index('"site"') < text.index('"targets"')
     assert text == MappingEvidencePack.model_validate_json(text).to_json()
     assert pack.refs() == ["ev1", "ev2", "ev3"]
 
@@ -129,6 +132,44 @@ def test_mapping_pack_with_email_in_vendor_field_rejected():
         check_egress(pack.to_json(), tenant_id=TENANT, greenhouse_id=GREENHOUSE, max_series_len=8,
                      pack_type=MappingEvidencePack)
     assert ei.value.rule == "email"
+
+
+def test_pack_registry_is_closed():
+    assert PACK_TYPES == frozenset({EvidencePack, MappingEvidencePack})
+
+
+class _WiderPack(EvidencePack):
+    """A subclass may declare fields extra='forbid' does not stop; the guard must still refuse it."""
+
+    secret_note: str = ""
+
+
+class _OwnPack(BaseModel):
+    note: str = ""
+
+
+@pytest.mark.parametrize("pack_type", [_WiderPack, _OwnPack], ids=["evidence_subclass", "foreign_model"])
+def test_unregistered_pack_type_rejected(pack_type):
+    # Each payload passes every rule under its own class's allowlist: only the registry refuses it.
+    text = GOLDEN[0].read_text(encoding="utf-8") if pack_type is _WiderPack else _OwnPack().model_dump_json()
+    with pytest.raises(EgressViolation) as ei:
+        check_egress(text, tenant_id=TENANT, greenhouse_id=GREENHOUSE, max_series_len=8, pack_type=pack_type)
+    assert ei.value.rule == "unknown_pack"
+    with pytest.raises(EgressViolation) as ei:
+        allowed_keys(pack_type)
+    assert ei.value.rule == "unknown_pack"
+
+
+async def test_gateway_refuses_unregistered_pack_before_provider(make_gateway):
+    fake = FakeProvider()
+    golden = EvidencePack.model_validate_json(GOLDEN[0].read_text(encoding="utf-8"))
+    wider = _WiderPack(**golden.model_dump(), secret_note="x")
+    req = LlmRequest(task="f1_explain", system="sys", evidence=wider, output_schema=_MapAnswer,
+                     max_output_tokens=100, timeout_s=5.0)
+    with pytest.raises(EgressViolation) as ei:
+        await make_gateway(fake).complete(req, tenant_id=TENANT, greenhouse_id=GREENHOUSE)
+    assert ei.value.rule == "unknown_pack"
+    assert fake.calls == 0
 
 
 # --- gateway ----------------------------------------------------------------
