@@ -1,0 +1,63 @@
+/** Pure helpers over the channel vocabulary payload (ADR-041 §3.1). */
+
+import type { ChannelVocabulary, SiteChannel } from "@/features/coverage/api/coverage";
+
+/** Select value for "unit unknown"; sent to the API as null. */
+export const UNKNOWN_UNIT = "unknown";
+
+export interface SelectOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** Channel keys come from vendor headers: show underscores as spaces. */
+export function displayKey(key: string): string {
+  return key.replaceAll("_", " ");
+}
+
+/** True when the role may be declared without a quantity. */
+export function roleAllowsNoQuantity(vocab: ChannelVocabulary, role: string): boolean {
+  return vocab.roles_without_quantity.includes(role);
+}
+
+/**
+ * Quantity choices for a role: only quantities the vocabulary allows for it,
+ * plus an empty choice ("" = none) when the role may have no quantity.
+ */
+export function quantityOptions(vocab: ChannelVocabulary, role: string): SelectOption[] {
+  const allowed = vocab.quantities
+    .filter((q) => q.roles.includes(role))
+    .map((q) => ({ value: q.quantity, label: displayKey(q.quantity) }));
+  return roleAllowsNoQuantity(vocab, role) ? [{ value: "", label: "None" }, ...allowed] : allowed;
+}
+
+/** Unit choices for a quantity: its units plus "unknown". */
+export function unitOptions(vocab: ChannelVocabulary, quantity: string): SelectOption[] {
+  const entry = vocab.quantities.find((q) => q.quantity === quantity);
+  const units = quantity && entry ? entry.units : [];
+  return [
+    ...units.map((u) => ({ value: u, label: u })),
+    { value: UNKNOWN_UNIT, label: "unknown" },
+  ];
+}
+
+/** Empty location is allowed (unknown); otherwise it must fully match the pattern. */
+export function isLocationValid(pattern: string, location: string): boolean {
+  if (location === "") return true;
+  try {
+    return new RegExp(`^(?:${pattern})$`).test(location);
+  } catch {
+    // An unparseable pattern is left to the server, which validates anyway.
+    return true;
+  }
+}
+
+/** Unclassified channels first, then by key (stable for equal keys). */
+export function sortChannels(channels: readonly SiteChannel[]): SiteChannel[] {
+  return [...channels].sort((a, b) => {
+    const ua = a.role === "unclassified" ? 0 : 1;
+    const ub = b.role === "unclassified" ? 0 : 1;
+    if (ua !== ub) return ua - ub;
+    return a.channel_key.localeCompare(b.channel_key);
+  });
+}
