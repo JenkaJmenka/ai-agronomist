@@ -242,6 +242,7 @@ async def _rerun_once(
             )
             if newest is None:
                 return
+            alert_ids: list[str] = []
             await runner(
                 db,
                 tenant_id=tenant_id,
@@ -250,8 +251,20 @@ async def _rerun_once(
                 span_end=newest,
                 trigger="timer",
                 calibrate=True,
+                alert_episode_ids=alert_ids,
             )
             await db.commit()
+            # ADR-056 D2: offer the new site alerts to F1 after the commit.
+            if alert_ids:
+                from src.api.services.llm.explain_enqueue import enqueue_explanations
+
+                await enqueue_explanations(
+                    db,
+                    tenant_id=tenant_id,
+                    greenhouse_id=greenhouse_id,
+                    episode_ids=alert_ids,
+                    reason="live",
+                )
     except Exception:
         logger.warning(
             "site detector re-run after declaration failed for tenant=%s greenhouse=%s",

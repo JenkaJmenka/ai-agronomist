@@ -836,6 +836,7 @@ async def run_site_detectors(
     calibrate: bool = True,
     detectors: Optional[Sequence[Any]] = None,
     raise_on_error: bool = False,
+    alert_episode_ids: list[str] | None = None,
 ) -> int:
     """Run the site detectors of one greenhouse over ``[span_start, span_end]``.
 
@@ -860,6 +861,13 @@ async def run_site_detectors(
     ``detectors`` defaults to ``registered_detectors()`` (a test seam). Never
     commits; never raises unless ``raise_on_error=True`` (then 0 is not
     returned and the exception propagates after the WARNING).
+
+    ADR-056 D1: when ``alert_episode_ids`` is a list, the ids of the
+    ``anomaly_episodes`` rows ``write_alert_rows`` inserted are appended to it,
+    in its order, only after the SAVEPOINT has been released without error; on
+    any exception (swallowed, or re-raised with ``raise_on_error``) nothing is
+    appended. The caller offers them to ``enqueue_explanations`` after its
+    commit. The return value is unchanged (detector episodes upserted).
     """
     try:
         async with db.begin_nested():
@@ -875,10 +883,9 @@ async def run_site_detectors(
                 raise_on_error=raise_on_error,
             )
             # ADR-030 §9.3: alert-mode episodes get their anomaly_episodes row.
-            await write_alert_rows(
+            inserted_alert_ids = await write_alert_rows(
                 db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, trigger=trigger
             )
-            return written
     except Exception:
         logger.warning(
             "site detectors failed for tenant=%s greenhouse=%s trigger=%s",
@@ -890,6 +897,10 @@ async def run_site_detectors(
         if raise_on_error:
             raise
         return 0
+    # ADR-056 D1: the SAVEPOINT exited cleanly, so the rows are in the session.
+    if alert_episode_ids is not None:
+        alert_episode_ids.extend(inserted_alert_ids or ())
+    return written
 
 
 __all__ = [

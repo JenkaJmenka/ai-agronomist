@@ -390,6 +390,8 @@ async def run_cold_run_upload(
         # Shadow drift-watch: calibrate/score after main persistence succeeds.
         # apply_anomaly_scores committed above; raw readings are now visible.
         _dw_ts = [ts for p in portions for ts in p.sequence_timestamps]
+        # ADR-056 D2: ids of the anomaly_episodes rows the site detectors insert.
+        site_alert_ids: list[str] = []
         if _dw_ts:
             _dw_start = pd.Timestamp(min(_dw_ts)).to_pydatetime()
             _dw_end = pd.Timestamp(max(_dw_ts)).to_pydatetime()
@@ -432,6 +434,7 @@ async def run_cold_run_upload(
                         span_start=_inv_start,
                         span_end=_inv_end,
                         trigger="upload",
+                        alert_episode_ids=site_alert_ids,
                     )
                 except Exception:
                     logger.warning(
@@ -447,11 +450,13 @@ async def run_cold_run_upload(
         from src.api.services.llm.explain_enqueue import enqueue_explanations
 
         await persist_db.commit()
+        # ADR-056 D2: the upload's own episodes first, then the site alerts.
+        _upload_ids = list(upload_episode_ids)
         await enqueue_explanations(
             persist_db,
             tenant_id=tenant_id,
             greenhouse_id=greenhouse_id,
-            episode_ids=upload_episode_ids,
+            episode_ids=_upload_ids + [i for i in site_alert_ids if i not in _upload_ids],
             reason="upload",
         )
         response = response.model_copy(
