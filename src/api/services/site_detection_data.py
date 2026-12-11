@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import math
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -282,6 +282,7 @@ async def select_clean_weeks(
     channel_keys: Sequence[str],
     until: dt.datetime,
     max_weeks: int,
+    week_filter: Callable[[dt.datetime, dt.datetime], bool] | None = None,
 ) -> list[tuple[dt.datetime, dt.datetime]]:
     """Clean UTC weeks ``(monday_00:00, next_monday_00:00)``, newest first.
 
@@ -294,6 +295,11 @@ async def select_clean_weeks(
     ``site_detector_episodes`` row overlaps it (shadow rows do not count);
     (d) no ``site_channel_events`` row of a requested channel with
     ``new_status='suspect'`` falls in it. At most ``max_weeks`` are returned.
+
+    ``week_filter`` (optional, ``(week_start, week_end) -> bool``): a candidate
+    week is dropped before the blocked and coverage tests unless the filter
+    returns True; ``max_weeks`` then counts the weeks that pass (ADR-048 D4,
+    clean weeks per season). None: every candidate week is tested.
     """
     if max_weeks <= 0:
         return []
@@ -308,6 +314,8 @@ async def select_clean_weeks(
     n_weeks = int((last_end - first_start) / WEEK)
     # Newest first.
     weeks = [(last_end - (i + 1) * WEEK, last_end - i * WEEK) for i in range(n_weeks)]
+    if week_filter is not None:
+        weeks = [(ws, we) for ws, we in weeks if week_filter(ws, we)]
     if not weeks:
         return []
 
