@@ -5,8 +5,9 @@ Two entry points, matching the two routes in ``src/api/routes/upload.py``:
 - ``wipe_tenant_data`` — delete all greenhouse-scoped rows for a
   tenant/greenhouse: SensorReading + RawReading (including synthetic inject
   rows), related Incident / IncidentAction rows, operator feedback, learning
-  logs, metrics snapshots, site detector state / events / episodes, and the
-  live Redis stream.
+  logs, metrics snapshots, site detector state / events / episodes, F2
+  channel-mapping runs and proposals (ADR-041 §5.7; ``site_channels`` are
+  kept), and the live Redis stream.
 - ``wipe_live_demo_data`` — Go Live / mock SCADA persisted rows only; client
   CSV uploads and inject-test synthetic rows are left untouched.
 

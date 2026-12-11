@@ -10,7 +10,11 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 
-from src.db.models import Base
+from src.db.models import (
+    CHANNEL_MAPPING_PROPOSAL_STATUSES,
+    CHANNEL_MAPPING_RUN_STATUSES,
+    Base,
+)
 from tests.api._alembic_chain import alembic_config, stamped_revision
 
 _RUNS = "channel_mapping_runs"
@@ -271,3 +275,54 @@ def test_orm_matches_migration(engine) -> None:
     # Guard against a vacuous pass: the ORM really declares both tables.
     for table in _TABLES:
         assert table in Base.metadata.tables
+
+
+_CHECKS = {
+    _RUNS: ("ck_channel_mapping_runs_status",),
+    _PROPOSALS: (
+        "ck_channel_mapping_proposals_status",
+        "ck_channel_mapping_proposals_confidence",
+    ),
+}
+
+
+def _literals(sqltext: object) -> tuple[str, ...]:
+    return tuple(re.findall(r"'([^']*)'", str(sqltext)))
+
+
+def test_check_vocabulary_matches_model(engine) -> None:
+    """compare_metadata ignores CHECK constraints, so compare their literals here.
+
+    The migrated schema and the ORM (``create_all`` schema of most unit tests)
+    must accept exactly the same values (code review F2-5, note N1).
+    """
+    inspector = sa.inspect(engine)
+    for table, names in _CHECKS.items():
+        migrated = {
+            ck["name"]: _literals(ck["sqltext"]) for ck in inspector.get_check_constraints(table)
+        }
+        orm = {
+            ck.name: _literals(ck.sqltext)
+            for ck in Base.metadata.tables[table].constraints
+            if isinstance(ck, sa.CheckConstraint)
+        }
+        for name in names:
+            assert migrated.get(name), f"{name} missing from the migrated schema"
+            assert orm.get(name), f"{name} missing from the ORM"
+            assert migrated[name] == orm[name], name
+    migrated_runs = {
+        ck["name"]: _literals(ck["sqltext"]) for ck in inspector.get_check_constraints(_RUNS)
+    }
+    migrated_proposals = {
+        ck["name"]: _literals(ck["sqltext"]) for ck in inspector.get_check_constraints(_PROPOSALS)
+    }
+    assert migrated_runs["ck_channel_mapping_runs_status"] == CHANNEL_MAPPING_RUN_STATUSES
+    assert (
+        migrated_proposals["ck_channel_mapping_proposals_status"]
+        == CHANNEL_MAPPING_PROPOSAL_STATUSES
+    )
+    assert migrated_proposals["ck_channel_mapping_proposals_confidence"] == (
+        "low",
+        "medium",
+        "high",
+    )

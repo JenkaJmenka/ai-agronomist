@@ -7,6 +7,8 @@ survive a run delete unless the wipe deletes them explicitly.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
 import pytest_asyncio
 from sqlalchemy import select
@@ -22,7 +24,7 @@ _SCOPES = ((TENANT, GH), (TENANT, OTHER_GH), (OTHER_TENANT, GH))
 
 
 @pytest_asyncio.fixture
-async def db() -> AsyncSession:
+async def db() -> AsyncIterator[AsyncSession]:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     try:
         async with engine.begin() as conn:
@@ -35,17 +37,17 @@ async def db() -> AsyncSession:
 
 
 @pytest.fixture
-def no_side_effects(monkeypatch):
+def no_side_effects(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     suppressed: list[tuple[str, str]] = []
     monkeypatch.setattr(
         "src.live.scope_control.suppress_live_scope",
         lambda tenant_id, greenhouse_id: suppressed.append((tenant_id, greenhouse_id)),
     )
 
-    async def _no_cache(context):
+    async def _no_cache(context: object) -> bool:
         return False
 
-    async def _no_stream(tenant_id, greenhouse_id, context):
+    async def _no_stream(tenant_id: str, greenhouse_id: str, context: object) -> bool:
         return False
 
     monkeypatch.setattr(tenant_data_wipe, "invalidate_response_cache", _no_cache)
@@ -89,13 +91,17 @@ async def _seed(db: AsyncSession) -> None:
     await db.commit()
 
 
-async def _scopes(db: AsyncSession, model) -> list[tuple[str, str]]:
+async def _scopes(
+    db: AsyncSession, model: type[ChannelMappingRun] | type[ChannelMappingProposal]
+) -> list[tuple[str, str]]:
     rows = (await db.execute(select(model.tenant_id, model.greenhouse_id))).all()
     return sorted((r[0], r[1]) for r in rows)
 
 
 @pytest.mark.asyncio
-async def test_wipe_deletes_channel_mapping_of_scope_only(db, no_side_effects) -> None:
+async def test_wipe_deletes_channel_mapping_of_scope_only(
+    db: AsyncSession, no_side_effects: list[tuple[str, str]]
+) -> None:
     await _seed(db)
     # Seed sanity: every scope has one run and two proposals before the wipe.
     assert await _scopes(db, ChannelMappingRun) == sorted(_SCOPES)
