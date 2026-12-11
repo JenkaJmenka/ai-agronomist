@@ -35,10 +35,7 @@ export function quantityOptions(vocab: ChannelVocabulary, role: string): SelectO
 export function unitOptions(vocab: ChannelVocabulary, quantity: string): SelectOption[] {
   const entry = vocab.quantities.find((q) => q.quantity === quantity);
   const units = quantity && entry ? entry.units : [];
-  return [
-    ...units.map((u) => ({ value: u, label: u })),
-    { value: UNKNOWN_UNIT, label: "unknown" },
-  ];
+  return [...units.map((u) => ({ value: u, label: u })), { value: UNKNOWN_UNIT, label: "unknown" }];
 }
 
 /** Empty location is allowed (unknown); otherwise it must fully match the pattern. */
