@@ -1,4 +1,5 @@
 import type { AnomalyEpisode } from "@/features/anomalies/api/episodes";
+import { MonitoringJumpLink } from "@/features/anomalies/components/MonitoringJumpLink";
 import {
   formatChannel,
   formatDuration,
@@ -43,6 +44,8 @@ export function DetectorEpisodeCard({ episode }: { readonly episode: AnomalyEpis
     episode.affected_sensors.length > 0
       ? episode.affected_sensors.map(formatChannel).join(", ")
       : formatChannel(episode.channel);
+  const jumpChannels =
+    episode.affected_sensors.length > 0 ? episode.affected_sensors : [episode.channel];
   const reason = DETECTOR_REASONS[episode.detector] ?? NEUTRAL_DETECTOR_REASON;
   const likelyCause =
     episode.explanation_status === "explained" && episode.likely_cause_label
@@ -74,6 +77,13 @@ export function DetectorEpisodeCard({ episode }: { readonly episode: AnomalyEpis
       <p className="text-xs text-text-muted">
         This kind of check flags a span as a whole: it has no per-reading score and no sample list.
       </p>
+      <div data-testid="detector-episode-monitoring-link">
+        <MonitoringJumpLink
+          timestamp={episode.start_ts}
+          channels={jumpChannels}
+          episode={{ start_ts: episode.start_ts, end_ts: episode.end_ts }}
+        />
+      </div>
     </div>
   );
 }

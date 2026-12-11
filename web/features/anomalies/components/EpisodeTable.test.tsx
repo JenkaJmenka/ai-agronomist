@@ -14,6 +14,12 @@ import type { AnomalyEpisodesState } from "@/features/anomalies/hooks/useAnomaly
 
 const mocks = vi.hoisted(() => ({ episodes: vi.fn() }));
 
+vi.mock("@/features/monitoring/hooks/useReadingsBounds", () => ({
+  useReadingsBounds: () => ({ minTimestamp: null, maxTimestamp: null }),
+}));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/features/anomalies/hooks/useAnomalyEpisodes", () => ({
   useAnomalyEpisodes: mocks.episodes,
 }));
