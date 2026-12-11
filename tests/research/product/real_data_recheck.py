@@ -75,7 +75,51 @@ LIMIT_OLD_DETECTORS = (
 # rdc.note_key(detector, binding_key, onset). Written after reading the
 # committed run; merged in by the runner; a note never changes a count or a
 # reason.
-NOTES: dict[str, str] = {}
+_PAIR_KEY = "temperature|measured_plant_temp"
+_NOTE_PAIR_REGIME = (
+    "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this "
+    "span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether "
+    "the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+)
+_NOTE_PAIR_WINTER = (
+    "Lost once the season map is stored, also in full. The onset month is winter in the default map (October to "
+    "April); in these arms the binding is calibrated on 16 clean weeks from 2026-03-16 to 2026-11-09 instead of 8 "
+    "from 2026-08-10, with summer and winter both usable."
+)
+_NOTE_PAIR_SUMMER_ONLY = (
+    "Lost in season_map_only only: with the day window added (full) an episode of the binding overlaps it again."
+)
+_NOTE_PAIR_TOGETHER = "Lost in full only: each single-part arm still has an episode of the binding overlapping it."
+_NOTE_AIR_HELD = (
+    "REAL-1's own note on this episode reads it as unclear rather than true (the air held at night by the "
+    "heating controller). Lost once the season map is stored; there the nearest temperature episode lies about "
+    "20 h away."
+)
+_NOTE_PIPE = (
+    "In season_map_only and full a measured_pipe_1_temp episode starts 2.0 h from this span on the same day "
+    "(verdict false) without overlapping it."
+)
+NOTES: dict[str, str] = {
+    **{f"{PAIR_ID}|{_PAIR_KEY}|{o}": _NOTE_PAIR_REGIME for o in (
+        "2026-01-08T17:20:00+00:00", "2026-01-18T16:45:00+00:00", "2026-02-11T17:15:00+00:00",
+        "2026-02-12T17:20:00+00:00", "2026-02-12T22:45:00+00:00", "2026-03-11T01:35:00+00:00",
+        "2026-04-02T16:35:00+00:00", "2026-04-09T19:30:00+00:00", "2026-04-10T19:15:00+00:00",
+        "2026-04-13T06:55:00+00:00", "2026-04-14T16:40:00+00:00", "2026-04-15T05:25:00+00:00",
+        "2026-06-04T17:45:00+00:00", "2026-06-10T16:15:00+00:00", "2026-06-24T22:25:00+00:00",
+        "2026-10-16T18:15:00+00:00",
+    )},
+    **{f"{PAIR_ID}|{_PAIR_KEY}|{o}": _NOTE_PAIR_WINTER for o in (
+        "2026-02-09T23:25:00+00:00", "2026-02-24T12:20:00+00:00", "2026-04-05T02:55:00+00:00",
+    )},
+    **{f"{PAIR_ID}|{_PAIR_KEY}|{o}": _NOTE_PAIR_SUMMER_ONLY for o in (
+        "2026-06-06T13:00:00+00:00", "2026-07-28T13:00:00+00:00", "2026-08-25T04:50:00+00:00",
+        "2026-09-11T09:45:00+00:00",
+    )},
+    f"{PAIR_ID}|{_PAIR_KEY}|2026-02-21T02:25:00+00:00": _NOTE_PAIR_TOGETHER,
+    f"{STUCK_ID}|temperature|2026-10-02T02:05:00+00:00": _NOTE_AIR_HELD,
+    f"{STUCK_ID}|temperature|2026-10-11T00:35:00+00:00": _NOTE_AIR_HELD,
+    f"{STUCK_ID}|measured_pipe_1_temp|2026-11-06T00:45:00+00:00": _NOTE_PIPE,
+}
 
 
 # ---------------------------------------------------------------------------
