@@ -446,11 +446,14 @@ def _explained_rest(
     """Per finite sample t: is the rest ending at t explained (ADR-048 D5).
 
     The rest of t is the run of consecutive finite samples within ``width`` of
-    the level that ends at t (empty when t itself is not at the level). Light:
+    the level that ends at t; when t itself is just off the level, the rest
+    that ended last before t (the caller clears only while the trailing
+    window's median is still at the level). Light:
     the light column is finite for at least ``SITE_SATURATION_MIN_LIGHT_COVERAGE``
     of the rest's samples and at least ``SITE_SATURATION_DARK_SHARE`` of those
     finite light samples are at or below ``dark_level``. Setpoint: the stored
-    flag of t's regime. Causal: only samples up to t are used.
+    flag of t's regime, whatever t's own value (the caller already requires
+    the window median at the level). Causal: only samples up to t are used.
     """
     n = len(s)
     if n == 0:
@@ -472,7 +475,12 @@ def _explained_rest(
         n_dark = cd[pos + 1] - cd[np.minimum(start, pos + 1)]
         covered = (n_fin > 0) & (n_fin >= SITE_SATURATION_MIN_LIGHT_COVERAGE * n_rest)
         mostly_dark = n_dark >= SITE_SATURATION_DARK_SHARE * n_fin
-        explained |= covered & mostly_dark
+        light_ok = at_level & covered & mostly_dark
+        # A sample just off the level whose trailing window still rests there
+        # (the first sample after the rest, a single jitter sample) keeps the
+        # answer of the rest that ended last before it; still causal.
+        last_at = np.maximum.accumulate(np.where(at_level, pos, -1))
+        explained |= np.where(last_at >= 0, light_ok[np.maximum(last_at, 0)], False)
 
     setpoint = limit_rest.get("setpoint")
     if isinstance(setpoint, Mapping):
@@ -485,7 +493,7 @@ def _explained_rest(
         else:
             explained |= day_reaches
 
-    return at_level & explained
+    return explained
 
 
 def _binding_of(context: SiteContext, key: str) -> Optional[ChannelBinding]:
