@@ -13,6 +13,7 @@ fields are dropped from the inventory rows before anything is derived from them.
 Per ADR-039 §2 the baseline window is the episode window length clamped
 between ``BASELINE_MIN`` (6 h) and ``BASELINE_CAP`` (24 h), so a short or
 zero-length episode still gets 6 h of history.
+Per ADR-056 D3 a pair-check rule hit carries a fixed template from ``reasoning_for``.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.llm.settings import LlmSettings
+from src.api.services.llm.site_detectors import reasoning_for
 from src.api.services.llm.types import (
     BaselineHypothesis,
     ChannelWindow,
@@ -213,7 +215,7 @@ async def build_f1_evidence(
     rule_hits = [
         RuleHit(
             ref=refs.next(), detector_id=d, rule_id=d, channel=hit_channel,
-            reasoning=f"Detector {d} contributed to this episode",
+            reasoning=reasoning_for(d),
         )
         for d in detectors[:cap]
     ]

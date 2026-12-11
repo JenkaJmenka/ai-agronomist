@@ -117,6 +117,7 @@ async def _run_scope(
             )
         if span_end is None or span_start is None:
             return False, 0
+        alert_ids: list[str] = []
         written = await run_site_detectors(
             db,
             tenant_id=tenant_id,
@@ -124,8 +125,30 @@ async def _run_scope(
             span_start=span_start,
             span_end=span_end,
             trigger="timer",
+            alert_episode_ids=alert_ids,
         )
         await db.commit()
+        # ADR-056 D2: offer the new site alerts to F1 after the commit. Never
+        # fails the scope.
+        if alert_ids:
+            try:
+                from src.api.services.llm.explain_enqueue import enqueue_explanations
+
+                await enqueue_explanations(
+                    db,
+                    tenant_id=tenant_id,
+                    greenhouse_id=greenhouse_id,
+                    episode_ids=alert_ids,
+                    reason="live",
+                )
+            except Exception:
+                logger.warning(
+                    "Explanation enqueue after site detector timer run failed for "
+                    "tenant=%s greenhouse=%s",
+                    tenant_id,
+                    greenhouse_id,
+                    exc_info=True,
+                )
     return True, int(written or 0)
 
 
