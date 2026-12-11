@@ -81,7 +81,10 @@ class LlmGateway:
         ev_hash = evidence_hash(payload)
         started = time.monotonic()
         try:
-            check_egress(payload, tenant_id=tenant_id, greenhouse_id=greenhouse_id, max_series_len=s.max_series_len)
+            check_egress(
+                payload, tenant_id=tenant_id, greenhouse_id=greenhouse_id, max_series_len=s.max_series_len,
+                pack_type=type(req.evidence),
+            )
         except EgressViolation as exc:
             # exc.rule only: str(exc) can carry a key name.
             self._log(s.provider, None, started, f"EgressViolation:{exc.rule}", ev_hash)
