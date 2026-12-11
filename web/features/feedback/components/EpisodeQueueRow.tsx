@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { Chip } from "@/components/ui/Chip";
 import { ExplanationLine } from "@/features/anomalies/components/ExplanationLine";
+import { MonitoringJumpLink } from "@/features/anomalies/components/MonitoringJumpLink";
 import type { ReviewQueueItem } from "@/features/feedback/api/feedback";
 import { FAULT_LABELS, resolveRowSeverity, type Severity } from "@/lib/severity";
 
@@ -38,6 +39,8 @@ export function EpisodeQueueRow({ item, isSelected, onToggle, children }: Episod
   const faultLabel = item.fault_type ? (FAULT_LABELS[item.fault_type] ?? item.fault_type) : null;
   const label = faultLabel ?? item.detector ?? null;
   const severity = episodeSeverity(item);
+  const affected = item.root_cause_details?.affected_sensors ?? [];
+  const jumpChannels = affected.length > 0 ? affected : item.channel ? [item.channel] : [];
 
   return (
     <li
@@ -70,15 +73,24 @@ export function EpisodeQueueRow({ item, isSelected, onToggle, children }: Episod
             }}
           />
         </div>
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={isSelected}
-          data-testid={`label-${item.id}`}
-          className="rounded-[var(--radius-control)] border border-border px-3 py-1.5 text-sm hover:border-accent"
-        >
-          {isSelected ? "Close" : "Label episode"}
-        </button>
+        <div className="flex items-center gap-2">
+          <span data-testid={`monitoring-link-${item.id}`}>
+            <MonitoringJumpLink
+              timestamp={item.detected_at}
+              channels={jumpChannels}
+              episode={{ start_ts: item.detected_at, end_ts: item.end_ts ?? item.detected_at }}
+            />
+          </span>
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={isSelected}
+            data-testid={`label-${item.id}`}
+            className="rounded-[var(--radius-control)] border border-border px-3 py-1.5 text-sm hover:border-accent"
+          >
+            {isSelected ? "Close" : "Label episode"}
+          </button>
+        </div>
       </div>
       {isSelected && children ? (
         <div className="mt-3 border-t border-border pt-3">{children}</div>
