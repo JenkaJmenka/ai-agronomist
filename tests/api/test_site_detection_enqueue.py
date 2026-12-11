@@ -151,6 +151,52 @@ async def test_runner_appends_nothing_on_error(db_session, monkeypatch) -> None:
     assert real_ids and real_ids[0]  # the failure came after rows were inserted
     assert ids == []
 
+    # write_alert_rows succeeds but releasing the runner's SAVEPOINT fails:
+    # ids gathered inside the block must not be handed out either.
+    monkeypatch.setattr(runner_mod, "write_alert_rows", real_write)
+    await _seed(db_session, gh=GH2)
+    real_begin_nested = db_session.begin_nested
+    outer: list[_FailingRelease] = []
+
+    def begin_nested():
+        if not outer:  # the first SAVEPOINT is run_site_detectors' outer one
+            outer.append(_FailingRelease(real_begin_nested()))
+            return outer[0]
+        return real_begin_nested()
+
+    monkeypatch.setattr(db_session, "begin_nested", begin_nested)
+    ids2: list[str] = []
+    result2 = await _runner_run(
+        db_session,
+        [FakeDetector("stuck_tolerant", episodes=at(T_EP))],
+        gh=GH2,
+        trigger="timer",
+        raise_on_error=False,
+        alert_episode_ids=ids2,
+    )
+    assert result2 == 0
+    assert outer and outer[0].body_ok  # the block itself ran to its end
+    assert ids2 == []
+
+
+class _FailingRelease:
+    """A SAVEPOINT whose release fails after its body completed: rolled back, then raises."""
+
+    def __init__(self, tx) -> None:
+        self.tx = tx
+        self.body_ok = False
+
+    async def __aenter__(self):
+        return await self.tx.__aenter__()
+
+    async def __aexit__(self, et, exc, tb):
+        if et is not None:
+            return await self.tx.__aexit__(et, exc, tb)
+        self.body_ok = True
+        err = RuntimeError("savepoint release boom")
+        await self.tx.__aexit__(RuntimeError, err, None)
+        raise err
+
 
 # ----------------------------- upload sites ------------------------------- #
 
