@@ -5,7 +5,7 @@
 - Touches: ADR-030 §4 (detector protocol), §5 (clean weeks, lifecycle), §6 (`stuck_tolerant`), §7 (pair checks),
   §9 (shadow to alerts); ADR-047 (`REAL-1`, the measurement this plan answers); the ADR "`light` is a measured
   weather channel" (number 038 on `origin/main`, see §0)
-- Tasks: `CTX-1` to `CTX-5` in `.agents/tasks.json`
+- Tasks: `CTX-1` to `CTX-5` in `.agents/tasks.json`; `CTX-3T` added on 2026-12-11 (§7)
 - Not changed here: `SITE_DETECTOR_ALERTING_ENABLED` and the kill switch (ADR-045 §5). Alerting of the two kinds
   stays Eugene's decision. The merge of this work needs his approval.
 
@@ -282,3 +282,81 @@ red existing test is reported, not changed.
 6. **Day window in UTC** (D2). A site far from UTC needs its window entered in UTC hours, as for band breach.
 7. **ADR numbers collide** between the checkout branch and `origin/main` (§0).
 8. Not read: `origin/main` at `81b2b93`. Not run: anything.
+
+## 7. Addendum, 2026-12-11: the pinned `calibrate` signature (task `CTX-3T`)
+
+Eugene approved the stack on 2026-12-11 06:36. The text above is left as decided; this section corrects one
+sentence of §4 and adds one task.
+
+**What happened.** §4 says "No task edits an existing test". That was wrong for one test, and the architect had
+not checked it. `tests/models/test_site_detection_stuck_tolerant.py::test_calibrate_signature_has_no_fault_input`
+(`:367-373`, read in `.claude/worktrees/CTX-3`) pins `StuckTolerantDetector.calibrate` to exactly
+`[self, bound, clean_frames_by_week]`. D1 gives a kind that accepts context the signature
+`calibrate(self, bound, clean_frames_by_week, context=None)`. The `CTX-3` worker implemented STEP 1 and STEP 2
+(commit `b3913b8` on `agent/CTX-3`), measured `1 failed, 77 passed` on the files of its third criterion, changed
+neither the test nor the spec, and parked the work with the revert `e9ab48a`. The verifier returned FAIL on an
+empty diff. Both were right. D1 stands: the test follows it.
+
+**Other pins, checked by reading `.claude/worktrees/CTX-3` (tree of `agent/CTX-2`).** A search of `tests/` for
+`inspect.signature` and of `tests/api/test_site_detect*.py` and `tests/research/product/` for signature or call
+pins found one more in the area: `tests/models/test_site_detection_residual_rule.py::
+test_calibrate_k_signature_has_no_fault_input` (`:218-222`). It pins `calibrate_k`, which no task of this plan
+changes (`CTX-2` added a keyword to `out_of_fold_z` only, and passed with that file green). No test pins the
+`calibrate` of a pair check, `select_clean_weeks`, or anything in the scope of `CTX-4` or `CTX-5`. One test, one
+task.
+
+**Decision 1: one qa-engineer task, `CTX-3T`, on a branch from `agent/CTX-2`, changes only that test.** The test
+keeps its name, place and intent (calibration takes clean data only, no fault or label input) and ties the
+signature to the D1 opt-in:
+
+- `StuckTolerantDetector.accepts_site_context is True`: the parameters are exactly
+  `[self, bound, clean_frames_by_week, context]`, and `context` defaults to `None`;
+- otherwise: exactly `[self, bound, clean_frames_by_week]`, as today;
+- in both cases no parameter name contains `fault`, `inject`, `event`, `label` or `test` (the words the
+  `calibrate_k` pin already uses).
+
+**This differs from the goal's wording** ("pin `[self, bound, clean_frames_by_week, context]`") in one respect:
+the four-name list is required only once the detector declares the opt-in. Reason: on `agent/CTX-2` the detector
+has three parameters, so an unconditional four-name pin is red on the task's own branch. The qa worker could not
+pass its Stop gate and its verifier could not see the test pass. After `CTX-3` the conditional form pins exactly
+the list the goal names. It is not a form that accepts both: each state of the attribute has one exact list, and
+the attribute without the parameter, or the parameter without the attribute, fails (mutation checks of `CTX-3T`).
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Pin tied to `accepts_site_context`, base `agent/CTX-2` (chosen) | Green before and after `CTX-3`; tests the D1 contract (attribute and parameter go together); `CTX-3`'s diff stays inside its `files_scope` | One `if` in a test; the three-name branch is unused once `CTX-3` is merged | **yes** |
+| Unconditional four-name pin, base `agent/CTX-2` (the goal's wording) | Shortest test | Red on its own branch until `CTX-3` lands: no Stop gate, no verifier PASS | no |
+| Unconditional pin on `agent/CTX-3` with `b3913b8` restored first (the exact `REL-M2` / `PR-16T` shape) | Shortest test; a true fast-forward afterwards | Someone must restore the WIP on `agent/CTX-3` before the qa task; `CTX-3`'s own diff then holds a file outside its `files_scope` (the problem of ADR-043 §4) | no |
+| Add the test file to `CTX-3`'s `files_scope` | No second task | ml-engineer edits an existing qa-engineer test; not what was approved | no |
+| `with_context()` or another way that keeps three parameters | Test untouched | Reopens D1 after two tasks passed on it | no |
+
+**Decision 2: `CTX-3` continues from its WIP.** `base_ref` becomes `agent/CTX-3T` and `depends_on` gains
+`CTX-3T`. The worker restores `b3913b8` with `git revert e9ab48a`, checks it against STEP 1 and STEP 2, and adds
+STEP 3 (the new test file). It does not write the implementation again. With the new base, the verifier's diff
+`agent/CTX-3T...HEAD` holds `CTX-3`'s three files and not the qa test.
+
+**Order.** `CTX-3T` worker, verifier PASS; then the orchestrator merges `agent/CTX-3T` into the `CTX-3` worktree;
+then `CTX-3` worker and verifier. **That merge cannot be a fast-forward**: `agent/CTX-3` already holds `b3913b8`
+and `e9ab48a` on top of `agent/CTX-2`. It is a merge commit (`git merge --no-ff --no-edit agent/CTX-3T`); the two
+sides touch different files. `CTX-4` keeps `base_ref: agent/CTX-3`, which then contains `CTX-3T`; the one pull
+request carries the test change.
+
+**Decision 3: a malformed night humidity band does not reach saturation.** The `CTX-3` spec covered a night band
+that is `None` or absent (it takes the day band's answer). The worker chose, for a night band that is present but
+not two finite numbers with `lo < hi`: `night_reaches = False`. Accepted: a band nobody can read is no evidence
+that the operator runs the house to saturation, and "no explanation" is today's behaviour. `CTX-3` now states it
+and pins it in `test_setpoint_band_that_reaches_saturation_explains_the_rest`.
+
+**Not changed by the architect:** `status` and `attempts` of `CTX-3` (`failed`, 1). The FAIL came from the
+plan's contradiction, not from the work; whether that attempt is given back is the orchestrator's or Eugene's
+call. `dispatch.sh` accepts a worker run at 1.
+
+**Not read, not run.** The architect has no shell. `b3913b8` was not read (the worktree is on `e9ab48a`, whose
+tree equals `agent/CTX-2`); what it contains is the worker's report. The commit ids are from
+`.git/logs/refs/heads/agent/CTX-3`. `CTX-3T`'s mutation check 7 runs the new test against the files of `b3913b8`
+before `CTX-3` is dispatched.
+
+**Found while reading, not solved:** a second file `ADR-048-site-detectors-use-the-greenhouse-operational-config.md`
+is in this directory. It describes tasks `SC-1` to `SC-5` and a different D1 (`with_context`); no such task is in
+`.agents/tasks.json`. It reads as a draft of an earlier run. This file (tasks `CTX-1` to `CTX-5`) is the one in
+force. Eugene or the orchestrator decides whether the other is removed.
