@@ -107,6 +107,8 @@ async function openDetail(page: import("@playwright/test").Page) {
   await page.goto("/anomalies?tenant=tenant_e2e&gh=gh_e2e");
   await page.getByTestId("explanation-line").click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  // The popover slides in; measure only once the animation has finished.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
 }
 
 test("below md the dialog fills the viewport", async ({ page }) => {
