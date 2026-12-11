@@ -5,14 +5,16 @@
 - Date: 2026-12-10
 - Deciders: Eugene (deploy through `main`; rollback plan first; a kill switch without a code deploy; merge by PR;
   smoke test with the MCP; the Friday tag on his ask); architect (everything marked "architect" below)
-- Related: ADR-030 §5, §9.1, §9.3, §12 (site detectors, the alerting switch, gate `PR-G3`); ADR-039 (migration
+- Related: ADR-030 §5, §9.1, §9.3, §12 (site detectors, the alerting switch, gate `PR-G3`); ADR-053 (migration
   039, the merge-task pattern); ADR-009 §0.3 (single replica); `docs/runbooks/deploy.md` (mixed versions);
   `CLAUDE.md` "Deployment constraint"
 - Tasks: `RD-1` to `RD-5` (new). No field of an existing task was changed.
 
 **Number.** The goal brief calls this "ADR-044". 044 is taken in this checkout
 (`ADR-044-pr16r-review-notes-of-pr16-applied-in-the-same-pr.md`), so this is 045. `main` holds its own ADR-038 to
-ADR-040 (ADR-039 §6); if `main` also holds a 045, this file is renumbered.
+ADR-040 (ADR-053 §6); if `main` also holds a 045, this file is renumbered. *(2026-12-11: `main` holds no 045;
+this file keeps its number. The ADRs of this branch that collided with `main` were renumbered to 049..054, and
+the references here follow; `ADR-NUMBERING-2026-12-11.md`.)*
 
 **What was read, what was not run.** The architect has no shell. The main checkout is on
 `claude/project-thread-jzpdws` and has neither migration 038 nor the site-detector code, so the release side was
@@ -59,7 +61,7 @@ The release is ready for Eugene's merge when all of these hold. None is a judgem
 | # | Condition | Checked by |
 |---|---|---|
 | R1 | `RD-1` to `RD-4` have `passes: true` and are merged into `release/detection-v2` | `tasktool.py show`, `dispatch.sh` dependency check of `RD-5` |
-| R2 | `RD-5` has `passes: true`: `agent/RD-5` contains `origin/main` and `origin/release/detection-v2`, no hand edit outside ADR-039 §3.3 | verifier of `RD-5` |
+| R2 | `RD-5` has `passes: true`: `agent/RD-5` contains `origin/main` and `origin/release/detection-v2`, no hand edit outside ADR-053 §3.3 | verifier of `RD-5` |
 | R3 | One alembic head, `039`; `038_episode_verdicts.py` is byte for byte `main`'s | `RD-5` acceptance |
 | R4 | The PR `agent/RD-5` → `main` is green in every workflow: `backend-tests` (`pytest (unit + integration)`, the full suite), `PostgreSQL Integration Tests` (upgrade to head on PostgreSQL, and since `RD-2` the downgrade `039` → `038` → head), `web-ci`, `openapi-drift`, `agent-orchestration` | GitHub, read by the orchestrator |
 | R5 | The two runbooks of `RD-3` and `RD-4` are in that PR | `RD-5` acceptance |
@@ -103,7 +105,7 @@ degraded state. Therefore:
 |---|---|
 | **Downgrade with the new image, then redeploy old (chosen)** | Drops the detector tables; needs a shell in the running api container or a one-off run of the new image |
 | Redeploy old first, downgrade later | Not possible: the old API does not boot on `039` (F1), and the old image cannot run `039`'s downgrade |
-| Leave the database at `039` and `alembic stamp 038` by hand | The tables stay, old code boots; but the next deploy of the new code fails on "table already exists" (the ADR-039 §2 trap). Only as a last resort, and then the tables are dropped by hand before the next deploy |
+| Leave the database at `039` and `alembic stamp 038` by hand | The tables stay, old code boots; but the next deploy of the new code fails on "table already exists" (the ADR-053 §2 trap). Only as a last resort, and then the tables are dropped by hand before the next deploy |
 | Restore the pre-deploy backup | Loses every reading and upload since the deploy. Only if data is damaged, which an additive migration does not do |
 
 ### 3.2 Backup before the deploy
@@ -209,10 +211,10 @@ not built into the default.
 | Start at `origin/main`, merge the release branch in | The same tree, but the verifier's diff is the whole release (every file since the branch point) and `depends_on` cannot be used: the `RD` branches are not ancestors of `main` |
 | PR `release/detection-v2` → `main` with no task | Right only when `main` has nothing new and nothing conflicts; `RD-5` reports exactly that case and then makes no commit |
 
-Conflict policy, scope and verifier commands are those of ADR-039 §3 (hand edits only in backend paths and
+Conflict policy, scope and verifier commands are those of ADR-053 §3 (hand edits only in backend paths and
 `tests/`, as the pure union with every line of `main` kept; anything else: `git merge --abort` and `blocked`).
 Merge only: no renumbering, no fix, no refactor. The orchestrator's two checks before dispatch are those of
-ADR-039 §5, points 1 and 2.
+ADR-053 §5, points 1 and 2.
 
 **`RD-4`, the smoke list (devops-lead, `docs/runbooks/`).** A list the orchestrator can run with an MCP or with
 curl: each check is one request or one page, with the expected result and what a failure means. The API has no
@@ -275,4 +277,4 @@ merge and deleted once the tag exists.**
 |---|---|---|
 | **Deploy `main`, retire the release branch (recommended)** | CI runs on every push to `main` and Railway waits for it (F5); one line of history; the tag and "previous deployment" mean one thing; no second merge direction | The open ADR-030 tasks move their base ref to `main` (§9, point 4): one small re-wording |
 | Point Railway at `release/detection-v2` | No merge today | `backend-tests` and `postgres-tests` run on `push` for `main` only, so a push to the release branch has no CI run for Railway to wait for: it deploys untested, or not at all. `main` falls behind production, and every hotfix needs two merges |
-| Keep both, merge release → `main` for each deploy | Unfinished work stays off `main` | The cost paid this week (ADR-037, ADR-039, ADR-041: two merge tasks, a migration renumber, a contradicting test) recurs at every deploy. The alerting switch and the shadow mode already keep unfinished detectors off for users, which is what the branch was for |
+| Keep both, merge release → `main` for each deploy | Unfinished work stays off `main` | The cost paid this week (ADR-051, ADR-053, ADR-054: two merge tasks, a migration renumber, a contradicting test) recurs at every deploy. The alerting switch and the shadow mode already keep unfinished detectors off for users, which is what the branch was for |

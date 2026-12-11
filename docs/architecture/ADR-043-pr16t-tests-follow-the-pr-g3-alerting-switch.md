@@ -4,14 +4,15 @@
 - Date: 2026-12-10
 - Deciders: Eugene (go on G3; `9f8ef4d` is correct; one qa task on `agent/PR-16`; PR-16's `files_scope` stays);
   architect (what the two tests assert, how PR-16's verifier accepts the two files)
-- Related: ADR-030 §9.1, §12 (gate table); ADR-041 (the `REL-M2` pattern); ADR-042 (gate read on the release
+- Related: ADR-030 §9.1, §12 (gate table); ADR-054 (the `REL-M2` pattern); ADR-042 (gate read on the release
   ref); `.agents/lessons.md` (T3: never merge a task branch into its base before the verifier PASS; vacuous tests)
 - Tasks: `PR-16T` (new). `PR-16`: acceptance 1 and 5, one added paragraph of `spec`, `notes`. `PR-21`:
   acceptance 1 (the same one-character defect). No `files_scope`, `depends_on`, `status`, `passes` or `attempts`
   of an existing task was changed.
 
-**Number.** 043 is the next free number in this checkout. ADR-041 §6.1 proposed 042 and 043 for renumbering two
-older files; 042 has been used since, so that proposal needs new numbers if Eugene takes it up.
+**Number.** 043 is the next free number in this checkout. ADR-054 §6.1 proposed 042 and 043 for renumbering two
+older files; 042 has been used since, so that proposal needs new numbers if Eugene takes it up. *(Taken up 2026-12-11: the two files are ADR-052 and
+ADR-053, and the old ADR-041 is ADR-054; `ADR-NUMBERING-2026-12-11.md`.)*
 
 **What was read, what was not run.** The architect has no shell. Read on 2026-12-10 in `.claude/worktrees/PR-16`
 (the worker reports HEAD `9f8ef4d`; the architect cannot confirm a commit id):
@@ -80,13 +81,13 @@ the worker measures another reason, it stops and reports; it does not loosen the
 | Delete the first assertion only | The test then fails or passes depending on the budget of a simulated site |
 
 Both tests keep their names. `alerting_off` no longer describes the first one, and a comment in the test says
-what changed; the goal, the PR-16 report and PR-16's spec identify both by node id (same choice as ADR-041 §2).
+what changed; the goal, the PR-16 report and PR-16's spec identify both by node id (same choice as ADR-054 §2).
 
 ## 3. Decision: one qa task on a branch that starts at `agent/PR-16`
 
 `PR-16T`: qa-engineer, `files_scope` the two test files, `base_ref: "agent/PR-16"`. `dispatch.sh:232-243` creates
 `.claude/worktrees/PR-16T` on a new branch from that local branch, so the verifier's diff `agent/PR-16...HEAD` is
-two files. The alternatives and their costs are those of ADR-041 §3 (fold into the blocked task: wrong owner;
+two files. The alternatives and their costs are those of ADR-054 §3 (fold into the blocked task: wrong owner;
 base on the release branch: the tests pass there unchanged).
 
 ### 3.1 Order, and why `depends_on` does not link the two tasks

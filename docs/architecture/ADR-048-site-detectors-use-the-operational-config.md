@@ -25,6 +25,8 @@ The architect has no shell. Nothing was run. The tenant file was not opened.
   release line (ADR-038 there is "a8 golden float tolerance"). `origin/main` holds a different ADR-036 to ADR-040
   (ADR-038 there is "`light` is a measured weather channel", which is the one the goal means, and which
   `src/vendors/channel_roles.py:8-9` cites). 048 is free in both. The collision itself is not solved here.
+  *(Solved 2026-12-11: this branch's colliding ADRs are now ADR-049..054 — the "a8 golden float tolerance" ADR is
+  ADR-052 — and every number of `origin/main` is unchanged; `ADR-NUMBERING-2026-12-11.md`.)*
 
 ## 1. What REAL-1 measured (the "before")
 

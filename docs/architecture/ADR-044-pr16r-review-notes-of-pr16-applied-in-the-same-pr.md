@@ -6,7 +6,7 @@
   seven notes; no second `PR-16` verifier run); architect (what each note becomes, the new test name, the
   mutation list)
 - Related: `docs/review/agent-PR-16.md` (PASS WITH NOTES, "Test quality" 1-6 and the "Type hints" nit); ADR-043
-  (`PR-16T`), ADR-041 (the `REL-M2` pattern); ADR-030 §9.1, §12; `.agents/lessons.md` (T3; vacuous tests)
+  (`PR-16T`), ADR-054 (the `REL-M2` pattern); ADR-030 §9.1, §12; `.agents/lessons.md` (T3; vacuous tests)
 - Tasks: `PR-16R` (new). `notes` only of `PR-16`, `PR-16T`, `PR-G4`, `PR-21`. No `spec`, `acceptance`,
   `files_scope`, `depends_on`, `status`, `passes` or `attempts` of an existing task was changed.
 
