@@ -32,12 +32,17 @@ def _models_in(annotation: Any) -> list[type[BaseModel]]:
     return out
 
 
-@lru_cache(maxsize=1)
-def allowed_keys() -> frozenset[str]:
-    """Every field name of EvidencePack and its nested models."""
+def allowed_keys(pack_type: type[BaseModel] = EvidencePack) -> frozenset[str]:
+    """Every field name of ``pack_type`` (default EvidencePack) and its nested models (ADR-041 §5.2)."""
+    return _allowed_keys_of(pack_type)
+
+
+@lru_cache(maxsize=8)
+def _allowed_keys_of(pack_type: type[BaseModel]) -> frozenset[str]:
+    """Cached per pack class."""
     keys: set[str] = set()
     seen: set[type] = set()
-    todo: list[type[BaseModel]] = [EvidencePack]
+    todo: list[type[BaseModel]] = [pack_type]
     while todo:
         model = todo.pop()
         if model in seen:
@@ -121,12 +126,16 @@ def check_egress(
     tenant_id: str | None,
     greenhouse_id: str | None,
     max_series_len: int | None = None,
+    pack_type: type[BaseModel] = EvidencePack,
 ) -> None:
-    """Raise EgressViolation when the payload breaks a §4.3 rule. Never logs the payload."""
+    """Raise EgressViolation when the payload breaks a §4.3 rule. Never logs the payload.
+
+    ``pack_type`` selects the key allowlist (ADR-041 §5.2); the rules are the same for every pack.
+    """
     limit = LlmSettings.from_env().max_series_len if max_series_len is None else max_series_len
 
     try:
-        _check_egress(serialized_payload, tenant_id, greenhouse_id, limit)
+        _check_egress(serialized_payload, tenant_id, greenhouse_id, limit, pack_type)
     except RecursionError:
         pass
     else:
@@ -135,7 +144,13 @@ def check_egress(
     raise EgressViolation("too_deep")
 
 
-def _check_egress(serialized_payload: str, tenant_id: str | None, greenhouse_id: str | None, limit: int) -> None:
+def _check_egress(
+    serialized_payload: str,
+    tenant_id: str | None,
+    greenhouse_id: str | None,
+    limit: int,
+    pack_type: type[BaseModel],
+) -> None:
     try:
         data = json.loads(serialized_payload)
     except ValueError:
@@ -154,4 +169,4 @@ def _check_egress(serialized_payload: str, tenant_id: str | None, greenhouse_id:
     if _EMAIL.search(serialized_payload):
         raise EgressViolation("email")
 
-    _walk(data, allowed_keys(), limit, ids)
+    _walk(data, allowed_keys(pack_type), limit, ids)
