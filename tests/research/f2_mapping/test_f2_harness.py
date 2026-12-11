@@ -13,15 +13,20 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Callable
+from typing import Any
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 from src.api.services.llm import gateway as gateway_mod
 from src.api.services.llm.errors import EgressViolation
+from src.api.services.llm.f2_evidence import build_mapping_pack
 from src.api.services.llm.guard import check_egress
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import LlmRequest, LlmResponse, MappingEvidencePack
-from src.db.models import SiteChannel
+from src.db.models import Base, SiteChannel
 from tests.research.f2_mapping import run_eval
 from tests.research.f2_mapping.harness import (
     DEFAULT_CSV,
@@ -40,6 +45,9 @@ MAX_ITEMS = LlmSettings().max_series_len
 VENDOR_FIELD = "Original Header (unit) [connext2:Compartment 1]"
 _COPIED = ("tenant_id", "greenhouse_id", "channel_key", "role", "quantity", "unit", "location", "status",
            "declared_by", "metrics")
+# Real site ids for the live-mode tests: never present in a fixture pack.
+REAL_TENANT = "tenant-real-7f3a"
+REAL_GREENHOUSE = "greenhouse-real-9c1d"
 
 
 @pytest.fixture(scope="module")
@@ -50,17 +58,17 @@ def rows() -> list[SiteChannel]:
 
 
 @pytest.fixture(scope="module")
-def rows_with_vendor_field(rows) -> list[SiteChannel]:
+def rows_with_vendor_field(rows: list[SiteChannel]) -> list[SiteChannel]:
     """The same rows, each with a vendor_field, so the opaque variant has one to drop."""
     return [SiteChannel(**{k: getattr(r, k) for k in _COPIED}, vendor_field=f"{VENDOR_FIELD} {r.channel_key}")
             for r in rows]
 
 
-def _known_keys(rows) -> set[str]:
+def _known_keys(rows: list[SiteChannel]) -> set[str]:
     return {r.channel_key for r in rows if r.role != "unclassified" and r.status in ("measured", "suspect")}
 
 
-def test_holdout_target_carries_no_truth(rows_with_vendor_field):
+def test_holdout_target_carries_no_truth(rows_with_vendor_field: list[SiteChannel]) -> None:
     by_key = {r.channel_key: r for r in rows_with_vendor_field}
     for variant in VARIANTS:
         packs = holdout_packs(rows_with_vendor_field, variant, MAX_ITEMS)
@@ -72,8 +80,11 @@ def test_holdout_target_carries_no_truth(rows_with_vendor_field):
             target = h.pack.targets[0]
             assert (target.role, target.quantity, target.unit, target.location) == (None, None, None, None)
             assert target.status == "unclassified"
-            # The true descriptor appears nowhere in the target's serialised form.
+            # The true descriptor appears nowhere in the target's serialised form. In the named
+            # variant the key is shown on purpose (for gas, declare_interim's quantity is the key).
             dumped = target.model_dump()
+            if variant == "named":
+                dumped.pop("channel_key")
             for value in (t_truth.role, t_truth.quantity, t_truth.unit, t_truth.location):
                 if value is not None:
                     assert value not in dumped.values(), (h.key, value)
@@ -98,7 +109,7 @@ def test_holdout_target_carries_no_truth(rows_with_vendor_field):
     assert len(opaque) == len(set(opaque))
 
 
-def test_every_known_role_channel_is_held_out_once_per_variant(rows):
+def test_every_known_role_channel_is_held_out_once_per_variant(rows: list[SiteChannel]) -> None:
     expected = _known_keys(rows)
     assert expected
     # A channel that is not measured/suspect (here the imputed co2) is never a target.
@@ -112,21 +123,29 @@ def test_every_known_role_channel_is_held_out_once_per_variant(rows):
         assert all(len(h.pack.targets) == 1 for h in packs)
 
 
-def _answer(status, role=None, quantity=None, unit=None, confidence=None, supports=("ev1",), reason=None):
+def _answer(
+    status: str,
+    role: str | None = None,
+    quantity: str | None = None,
+    unit: str | None = None,
+    confidence: str | None = None,
+    supports: tuple[str, ...] = ("ev1",),
+    reason: str | None = None,
+) -> dict[str, Any]:
     return {"proposals": [{
         "channel_ref": "ev1", "status": status, "role": role, "quantity": quantity, "unit": unit,
         "location": None, "confidence": confidence, "supports": list(supports), "unknown_reason": reason,
     }]}
 
 
-def test_score_counts_with_scripted_answers(rows):
+def test_score_counts_with_scripted_answers(rows: list[SiteChannel]) -> None:
     named = {h.key: h for h in holdout_packs(rows, "named", MAX_ITEMS)}
     opaque = {h.key: h for h in holdout_packs(rows, "opaque", MAX_ITEMS)}
     assert truth("temperature").role == "indoor_sensor" and truth("temperature").quantity == "air_temperature"
     assert truth("outdoor_temp").role == "exogenous_weather"
     assert truth("wind_speed").role == "exogenous_weather" and truth("wind_speed").quantity is None
 
-    def res(h: HoldoutPack, answer, tin=0, tout=0) -> EvalResult:
+    def res(h: HoldoutPack, answer: str | dict[str, Any], tin: int = 0, tout: int = 0) -> EvalResult:
         return EvalResult(holdout=h, answer=answer, input_tokens=tin, output_tokens=tout)
 
     results = [
@@ -168,7 +187,14 @@ def test_score_counts_with_scripted_answers(rows):
     assert len(per_target) == 6
     assert rows_by[("named", "measured_hd")].rule == "vocabulary"
     assert rows_by[("named", "measured_hd")].answer["status"] == "unknown"
+    # The rejected proposal's content is kept for the reader (vocabulary gap vs model error).
+    assert rows_by[("named", "measured_hd")].answer["raw_proposal"] == {
+        "status": "proposed", "role": "plumbus", "quantity": None, "unit": None, "location": None,
+        "confidence": "high",
+    }
     assert rows_by[("named", "humidity")].rule is None
+    assert "raw_proposal" not in rows_by[("named", "humidity")].answer
+    assert "raw_proposal" not in rows_by[("named", "temperature")].answer
     assert rows_by[("named", "outdoor_temp")].truth == {
         "role": "exogenous_weather", "quantity": truth("outdoor_temp").quantity,
         "unit": truth("outdoor_temp").unit, "location": truth("outdoor_temp").location,
@@ -184,7 +210,7 @@ def test_score_counts_with_scripted_answers(rows):
     assert (s2["named"].targets, s2["named"].proposed, s2["named"].unknown) == (3, 0, 3)
 
 
-def test_packs_pass_egress(rows_with_vendor_field):
+def test_packs_pass_egress(rows_with_vendor_field: list[SiteChannel]) -> None:
     packs = [h for v in VARIANTS for h in holdout_packs(rows_with_vendor_field, v, MAX_ITEMS)]
     assert packs
     for h in packs:
@@ -199,16 +225,58 @@ def test_packs_pass_egress(rows_with_vendor_field):
         check_egress(leaky.to_json(), tenant_id=SCRATCH_TENANT, greenhouse_id=SCRATCH_GREENHOUSE,
                      max_series_len=MAX_ITEMS, pack_type=MappingEvidencePack)
     assert exc.value.rule == "real_id"
+    # The live preflight uses the real ids: clean packs pass, one carrying the real id is refused.
+    assert run_eval.egress_violations(packs, tenant_id=REAL_TENANT, greenhouse_id=REAL_GREENHOUSE,
+                                      max_series_len=MAX_ITEMS) == []
+    real_leak = packs[0].pack.model_copy(deep=True)
+    real_leak.context[0].vendor_field = f"Air temp [{REAL_GREENHOUSE}]"
+    leaky_holdout = HoldoutPack(key=packs[0].key, variant=packs[0].variant, pack=real_leak)
+    assert run_eval.egress_violations([packs[1], leaky_holdout], tenant_id=REAL_TENANT,
+                                      greenhouse_id=REAL_GREENHOUSE, max_series_len=MAX_ITEMS) == [
+        (packs[0].variant, "real_id")]
 
 
-def test_run_eval_refuses_without_live_flag(monkeypatch, capsys):
-    built: list[str] = []
+async def test_replicated_pack_matches_build_mapping_pack(rows_with_vendor_field: list[SiteChannel]) -> None:
+    """Parity (code review N3): a named hold-out pack equals what production builds when that
+    channel is unclassified on the site, so the eval measures the pack production would send."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool,
+                                 connect_args={"check_same_thread": False})
+    named = {h.key: h for h in holdout_packs(rows_with_vendor_field, "named", MAX_ITEMS)}
+    assert named
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+        for key, h in named.items():
+            async with factory() as db:
+                await db.run_sync(lambda s: s.query(SiteChannel).delete())
+                for r in rows_with_vendor_field:
+                    copy = SiteChannel(**{k: getattr(r, k) for k in _COPIED}, vendor_field=r.vendor_field)
+                    if r.channel_key == key:
+                        copy.role, copy.status = "unclassified", "unclassified"
+                    db.add(copy)
+                await db.commit()
+                prod = await build_mapping_pack(db, tenant_id=SCRATCH_TENANT, greenhouse_id=SCRATCH_GREENHOUSE,
+                                                channel_keys=[key], max_items=MAX_ITEMS)
+            assert prod.context, key
+            assert prod.model_dump() == h.pack.model_dump(), key
+    finally:
+        await engine.dispose()
 
-    def record(name):
-        def _f(*args, **kwargs):
+
+def _recorder(built: list[str]) -> Callable[[str], Callable[..., Any]]:
+    def record(name: str) -> Callable[..., Any]:
+        def _f(*args: Any, **kwargs: Any) -> Any:
             built.append(name)
             raise AssertionError(f"{name} must not run without F2_EVAL_LIVE=1")
         return _f
+    return record
+
+
+def test_run_eval_refuses_without_live_flag(monkeypatch: pytest.MonkeyPatch,
+                                            capsys: pytest.CaptureFixture[str]) -> None:
+    built: list[str] = []
+    record = _recorder(built)
 
     monkeypatch.delenv("F2_EVAL_LIVE", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-key")
@@ -223,7 +291,50 @@ def test_run_eval_refuses_without_live_flag(monkeypatch, capsys):
     assert "F2_EVAL_LIVE" in capsys.readouterr().err
 
 
-def test_run_eval_live_path_with_scripted_provider(rows, monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("missing", run_eval.ID_ENV)
+def test_run_eval_live_refuses_without_real_ids(missing: str, monkeypatch: pytest.MonkeyPatch,
+                                                capsys: pytest.CaptureFixture[str]) -> None:
+    built: list[str] = []
+    record = _recorder(built)
+    monkeypatch.setenv("F2_EVAL_LIVE", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-key")
+    monkeypatch.setenv("F2_EVAL_TENANT_ID", REAL_TENANT)
+    monkeypatch.setenv("F2_EVAL_GREENHOUSE_ID", REAL_GREENHOUSE)
+    monkeypatch.setenv(missing, " ")
+    monkeypatch.setattr(run_eval, "LlmGateway", record("LlmGateway"))
+    monkeypatch.setattr(run_eval, "build_inventory", record("build_inventory"))
+    monkeypatch.setitem(gateway_mod.PROVIDER_REGISTRY, "anthropic", record("provider"))
+
+    assert run_eval.main([]) == 2
+    assert built == []
+    assert missing in capsys.readouterr().err
+
+
+def test_run_eval_live_refuses_whole_run_when_a_pack_carries_the_real_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Code review N1: the preflight checks the configured real id, before any provider call."""
+    built: list[str] = []
+    record = _recorder(built)
+    out = tmp_path / "f2_mapping_eval.json"
+    monkeypatch.setenv("F2_EVAL_LIVE", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-key")
+    # A real channel key of the fixture stands in for a site id that a vendor header carries.
+    monkeypatch.setenv("F2_EVAL_TENANT_ID", "temperature")
+    monkeypatch.setenv("F2_EVAL_GREENHOUSE_ID", REAL_GREENHOUSE)
+    monkeypatch.setattr(run_eval, "LlmGateway", record("LlmGateway"))
+    monkeypatch.setitem(gateway_mod.PROVIDER_REGISTRY, "anthropic", record("provider"))
+    monkeypatch.setattr(run_eval, "RESULT_PATH", out)
+
+    assert run_eval.main(["--csv", str(DEFAULT_CSV)]) == 2
+    assert built == []
+    assert not out.exists()
+    err = capsys.readouterr().err
+    assert "refusing the whole run" in err and "real_id" in err
+
+
+def test_run_eval_live_path_with_scripted_provider(rows: list[SiteChannel], monkeypatch: pytest.MonkeyPatch,
+                                                   tmp_path: Any, capsys: pytest.CaptureFixture[str]) -> None:
     """The live branch end to end with a fake provider (no network): one call per pack, the
     real gateway (guard, schema parse), the score and the result file; raw rows never written."""
     seen: list[LlmRequest] = []
@@ -234,6 +345,7 @@ def test_run_eval_live_path_with_scripted_provider(rows, monkeypatch, tmp_path, 
             '"supports":["ev1"],"unknown_reason":null}]}'
         ),
         "not json",  # LlmSchemaError in the gateway -> counted as schema
+        RuntimeError("unwrapped SDK error"),  # not an LlmError: recorded, the run goes on
     ])
 
     class FakeProvider:
@@ -242,19 +354,23 @@ def test_run_eval_live_path_with_scripted_provider(rows, monkeypatch, tmp_path, 
         async def complete(self, req: LlmRequest) -> LlmResponse:
             seen.append(req)
             text = next(answers, '{"proposals":[]}')
+            if isinstance(text, Exception):
+                raise text
             return LlmResponse(parsed=None, raw_text=text, provider="anthropic", model="fake-model",
                                input_tokens=11, output_tokens=2, latency_ms=1)
 
     real_gateway = run_eval.LlmGateway
     settings_seen: list[LlmSettings] = []
 
-    def gateway(settings):
+    def gateway(settings: LlmSettings) -> Any:
         settings_seen.append(settings)
         return real_gateway(settings, provider=FakeProvider())
 
     out = tmp_path / "f2_mapping_eval.json"
     monkeypatch.setenv("F2_EVAL_LIVE", "1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-key")
+    monkeypatch.setenv("F2_EVAL_TENANT_ID", REAL_TENANT)
+    monkeypatch.setenv("F2_EVAL_GREENHOUSE_ID", REAL_GREENHOUSE)
     monkeypatch.delenv("LLM_ENABLED", raising=False)
     monkeypatch.setattr(run_eval, "LlmGateway", gateway)
     monkeypatch.setattr(run_eval, "RESULT_PATH", out)
@@ -270,14 +386,16 @@ def test_run_eval_live_path_with_scripted_provider(rows, monkeypatch, tmp_path, 
     assert all(r.task == "f2_map" and r.output_schema.__name__ == "F2Answer" for r in seen)
     assert report["csv_names"] == [DEFAULT_CSV.name]
     assert report["prompt_version"] == run_eval.PROMPT_VERSION
-    assert set(report) == {"date", "git_commit", "prompt_version", "model", "csv_names", "per_variant",
-                           "per_target"}
+    assert set(report) == {"date", "git_commit", "prompt_version", "model", "models_observed", "csv_names",
+                           "per_variant", "per_target"}
+    assert report["models_observed"] == ["fake-model"]
     assert set(report["per_variant"]) == set(VARIANTS)
     assert sum(v["targets"] for v in report["per_variant"].values()) == 2 * n_known
     assert sum(v["proposed"] for v in report["per_variant"].values()) == 1
-    assert sum(v["input_tokens"] for v in report["per_variant"].values()) == 11 * 2 * n_known
+    assert sum(v["input_tokens"] for v in report["per_variant"].values()) == 11 * (2 * n_known - 1)
     rules = [r["rule"] for r in report["per_target"]]
-    assert rules.count("schema") == 1 and rules.count("not_answered") == 2 * n_known - 2
+    assert rules.count("schema") == 1 and rules.count("call_error:RuntimeError") == 1
+    assert rules.count("not_answered") == 2 * n_known - 3
     assert {tuple(sorted(r)) for r in report["per_target"]} == {("answer", "key", "rule", "truth", "variant")}
     # No raw rows: no reading timestamp, no metrics, no stats in the file.
     text = out.read_text(encoding="utf-8")

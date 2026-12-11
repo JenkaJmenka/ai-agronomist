@@ -17,10 +17,16 @@ leave-one-out against ``declare_interim`` (``src/vendors/channel_roles.py:150-18
    nulls ``vendor_field`` (context keys stay).
 4. ``score`` passes every answer through ``validate_f2`` first, then counts.
 
+Caveat for readers of the numbers (code review N4): context keys stay real in the
+``opaque`` variant, so a model can infer the target by elimination (which familiar key
+is missing from the context). Opaque agreement is an upper bound on "statistics and
+context only", not a measure of it.
+
 The stats copying of ``build_mapping_pack`` (``src/api/services/llm/f2_evidence.py``)
 lives in private helpers (``_stats``, ``_vendor_field``, ``_declared_by``) and the
 context order in private constants. They are not imported; only the field copying
-and the ordering are replicated here, and nothing else.
+and the ordering are replicated here, and nothing else. A parity test in
+``test_f2_harness.py`` pins the copy to the public ``build_mapping_pack``.
 
 No numbers are expected here: the harness reports what it measures.
 """
@@ -29,14 +35,16 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import logging
+import json
 import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+from unittest.mock import MagicMock
 
+import numpy as np
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -50,15 +58,16 @@ from src.api.services.llm.types import (
     MappingEvidencePack,
 )
 from src.api.services.site_inventory import list_site_channels
+from src.config import LATENT_DIM
 from src.db.models import Base, SiteChannel
 from src.vendors.channel_roles import ChannelDescriptor, declare_interim
 from src.vendors.csv_adapter import CSVAdapter
-from tests.api.test_anomaly_episode_persistence import _mock_detector
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CSV = REPO_ROOT / "tests" / "fixtures" / "native_july_clearsky.csv"
 
-# Scratch ids of the eval site. They never reach a provider (check_egress refuses them).
+# Scratch ids of the eval site's inventory DB. They are never sent to a provider: the
+# live run passes the real tenant and greenhouse ids to check_egress instead (run_eval).
 SCRATCH_TENANT = "f2_eval_scratch_tenant"
 SCRATCH_GREENHOUSE = "f2_eval_scratch_greenhouse"
 
@@ -71,11 +80,24 @@ _CONTEXT_ROLE_ORDER = {"exogenous_weather": 0, "indoor_sensor": 1}
 _NO_ROLE = "unclassified"
 _CONFIDENT = frozenset({"high", "medium"})
 _STATS_FIELDS: tuple[str, ...] = tuple(ChannelStats.model_fields)
+_RAW_PROPOSAL_FIELDS = ("status", "role", "quantity", "unit", "location", "confidence")
+_RAW_VALUE_MAX = 64
 
 
 # --------------------------------------------------------------------------- #
 # Inventory (production path)
 # --------------------------------------------------------------------------- #
+
+
+def _mock_detector() -> MagicMock:
+    """Constant sub-threshold LSTM score: the inventory does not depend on the model."""
+    detector = MagicMock()
+    detector.predict_batch_enriched.side_effect = lambda seqs: (
+        np.full(len(seqs), 0.05, dtype=np.float32),
+        np.zeros((len(seqs), LATENT_DIM), dtype=np.float32),
+        np.zeros(len(seqs), dtype=np.float32),
+    )
+    return detector
 
 
 async def abuild_inventory(csv_paths: Sequence[str | Path]) -> list[SiteChannel]:
@@ -85,8 +107,6 @@ async def abuild_inventory(csv_paths: Sequence[str | Path]) -> list[SiteChannel]
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False}
     )
-    previous = logging.root.manager.disable
-    logging.disable(logging.CRITICAL)
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -114,7 +134,6 @@ async def abuild_inventory(csv_paths: Sequence[str | Path]) -> list[SiteChannel]
             for r in rows:
                 db.expunge(r)
     finally:
-        logging.disable(previous)
         await engine.dispose()
     if not rows:
         raise RuntimeError("refresh_site_inventory wrote no site_channels rows")
@@ -225,7 +244,8 @@ class EvalResult:
     """One answer to one hold-out pack. ``answer`` is the raw text or parsed answer.
 
     ``error`` names a call failure with no answer at all (e.g. ``LlmDisabled``); it is
-    counted under ``call_error:<name>`` and never validated.
+    counted under ``call_error:<name>`` and never validated. ``model`` is the model the
+    provider reports for this call, when it answered.
     """
 
     holdout: HoldoutPack
@@ -233,6 +253,7 @@ class EvalResult:
     input_tokens: int = 0
     output_tokens: int = 0
     error: str | None = None
+    model: str | None = None
 
 
 @dataclass
@@ -256,12 +277,33 @@ class TargetRow:
     key: str
     variant: Variant
     truth: dict[str, str | None]
-    answer: dict[str, str | None] | None
+    answer: dict[str, Any] | None  # validated outcome; "raw_proposal" on a rejection
     rule: str | None
 
 
 def _descriptor(d: Any) -> dict[str, str | None]:
     return {"role": d.role, "quantity": d.quantity, "unit": d.unit, "location": d.location}
+
+
+def _raw_proposal(answer: str | dict[str, Any] | BaseModel | None) -> dict[str, str | None] | None:
+    """What the model proposed for ``ev1``, before validation (bounded strings only), or None."""
+    data: Any = answer
+    if isinstance(answer, BaseModel):
+        data = answer.model_dump()
+    elif isinstance(answer, str):
+        try:
+            data = json.loads(answer)
+        except ValueError:
+            return None
+    proposals = data.get("proposals") if isinstance(data, dict) else None
+    if not isinstance(proposals, list):
+        return None
+    for p in proposals:
+        if isinstance(p, dict) and p.get("channel_ref") == "ev1":
+            return {
+                k: (p.get(k)[:_RAW_VALUE_MAX] if isinstance(p.get(k), str) else None) for k in _RAW_PROPOSAL_FIELDS
+            }
+    return None
 
 
 def _rule_of(validated: F2ValidationResult) -> str | None:
@@ -286,7 +328,7 @@ def score(results: Iterable[EvalResult]) -> tuple[dict[str, VariantScore], list[
         s.input_tokens += res.input_tokens
         s.output_tokens += res.output_tokens
         t = truth(h.key)
-        answer: dict[str, str | None] | None = None
+        answer: dict[str, Any] | None = None
         if res.error is not None:
             rule: str | None = f"call_error:{res.error}"
             proposal = None
@@ -300,6 +342,11 @@ def score(results: Iterable[EvalResult]) -> tuple[dict[str, VariantScore], list[
             s.unknown += 1
             if proposal is not None:
                 answer = {"status": "unknown", **_descriptor(proposal), "confidence": None}
+            if rule is not None and res.error is None:
+                # A rejection keeps what the model proposed: tells a vocabulary gap from a model error.
+                raw = _raw_proposal(res.answer)
+                if raw is not None:
+                    answer = {**(answer or {"status": None}), "raw_proposal": raw}
         else:
             s.proposed += 1
             answer = {"status": "proposed", **_descriptor(proposal), "confidence": proposal.confidence}
