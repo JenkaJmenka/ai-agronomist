@@ -3,6 +3,7 @@
 No DB writes, no queue, no provider call here. ``validate_f1`` is deterministic and
 never retried: a failure becomes ``unknown`` with ``ungrounded_output:<rule>`` and
 the raw answer is kept for the row.
+Per ADR-056 D5-D7 site-detector episodes get prompt rule 8 and three extra validator rules.
 """
 from __future__ import annotations
 
@@ -13,10 +14,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from src.api.services.llm.site_detectors import (
+    PAIR_ALLOWED_CAUSES,
+    PAIR_CHECK_IDS,
+    PAIR_CHECK_REASONING,
+    SITE_DETECTOR_IDS,
+)
 from src.api.services.llm.types import EvidencePack
 from src.models.diagnosis_rules import DIAGNOSIS_RULES
 
-PROMPT_VERSION = "f1-2026-12-09.1"
+PROMPT_VERSION = "f1-2026-12-11.1"
 
 EXTRA_CAUSE_CODES = ("sensor_fault", "actuator_or_control", "external_weather", "other_unlisted")
 # Read from the ml-engineer's table at import time; never copied.
@@ -88,6 +95,12 @@ Rules:
 6. Give at most 3 hypotheses, ranked. Confidence is "low", "medium" or "high": never a number or percentage.
 7. Checks are read-only suggestions (kind: inspect, verify_sensor, compare or ask_grower). Never claim an action
    was or will be performed.
+8. When `episode.detector_ids` contains one of {", ".join(sorted(SITE_DETECTOR_IDS))}: every confidence is "low".
+   The likely cause must cite at least one `channel_windows` or `weather` item that has readings in the episode
+   window (episode count above 0); otherwise answer status "unknown". These checks only say that readings look
+   wrong. When every detector id is one of {", ".join(sorted(PAIR_CHECK_IDS))}: {PAIR_CHECK_REASONING}.
+   The likely cause is sensor_fault without naming one probe, external_weather or other_unlisted, never an
+   equipment, actuator or control fault. pair_air_canopy often raises false episodes at night.
 
 Answer with one JSON object and nothing else:
 {{"status": "explained"|"unknown", "likely_cause": {{"code","label","confidence"}}|null,
@@ -224,5 +237,24 @@ def validate_f1(raw_text_or_parsed: str | dict[str, Any] | BaseModel, pack: Evid
             return _ungrounded("empty_supports", raw, exp)
         if code == "other_unlisted" and not exp.likely_cause.label.strip():
             return _ungrounded("empty_supports", raw, exp)
+
+    # ADR-056 D6-D7: extra rules for site-detector episodes, after every rule above.
+    detector_ids = set(pack.episode.detector_ids)
+    if detector_ids & SITE_DETECTOR_IDS:
+        confidences = [h.confidence for h in exp.hypotheses]
+        if exp.likely_cause is not None:
+            confidences.append(exp.likely_cause.confidence)
+        if any(c != "low" for c in confidences):
+            return _ungrounded("site_confidence_above_low", raw, exp)
+        if exp.status == "explained" and exp.likely_cause is not None:
+            code = exp.likely_cause.code
+            supports = {r for h in exp.hypotheses if h.code == code for r in h.supports}
+            with_data = {
+                w.ref for w in (*pack.channel_windows, *pack.weather) if w.episode is not None and w.episode.count > 0
+            }
+            if not supports & with_data:
+                return _ungrounded("site_thin_evidence", raw, exp)
+            if detector_ids <= PAIR_CHECK_IDS and code not in PAIR_ALLOWED_CAUSES:
+                return _ungrounded("pair_equipment_claim", raw, exp)
 
     return F1ValidationResult(exp.status, exp, exp.unknown_reason if exp.status == "unknown" else None, raw)

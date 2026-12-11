@@ -662,6 +662,11 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
         )
         # Shadow drift-watch: calibrate/score after main persistence succeeds.
         _dw_ts = [ts for p in portions for ts in p.sequence_timestamps]
+        # ADR-056 D2: ids of the anomaly_episodes rows the site detectors insert.
+        site_alert_ids: list[str] = []
+        # ADR-056 D8: ids of the linked site alerts whose episodes overlap
+        # the upload span, so an alert not inserted by this run is re-offered.
+        site_linked_ids: list[str] = []
         if _dw_ts:
             _dw_start = pd.Timestamp(min(_dw_ts)).to_pydatetime()
             _dw_end = pd.Timestamp(max(_dw_ts)).to_pydatetime()
@@ -708,6 +713,7 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
                         span_start=_inv_start,
                         span_end=_inv_end,
                         trigger="upload",
+                        alert_episode_ids=site_alert_ids,
                     )
                 except Exception:
                     logger.warning(
@@ -716,17 +722,31 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
                         job.greenhouse_id or "default",
                         exc_info=True,
                     )
+                from src.api.services.site_detection_alerts import linked_alert_episode_ids
+
+                site_linked_ids = await linked_alert_episode_ids(
+                    db,
+                    tenant_id=job.tenant_id,
+                    greenhouse_id=job.greenhouse_id or "default",
+                    span_start=_inv_start,
+                    span_end=_inv_end,
+                )
         # ADR-031 §1: the episode rows and the inventory refresh are committed
         # here, before the optional enqueue, which works in a savepoint and
         # never rolls this session back (ADR-018 §7.3).
         from src.api.services.llm.explain_enqueue import enqueue_explanations
 
         await db.commit()
+        # ADR-056 D2/D8: the upload's own episodes first, then the site alerts
+        # this run inserted, then the linked site alerts in the upload span;
+        # each id once.
         await enqueue_explanations(
             db,
             tenant_id=job.tenant_id,
             greenhouse_id=job.greenhouse_id or "default",
-            episode_ids=upload_episode_ids,
+            episode_ids=list(
+                dict.fromkeys([*upload_episode_ids, *site_alert_ids, *site_linked_ids])
+            ),
             reason="upload",
         )
         response = response.model_copy(
