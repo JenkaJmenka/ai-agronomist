@@ -250,8 +250,8 @@ Other variables F2 reads (all in `settings.py`):
 |---|---|---|---|
 | `LLM_MAX_SERIES_LEN` | `8` | API and worker | API: the run records at most this many targets. Worker: at most this many targets and at most this many context channels in the pack. |
 | `LLM_DAILY_CALLS_PER_TENANT` | `200` | API and worker | API: refuses a run when today's count is already at the cap (a filter only). Worker: takes the slot atomically (`reserve_call`). |
-| `LLM_PENDING_MAX_AGE_SECONDS` | `3600` | API | A `pending` run at least this old is set `failed` / `stale_pending` by the next `POST …/runs` of the same greenhouse. |
-| `LLM_PUBLISH_TIMEOUT_SECONDS` | `5.0` | API | Deadline for publishing the run's message to `llm.map`. |
+| `LLM_PENDING_MAX_AGE_SECONDS` | `3600` | API (shared with F1) | A `pending` run at least this old is set `failed` / `stale_pending` by the next `POST …/runs` of the same greenhouse (only while both switches are on at the API, §10.4). Also the F1 pending reaper's cutoff (`pending_reaper.py`): changing it changes F1 too. |
+| `LLM_PUBLISH_TIMEOUT_SECONDS` | `5.0` | API (shared with F1) | Deadline for publishing the run's message to `llm.map`. Also F1's enqueue deadline (`explain_enqueue.py`): changing it changes F1 too. |
 | `LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS` | `30.0`, `1024` | worker | Put into F2's `LlmRequest` per run (as §2.1). |
 | `ANTHROPIC_API_KEY`, `LLM_ANTHROPIC_MODEL`, `LLM_MAX_RETRIES` | §2 | worker | Same gateway as F1. The API needs no key for F2. |
 
@@ -262,6 +262,16 @@ channel mapping treated as disabled`; `GET …/runs` returns `enabled: false`
 malformed value stops both `llm.explain` and `llm.map` from being consumed
 (`LLM settings are invalid — llm.explain and llm.map not consumed`); the other
 queues still start. Fix the value.
+
+Only the numeric variables can be "malformed". The two switches never are: a
+mistyped switch (for example `LLM_F2_ENABLED=enable`) is simply **off**, with
+no `invalid LLM settings` warning on either service. If F2 is off although you
+set it on, check the switch value's spelling first.
+
+One more way `llm.map` stops being consumed: the worker binds `llm.map` inside
+the same block that imports F1's `llm_explain_consumer`. If that import fails
+(a broken build), neither queue is consumed and the only warning names F1:
+`llm_explain_consumer not available — llm.explain not consumed`.
 
 ### 10.2 Queue `llm.map`
 
@@ -347,7 +357,7 @@ also brakes F1).
 
 | Status | Reason | Written by | Meaning | What to do |
 |---|---|---|---|---|
-| `pending` | — | API `create_run` | Queued; the page polls. | Nothing. If it stays pending: check the worker is consuming `llm.map` (§10.2). The next `POST …/runs` after `LLM_PENDING_MAX_AGE_SECONDS` sets it `stale_pending`. |
+| `pending` | — | API `create_run` | Queued; the page polls. | Nothing. If it stays pending: check the worker is consuming `llm.map` (§10.2). The next `POST …/runs` after `LLM_PENDING_MAX_AGE_SECONDS` sets it `stale_pending`, but only while both switches are on at the API (see below the table). |
 | `done` | — | worker | The answer was structurally valid. It may still hold `unknown` proposals (§10.5). | Nothing. |
 | `unknown` | `ungrounded_output:schema` | worker (`validate_f2`, or `LlmSchemaError` from the gateway) | The answer was not valid `F2Answer` JSON: bad shape, an extra field, `confidence` set on an unknown (or missing on a proposed), no `unknown_reason` on an unknown, a reason over 255 characters, or a model reason that starts with `ungrounded_output:`. Raw text kept in `raw_output`; no proposals; never retried. | Occasional: none, the operator can run again. Many: report to backend-engineer with the run ids and `prompt_version` (prompt or schema drift). |
 | `unknown` | `ungrounded_output:unknown_ref` | worker (`validate_f2`) | A `channel_ref` that is not a target, or a `supports` ref that is not in the pack. Raw text kept; no proposals. | As for `schema`. |
@@ -363,6 +373,11 @@ also brakes F1).
 
 The F1 pending reaper (`api.llm_pending_reaper`) does **not** touch
 `channel_mapping_runs`; a stuck F2 run is cleared only by the next `POST`.
+That sweep runs only while **both switches are on at the API**: with F2 off
+there, `create_run` answers `f2_disabled` before it looks at pending runs, so
+a `pending` run the worker never took stays `pending` (and `GET …/runs` keeps
+showing it) until F2 is on again at the API and someone posts a run for that
+greenhouse.
 
 API refusals that create **no** run (the page shows the code):
 
@@ -385,7 +400,7 @@ API refusals that create **no** run (the page shows the code):
 | `unknown` | No usable suggestion. `unknown_reason` is either the model's own short reason (stored as written, never logged) or a validator rule (below). |
 | `confirmed` | The operator confirmed it (as proposed or edited); the channel was declared through the P3 write path with `source='f2_proposal'` and the site detectors re-run. |
 | `rejected` | The operator rejected it; nothing else changed. |
-| `superseded` | Another proposal of the same channel was confirmed. |
+| `superseded` | Another proposal of the same channel was confirmed while this one was `proposed`. Only `proposed` rows are superseded: an older open `unknown` proposal of the same channel stays `unknown` (open), and confirming it later declares the channel again. |
 
 Per-proposal validator rules (`unknown_reason = ungrounded_output:<rule>`; the
 other proposals of the run stay):
@@ -404,7 +419,9 @@ Operator decisions (`PUT …/proposals/{id}`): only `proposed` and `unknown` are
 open. A closed one answers 409 `proposal_not_open`; confirming an `unknown`
 without an edited descriptor answers 409 `needs_descriptor`; a proposal id
 outside the tenant and greenhouse answers 404 (`proposal_not_found` in the
-service, "Proposal not found" on the wire).
+service, "Proposal not found" on the wire); a confirm whose channel no longer
+exists answers 404 `Channel not found`; a confirm whose (edited) descriptor
+fails the vocabulary check answers 422 `invalid_descriptor:<rule>`.
 
 ### 10.6 What is sent, and what never is
 
@@ -459,6 +476,10 @@ reports one, turn F2 off for now (§10.7) and tell Eugene.
 Runs and proposals already stored **stay visible** (`GET …/runs` lists them),
 but no new run can start. The decide route does not read the switches, so an
 operator can still confirm or reject a stored proposal while F2 is off.
+A run that was still `pending` and never taken by the worker stays `pending`
+while F2 is off at the API: the `stale_pending` sweep runs only inside a
+`POST …/runs` that passes the switch check (§10.4). It is cleared after F2 is
+on again and the next run is posted for that greenhouse.
 
 Turning only one service off is not enough: with only the worker off, the API
 keeps creating runs that each end `llm_disabled`; with only the API off, runs
@@ -480,6 +501,6 @@ llm_map outcome run=<id> status=<status> reason=<reason or -> proposals=<n> mode
 | Why did runs fail? | Worker logs: `llm_map outcome` `reason=`; or the SQL in §10.3. |
 | Is the model drifting? | `llm_map outcome` with `reason=ungrounded_output:`; count per rule. |
 | Is the guard blocking F2? | `llm_map outcome ... reason=egress_violation`, and the gateway's `outcome=EgressViolation:` (§6). |
-| Is the queue stuck? | Runs stay `pending`; `llm.map` depth growing; `stale_pending` on the next `POST`. |
+| Is the queue stuck? | Runs stay `pending`; `llm.map` depth growing; `stale_pending` on the next `POST` (only with F2 on at the API). Worker start-up log: `llm.map not consumed` (from `llm_map_consumer not available`, or the `LLM settings are invalid` error), or F1's `llm_explain_consumer not available` (§10.1). |
 | Is the DLQ growing? | `llm.map.dlq` depth; `retries exhausted` lines on `worker.llm_map`. |
 | What does F2 cost? | §10.3: `llm_daily_usage` (shared with F1) and token sums in `channel_mapping_runs`. |
