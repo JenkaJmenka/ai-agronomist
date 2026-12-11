@@ -4,7 +4,8 @@
   `docs/review/claude-project-thread-m5ig7t.md` is applied in the same PR, none deferred), pending merge: it takes
   effect when branch `claude/project-thread-m5ig7t` (SDX-1, SDX-2, SDX-4) merges into `main`. Until then `main` still
   behaves as before this ADR.
-- Date: 2026-12-11 (§2 D2 corrected, D8, D9 and §5 items 4-5 added the same day after the code review)
+- Date: 2026-12-11 (§2 D2 corrected, D8, D9 and §5 items 4-5 added the same day after the code review; D10, §5
+  item 6 and the number check added after review pass 2)
 - Deciders: Eugene (goal: run F1 for `pair_air_canopy` and `stuck_tolerant` alerts, fixed pair text, confidence
   cap, unknown on thin evidence, no equipment claim from a pair check; review round: re-offer a site alert on later
   uploads, record the "explained once" limit, apply N3-N6 and both nits in one task SDX-4); architect (everything
@@ -12,10 +13,19 @@
 - Amends: ADR-030 §10 (the template text, the prompt, where the enqueue happens); ADR-018 §5.3 (three validator
   rules for site detectors). Keeps: ADR-018 §4 (pack allowlist, guard), §7.3 (commit before publish), ADR-031 §1
   (enqueue in its own savepoints after the caller's commit), ADR-035..ADR-037 (enqueue filters and summary log).
-- Tasks: `SDX-1`, `SDX-2`, `SDX-4` (backend-engineer), `SDX-3` (qa-engineer). `PR-17` is cancelled (replaced by these);
+- Tasks: `SDX-1`, `SDX-2`, `SDX-4` (backend-engineer), `SDX-3`, `SDX-5` (qa-engineer). `PR-17` is cancelled (replaced by these);
   `PR-18` now depends on `SDX-1` and `SDX-2` and drops the two tests `SDX-3` writes (§7).
 - **Number.** 055 is held for the draft ADR-048 (`ADR-NUMBERING-2026-12-11.md` D4), so this is 056. If `origin/main`
   already holds a 056, the orchestrator renumbers this file before the PR (the architect cannot run git).
+  - *Checked 2026-12-11, review pass 2 (P2-3), without git, from the files in `.git/`.* The last fetch set
+    `origin/main` to `6e31822` (`.git/logs/refs/remotes/origin/main`, 14:58 UTC). About 17 minutes later
+    (15:15 UTC), `origin/main` was merged into the local branch `claude/project-thread-m5ig7t`
+    (`.git/logs/refs/heads/claude/project-thread-m5ig7t`, line 3). So the checkout contains every file that
+    `origin/main` had at `6e31822`. The checkout's `docs/architecture/` holds exactly one `ADR-056*` file (this one)
+    and no `ADR-055*`. So `6e31822` holds no other 056, and the number stands.
+  - What this check does not cover: `main` may have moved after `6e31822`. Just before opening the PR, the
+    orchestrator runs `git fetch origin && git ls-tree --name-only origin/main docs/architecture/ | grep 'ADR-056'`.
+    It must print nothing. If it prints a line, this file is renumbered to the next free number.
 
 ## 0. What was read
 
@@ -36,6 +46,13 @@ SDX-2 on it: `docs/review/claude-project-thread-m5ig7t.md`; `site_detection_aler
 (`SiteDetectorEpisode`); `llm/evidence.py:1-30`; `llm/f1.py:196-260`; `llm/site_detectors.py:17-26`;
 `tests/api/llm/test_f1_site_detectors.py`; `tests/api/test_site_detection_enqueue.py`; the autouse fixtures of
 `tests/api/test_site_detection_triggers.py:36-39` and `test_site_inventory_upload_hooks.py:33-35`.
+
+Review pass 2 (2026-12-11, D10, §5 item 6), read in the same checkout with SDX-4 on it: the pass-2 report
+(`docs/review/claude-project-thread-m5ig7t.md`, P2-1 to P2-3); `site_detection_alerts.py:335-389`;
+`cold_run_upload.py:440-476`; `explain_enqueue.py:372-391`; `tests/api/test_site_detection_enqueue.py:1-64,
+311-406`; `tests/api/_site_detection_helpers.py:112-157` (`_seed_anomaly`, `_seed_detector_episode`: add, not
+flush); `tests/api/conftest.py:136-144` (`db_session` is in-memory SQLite through aiosqlite); `requirements.txt:18,20`
+(SQLAlchemy 2.x).
 
 ## 1. Problem
 
@@ -218,6 +235,35 @@ New function in `src/api/services/site_detection_alerts.py`:
   this ADR, plus the new helper. They are tests of this ADR's own backend change, so they are in SDX-4's
   `files_scope` under the CLAUDE.md rule. No other test module is edited.
 
+**D10. A test pins the SAVEPOINT of `linked_alert_episode_ids` (review pass 2, P2-1; task SDX-5, qa-engineer).**
+The docstring promises the lookup "never rolls the caller's session back" (`site_detection_alerts.py:352-354`). That
+matters because both upload sites call it while the upload's rows are still uncommitted (`cold_run_upload.py:451`,
+then the commit at `:464`). Today's error test (`test_site_detection_enqueue.py:372-405`) cannot fail for two
+mutants: it raises a Python `RuntimeError` before any SQL runs, and it commits everything before the call. The two
+mutants are removing `async with db.begin_nested():` (`:359`) and adding `await db.rollback()` to the `except`.
+
+- **The test.** A new test, `test_linked_alert_ids_db_error_keeps_uncommitted_rows`. The existing test stays as it is.
+  1. Commit one linked alert row, so the lookup has a row to find.
+  2. Add a second `anomaly_episodes` row and `await db.flush()` it without committing. The row now sits in the
+     open database transaction, as the upload's rows do at `cold_run_upload.py:451`.
+  3. Patch `db.execute`. Its first call records `db.in_nested_transaction()` and then runs real SQL on a missing
+     table (`await real_execute(text("SELECT * FROM no_such_table"))`). The database raises `OperationalError`.
+  4. After the call, assert: the result is `[]`; the patched `execute` ran exactly once; the recorded value is
+     `[True]`; and, after `await db.commit()`, a fresh `select` finds both rows.
+- **Why the test records `in_nested_transaction()`.** The test database is SQLite (`tests/api/conftest.py:136-144`).
+  On SQLite, a failed statement does not abort the open transaction, which Postgres does. So on SQLite the "row
+  survives the commit" assertion alone kills only the `rollback` mutant. Without the SAVEPOINT, the row would
+  survive there too. Recording `in_nested_transaction()` at the moment the failing SQL runs is what kills the "no
+  `begin_nested`" mutant. Both assertions together pin the promise on the database CI uses.
+  - *Rejected: a `postgres`-marked test.* The merge gate `backend-tests.yml` runs on SQLite (`:62-66`), so the
+    test would be skipped there. Only `postgres-tests.yml` would run it (`pytest -m postgres`, `:234`). Eugene's
+    brief also fixes the scope to this one SQLite test file. A Postgres twin can follow as its own task if wanted.
+  - *Rejected: emulating Postgres' abort in the double* (calling `rollback` when no SAVEPOINT is open). The double
+    would then encode the behaviour the test is supposed to check.
+- **Scope.** Tests only, one file: `tests/api/test_site_detection_enqueue.py`, which the CLAUDE.md table gives to
+  qa-engineer. No `src/` change. If the test exposes a defect (for example, aiosqlite mishandling the SAVEPOINT),
+  the worker marks the test `xfail(strict=True)`, gives the reason, and reports it.
+
 ## 3. Edit points and owners
 
 | Edit point | Owner (CLAUDE.md) | Task |
@@ -233,6 +279,7 @@ New function in `src/api/services/site_detection_alerts.py`:
 | `tests/api/test_site_detection_enqueue.py` (new) and listed existing tests | qa-engineer row; written by the backend worker for its own change (CLAUDE.md "a worker may include the tests for its own change") | SDX-1 |
 | `tests/api/llm/test_f1_site_detectors.py` (new) | same rule | SDX-2 |
 | `tests/api/llm/test_f1_site_detector_alerts_e2e.py` (new) | qa-engineer | SDX-3 |
+| `tests/api/test_site_detection_enqueue.py` (one new test, D10) | qa-engineer | SDX-5 |
 
 No edit point is without an owner. `SDX-1` and `SDX-2` share no file and can run in parallel; `SDX-3` needs both
 merged. `SDX-1` edits `cold_run_upload.py` and `upload_consumer.py`, like `PR-23` (ADR-031 §11.2): not in parallel
@@ -281,6 +328,18 @@ run and also linked, and the merge offers it once. So SDX-3 does not depend on S
 5. A site alert written only by the timer or the declaration re-run, and cut by the daily cap or written with
    `LLM_ENABLED` off, is offered again only by a later upload that overlaps it (D8). A site that only streams live
    data never re-offers it. This is the same as `reason="live"` everywhere: ADR-036 §2 re-queues only on uploads.
+6. **The per-upload cap can starve a linked alert (review pass 2, P2-2).**
+   - `enqueue_explanations` gives slots first to the ids with no row, then to the `failed` rows, each group in the
+     order offered. It cuts the list at `LLM_EXPLAIN_MAX_PER_UPLOAD` (`explain_enqueue.py:381-385`). D8 puts the
+     linked ids last in the offer (`cold_run_upload.py:473`, `upload_consumer.py:748`).
+   - So on a site where every upload brings at least `LLM_EXPLAIN_MAX_PER_UPLOAD` new exact-rule episodes, a linked
+     alert never gets a slot. This holds for a linked alert with no row, and for one whose row is `failed`. A
+     changed `unknown` row is checked only while a slot is free (`:389-391`), so it is starved as well.
+   - It is not silent: the ADR-035 summary line logs the cut at WARNING.
+   - The order is deliberate (D2: exact-rule episodes first, because the pair check is noisy). This ADR changes no
+     code for it.
+   - If Eugene wants these alerts to get through, there are two levers. Raising the cap is a configuration change.
+     Reserving a slot for site alerts changes the ADR-035 slot order for every episode type and needs its own ADR.
 
 ## 6. Alternatives (summary)
 
@@ -311,3 +370,11 @@ run and also linked, and the merge offers it once. So SDX-3 does not depend on S
 - Review N7 (process): the Status line above now says Accepted pending merge. Recording the verifier PASS of SDX-1
   and SDX-2 (`status`, `passes`) is `dispatch.sh`'s job, and the commit trailer `agent-role: architect` is the
   orchestrator's. Neither is a task field the architect edits.
+- Review pass 2 (2026-12-11; Eugene: none deferred, same PR):
+  - P2-1: new task `SDX-5` (D10). Owner qa-engineer, tests only. `files_scope` is
+    `tests/api/test_site_detection_enqueue.py`, and `base_ref` is `origin/claude/project-thread-m5ig7t`.
+    `depends_on` is empty because SDX-4, which created the code under test, is already on that branch. STEP 0 checks
+    this by content.
+  - P2-2: covered by §5 item 6 (ADR text only).
+  - P2-3: the number check is in the header. The SDX-4 status and the commit trailer are the orchestrator's.
+  - SDX-1 to SDX-4 are unchanged.
