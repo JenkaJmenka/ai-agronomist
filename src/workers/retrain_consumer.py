@@ -4,6 +4,8 @@ Data pages from the DB via keyset pagination (iter_customer_data), the
 fine-tune loop consumes one portion at a time, progress lands in jobs.result,
 and the improved checkpoint is uploaded to the artifact store before being
 registered — the API resolves the db:// path on next inference.
+While LSTM_VAE_ENABLED=false a claimed job ends failed with the shared
+disabled detail and no model is loaded (ADR-059 D1).
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from typing import Any
 import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL, lstm_enabled
 from src.config import (
     ACTIVE_LEARNING_IMPROVEMENT_THRESHOLD,
     RETRAIN_PORTION_ROWS,
@@ -58,6 +61,15 @@ async def handle_retrain_job(msg: RetrainJobMessage, db: AsyncSession) -> None:
         # Redelivered retrain restarts are not resumable; if another run holds
         # the job, skip. (Registration below is guarded by evaluation anyway.)
         logger.info("Retrain job %s already claimed — skipping redelivery", msg.job_id)
+        return
+
+    if not lstm_enabled():
+        # ADR-059 D1: LSTM_VAE_ENABLED=false — the claim above already skipped
+        # a redelivered finished job; a claimed job ends failed, nothing loads.
+        logger.info("Retrain job %s failed: LSTM-VAE disabled", msg.job_id)
+        await set_job_result(
+            db, msg.job_id, status="failed", error=LSTM_DISABLED_DETAIL
+        )
         return
 
     portion_rows = msg.portion_rows or RETRAIN_PORTION_ROWS

@@ -36,6 +36,7 @@ from src.config import (
     LIVE_ANOMALY_REEMIT_SECONDS,
     LIVE_ANOMALY_THRESHOLD,
     LIVE_FORWARD_FILL_MAX_TICKS,
+    LSTM_DISABLED_REASON,
     MOCK_SCADA_INTERVAL_SECONDS,
     RULE_EPISODE_QUIET_TICKS,
     SEQ_LEN,
@@ -328,7 +329,7 @@ class LiveScorer:
         if detector is None:
             # ADR-055 D-B4: LSTM_VAE_ENABLED=false says so instead of "no_model".
             reason = (
-                "lstm_disabled"
+                LSTM_DISABLED_REASON
                 if self._resolver.state == DETECTOR_STATE_DISABLED
                 else "no_model"
             )

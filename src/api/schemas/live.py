@@ -155,7 +155,9 @@ class LiveStatusResponse(BaseModel):
             "loaded; 'missing' = no model is deployed for the tenant, so "
             "readings persist unscored (live, not analysed); 'error' = "
             "resolution is failing; 'unknown' = not yet attempted, or the "
-            "scope has no scorer."
+            "scope has no scorer. 'disabled' = the LSTM-VAE is switched off "
+            "(LSTM_VAE_ENABLED=false), no model is looked up and the rules "
+            "still run on every tick."
         ),
     )
     sources: List[LiveSourceStatus] = Field(

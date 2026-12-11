@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import src.config
 
-LSTM_DISABLED_REASON = "lstm_disabled"
+LSTM_DISABLED_REASON = src.config.LSTM_DISABLED_REASON
 LSTM_DISABLED_DETAIL = "LSTM-VAE is disabled (LSTM_VAE_ENABLED=false)"
 
 
