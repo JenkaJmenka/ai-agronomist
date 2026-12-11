@@ -107,7 +107,7 @@ async def _ask(
         return EvalResult(h, None, error=f"EgressViolation:{exc.rule}")
     except LlmError as exc:
         return EvalResult(h, None, error=type(exc).__name__)
-    except Exception as exc:  # not BaseException: an unwrapped SDK/httpx error must not lose the run
+    except Exception as exc:  # noqa: BLE001 -- code review N2: an unwrapped SDK/httpx error must not lose the run
         return EvalResult(h, None, error=type(exc).__name__)
     return EvalResult(h, resp.raw_text, resp.input_tokens, resp.output_tokens, model=resp.model)
 
