@@ -46,15 +46,20 @@ export function ExplanationLine({
       type="button"
       data-testid="explanation-line"
       data-status={status}
+      title="Open the AI conclusion for this episode"
       onClick={(event) => {
         // A click in <summary> toggles the disclosure; this is a separate act.
         event.preventDefault();
         event.stopPropagation();
         onOpen(recordId);
       }}
-      className={`${className} rounded-[var(--radius-control)] text-left hover:text-accent`}
+      className={`${className} w-fit rounded-[var(--radius-control)] border border-border bg-bg px-2 py-1 text-left hover:border-accent hover:text-accent`}
     >
+      <span className="font-medium uppercase tracking-wide text-[10px]">AI conclusion</span>
       {content}
+      <span data-testid="explanation-open-hint" className="font-medium text-accent">
+        View details ›
+      </span>
     </button>
   );
 }

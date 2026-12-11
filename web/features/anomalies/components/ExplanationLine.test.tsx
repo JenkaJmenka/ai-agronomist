@@ -62,4 +62,13 @@ describe("ExplanationLine", () => {
     expect(onOpen).toHaveBeenCalledWith("r1");
     expect(details?.open).toBe(false);
   });
+
+  it("shows an 'AI conclusion' label and a view hint only when clickable", () => {
+    const ep = { record_id: "r1", explanation_status: "unknown" as const };
+    const { rerender } = render(<ExplanationLine episode={ep} onOpen={vi.fn()} />);
+    expect(screen.getByText("AI conclusion")).toBeTruthy();
+    expect(screen.getByTestId("explanation-open-hint")).toBeTruthy();
+    rerender(<ExplanationLine episode={ep} />);
+    expect(screen.queryByTestId("explanation-open-hint")).toBeNull();
+  });
 });
