@@ -5,7 +5,7 @@
 - Touches: ADR-030 §4 (detector protocol), §5 (clean weeks, lifecycle), §6 (`stuck_tolerant`), §7 (pair checks),
   §9 (shadow to alerts); ADR-047 (`REAL-1`, the measurement this plan answers); the ADR "`light` is a measured
   weather channel" (number 038 on `origin/main`, see §0)
-- Tasks: `CTX-1` to `CTX-5` in `.agents/tasks.json`; `CTX-3T` added on 2026-12-11 (§7)
+- Tasks: `CTX-1` to `CTX-5` in `.agents/tasks.json`; `CTX-3T` (§7) and `CTX-4T` (§8) added on 2026-12-11
 - Not changed here: `SITE_DETECTOR_ALERTING_ENABLED` and the kill switch (ADR-045 §5). Alerting of the two kinds
   stays Eugene's decision. The merge of this work needs his approval.
 
@@ -360,3 +360,62 @@ before `CTX-3` is dispatched.
 is in this directory. It describes tasks `SC-1` to `SC-5` and a different D1 (`with_context`); no such task is in
 `.agents/tasks.json`. It reads as a draft of an earlier run. This file (tasks `CTX-1` to `CTX-5`) is the one in
 force. Eugene or the orchestrator decides whether the other is removed.
+
+## 8. Addendum, 2026-12-11: the two-argument `calibrate` spy (task `CTX-4T`)
+
+Same pattern as §7, under the same approval (Eugene, 2026-12-11 06:36). D1 stands; one existing test follows it.
+
+**What happened.** `tests/research/product/test_site_run_detector.py` replaces `StuckTolerantDetector.calibrate`
+(`:80`) by the spy `stuck_cal_spy(self_, bound, frames)` (`:67-75`), which records the weeks the calibration sees
+and calls the real method. The class has `accepts_site_context = True` since `CTX-3`, so the runner of `CTX-4`
+(commit `b9b450e`, `site_detection_runner.py:283-286`) calls it with `context=ctx`, as D1 says. The worker
+measured `TypeError` in the module fixture: 8 errors and 2 passed, against 10 passed on `agent/CTX-3`. It changed
+neither the test nor D1 and reported blocked. That was right. §7 said that no test pins anything in the scope of
+`CTX-4`: its search looked for signature pins (`inspect.signature`), not for replaced methods. That was the gap.
+
+**Decision 1: one qa-engineer task, `CTX-4T`, on a branch from `agent/CTX-3`, changes two lines of that spy.**
+It takes `context=None` and passes it to the real `calibrate` as `context=context`. What it records is unchanged.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Named `context=None`, passed on (chosen) | The real detector gets the greenhouse's context under the spy, as in production; the next signature change still fails loudly | None found | **yes** |
+| `*args, **kwargs` on the spy | Never breaks again | Hides the next signature change, which is what a spy on a real method should show | no |
+| Take `context` and drop it | Two lines as well | The test would calibrate without the context that production passes | no |
+| The runner inspects the signature before it passes `context` | No test change | Reopens D1 (`is True` on the attribute, nothing else) after three tasks passed on it | no |
+| Add the test file to `CTX-4`'s `files_scope` | No second task | backend-engineer edits a qa-engineer test | no |
+
+**Decision 2: `CTX-4` keeps `b9b450e`.** `base_ref` becomes `agent/CTX-4T`, `depends_on` gains `CTX-4T`, and its
+third criterion now runs the blocked test file. Order: `CTX-4T` worker and verifier PASS; the orchestrator runs
+`git -C .claude/worktrees/CTX-4 merge --no-ff --no-edit agent/CTX-4T` (a merge commit: `agent/CTX-4` holds
+`b9b450e` on top of `agent/CTX-3`); then the `CTX-4` worker re-measures and its verifier judges
+`agent/CTX-4T...HEAD`, which holds `CTX-4`'s three files only.
+
+**Limit of `CTX-4T`'s own run.** On `agent/CTX-3` the runner passes two arguments, so the file is green before and
+after the edit. That the edit removes the error is checked by the `CTX-4T` verifier in a scratch copy with the two
+runner files of `b9b450e` (and, with the old test file put back, that the error is reproduced), and finally by
+`CTX-4`'s criteria after the merge. A failure there that does not name `context` is a finding about `b9b450e`,
+not about `CTX-4T`.
+
+**Other spies, stubs and pins.** Searched with the Grep tool over `tests/` of `.claude/worktrees/CTX-4` for
+`setattr` / `patch.object` / assignment on `calibrate` or `detect`, every use of `StuckTolerantDetector` and
+`AirCanopyPairCheck`, `inspect.signature`, and replacements of the runner's private functions and of
+`select_clean_weeks`:
+
+- the spy above is the only replacement of `calibrate` or `detect` of the two kinds;
+- `tests/api/test_drift_watch_spec_version.py:196` patches `DriftWatch.calibrate`, another class;
+- the two-argument fakes (`tests/api/test_site_detection_runner.py:146`,
+  `tests/models/test_site_detection_contracts.py:144`) have no `accepts_site_context`, so D1 calls them as before;
+- no test replaces `_calibrate_binding_sync`, `_detect_sync`, `_calibrate_detector` or `select_clean_weeks`.
+
+The `CTX-4T` worker repeats the search and reports every hit.
+
+**`CTX-5`, checked for the same trap.** It adds five new files and changes nothing existing, so no existing spy or
+pin can turn red through it; scope, base and dependencies are unchanged (`agent/CTX-4` will contain `CTX-4T`).
+One gap of the same kind was found and closed in its spec: it must report, per binding, whether params hold
+`regime`, `seasonal` and `limit_rest`, but REAL-1's `run()` returns only the keys of `_REPORTABLE_PARAMS`
+(`real_data_check.py:953-966`, `site_run_detector.py:112-116`) and deletes its database, and REAL-1's module may
+not be edited. The spec now takes those booleans through a wrapper on `run_real_data_check._read_tables`, the same
+way it already wraps `_upload`.
+
+**Not changed by the architect:** `status` and `attempts` of `CTX-4`. **Not run:** any test or git command; commit
+ids are from `.git/logs/refs/heads/agent/CTX-3` and `agent/CTX-4`.
