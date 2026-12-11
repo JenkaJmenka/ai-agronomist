@@ -3,6 +3,7 @@ site-detector re-run after an edit (ADR-041 §3.1, §3.2, §6)."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
 import math
@@ -252,18 +253,79 @@ async def test_reset_returns_to_interim_descriptor(session, client) -> None:
     assert r.status_code == 200, r.text
     assert (await _row(session, "humidity")).declared_by == "operator"
 
-    r = client.put(_url(), json=_body("humidity", "reset"), headers=KEY)
+    declared_at = (await _row(session, "humidity")).operator_override["at"]
+
+    # Another operator resets: the record names them, not the declarer.
+    r = client.put(_url(), json={**_body("humidity", "reset"), "operator_id": "op-9"},
+                   headers=KEY)
     assert r.status_code == 200, r.text
     row = await _row(session, "humidity")
     assert (row.role, row.quantity, row.unit, row.location, row.declared_by) == (
         "indoor_sensor", "relative_humidity", "%", None, "adapter"
     )
     assert row.operator_override["action"] == "reset"
-    assert row.operator_override["operator_id"] == "op-7"
+    assert row.operator_override["operator_id"] == "op-9"
+    assert row.operator_override["source"] == "manual"
+    assert row.operator_override["at"] >= declared_at
     assert row.operator_override["previous"] == {
         "role": "exogenous_weather", "quantity": "relative_humidity", "unit": None,
         "location": "meteo", "declared_by": "operator",
     }
+
+
+@pytest.mark.asyncio
+async def test_reset_reclassifies_from_stored_metrics(session, client) -> None:
+    # Stored as unclassified; the interim descriptor of 'humidity' is a
+    # measured quantity, so the reset re-classifies it from the stored metrics.
+    session.add(_channel("humidity", role="unclassified", quantity=None, unit=None,
+                         status="unclassified", metrics=GOOD_METRICS))
+    await session.commit()
+    r = client.put(_url(), json=_body("humidity", "reset"), headers=KEY)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "measured"
+    events = await _events(session, "humidity")
+    assert [(e.old_status, e.new_status, e.trigger, e.reason) for e in events] == [
+        ("unclassified", "measured", "operator", "operator:reset")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_direct_call_records_f2_proposal(session) -> None:
+    # The F2 confirm path (F2-7) calls the service directly with its proposal.
+    session.add(_channel("humidity"))
+    await session.commit()
+    row = await decl.declare_site_channel(
+        session, tenant_id=TENANT, greenhouse_id=GH, channel_key="humidity",
+        operator_id="op-3", action="declare", role="indoor_sensor",
+        quantity="relative_humidity", unit="%", location="compartment:1",
+        source="f2_proposal", proposal_id=12,
+    )
+    await session.commit()
+    assert row.location == "compartment:1"
+    override = (await _row(session, "humidity")).operator_override
+    assert (override["source"], override["proposal_id"], override["operator_id"]) == (
+        "f2_proposal", 12, "op-3"
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "metrics"),
+    [
+        ("imputed", GOOD_METRICS),
+        ("absent", {**GOOD_METRICS, "distinct_values": 1}),
+    ],
+)
+@pytest.mark.asyncio
+async def test_declare_keeps_imputed_and_absent(session, client, status, metrics) -> None:
+    session.add(_channel("humidity", status=status, metrics=metrics))
+    await session.commit()
+    r = client.put(_url(), json=_body("humidity", role="indoor_sensor",
+                                      quantity="air_temperature", unit="°C"), headers=KEY)
+    assert r.status_code == 200, r.text
+    row = await _row(session, "humidity")
+    assert (row.quantity, row.declared_by) == ("air_temperature", "operator")
+    assert row.status == status
+    assert await _events(session) == []
 
 
 @pytest.mark.asyncio
@@ -287,6 +349,11 @@ async def test_confirm_absent_only_for_suspect(session, client) -> None:
     assert [(e.channel_key, e.old_status, e.new_status, e.trigger, e.reason) for e in events] == [
         ("temperature", "suspect", "absent", "operator", "operator:confirm_absent")
     ]
+    # The event has no operator column: operator_override records who confirmed.
+    override = (await _row(session, "temperature")).operator_override
+    assert override["action"] == "confirm_absent"
+    assert override["operator_id"] == "op-7"
+    assert override["previous"]["declared_by"] == "adapter"
 
 
 @pytest.mark.asyncio
@@ -303,7 +370,7 @@ async def test_refresh_keeps_operator_descriptor(session, client) -> None:
                                       unit=declared[2], location=declared[3]), headers=KEY)
     assert r.status_code == 200, r.text
 
-    events = await refresh_site_inventory(
+    await refresh_site_inventory(
         session, tenant_id=TENANT, greenhouse_id=GH, span_start=T0,
         span_end=T0 + 400 * dt.timedelta(minutes=5), trigger="upload",
     )
@@ -312,7 +379,6 @@ async def test_refresh_keeps_operator_descriptor(session, client) -> None:
     # The refresh ran over the rows (fresh metrics), and kept the descriptor.
     assert row.metrics["finite_count"] == 400
     assert (row.role, row.quantity, row.unit, row.location, row.declared_by) == declared
-    assert isinstance(events, list)
 
 
 @pytest.mark.asyncio
@@ -446,3 +512,37 @@ async def test_rerun_uses_newest_week(engine, session, caplog) -> None:
                 if r.name == decl.__name__ and r.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert warnings[0].exc_info is not None
+
+
+@pytest.mark.asyncio
+async def test_rerun_merges_edits_during_a_run(engine, session) -> None:
+    session.add(RawReading(tenant_id=TENANT, greenhouse_id=GH, timestamp=T0, source="csv",
+                           data={"a": 1}))
+    await session.commit()
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    release = asyncio.Event()
+    started = asyncio.Event()
+    calls: list[str] = []
+
+    async def slow_runner(db, **kwargs):
+        calls.append(kwargs["greenhouse_id"])
+        started.set()
+        await release.wait()
+        return 0
+
+    first = asyncio.create_task(decl.rerun_site_detectors_after_declaration(
+        TENANT, GH, session_factory=factory, runner=slow_runner))
+    await started.wait()
+    # Three more edits while the first run is in progress: they return at once.
+    for _ in range(3):
+        await asyncio.wait_for(decl.rerun_site_detectors_after_declaration(
+            TENANT, GH, session_factory=factory, runner=slow_runner), timeout=1)
+    assert calls == [GH]
+    release.set()
+    await asyncio.wait_for(first, timeout=5)
+    # One follow-up run for the three edits, then the scope is free again.
+    assert calls == [GH, GH]
+    assert decl._rerun_pending == {}
+    await decl.rerun_site_detectors_after_declaration(
+        TENANT, GH, session_factory=factory, runner=slow_runner)
+    assert calls == [GH, GH, GH]

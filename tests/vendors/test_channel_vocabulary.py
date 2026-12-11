@@ -44,6 +44,23 @@ def test_declare_interim_descriptors_pass_vocabulary() -> None:
     assert {k: v for k, v in failures.items() if v is not None} == {}
 
 
+# Gas aliases the adapter declares as ("gas", key, None, None) through
+# is_gas_column, but whose key is not in the closed QUANTITIES list of
+# ADR-041 §3.1 (code review N2). Pinned as a known gap so that it stays
+# visible: closing it needs channel_roles.py (canonical mapping) or an ADR
+# change, which the architect decides. When it is closed, this test fails.
+GAS_ALIAS_KEYS = ("measured_no2", "measured_o3", "measured_voc", "carbon_dioxide", "gas_h2s")
+
+
+def test_gas_alias_descriptors_are_a_known_vocabulary_gap() -> None:
+    descriptors = declare_interim(GAS_ALIAS_KEYS)
+    assert {(d.role, d.quantity) for d in descriptors} == {("gas", k) for k in GAS_ALIAS_KEYS}
+    assert {
+        d.channel_key: validate_descriptor(d.role, d.quantity, d.unit, d.location)
+        for d in descriptors
+    } == {k: "quantity" for k in GAS_ALIAS_KEYS}
+
+
 @pytest.mark.parametrize(
     ("role", "quantity", "unit", "location", "expected"),
     [
@@ -87,13 +104,21 @@ def _keys(obj) -> set[str]:
     return set()
 
 
+def _numbers(obj) -> list:
+    if isinstance(obj, dict):
+        return [n for v in obj.values() for n in _numbers(v)]
+    if isinstance(obj, (list, tuple, set, frozenset)):
+        return [n for v in obj for n in _numbers(v)]
+    if isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        return [obj]
+    return []
+
+
 def test_vocabulary_payload_has_no_ranges() -> None:
     payload = vocabulary_payload()
     keys = _keys(payload)
     assert not [k for k in keys if "range" in k.lower() or "plausible" in k.lower()]
-    # No range bound hidden as a value either.
-    flat = repr(payload)
-    for _lo, hi in channel_vocabulary.PLAUSIBLE_RANGES.values():
-        assert repr(hi) not in flat
+    # No range bound hidden as a value either: the payload carries no number.
+    assert _numbers(payload) == []
     assert payload["roles"] == list(channel_roles.ROLES)
     assert [q["quantity"] for q in payload["quantities"]] == list(channel_vocabulary.QUANTITIES)

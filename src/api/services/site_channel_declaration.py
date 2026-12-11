@@ -13,16 +13,17 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Literal, Optional, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.api.services.site_detection_data import newest_raw_timestamp
 from src.api.services.site_detection_runner import run_site_detectors
+from src.api.services.site_detection_timer import NEW_SCOPE_WINDOW
 from src.api.services.site_inventory import apply_transition, classify
 from src.config import SITE_INVENTORY_MIN_DECISION_SPAN_HOURS
-from src.db.models import RawReading, SiteChannel, SiteChannelEvent
-from src.db.provenance import non_synthetic_source
+from src.db.models import SiteChannel, SiteChannelEvent
 from src.db.session import AsyncSessionLocal
 from src.vendors.channel_roles import ChannelDescriptor, declare_interim
 from src.vendors.channel_vocabulary import validate_descriptor
@@ -30,7 +31,13 @@ from src.vendors.channel_vocabulary import validate_descriptor
 logger = logging.getLogger(__name__)
 
 ACTIONS = ("declare", "reset", "confirm_absent")
-RERUN_WINDOW = dt.timedelta(days=7)
+# The re-run covers the same newest week the timer uses for a new scope.
+RERUN_WINDOW = NEW_SCOPE_WINDOW
+
+# Scopes whose re-run is in progress in this process -> whether another edit
+# arrived meanwhile. The API is a single replica (CLAUDE.md, ADR-009 §0.3), so
+# a per-process map merges a burst of edits into at most one follow-up run.
+_rerun_pending: dict[tuple[str, str], bool] = {}
 
 
 class DeclarationError(Exception):
@@ -79,7 +86,7 @@ def _reclassify(db: AsyncSession, row: SiteChannel, default_reason: str) -> None
     """Re-compute the status from the stored metrics (ADR-041 §3.2)."""
     d = ChannelDescriptor(
         row.channel_key, row.role, row.quantity, row.unit, row.location,
-        row.vendor_field, row.declared_by,  # type: ignore[arg-type]
+        row.vendor_field, cast(Literal["adapter", "operator"], row.declared_by),
     )
     computed = classify(
         d,
@@ -125,30 +132,42 @@ async def declare_site_channel(
                 SiteChannel.greenhouse_id == greenhouse_id,
                 SiteChannel.channel_key == channel_key,
             )
+            # Locks the row on PostgreSQL (no-op on SQLite). It closes the
+            # race with an inventory refresh only once the refresh locks its
+            # rows too (follow-up, site_inventory.py is outside this task).
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if row is None:
         raise ChannelNotFound(channel_key)
 
     now = dt.datetime.now(dt.timezone.utc)
-    if action == "declare":
-        rule = validate_descriptor(role, quantity, unit, location)
-        if rule is not None:
-            raise InvalidDescriptor(rule)
-        previous = _descriptor_of(row)
-        row.role = role  # type: ignore[assignment]
-        row.quantity = quantity
-        row.unit = unit
-        row.location = location
-        row.declared_by = "operator"
-        row.operator_override = {
-            "action": "declare",
+
+    def audit(previous: dict[str, Any]) -> dict[str, Any]:
+        # Every action records who did it and when, from this request. Keys
+        # of an earlier record that this one does not name are kept.
+        return {
+            **(row.operator_override or {}),
+            "action": action,
             "source": source,
             "proposal_id": proposal_id,
             "operator_id": operator_id,
             "at": now.isoformat(),
             "previous": previous,
         }
+
+    if action == "declare":
+        rule = validate_descriptor(role, quantity, unit, location)
+        if rule is not None:
+            raise InvalidDescriptor(rule)
+        assert role is not None  # validate_descriptor rejects a None role
+        previous = _descriptor_of(row)
+        row.role = role
+        row.quantity = quantity
+        row.unit = unit
+        row.location = location
+        row.declared_by = "operator"
+        row.operator_override = audit(previous)
         _reclassify(db, row, "operator:declare")
     elif action == "reset":
         previous = _descriptor_of(row)
@@ -158,16 +177,15 @@ async def declare_site_channel(
         row.unit = d.unit
         row.location = d.location
         row.declared_by = "adapter"
-        row.operator_override = {
-            **(row.operator_override or {}),
-            "action": "reset",
-            "previous": previous,
-        }
+        row.operator_override = audit(previous)
         _reclassify(db, row, "operator:reset")
     else:  # confirm_absent
         if row.status != "suspect":
             raise NotSuspect(channel_key)
         reason = "operator:confirm_absent"
+        # The event table has no operator column: the record of who confirmed
+        # the removal lives in operator_override (descriptor unchanged).
+        row.operator_override = audit(_descriptor_of(row))
         db.add(_event(row, row.status, "absent", reason))
         row.status = "absent"
         row.status_reason = reason
@@ -175,12 +193,6 @@ async def declare_site_channel(
     row.updated_at = now
     await db.flush()
     return row
-
-
-def _aware(ts: dt.datetime) -> dt.datetime:
-    if ts.tzinfo is None:
-        return ts.replace(tzinfo=dt.timezone.utc)
-    return ts.astimezone(dt.timezone.utc)
 
 
 async def rerun_site_detectors_after_declaration(
@@ -195,21 +207,39 @@ async def rerun_site_detectors_after_declaration(
     Own session, own commit. trigger='timer' because the episode CHECK allows
     only 'upload' and 'timer' (ADR-030 §5). No non-synthetic rows: nothing to
     do. Any exception is logged at WARNING and swallowed, as the timer does.
+
+    Edits that arrive while a re-run of the same scope is in progress do not
+    start their own: they mark the scope, and the running call does one more
+    pass when it finishes. Edits made during one run share one follow-up run.
     """
+    scope = (tenant_id, greenhouse_id)
+    if scope in _rerun_pending:
+        _rerun_pending[scope] = True
+        return
+    _rerun_pending[scope] = False
+    try:
+        while True:
+            await _rerun_once(tenant_id, greenhouse_id, session_factory, runner)
+            if not _rerun_pending.get(scope):
+                break
+            _rerun_pending[scope] = False
+    finally:
+        _rerun_pending.pop(scope, None)
+
+
+async def _rerun_once(
+    tenant_id: str,
+    greenhouse_id: str,
+    session_factory: async_sessionmaker[AsyncSession] | Callable[[], Any],
+    runner: Callable[..., Awaitable[Any]],
+) -> None:
     try:
         async with session_factory() as db:
-            newest = (
-                await db.execute(
-                    select(func.max(RawReading.timestamp)).where(
-                        RawReading.tenant_id == tenant_id,
-                        RawReading.greenhouse_id == greenhouse_id,
-                        non_synthetic_source(RawReading.source),
-                    )
-                )
-            ).scalar_one_or_none()
+            newest = await newest_raw_timestamp(
+                db, tenant_id=tenant_id, greenhouse_id=greenhouse_id
+            )
             if newest is None:
                 return
-            newest = _aware(newest)
             await runner(
                 db,
                 tenant_id=tenant_id,
