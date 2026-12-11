@@ -150,3 +150,86 @@ describe("EpisodeSummary — severity rendering", () => {
     expect(score.getAttribute("data-severity")).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Record-backed episodes (ADR-046): a site-detector row has no readings, so
+// the backend's placeholder count, score and trend must not be drawn.
+// ---------------------------------------------------------------------------
+
+// Exactly what _site_detector_episode_dict (anomaly_episode_service.py) sends.
+const SITE_EPISODE = buildEpisode({
+  episode_id: "rec-site-1",
+  record_id: "rec-site-1",
+  channel: "air_temperature",
+  detector: "pair_air_canopy",
+  direction: null,
+  start_ts: "2026-01-01T00:00:00Z",
+  end_ts: "2026-01-01T06:00:00Z",
+  duration_seconds: 21600,
+  sample_count: 0,
+  peak_score: 0,
+  peak_ts: "2026-01-01T00:00:00Z",
+  severity: "unclassified",
+  first_value: null,
+  last_value: null,
+  peak_value: null,
+  trend: "flat",
+  movement: "steady",
+  slope_per_hour: null,
+  affected_sensors: ["air_temperature", "canopy_temperature"],
+  headline: "Sensor check (pair air canopy): air temperature",
+  samples: [],
+});
+
+describe("EpisodeSummary — record-backed episodes", () => {
+  it("site-detector episode shows no sample count and no score", () => {
+    render(
+      <details>
+        <EpisodeSummary episode={SITE_EPISODE} />
+      </details>,
+    );
+    const text = screen.getByTestId("episode-summary").textContent ?? "";
+    expect(text).not.toMatch(/sample/);
+    expect(text).not.toContain("0.000");
+  });
+
+  it("site-detector episode is labelled sensor check, without a trend word", () => {
+    render(
+      <details>
+        <EpisodeSummary episode={SITE_EPISODE} />
+      </details>,
+    );
+    const text = screen.getByTestId("episode-summary").textContent ?? "";
+    expect(text).toContain("Air temperature sensor check");
+    expect(text).toContain("pair_air_canopy");
+    expect(text).not.toContain("steady");
+    expect(screen.queryByTestId("episode-trend")).toBeNull();
+  });
+
+  it("a stuck_fault episode with one sample keeps its count and score", () => {
+    render(
+      <details>
+        <EpisodeSummary
+          episode={buildEpisode({ detector: "stuck_fault", sample_count: 1, peak_score: 1 })}
+        />
+      </details>,
+    );
+    const text = screen.getByTestId("episode-summary").textContent ?? "";
+    expect(text).toContain("1 sample");
+    expect(text).not.toContain("1 samples");
+    expect(text).toContain("1.000");
+  });
+
+  it("a reading episode keeps its count, score and trend", () => {
+    render(
+      <details>
+        <EpisodeSummary episode={buildEpisode()} />
+      </details>,
+    );
+    const text = screen.getByTestId("episode-summary").textContent ?? "";
+    expect(text).toContain("10 samples");
+    expect(text).toContain("0.850");
+    expect(text).not.toContain("sensor check");
+    expect(screen.getByTestId("episode-trend")).toBeTruthy();
+  });
+});

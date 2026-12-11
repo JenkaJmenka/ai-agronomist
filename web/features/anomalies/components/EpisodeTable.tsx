@@ -7,6 +7,7 @@ import { RefetchingBlock } from "@/components/ui/RefetchingBlock";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { paginateItems, TABLE_PAGE_SIZE, TablePagination } from "@/components/ui/TablePagination";
 import { ANOMALY_EPISODE_MAX, type AnomalyEpisode } from "@/features/anomalies/api/episodes";
+import { DetectorEpisodeCard } from "@/features/anomalies/components/DetectorEpisodeCard";
 import {
   DriftAlertCard,
   isDriftWatchEpisode,
@@ -19,6 +20,7 @@ import { useAnomalyEpisodes } from "@/features/anomalies/hooks/useAnomalyEpisode
 import { useDriftWatchHref } from "@/features/anomalies/hooks/useDriftWatchHref";
 import { useOpenExplanation } from "@/features/anomalies/hooks/useOpenExplanation";
 import { fetchErrorHint } from "@/features/anomalies/lib/classifyFetchError";
+import { hasNoSamples, isDetectorRecordEpisode } from "@/features/anomalies/lib/episodeKind";
 import type { Setpoints } from "@/features/monitoring/hooks/useSetpoints";
 import { windowFromSelectedTimestamps } from "@/lib/selectionWindow";
 import type { SelectionWindowHandler } from "@/lib/useTimestampRowSelection";
@@ -52,7 +54,7 @@ interface EpisodeTableProps {
   readonly setpoints?: Setpoints;
 }
 
-const EXPORT_HEADERS = [
+export const EXPORT_HEADERS = [
   "start",
   "end",
   "duration_seconds",
@@ -78,15 +80,16 @@ export function episodeChartWindow(
   return windowFromSelectedTimestamps([episode.start_ts, episode.end_ts]);
 }
 
-function buildExportRows(episodes: readonly AnomalyEpisode[]): unknown[][] {
+/** CSV rows; a record-backed episode's placeholder count and score are left empty. */
+export function buildExportRows(episodes: readonly AnomalyEpisode[]): unknown[][] {
   return episodes.map((e) => [
     e.start_ts,
     e.end_ts,
     e.duration_seconds ?? "",
     e.channel,
     e.direction ?? "",
-    e.sample_count,
-    e.peak_score,
+    hasNoSamples(e) ? "" : e.sample_count,
+    hasNoSamples(e) ? "" : e.peak_score,
     e.first_value ?? "",
     e.peak_value ?? "",
     e.trend,
@@ -234,6 +237,7 @@ export function EpisodeTable({
                   })}
                 />
               ) : null}
+              {isDetectorRecordEpisode(episode) ? <DetectorEpisodeCard episode={episode} /> : null}
               {episode.samples.length > 0 ? (
                 <ul className="divide-y divide-border border-t border-border">
                   {episode.samples.map((sample) => (

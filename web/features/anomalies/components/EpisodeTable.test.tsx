@@ -5,7 +5,11 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnomalyEpisode } from "@/features/anomalies/api/episodes";
-import { EpisodeTable } from "@/features/anomalies/components/EpisodeTable";
+import {
+  buildExportRows,
+  EpisodeTable,
+  EXPORT_HEADERS,
+} from "@/features/anomalies/components/EpisodeTable";
 import type { AnomalyEpisodesState } from "@/features/anomalies/hooks/useAnomalyEpisodes";
 
 const mocks = vi.hoisted(() => ({ episodes: vi.fn() }));
@@ -123,5 +127,84 @@ describe("EpisodeTable — explanation panel is independent of the list state", 
   it("does not pad the empty state without the explanation param", () => {
     renderTable({}, "?tenant=t&gh=g");
     expect(screen.getByTestId("episode-empty").className).not.toContain("md:pr-[29rem]");
+  });
+});
+
+// Exactly what _site_detector_episode_dict (anomaly_episode_service.py) sends.
+function siteEpisode(): AnomalyEpisode {
+  return {
+    ...episode(),
+    episode_id: "rec-site-1",
+    record_id: "rec-site-1",
+    channel: "air_temperature",
+    detector: "pair_air_canopy",
+    direction: null,
+    start_ts: "2026-01-01T00:00:00Z",
+    end_ts: "2026-01-01T06:00:00Z",
+    duration_seconds: 21600,
+    sample_count: 0,
+    peak_score: 0,
+    peak_ts: "2026-01-01T00:00:00Z",
+    severity: "unclassified",
+    first_value: null,
+    last_value: null,
+    peak_value: null,
+    trend: "flat",
+    movement: "steady",
+    slope_per_hour: null,
+    affected_sensors: ["air_temperature", "canopy_temperature"],
+    headline: "Sensor check (pair air canopy): air temperature",
+    samples: [],
+  };
+}
+
+function driftEpisode(): AnomalyEpisode {
+  return {
+    ...siteEpisode(),
+    episode_id: "drift_watch:abc",
+    record_id: null,
+    channel: "temperature",
+    detector: "drift_watch",
+    severity: "warning",
+    affected_sensors: [],
+    headline: "Calibration drift",
+  };
+}
+
+describe("EpisodeTable — site-detector episodes (ADR-046)", () => {
+  beforeEach(() => mocks.episodes.mockReset());
+
+  it("renders the detector card for a site-detector episode and no sample list", () => {
+    renderTable({ episodes: [siteEpisode()] }, "?tenant=t&gh=g");
+    expect(screen.getByTestId("detector-episode-card")).toBeTruthy();
+    expect(screen.queryByTestId("drift-alert-card")).toBeNull();
+    expect(screen.queryByText(/highest-scoring/)).toBeNull();
+  });
+
+  it("renders no detector card for a reading episode", () => {
+    renderTable({ episodes: [episode()] }, "?tenant=t&gh=g");
+    expect(screen.getByTestId("episode-summary")).toBeTruthy();
+    expect(screen.queryByTestId("detector-episode-card")).toBeNull();
+  });
+
+  it("renders no detector card for a drift episode", () => {
+    renderTable({ episodes: [driftEpisode()] }, "?tenant=t&gh=g");
+    expect(screen.getByTestId("drift-alert-card")).toBeTruthy();
+    expect(screen.queryByTestId("detector-episode-card")).toBeNull();
+  });
+
+  it("exports empty samples and peak_score cells for a site-detector episode", () => {
+    const rows = buildExportRows([siteEpisode(), episode()]);
+    const samplesAt = EXPORT_HEADERS.indexOf("samples");
+    const scoreAt = EXPORT_HEADERS.indexOf("peak_score");
+    expect(rows[0][samplesAt]).toBe("");
+    expect(rows[0][scoreAt]).toBe("");
+    expect(rows[1][samplesAt]).toBe(10);
+    expect(rows[1][scoreAt]).toBe(0.85);
+    // Every other cell is unchanged.
+    expect(rows[0][EXPORT_HEADERS.indexOf("channel")]).toBe("air_temperature");
+    expect(rows[0][EXPORT_HEADERS.indexOf("headline")]).toBe(
+      "Sensor check (pair air canopy): air temperature",
+    );
   });
 });
