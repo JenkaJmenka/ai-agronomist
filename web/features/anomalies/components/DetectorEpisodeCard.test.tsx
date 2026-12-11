@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AnomalyEpisode } from "@/features/anomalies/api/episodes";
 import {
@@ -8,6 +8,24 @@ import {
 } from "@/features/anomalies/components/DetectorEpisodeCard";
 
 afterEach(cleanup);
+
+vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
+  MonitoringJumpLink: (props: {
+    timestamp: string;
+    channels?: readonly string[] | null;
+    episode?: { start_ts: string; end_ts: string } | null;
+  }) => (
+    <a
+      href="/monitoring"
+      data-testid="jump-link"
+      data-channels={(props.channels ?? []).join(",")}
+      data-start={props.episode?.start_ts}
+      data-end={props.episode?.end_ts}
+    >
+      Monitoring →
+    </a>
+  ),
+}));
 
 // Exactly what _site_detector_episode_dict (anomaly_episode_service.py) sends.
 const SITE_EPISODE: AnomalyEpisode = {
@@ -102,6 +120,19 @@ describe("DetectorEpisodeCard", () => {
       />,
     );
     expect(text("detector-episode-why")).not.toContain("Likely cause");
+  });
+
+  it("links to Monitoring framed on the episode span with its sensors preselected", () => {
+    render(<DetectorEpisodeCard episode={SITE_EPISODE} />);
+    const link = screen.getByTestId("jump-link");
+    expect(link.getAttribute("data-channels")).toBe("air_temperature,canopy_temperature");
+    expect(link.getAttribute("data-start")).toBe("2026-01-01T00:00:00Z");
+    expect(link.getAttribute("data-end")).toBe("2026-01-01T06:00:00Z");
+  });
+
+  it("links with the episode channel when affected_sensors is empty", () => {
+    render(<DetectorEpisodeCard episode={{ ...SITE_EPISODE, affected_sensors: [] }} />);
+    expect(screen.getByTestId("jump-link").getAttribute("data-channels")).toBe("air_temperature");
   });
 
   it("uses the episode channel when affected_sensors is empty", () => {
