@@ -5,7 +5,7 @@
 Optional ``--previous`` (default ``tests/research/results/real_data_recheck_ctx7.json``,
 CTX-7's run) and ``--before`` (default ``tests/research/results/real_data_check.json``,
 REAL-1's run). Loads the three files, stops with exit 3 and one line on stderr
-when their tenant sha256 differ, writes the JSON and the Markdown beside it
+when their tenant sha256 differ or one is missing, writes the JSON and the Markdown beside it
 (same stem, ``.md``). Needs no tenant file and runs no detector.
 """
 
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from tests.research.product import heating_rest_check as hrc
-from tests.research.product.run_recheck_followup import repo_relative, tenant_sha
+from tests.research.product.run_recheck_followup import repo_relative, tenant_sha, tenants_differ
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RESULTS = REPO_ROOT / "tests" / "research" / "results"
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     files = {"before": args.before, "previous": args.previous, "current": args.current}
     reports = {side: json.loads(Path(p).read_text(encoding="utf-8")) for side, p in files.items()}
     shas = {side: tenant_sha(r) for side, r in reports.items()}
-    if len(set(shas.values())) != 1:
+    if tenants_differ(shas):
         print(f"blocked: the tenant sha256 of the three reports differ: {shas}", file=sys.stderr)
         return EXIT_BLOCKED
 

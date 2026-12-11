@@ -11,6 +11,13 @@ What the run does, and nothing else:
    as the ``before`` side, not re-run; stops with exit 3 when the tenant file's
    sha256 differs from the one recorded there (skipped for a ``source`` a test
    passes);
+2a. optional ``--baseline <recheck json>`` (default none): an earlier recheck
+   that the stuck_tolerant losses without a stored config are attributed
+   against (ADR-058 2.1). Its ``meta.tenant.sha256`` must equal REAL-1's; a
+   missing or different hash stops the run with exit 3 before any arm runs and
+   writes nothing (checked also for a ``source`` a test passes). With a
+   baseline, ``meta.baseline`` holds its repository path and commit, and only
+   the pair_air_canopy notes of ``rr.NOTES`` are attached;
 3. for the arms ``no_config``, ``day_window_only``, ``season_map_only`` and
    ``full``, one after the other: ``get_operational_config_store().reset()``,
    then ONE call of REAL-1's ``run(source, meta)`` (its own scratch directory
@@ -22,10 +29,10 @@ What the run does, and nothing else:
      ``operational_config`` row (REAL-1's tenant and greenhouse, the document)
      is added through the given session factory and committed, then the
      original upload runs;
-   - ``_read_tables``: the original runs; from its ``detector_rows`` only three
-     booleans (``regime``, ``seasonal``, ``limit_rest`` in params) and the
-     usable season names are recorded per binding; its result is returned
-     unchanged.
+   - ``_read_tables``: the original runs; from its ``detector_rows`` only four
+     booleans (``regime``, ``seasonal``, ``limit_rest``, ``heating_rest`` in
+     params) and the usable season names are recorded per binding; its result
+     is returned unchanged.
 
    This module runs no detector and calibrates nothing itself: the upload
    trigger does all of it, as in production (ADR-047 D1);
@@ -54,6 +61,7 @@ from src.models.operational_config_store import default_operational_config, get_
 from tests.research.product import real_data_check as rdc
 from tests.research.product import real_data_recheck as rr
 from tests.research.product import run_real_data_check as real1
+from tests.research.product import run_recheck_followup as followup_run
 
 REPO_ROOT = real1.REPO_ROOT
 TENANT_ENV = real1.TENANT_ENV
@@ -135,6 +143,7 @@ def run_arm(source: Path, meta: dict[str, Any], document: dict[str, Any] | None)
 def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--baseline", type=Path, default=None)
     args = parser.parse_args(argv)
 
     if os.environ.get(FORCE_OFF_ENV, "").strip():
@@ -162,7 +171,16 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
         print(f"blocked: the tenant file's sha256 {sha} differs from REAL-1's {before_sha}", file=sys.stderr)
         return EXIT_BLOCKED
 
-    started = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    baseline: dict[str, Any] | None = None
+    if args.baseline is not None:
+        baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+        baseline_sha = followup_run.tenant_sha(baseline)
+        if followup_run.tenants_differ({"before": before_sha, "baseline": baseline_sha}):
+            print(f"blocked: the baseline's tenant sha256 {baseline_sha} differs from REAL-1's {before_sha}",
+                  file=sys.stderr)
+            return EXIT_BLOCKED
+
+    started =datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     t0 = time.monotonic()
     with open(source, "rb") as fh:
         data_lines = max(0, sum(1 for _ in fh) - 1)
@@ -193,6 +211,10 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
         "limits": limits,
         "arm_order": list(rr.ARMS),
     }
+    if baseline is not None:
+        meta["baseline"] = {"path": followup_run.repo_relative(args.baseline),
+                            "commit": (baseline.get("meta") or {}).get("commit")}
+    notes = rr.notes_for_run(True) if baseline is not None else None
 
     documents = rr.config_arms(document)
     arm_reports: dict[str, dict[str, Any]] = {}
@@ -210,6 +232,7 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
 
     report = rr.build_recheck_report(
         meta=meta, before_report=before, arm_reports=arm_reports, arm_facts=arm_facts, arm_documents=documents,
+        notes=notes, baseline=baseline,
     )
     found = rr.forbidden_keys(report)
     if found:

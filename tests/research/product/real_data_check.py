@@ -159,6 +159,8 @@ OLD_FIELDS: tuple[str, ...] = ("old_in_span", "old_near", "old_any_channel_in_sp
 FORBIDDEN_KEYS: frozenset[str] = frozenset({
     "frozen_level", "residual_mean", "clean_band", "hour_scale", "dwell_values", "noise_floor",
     "tolerance", "dwell_width",
+    # HR-1's calibrated heating_rest threshold, the air channel's clean noise floor (ADR-047 D5, ADR-058 D3)
+    "margin",
 })
 
 # Engineer's notes, keyed by note_key(detector, binding_key, onset). A note is

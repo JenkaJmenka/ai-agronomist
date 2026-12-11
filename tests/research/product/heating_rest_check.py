@@ -48,7 +48,13 @@ LIMIT_PIPE_REST = (
     "(ADR-055 4.5)"
 )
 LIMIT_SUCCESS = "the success test is computed and reported; whether the drop is clear is Eugene's judgement"
-LIMITS: tuple[str, ...] = (LIMIT_CODE_DEFAULT, rr.LIMIT_NEIGHBOUR_DAYS, LIMIT_PIPE_REST, LIMIT_SUCCESS)
+LIMIT_FOLLOWUP_MET = (
+    "the follow-up's met counts a REAL-1 true episode lost to the heating-rest rule as explained because a reason "
+    "is stated (CTX-7's definition); true covered here counts only overlap"
+)
+LIMITS: tuple[str, ...] = (
+    LIMIT_CODE_DEFAULT, rr.LIMIT_NEIGHBOUR_DAYS, LIMIT_PIPE_REST, LIMIT_SUCCESS, LIMIT_FOLLOWUP_MET,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -215,14 +221,16 @@ def render_report(report: Mapping[str, Any]) -> str:
         "## Summary per arm, stuck_tolerant (counts summed over modes)",
         "",
         ("| arm | pipe false CTX-7 | pipe false now | pipe_false_dropped | pipe true CTX-7 | pipe true now | "
-         "true REAL-1 | true covered now | all_true_covered |"),
-        "|---|---|---|---|---|---|---|---|---|",
+         "true REAL-1 | true covered now | all_true_covered | pipe true REAL-1 | pipe true covered now |"),
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for arm, s in report["summary"].items():
+        pipe = report["true_coverage"][arm]["pipe"]
         lines.append(
             f"| {arm} | {s['pipe_false_previous']} | {s['pipe_false_now']} | {_fmt(s['pipe_false_dropped'])} | "
             f"{s['pipe_true_previous']} | {s['pipe_true_now']} | {s['stuck_true_before']} | "
-            f"{s['stuck_true_covered']} | {_fmt(s['all_true_covered'])} |")
+            f"{s['stuck_true_covered']} | {_fmt(s['all_true_covered'])} | {pipe['true_before']} | "
+            f"{pipe['covered']} |")
     lines += [
         "",
         "## Pipe channels, stuck_tolerant (counts summed over modes)",

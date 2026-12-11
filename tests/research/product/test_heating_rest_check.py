@@ -228,6 +228,7 @@ def test_report_is_deterministic_and_holds_no_level() -> None:
         ("a pipe probe that freezes while heating is not demanded cannot be told from a resting pipe by these "
          "readings (ADR-055 4.5)"),
         "the success test is computed and reported; whether the drop is clear is Eugene's judgement",
+        hrc.LIMIT_FOLLOWUP_MET,
     ]
     assert a["summary"] == hrc.summary(before, previous, current)
     assert a["channel_table"] == hrc.channel_table(before, previous, current)
@@ -301,6 +302,80 @@ def test_run_stops_when_the_tenant_hashes_differ(tmp_path: Path, capsys: pytest.
     assert out.with_suffix(".md").read_text(encoding="utf-8") == hrc.render_report(expected)
 
 
+def test_run_stops_when_a_tenant_hash_is_missing(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    before, previous, current = _three()
+
+    def without_hash(report: dict) -> dict:
+        r = copy.deepcopy(report)
+        r["meta"].pop("tenant")
+        return r
+
+    cases = {
+        "all": (without_hash(before), without_hash(previous), without_hash(current)),
+        "one": (before, previous, without_hash(current)),
+    }
+    for name, (b_rep, p_rep, c_rep) in cases.items():
+        b = _write(tmp_path / f"b_{name}.json", b_rep)
+        p = _write(tmp_path / f"p_{name}.json", p_rep)
+        c = _write(tmp_path / f"c_{name}.json", c_rep)
+        out = tmp_path / f"out_{name}" / "h.json"
+        assert run_mod.main(["--current", str(c), "--previous", str(p), "--before", str(b), "--out", str(out)]) == 3
+        err = capsys.readouterr().err.strip().splitlines()
+        assert len(err) == 1 and err[0].startswith("blocked: the tenant sha256"), (name, err)
+        assert not out.exists() and not out.with_suffix(".md").exists(), name
+        assert not out.parent.exists(), name
+
+
+SUMMARY_HEADER = (
+    "| arm | pipe false CTX-7 | pipe false now | pipe_false_dropped | pipe true CTX-7 | pipe true now | true REAL-1 | "
+    "true covered now | all_true_covered | pipe true REAL-1 | pipe true covered now |"
+)
+
+
+def _summary_rows(md: str) -> dict[str, list[str]]:
+    part = md.split("\n## ")[0]
+    rows = {}
+    for line in part.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells and cells[0] in rr.ARMS:
+            rows[cells[0]] = cells
+    return rows
+
+
+def test_markdown_summary_has_pipe_coverage_columns() -> None:
+    before, previous, current = _three()
+    report = hrc.build_report(before, previous, current, PATHS)
+    md = hrc.render_report(report)
+    lines = md.splitlines()
+    assert SUMMARY_HEADER in lines
+    i = lines.index(SUMMARY_HEADER)
+    assert lines[i + 1] == "|" + "---|" * 11
+    rows = _summary_rows(md)
+    assert list(rows) == list(rr.ARMS)
+    for arm in rr.ARMS:
+        pipe = report["true_coverage"][arm]["pipe"]
+        assert len(rows[arm]) == 11, arm
+        assert rows[arm][-2:] == [str(pipe["true_before"]), str(pipe["covered"])], arm
+        assert rows[arm][-2:] == ["1", "1"], arm
+
+    # the cells follow the pipe coverage: without the covering pipe episode in full, full shows 0 covered
+    lost_pipe = copy.deepcopy(current)
+    lost_pipe["arms"]["full"]["episodes"] = [e for e in lost_pipe["arms"]["full"]["episodes"] if e != COVER_PIPE]
+    rows2 = _summary_rows(hrc.render_report(hrc.build_report(before, previous, lost_pipe, PATHS)))
+    assert rows2["full"][-2:] == ["1", "0"]
+    assert rows2["no_config"][-2:] == ["1", "1"]
+    # and they are read from true_coverage[arm]["pipe"]
+    planted = copy.deepcopy(report)
+    planted["true_coverage"]["day_window_only"]["pipe"].update({"true_before": 16, "covered": 7})
+    rows3 = _summary_rows(hrc.render_report(planted))
+    assert rows3["day_window_only"][-2:] == ["16", "7"]
+    assert rows3["full"][-2:] == ["1", "1"]
+    assert set(hrc.SUMMARY_KEYS) == set(report["summary"]["full"])
+    assert report["meta"]["limits"][-1] == hrc.LIMIT_FOLLOWUP_MET == (
+        "the follow-up's met counts a REAL-1 true episode lost to the heating-rest rule as explained because a "
+        "reason is stated (CTX-7's definition); true covered here counts only overlap")
+
+
 # ---------------------------------------------------------------------------
 # the committed files
 # ---------------------------------------------------------------------------
@@ -346,3 +421,32 @@ def test_committed_heating_rest_followup_is_reproducible() -> None:
     assert HEATING_REST_FOLLOWUP.read_text(encoding="utf-8") == json.dumps(followup, indent=1,
                                                                             ensure_ascii=False) + "\n"
     assert HEATING_REST_FOLLOWUP.with_suffix(".md").read_text(encoding="utf-8") == rf.render_followup(followup)
+
+
+def test_committed_heating_rest_recheck_has_baseline_reasons() -> None:
+    rep = _load(HEATING_REST)
+    ctx7 = _load(CTX7)
+    assert rep["meta"]["baseline"]["path"] == "tests/research/results/real_data_recheck_ctx7.json"
+    assert rep["meta"]["baseline"]["commit"] == ctx7["meta"]["commit"]
+    for arm in rr.ARMS:
+        bindings = rep["arms"][arm]["bindings"]
+        assert bindings, arm
+        assert all(list(b) == list(rr.BINDING_KEYS) for b in bindings), arm
+    heating_rest = {b["binding_key"]: b["params_has_heating_rest"]
+                    for b in rep["arms"]["no_config"]["bindings"] if b["detector_id"] == rr.STUCK_ID}
+    ctx7_bases = {}
+    for e in ctx7["true_lost"]:
+        if "no_config" in e["lost_in"]:
+            ctx7_bases.setdefault((e["detector"], e["binding_key"], e["onset"]), e["reason"].split("; ", 1)[0])
+    checked = 0
+    for e in rep["true_lost"]:
+        if e["detector"] != rr.STUCK_ID:
+            continue
+        assert e["note"] == "", e
+        if "no_config" not in e["lost_in"]:
+            continue
+        base = rr._reason_base(e["detector"], e["lost_in"], heating_rest=heating_rest[e["binding_key"]],
+                               baseline_base=ctx7_bases.get((e["detector"], e["binding_key"], e["onset"]), ""))
+        assert e["reason"].startswith(base + "; "), e
+        checked += 1
+    assert checked > 0, "the committed recheck must hold stuck_tolerant losses without a stored config"
