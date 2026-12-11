@@ -1,0 +1,284 @@
+# ADR-048: `stuck_tolerant` and `pair_air_canopy` use the greenhouse's operational config (tasks `CTX-1` to `CTX-5`)
+
+- Status: proposed (2026-12-11). Goal approved by Eugene, 2026-12-11
+- Goal owner: Eugene
+- Touches: ADR-030 §4 (detector protocol), §5 (clean weeks, lifecycle), §6 (`stuck_tolerant`), §7 (pair checks),
+  §9 (shadow to alerts); ADR-047 (`REAL-1`, the measurement this plan answers); the ADR "`light` is a measured
+  weather channel" (number 038 on `origin/main`, see §0)
+- Tasks: `CTX-1` to `CTX-5` in `.agents/tasks.json`
+- Not changed here: `SITE_DETECTOR_ALERTING_ENABLED` and the kill switch (ADR-045 §5). Alerting of the two kinds
+  stays Eugene's decision. The merge of this work needs his approval.
+
+## 0. What was read, and where
+
+The architect has no shell. Nothing was run. The tenant file was not opened.
+
+- Code was read in `.claude/worktrees/REAL-1` (branch `agent/REAL-1`, `7d50cc9`). That branch starts at `dc17af5`
+  and adds only files under `tests/research/`, so its `src/` is the tree of `origin/main` **as of `dc17af5`**.
+- `origin/main` is now `81b2b93` (`.git/refs/remotes/origin/main`). The one commit range `dc17af5..81b2b93` was
+  not read. Every task starts with a STEP 0 that checks the edit points by content.
+- `REAL-1` is **not merged**: `agent/REAL-1` exists only locally (no `origin/agent/REAL-1`), the task is
+  `in_review`, `passes: false`. Its result files were read in the worktree.
+- **ADR numbers collide.** The main checkout (`claude/project-thread-jzpdws`) holds ADR-036 to ADR-047 of the
+  release line (ADR-038 there is "a8 golden float tolerance"). `origin/main` holds a different ADR-036 to ADR-040
+  (ADR-038 there is "`light` is a measured weather channel", which is the one the goal means, and which
+  `src/vendors/channel_roles.py:8-9` cites). 048 is free in both. The collision itself is not solved here.
+
+## 1. What REAL-1 measured (the "before")
+
+`tests/research/results/real_data_check.json` on `agent/REAL-1`, run 2026-12-11 on code `7925d76`, one upload of
+the tenant_1 year file on an empty site, no stored operational config:
+
+| detector | mode | true | false | unclear | total |
+|---|---|---|---|---|---|
+| `stuck_tolerant` | shadow | 41 | 364 | 13 | 418 |
+| `pair_air_canopy` | alert | 41 | 19 | 58 | 118 |
+
+Calibration used 8 clean weeks inside 2026-08-10 to 2026-11-09 for every binding.
+
+Three facts from the same file that limit what this plan can do. They are stated before any task runs:
+
+1. **Only 32 of the 418 `stuck_tolerant` episodes sit at the edge of the channel's range** (`level_position`
+   `at_max` 16, `at_min` 16; all on `humidity` and `measured_hd`; all 32 have the verdict `false`, rule S3). They
+   are the longest episodes (up to 164 h), but change 3 can remove at most these 32. The other humidity and
+   humidity-deficit episodes rest `inside` the range.
+2. **The pipe temperatures give 115 episodes, 99 of them `false`**, all `inside`. None of the three approved
+   changes is aimed at them. Change 2 may move them (other dwell values per season); nothing here promises it.
+3. **The `pair_air_canopy` detector already keeps a normal gap per hour of day** (24 UTC buckets, centre and
+   scale, `residual_rule.py:62-89`; pinned by `test_air_canopy_ignores_the_normal_hourly_gap`,
+   `tests/models/test_site_detection_pair_checks.py:248`). With a fixed `day_window`, "day" and "night" are sets
+   of those hours. So change 1 cannot add a day/night *centre* that is not there already. D3 says what it adds.
+
+## 2. The gap in the goal: the detectors cannot see the config
+
+A site detector gets `plan(bindings)`, `calibrate(bound, clean_frames_by_week)` and
+`detect(bound, frame, params)` (`contracts.py:86-109`). It never sees the operational config, the quantity of its
+bound channel after `plan`, or any channel outside `bound.channels`: the runner loads and passes the bound
+channels only (`site_detection_runner.py:241-243`, `:355-362`, `:651-664`).
+
+The runner is `src/api/services/site_detection_runner.py`, owner **backend-engineer**. The goal names tasks for
+ml-engineer only. The edit point has an owner, so this is not a stop: one backend task (`CTX-4`) is planned by
+the ownership table. Without it the three detector changes are dead code in production.
+
+## 3. Decisions
+
+### D1. How the context reaches a detector
+
+- `SiteContext` (new, `contracts.py`): `day_window`, `season_map`, `setpoints` (each `None` when absent or
+  malformed) and the site's `bindings`. Plain values. Built by a pure function in `src/models/site_detection/`
+  from the **stored** config document and the bindings, so the backend only fetches the row.
+- `Bound` gets `context_channels: Tuple[str, ...] = ()`: channels a detector wants to *read* without being bound
+  to them (the light channel). `plan` sets it. The runner loads them; they never count for clean-week coverage,
+  for `suspended`, or as episode channels.
+- `Episode` gets `shadow_only: bool = False`: this episode must never be an alert (D4).
+- A detector that sets the class attribute `accepts_site_context = True` is calibrated with
+  `calibrate(bound, frames, context=...)`. The runner tests `is True`, so every other kind and every test double
+  is called exactly as today.
+- **`detect` keeps its signature.** Everything detection needs is frozen into `params` at calibration. A band
+  learned under one day window is then never applied under another.
+- A detector that accepts context exposes `context_signature(bound, context)` and stores the same value in
+  `params["site_context_signature"]`. The runner recalibrates a binding when the two differ, also without new
+  clean weeks. Without this, a config saved by the operator (or this release itself) would not take effect until
+  4 more clean weeks exist (`site_detection_runner.py:331`).
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Context into `calibrate` only, frozen in `params`; opt-in attribute (chosen) | `detect` and all stored params keep working; psychrometric and redundant checks and all fakes untouched | A config change needs a recalibration: the signature rule above | **yes** |
+| Context into `calibrate` and `detect` | Config changes act at once | Bands learned under the old window are applied under the new one; every detector and fake changes signature | no |
+| Detector reads `OperationalConfigStore` itself | No runner change | `src/models/site_detection/` imports no database or store (`contracts.py:3-5`); the store is a per-process cache and returns code defaults for a site with no config (`operational_config_store.py:81-92`) | no |
+
+### D2. What "no config" means, and the fallback
+
+"Config" is the stored `operational_config.config_json` row of the scope, read from the database on every run
+(the runner keeps nothing between calls). It is **not** `OperationalConfigStore.get()`, which fills in the tomato
+profile, a 6 to 22 day window and the default season map for every site. Using those defaults would let a
+northern-hemisphere season map and a typed day window drive a site that never set them.
+
+Each part falls back on its own:
+
+| Missing | Behaviour |
+|---|---|
+| No stored row, or `day_window` absent or malformed | Pair band as today (24 hourly centres and scales) |
+| No stored row, or `season_map` absent or malformed | One calibration over all clean weeks, as today |
+| No usable channel of quantity `global_radiation` or `par` | No light explanation |
+| No stored humidity band that reaches 100 | No setpoint explanation |
+| None of the above present | Params and episodes are equal to today's, key for key (pinned by tests in `CTX-2`, `CTX-3`) |
+
+`day_window` hours are compared with the **UTC** hour, as `band_breach_detector.py:48-56`, `:123-124` already
+does. This ADR keeps that convention and does not fix it.
+
+Consequence for production: changes 1 and 2 act only at a greenhouse that has a saved config. Whether gh_A has
+one was not read (no access). The light rule of change 3 needs no config.
+
+### D3. Change 1: `pair_air_canopy`, a day band and a night band
+
+With a valid `day_window`, the standardised residual becomes
+`z = (gap - centre[hour]) / scale[regime of hour]`:
+
+- `centre[hour]`: as today, the median clean gap of that UTC hour.
+- `scale[day]`, `scale[night]`: the robust spread (1.4826 x MAD) of the clean gap around its hourly centre,
+  pooled over the hours of the regime, with today's floor (`RESIDUAL_RULE_SCALE_FLOOR_FRACTION`).
+- The stored `hour_scale` keeps its shape (24 centres, 24 scales; the scales now hold two distinct values), so
+  `detect`, `standardise` and every reader are unchanged. `k` and the window are calibrated on the out-of-fold
+  `z` of the same form, against the same budget.
+- `params["regime"]` records the day window used and, per regime, the normal gap (median) and its spread; each
+  episode's evidence says `regime` (`day` or `night`, by where most of its samples lie).
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Hourly centre, one spread per regime (chosen) | Keeps the diurnal shape the detector already learned; the spread of a quiet night hour is no longer estimated from that hour alone (a tiny hourly scale turns a small night offset into a large `z`); the regime is the operator's own control regime | Hours whose own scale was above the regime's become more sensitive; the net effect on tenant_1 is not known before `CTX-5` | **yes** |
+| Two buckets only: one centre and one spread for day, one for night | The literal reading of the goal; simplest to explain | Throws away the hourly centre: the sun-driven shape of the day gap goes into the day spread, the day band widens, and real daytime offsets can be lost. The goal forbids lowering the true count without a reason | no |
+| Leave the band, since hours already imply day and night | No risk | Does not use the config; ignores the approved change | no |
+
+Only `AirCanopyPairCheck` accepts context. `pair_psychrometric` and `pair_redundant` behave as today.
+
+### D4. Change 2: calibration per season; a season without its own calibration never alerts
+
+Applies to both detectors, through one shared helper.
+
+- The season of a clean week is the season of its Thursday (week start + 3 days, UTC month through `season_map`).
+- With a valid `season_map`, `calibrate` runs once per season on that season's clean weeks and once on all weeks
+  ("pooled", which is today's calibration). The pooled params stay at the top level of `params`, so every reader
+  of today's keys keeps working; the per-season params sit under `params["seasonal"]`.
+- A season is **calibrated** when its own params are usable, which needs at least
+  `SITE_DETECTOR_MIN_CLEAN_WEEKS` (4) clean weeks of that season, as any calibration does (ADR-016 §4.2).
+- `detect`: an episode belongs to the season of its onset. In a calibrated season it comes from that season's
+  params. In any other season it comes from the pooled params and carries `shadow_only = True`; with no usable
+  pooled params that season writes nothing. Evidence says `season` and `calibration` (`season` or `pooled`).
+- The runner writes a `shadow_only` episode with `mode='shadow'` whatever the binding's state. It therefore gets
+  no `anomaly_episodes` row and does not count toward demotion.
+- Clean weeks are selected **per season** (the newest ones of each), not the newest overall: with today's
+  newest-8 rule every week came from August to early November.
+- The out-of-fold budget of the runner is unchanged and counts every episode, `shadow_only` or not. That is the
+  conservative side: it can keep a binding in shadow longer, never promote it sooner.
+
+The goal says "a season with no clean week". This ADR reads it as "a season with fewer than 4 clean weeks": one
+to three weeks cannot be calibrated on, and guessing from them would be less safe than shadow. If Eugene wants
+the literal reading, it is one sentence in `CTX-1`.
+
+Limits, stated plainly:
+
+- With the default map, October to April is one season. Tenant_1's winter clean weeks would be October and early
+  November plus any clean week of January to April. Whether that removes the November to December block of
+  REAL-1 is not known; `CTX-5` measures it. A finer map is the operator's to set.
+- At a season change an episode can appear twice (once per season's params). At most one such pair per change.
+- Calibration cost rises about (seasons + 1) times. REAL-1's whole run took 111 s; `CTX-5` reports the new time.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Per-season params, pooled fallback in shadow (chosen) | An uncalibrated season still shows what the detector would say, and cannot alert | Three calibrations instead of one; nested params | **yes** |
+| No detection at all in an uncalibrated season | Simplest | The goal says "stay in shadow", not "stay silent"; Eugene loses the shadow evidence | no |
+| Whole binding to shadow while any season is uncalibrated | No per-episode mode | A site with a good summer calibration could never alert in summer | no |
+| Season as a model input (month term in the band) | One calibration | A new model, not the approved change | no |
+
+### D5. Change 3: `stuck_tolerant` and a rest at saturation
+
+Scope of "physical limit": the **saturation state of air**, which two quantities show as a hard stop:
+`relative_humidity` at 100 (only when the channel's unit is `%`) and `humidity_deficit` at 0. One table in
+`src/config.py`, keyed by inventory quantity. Relative humidity at 0 is not in it: that is not a state a
+greenhouse rests in. This is the first number per quantity in this detector (ADR-030 §6 had none). It is a
+physical constant, not a threshold tuned to data, and it is used only together with an explanation.
+
+A flat window whose median lies within `dwell_width` of that level is **not flagged** (treated like a dwell
+value, `stuck_tolerant.py:229-234`) when one of two explanations holds:
+
+- **Light.** A usable channel of quantity `global_radiation` or `par` exists. Over the current rest (the run of
+  consecutive samples at the level, up to now) most light samples are dark: the dark share is at least 0.5, and
+  light is known for at least half of the rest. "Dark" is at or below a level learned from the light channel's
+  own clean weeks (its 10th percentile plus its noise floor); no radiation value is typed.
+- **Setpoint range.** The stored humidity band in force at that hour (day or night by `day_window`; the day band
+  when there is no night band or no window) has an upper bound of 100 or more: the operator runs the house up to
+  saturation on purpose.
+
+Why "most of the rest so far" and not "the trailing window is dark": saturation outlasts sunrise by an hour or
+two every morning. A window rule would open a new short episode each dawn and could *raise* the count. With the
+rest rule a night at saturation is never flagged, and a rest that goes on through a full day of light is flagged
+from the moment light outweighs dark.
+
+Risks, stated before measuring:
+
+- In winter the nights are longer than the days, so a rest at 100 % that lasts for days stays "mostly dark" and
+  is never flagged by this detector. A probe frozen at exactly 100 % is then left to the exact `stuck_fault`
+  rule, which did flag those spans in REAL-1 (`old detectors in span: stuck_fault`). The REAL-1 worker read the
+  long ones as "unclear, not false". This plan removes them from `stuck_tolerant` and says so.
+- The setpoint explanation will rarely apply: every crop profile in `src/config.py:2201-2229` ends below 100.
+- All 32 episodes this can remove are `false` by the REAL-1 rules, so it cannot lower the true count there.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Saturation level + explanation over the rest so far (chosen) | Uses what the site has; no dawn artefacts; falls back cleanly | A winter freeze at 100 % is not seen by this detector | **yes** |
+| Add 100 and 0 as dwell values always | Simplest, removes all 32 | The goal asks for an explanation; a site without light or config would silently change | no |
+| Explanation per trailing window | Local, simple | A new episode every morning (above) | no |
+| Night by `day_window` as the explanation | Needs no light channel | The day window is a setpoint schedule, 6 to 22 by habit, not darkness; the goal names the setpoint *range* and the light channel | no |
+
+### D6. The acceptance measurement (`CTX-5`)
+
+The REAL-1 run has no stored config (empty scratch database), so a plain re-run would show change 3's light
+rule only. `CTX-5` therefore runs the same production path (one upload, read the tables, the fixed REAL-1 rules
+of ADR-047 D4, unchanged) in five arms, each on its own scratch database:
+
+| Arm | Stored config before the upload | Shows |
+|---|---|---|
+| `before` | none; **not run**: the committed REAL-1 file | the reference |
+| `no_config` | none | the light rule alone; and that `pair_air_canopy` is unchanged without config |
+| `day_window_only` | a document with `day_window` only | change 1 |
+| `season_map_only` | a document with `season_map` only | change 2 |
+| `full` | the whole document | all three |
+
+The document is the file named by `REAL_CHECK_OPERATIONAL_CONFIG` when set, else the code default
+(`default_operational_config()`), and the report says which. The default is **not** tenant_1's real config.
+
+Per arm and detector the report gives true, false, unclear and total per mode, and for every REAL-1 `true`
+episode whether an episode of the same binding still overlaps it. Each lost one is listed with the first arm in
+which it disappears (that names the change) and a reason. A lower true count with an unexplained loss fails the
+task. One limit is stated in the report: the REAL-1 rules compare an episode with neighbouring days that hold no
+other episode, so removing episodes can change the verdict of an episode that did not itself change; those are
+listed apart.
+
+Owner: `tests/research/product/` and `tests/research/results/` have no ml-engineer row for this work; the table
+gives `tests/` to qa-engineer, and an acceptance measured by someone other than the implementer is the better
+check. New files only; REAL-1's modules are imported, not edited.
+
+## 4. Tasks and order
+
+One stack, one pull request (`agent/CTX-5` into `main`), each task based on the branch of the one before:
+
+| Task | Owner | What | Base |
+|---|---|---|---|
+| `CTX-1` | ml-engineer | `SiteContext`, `Bound.context_channels`, `Episode.shadow_only`, day/season helpers, per-season calibrate and detect helpers, signature | `origin/main`, after `REAL-1` is merged |
+| `CTX-2` | ml-engineer | `pair_air_canopy`: regime band (D3), per season (D4) | `agent/CTX-1` |
+| `CTX-3` | ml-engineer | `stuck_tolerant`: saturation rest (D5), per season (D4), constants in `src/config.py` | `agent/CTX-2` |
+| `CTX-4` | backend-engineer | Runner: stored config, context, context channels, per-season clean weeks, `shadow_only` mode, signature recalibration | `agent/CTX-3` |
+| `CTX-5` | qa-engineer | The five-arm real-data check and its report | `agent/CTX-4` |
+
+**What must come first: `REAL-1`.** `CTX-5` imports its modules and reads its result file. `CTX-1` therefore
+depends on `REAL-1`, so that the whole stack is cut from an `origin/main` that contains it. `dispatch.sh:142`
+tests `git merge-base --is-ancestor agent/REAL-1 origin/main`: a squash merge of REAL-1 would never satisfy it.
+
+Tests travel with their change (new test files named in each `files_scope`). No task edits an existing test; a
+red existing test is reported, not changed.
+
+## 5. Consequences
+
+- A greenhouse with a saved config gets a day and a night spread for the air-canopy gap and a calibration per
+  season; a season it has not yet seen clean stays in shadow.
+- A greenhouse with a light sensor no longer gets `stuck_tolerant` episodes for nights at saturation.
+- A greenhouse with neither behaves as today.
+- `params` of the two kinds become nested when a season map is stored. The API and the LLM pack do not read
+  `params` (only the runner and the research harness do); `CTX-4` STEP 0 re-checks that on the current tree.
+- After the deploy every binding of the two kinds whose context signature differs from the stored one
+  recalibrates once on its next run. Its state is decided again from the new out-of-fold budget, as after any
+  recalibration; a sticky "shadow: over budget" is re-decided too.
+
+## 6. Open points for Eugene
+
+1. **Backend task.** `CTX-4` is needed and was not in the goal's list of owners (§2).
+2. **gh_A's stored config.** If production has no saved config, changes 1 and 2 do nothing there until one is
+   saved. For a truer `CTX-5`, export the real document and name it in `REAL_CHECK_OPERATIONAL_CONFIG`.
+3. **"No clean week" is read as "fewer than 4"** (D4).
+4. **Change 3 reaches at most 32 of 418 episodes on this file; the pipes' 99 false episodes are not addressed**
+   (§1). Recommendation: decide on a fourth change only after `CTX-5`, from its per-channel table.
+5. **A probe frozen at 100 % in winter** is left to the exact `stuck_fault` rule (D5).
+6. **Day window in UTC** (D2). A site far from UTC needs its window entered in UTC hours, as for band breach.
+7. **ADR numbers collide** between the checkout branch and `origin/main` (§0).
+8. Not read: `origin/main` at `81b2b93`. Not run: anything.
