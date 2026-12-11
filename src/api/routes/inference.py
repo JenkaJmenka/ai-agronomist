@@ -11,7 +11,7 @@ from src.api.services.cold_run_upload import (
 )
 from src.models.bootstrap import InsufficientDataError
 from src.api.services.detector_cache import clear_detector_cache, get_cached_detector
-from src.api.services.lstm_switch import lstm_enabled
+from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL, lstm_enabled
 from src.api.services.upload_checkpoint import (
     ColdStartTrainingError,
     attach_training_meta,
@@ -68,6 +68,8 @@ async def run_inference(
     auth_tenant: str | None = Depends(require_api_key),
 ):
     enforce_tenant_access(auth_tenant, request.tenant_id)
+    if not lstm_enabled():
+        raise HTTPException(status_code=409, detail=LSTM_DISABLED_DETAIL)
     seqs = request.sequences
     if not seqs:
         raise HTTPException(status_code=400, detail="Empty sequences")

@@ -24,6 +24,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from src.api.auth import enforce_tenant_access, require_api_key
+from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL, lstm_enabled
 from src.models.bootstrap import (
     BootstrapRowResult as EngineBootstrapRowResult,
     ColdStartBootstrap,
@@ -76,6 +77,8 @@ async def run_bootstrap(
         HTTPException 500: Unexpected pipeline or training failure.
     """
     enforce_tenant_access(auth_tenant, tenant_id)
+    if not lstm_enabled():
+        raise HTTPException(status_code=409, detail=LSTM_DISABLED_DETAIL)
     # Write upload to disk with delete=False — the file must persist across
     # the subsequent asyncio.to_thread call after the with-block closes.
     try:
