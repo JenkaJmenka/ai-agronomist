@@ -10,8 +10,17 @@ holds:
 - ``compare``: per detector, the counts of both sides, which REAL-1 ``true``
   episodes are still covered, covered only by shadow episodes, or lost, and the
   episodes whose span is unchanged but whose verdict changed;
+- ``params_facts``: of a binding's params only four booleans (``regime``,
+  ``seasonal``, ``limit_rest``, ``heating_rest`` present) and the usable season
+  names;
 - ``attribute``: for every REAL-1 ``true`` episode lost in at least one arm,
-  the arms in which it is lost and a reason built from the first one;
+  the arms in which it is lost and a reason built from the first one. A
+  stuck_tolerant loss without a stored config is attributed against a named
+  baseline recheck (``baseline``, ADR-058 2.1) and the binding's
+  ``params_has_heating_rest``: the baseline's own reason when the baseline lost
+  it too, else the heating-rest rule, else UNEXPECTED; without a baseline the
+  light rule, or both rules when the binding has heating_rest;
+- ``notes_for_run``: ``NOTES``, or with a baseline only the pair_air_canopy notes;
 - ``build_recheck_report`` and ``render_markdown``: the JSON and Markdown of
   the run, and ``forbidden_keys``, the check that no level of a channel and no
   calibrated value of params is written (ADR-047 D5).
@@ -44,6 +53,13 @@ REASON_PAIR_WITHOUT_CONFIG = "UNEXPECTED: pair_air_canopy must not change withou
 REASON_REGIME = "regime spread (ADR-048 D3)"
 REASON_SEASON = "per-season calibration (ADR-048 D4)"
 REASON_TOGETHER = "day window and season map together"
+# ADR-058 2.1: a stuck_tolerant loss without a stored config, attributed against a named baseline recheck.
+REASON_HEATING_REST = "heating-rest rule of stuck_tolerant (ADR-055 section 4)"
+REASON_LIGHT_OR_HEATING = "light rule or heating-rest rule of stuck_tolerant (no baseline recheck named)"
+REASON_UNEXPECTED_SINCE_BASELINE = (
+    "UNEXPECTED: stuck_tolerant lost without a stored config since the baseline recheck, on a binding without "
+    "heating_rest"
+)
 
 # ADR-047 D5 plus this task: no level of a channel and no calibrated value of
 # params, at any depth (dark_level, level, regime centre and scale are the new
@@ -55,9 +71,15 @@ REPORT_KEYS: tuple[str, ...] = (
     "meta", "before", "arms", "true_lost", "pair_fallback_equal", "pair_fallback_differences", "old_totals_differ",
 )
 ARM_KEYS: tuple[str, ...] = ("document_parts", "bindings", "counts", "old_totals", "compare", "episodes")
-BINDING_KEYS: tuple[str, ...] = (
+# CTX-5's and CTX-7's committed rechecks were written with these keys and are never regenerated (ADR-058 D3).
+LEGACY_BINDING_KEYS: tuple[str, ...] = (
     "detector_id", "binding_key", "channels", "state", "state_reason", "clean_weeks_used", "calibrated_from",
     "calibrated_to", "params_has_regime", "params_has_seasonal", "params_has_limit_rest", "usable_seasons",
+)
+BINDING_KEYS: tuple[str, ...] = (
+    "detector_id", "binding_key", "channels", "state", "state_reason", "clean_weeks_used", "calibrated_from",
+    "calibrated_to", "params_has_regime", "params_has_seasonal", "params_has_limit_rest", "params_has_heating_rest",
+    "usable_seasons",
 )
 
 # Limits stated in the report (ADR-048 D6 and the CTX-5 brief).
@@ -156,7 +178,7 @@ def humidity_band_reach(document: Mapping[str, Any], key: str, level: float) -> 
 
 
 def params_facts(params: Mapping[str, Any]) -> dict[str, Any]:
-    """The only facts of a binding's params that leave the run: three booleans and the usable season names."""
+    """The only facts of a binding's params that leave the run: four booleans and the usable season names."""
     params = params if isinstance(params, Mapping) else {}
     seasonal = params.get("seasonal")
     seasons = seasonal.get("seasons") if isinstance(seasonal, Mapping) else None
@@ -167,6 +189,7 @@ def params_facts(params: Mapping[str, Any]) -> dict[str, Any]:
         "params_has_regime": "regime" in params,
         "params_has_seasonal": "seasonal" in params,
         "params_has_limit_rest": "limit_rest" in params,
+        "params_has_heating_rest": "heating_rest" in params,
         "usable_seasons": usable,
     }
 
@@ -291,10 +314,24 @@ def _key(e: Mapping[str, Any]) -> tuple[str, str, str]:
     return e["detector"], e["binding_key"], e["onset"]
 
 
-def _reason_base(detector: str, lost_in: Sequence[str]) -> str:
+def _reason_base(detector: str, lost_in: Sequence[str], *, heating_rest: bool = False,
+                 baseline_base: str | None = None) -> str:
+    """The reason base of a lost REAL-1 true episode.
+
+    For a stuck_tolerant loss without a stored config (ADR-058 2.1):
+    ``heating_rest`` is the binding's ``params_has_heating_rest`` in arm
+    no_config; ``baseline_base`` is None when no baseline recheck is named,
+    the baseline's own reason base when the baseline lost the same episode in
+    its no_config arm, else ``""``. Called with the first two arguments only,
+    the result is CTX-5's.
+    """
     if "no_config" in lost_in:
         if detector == STUCK_ID:
-            return REASON_LIGHT
+            if baseline_base is None:
+                return REASON_LIGHT_OR_HEATING if heating_rest else REASON_LIGHT
+            if baseline_base:
+                return baseline_base
+            return REASON_HEATING_REST if heating_rest else REASON_UNEXPECTED_SINCE_BASELINE
         if detector == PAIR_ID:
             return REASON_PAIR_WITHOUT_CONFIG
         return f"UNEXPECTED: {detector} lost without a stored config"
@@ -306,8 +343,34 @@ def _reason_base(detector: str, lost_in: Sequence[str]) -> str:
     return REASON_TOGETHER
 
 
-def attribute(lost_by_arm: Mapping[str, Sequence[Mapping[str, Any]]]) -> list[dict[str, Any]]:
-    """One entry per REAL-1 true episode lost in at least one arm: ``lost_in`` (arm order) and ``reason``."""
+def baseline_bases(baseline: Mapping[str, Any] | None) -> dict[tuple[str, str, str], str] | None:
+    """Per (detector, binding_key, onset) lost in the baseline's no_config arm: its reason before the first '; '.
+
+    None when no baseline is named.
+    """
+    if baseline is None:
+        return None
+    out: dict[tuple[str, str, str], str] = {}
+    for e in baseline.get("true_lost") or []:
+        if "no_config" in (e.get("lost_in") or []):
+            out.setdefault(_key(e), str(e.get("reason") or "").split("; ", 1)[0])
+    return out
+
+
+def attribute(
+    lost_by_arm: Mapping[str, Sequence[Mapping[str, Any]]],
+    *,
+    heating_rest_of: Mapping[tuple[str, str], bool] | None = None,
+    baseline: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """One entry per REAL-1 true episode lost in at least one arm: ``lost_in`` (arm order) and ``reason``.
+
+    ``heating_rest_of`` maps (detector, binding_key) to the binding's
+    ``params_has_heating_rest`` in arm no_config (missing: False);
+    ``baseline`` is a loaded recheck report or None (ADR-058 2.1).
+    """
+    heating_rest_of = heating_rest_of or {}
+    bases = baseline_bases(baseline)
     first_seen: dict[tuple[str, str, str], Mapping[str, Any]] = {}
     arms_of: dict[tuple[str, str, str], list[str]] = {}
     for arm in ARMS:
@@ -320,7 +383,11 @@ def attribute(lost_by_arm: Mapping[str, Sequence[Mapping[str, Any]]]) -> list[di
     for k in sorted(first_seen):
         e = first_seen[k]
         lost_in = arms_of[k]
-        base = _reason_base(e["detector"], lost_in)
+        base = _reason_base(
+            e["detector"], lost_in,
+            heating_rest=bool(heating_rest_of.get((e["detector"], e["binding_key"]), False)),
+            baseline_base=None if bases is None else bases.get(k, ""),
+        )
         deciding = e.get("deciding") or rdc.deciding_numbers(
             {"detector": e["detector"], "measures": e.get("deciding_measures") or {}})
         out.append({
@@ -351,6 +418,14 @@ def with_notes(entries: Iterable[Mapping[str, Any]], notes: Mapping[str, str] | 
     """The entries with ``note`` from ``notes`` (default ``NOTES``); counts and reasons untouched."""
     notes = NOTES if notes is None else notes
     return [{**e, "note": notes.get(rdc.note_key(e["detector"], e["binding_key"], e["onset"]), "")} for e in entries]
+
+
+def notes_for_run(baseline_given: bool) -> dict[str, str]:
+    """``NOTES`` without a baseline; with one only the pair_air_canopy notes (CTX-5 wrote the stuck notes about its
+    own run, ADR-058 2.1)."""
+    if not baseline_given:
+        return NOTES
+    return {k: v for k, v in NOTES.items() if k.startswith(f"{PAIR_ID}|")}
 
 
 def pair_fallback(before_report: Mapping[str, Any], no_config_report: Mapping[str, Any]) -> tuple[bool, dict[str, list]]:
@@ -395,6 +470,7 @@ def arm_binding(binding: Mapping[str, Any], facts: Mapping[str, Any] | None) -> 
         "params_has_regime": bool(facts["params_has_regime"]),
         "params_has_seasonal": bool(facts["params_has_seasonal"]),
         "params_has_limit_rest": bool(facts["params_has_limit_rest"]),
+        "params_has_heating_rest": bool(facts["params_has_heating_rest"]),
         "usable_seasons": list(facts["usable_seasons"]),
     }
 
@@ -422,8 +498,17 @@ def build_recheck_report(
     arm_facts: Mapping[str, Mapping[tuple[str, str], Mapping[str, Any]]],
     arm_documents: Mapping[str, Mapping[str, Any] | None],
     notes: Mapping[str, str] | None = None,
+    baseline: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The recheck JSON from REAL-1's committed report and one REAL-1 report per arm."""
+    """The recheck JSON from REAL-1's committed report and one REAL-1 report per arm.
+
+    ``baseline``: a loaded earlier recheck that the stuck_tolerant losses without a stored config are attributed
+    against (ADR-058 2.1), or None.
+    """
+    heating_rest_of = {
+        k: bool((f or {}).get("params_has_heating_rest", False))
+        for k, f in (arm_facts.get("no_config") or {}).items()
+    }
     arms: dict[str, Any] = {}
     compares: dict[str, Any] = {}
     for arm in ARMS:
@@ -453,7 +538,8 @@ def build_recheck_report(
         "meta": dict(meta),
         "before": before_block(before_report),
         "arms": arms,
-        "true_lost": with_notes(attribute(lost_by_arm(compares)), notes),
+        "true_lost": with_notes(
+            attribute(lost_by_arm(compares), heating_rest_of=heating_rest_of, baseline=baseline), notes),
         "pair_fallback_equal": equal,
         "pair_fallback_differences": diff,
         "old_totals_differ": old_totals_differ({a: r["old_totals"] for a, r in arm_reports.items()}),

@@ -355,6 +355,35 @@ def test_run_stops_when_the_tenant_hashes_differ(tmp_path: Path, capsys: pytest.
     assert out.with_suffix(".md").read_text() == rf.render_followup(expected)
 
 
+def test_followup_run_stops_when_a_tenant_hash_is_missing(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    # the helper: a missing hash or unequal hashes block, three equal hashes do not
+    assert run_mod.tenants_differ({"a": None, "b": None, "c": None}) is True
+    assert run_mod.tenants_differ({"a": "f00", "b": None, "c": "f00"}) is True
+    assert run_mod.tenants_differ({"a": "f00", "b": "f01", "c": "f00"}) is True
+    assert run_mod.tenants_differ({"a": "f00", "b": "f00", "c": "f00"}) is False
+    before, previous, current = _three()
+
+    def without_hash(report: dict) -> dict:
+        r = copy.deepcopy(report)
+        del r["meta"]["tenant"]
+        return r
+
+    cases = {
+        "all": (without_hash(before), without_hash(previous), without_hash(current)),
+        "one": (before, without_hash(previous), current),
+    }
+    for name, (b_rep, p_rep, c_rep) in cases.items():
+        b = _write(tmp_path / f"b_{name}.json", b_rep)
+        p = _write(tmp_path / f"p_{name}.json", p_rep)
+        c = _write(tmp_path / f"c_{name}.json", c_rep)
+        out = tmp_path / f"out_{name}" / "f.json"
+        assert run_mod.main(["--current", str(c), "--previous", str(p), "--before", str(b), "--out", str(out)]) == 3
+        err = capsys.readouterr().err.strip().splitlines()
+        assert len(err) == 1 and err[0].startswith("blocked: the tenant sha256"), (name, err)
+        assert not out.exists() and not out.with_suffix(".md").exists(), name
+        assert not out.parent.exists(), name
+
+
 # ---------------------------------------------------------------------------
 # the committed files
 # ---------------------------------------------------------------------------

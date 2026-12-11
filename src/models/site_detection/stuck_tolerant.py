@@ -35,6 +35,20 @@ force (it reaches saturation). Everything needed is frozen into
 clean weeks given; the season map of the site context is not read (ADR-048
 section 9.2). Without a site context params and episodes are today's.
 
+A heating pipe at rest while heating is not demanded (ADR-055 section 4). When
+the bound channel's inventory (role, quantity) is in
+``SITE_HEATING_REST_CHANNELS``, a flat window is cleared like a dwell value, at
+any level, when heating is not demanded over the same trailing window: per
+sample, the indoor air is above the heating setpoint by more than the air
+channel's clean noise floor, or (without setpoint data at that sample) the
+outdoor air is warmer than the indoor air by more than that margin; the window
+is explained when demand data cover at least ``SITE_HEATING_REST_MIN_COVERAGE``
+of its samples and at least ``SITE_HEATING_REST_SHARE`` of those are not
+demanded. The air, setpoint and outdoor channels are found by inventory role
+and quantity and frozen into ``params["heating_rest"]`` at calibration. Without
+a site context, or without an air channel and at least one of setpoint and
+outdoor, params and episodes are today's.
+
 Nothing here names a channel, a quantity, a unit or a vendor: the channel is
 whatever ``selection.scorable`` returns, and every number the test compares
 against is calibrated per channel from its clean weeks (search grids in
@@ -56,6 +70,12 @@ from src.config import (
     SITE_DETECTOR_EPISODE_GAP_MINUTES,
     SITE_DETECTOR_EVIDENCE_MAX_LIST,
     SITE_DETECTOR_MIN_CLEAN_WEEKS,
+    SITE_HEATING_DEMAND_AIR,
+    SITE_HEATING_DEMAND_OUTDOOR,
+    SITE_HEATING_DEMAND_SETPOINT,
+    SITE_HEATING_REST_CHANNELS,
+    SITE_HEATING_REST_MIN_COVERAGE,
+    SITE_HEATING_REST_SHARE,
     SITE_SATURATION_DARK_SHARE,
     SITE_SATURATION_MIN_LIGHT_COVERAGE,
     SITE_SATURATION_REST_LEVELS,
@@ -233,6 +253,7 @@ def _decisions(
     dwell_width: float,
     limit_level: Optional[float] = None,
     explained: Optional[np.ndarray] = None,
+    heating_explained: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """``_FLAG`` / ``_CLEAR`` / ``_UNDECIDED`` per finite sample.
 
@@ -248,6 +269,10 @@ def _decisions(
     is within ``dwell_width`` of the limit level, at a sample whose rest is
     explained, is treated exactly like a window at a dwell value. Without
     them the result is today's.
+
+    With ``heating_explained`` (ADR-055 section 4): a window at a sample where
+    it is true is treated exactly like a window at a dwell value, at any
+    level. None gives today's result.
     """
     spread, count, median = rolled[0], rolled[1], rolled[2]
     persistent_ok = _persistence_ok(rolled, tolerance)
@@ -262,6 +287,8 @@ def _decisions(
     at_dwell = _near_any(median, dwell_values, dwell_width)
     if limit_level is not None and explained is not None:
         at_dwell = at_dwell | (_at_limit(median, limit_level, dwell_width) & explained)
+    if heating_explained is not None:
+        at_dwell = at_dwell | heating_explained
     out[~flat] = _CLEAR
     # Persistence alone is undecidable on too few samples: only a spread
     # above tolerance is decisive whatever the count.
@@ -315,6 +342,7 @@ def _core(
     dwell_width: float,
     rolled_cache: Optional[Tuple[pd.Series, Tuple]] = None,
     limit_rest: Optional[Mapping[str, Any]] = None,
+    heating_rest: Optional[Mapping[str, Any]] = None,
 ) -> Tuple[pd.Series, Tuple, List[Tuple[int, int, int, bool]]]:
     """Runs as (onset pos, detected pos, end pos, ongoing) over the finite samples."""
     if rolled_cache is None:
@@ -327,6 +355,9 @@ def _core(
     if limit_rest is not None:
         limit_level = float(limit_rest["level"])
         explained = _explained_rest(s, frame, limit_rest, dwell_width)
+    heating_explained: Optional[np.ndarray] = None
+    if heating_rest is not None:
+        heating_explained = _heating_explained(s, frame, heating_rest, rolled[3])
     dec = _decisions(
         s,
         _frame_start(frame),
@@ -338,6 +369,7 @@ def _core(
         dwell_width,
         limit_level,
         explained,
+        heating_explained,
     )
     start_idx = rolled[3]
     out = [(int(start_idx[a]), a, b, ongoing) for a, b, ongoing in _runs(s, dec)]
@@ -580,8 +612,16 @@ def _limit_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[D
     if level is None:
         return None
     block: Dict[str, Any] = {"level": level[0], "side": level[1]}
-    if bound.context_channels:
-        block["light"] = {"channel": bound.context_channels[0]}
+    light_key = next(
+        (
+            key
+            for key in bound.context_channels
+            if (cb := _binding_of(context, key)) is not None and cb.quantity in SITE_CONTEXT_LIGHT_QUANTITIES
+        ),
+        None,
+    )
+    if light_key is not None:
+        block["light"] = {"channel": light_key}
     setpoint = _setpoint_explanation(context)
     if setpoint is not None:
         block["setpoint"] = setpoint
@@ -613,6 +653,115 @@ def _limit_rest(
 
 
 # ---------------------------------------------------------------------------
+# heating pipe at rest while heating is not demanded (ADR-055 section 4)
+# ---------------------------------------------------------------------------
+
+
+def _role_quantity(binding: ChannelBinding) -> Tuple[str, str]:
+    return (binding.role, binding.quantity)
+
+
+def _is_heating_rest_binding(binding: Optional[ChannelBinding]) -> bool:
+    return binding is not None and _role_quantity(binding) in SITE_HEATING_REST_CHANNELS
+
+
+def _heating_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[Dict[str, Any]]:
+    """``{'air', 'setpoint', 'outdoor'}`` (context channel keys, None for a missing source) of a heating pipe.
+
+    Computable from ``bound`` and ``context`` alone. None without context, when
+    the bound channel is not a heating pipe, when no context channel is the
+    indoor air channel, or when neither a setpoint nor an outdoor channel is
+    among the context channels. Roles come from ``context.bindings``.
+    """
+    if context is None or not bound.channels:
+        return None
+    if not _is_heating_rest_binding(_binding_of(context, bound.channels[0])):
+        return None
+    found: Dict[str, Optional[str]] = {"air": None, "setpoint": None, "outdoor": None}
+    sources = (
+        ("air", tuple(SITE_HEATING_DEMAND_AIR)),
+        ("setpoint", tuple(SITE_HEATING_DEMAND_SETPOINT)),
+        ("outdoor", tuple(SITE_HEATING_DEMAND_OUTDOOR)),
+    )
+    for key in bound.context_channels:
+        binding = _binding_of(context, key)
+        if binding is None:
+            continue
+        for name, pair in sources:
+            if found[name] is None and _role_quantity(binding) == pair:
+                found[name] = key
+                break
+    if found["air"] is None or (found["setpoint"] is None and found["outdoor"] is None):
+        return None
+    return dict(found)
+
+
+def _heating_rest(
+    bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame], context: Optional[SiteContext]
+) -> Optional[Dict[str, Any]]:
+    """The calibrated ``heating_rest`` block: the spec plus ``margin`` = the air channel's clean noise floor."""
+    spec = _heating_rest_spec(bound, context)
+    if spec is None:
+        return None
+    frames = [clean_frames_by_week[k] for k in sorted(clean_frames_by_week, key=str)]
+    air = str(spec["air"])
+    if not any(_finite_series(f, air).size for f in frames):
+        return None
+    robust_std, step = _noise_floor(frames, air)
+    margin = max(robust_std, step)
+    if not margin > 0.0:
+        return None
+    return {**spec, "margin": float(margin)}
+
+
+def _heating_explained(
+    s: pd.Series, frame: pd.DataFrame, heating_rest: Mapping[str, Any], start_idx: np.ndarray
+) -> np.ndarray:
+    """Per finite sample t: is heating not demanded over the trailing window ``[start_idx[t], t]``.
+
+    Per sample i: with setpoint data at i, not demanded = air - setpoint >
+    margin; else with outdoor data at i, not demanded = outdoor - air >
+    margin; else i has no demand data. A missing or all-NaN column is a
+    source without data. Explained when the window's samples with demand
+    data are at least ``SITE_HEATING_REST_MIN_COVERAGE`` of its samples and at
+    least ``SITE_HEATING_REST_SHARE`` of them are not demanded. Causal.
+    """
+    n = len(s)
+    if n == 0:
+        return np.zeros(0, dtype=bool)
+    margin = float(heating_rest["margin"])
+
+    def column(name: str) -> np.ndarray:
+        key = heating_rest.get(name)
+        if key is None:
+            return np.full(n, np.nan)
+        return _aligned_column(frame, str(key), s.index)
+
+    air, setpoint, outdoor = column("air"), column("setpoint"), column("outdoor")
+    air_ok = np.isfinite(air)
+    by_setpoint = air_ok & np.isfinite(setpoint)
+    by_outdoor = air_ok & np.isfinite(outdoor) & ~by_setpoint
+    with np.errstate(invalid="ignore"):
+        not_demanded = np.where(
+            by_setpoint,
+            (air - setpoint) > margin,
+            np.where(by_outdoor, (outdoor - air) > margin, False),
+        )
+    known = by_setpoint | by_outdoor
+    ck = np.concatenate(([0], np.cumsum(known)))
+    cn = np.concatenate(([0], np.cumsum(not_demanded & known)))
+    pos = np.arange(n)
+    window_count = pos - start_idx + 1
+    known_count = ck[pos + 1] - ck[start_idx]
+    not_demanded_count = cn[pos + 1] - cn[start_idx]
+    return (
+        (known_count > 0)
+        & (known_count >= SITE_HEATING_REST_MIN_COVERAGE * window_count)
+        & (not_demanded_count >= SITE_HEATING_REST_SHARE * known_count)
+    )
+
+
+# ---------------------------------------------------------------------------
 # detector
 # ---------------------------------------------------------------------------
 
@@ -629,27 +778,54 @@ class StuckTolerantDetector:
 
         ``context_channels`` holds the first usable light binding (inventory
         order, quantity in ``SITE_CONTEXT_LIGHT_QUANTITIES``) other than the
-        bound channel itself, or () when there is none (ADR-048 D5).
+        bound channel itself, or () when there is none (ADR-048 D5). For a
+        heating pipe (``SITE_HEATING_REST_CHANNELS``) it is followed by the
+        first usable indoor air, heating setpoint and outdoor air binding,
+        each only when present (ADR-055 section 4).
         """
         lights = [b for b in usable(bindings) if b.quantity in SITE_CONTEXT_LIGHT_QUANTITIES]
+        demand_pairs = (
+            tuple(SITE_HEATING_DEMAND_AIR),
+            tuple(SITE_HEATING_DEMAND_SETPOINT),
+            tuple(SITE_HEATING_DEMAND_OUTDOOR),
+        )
         out: List[PlanEntry] = []
         for b in scorable(bindings):
             light = next((lb for lb in lights if lb is not b and lb != b), None)
-            context_channels = (light.channel_key,) if light is not None else ()
+            context_channels: Tuple[str, ...] = (light.channel_key,) if light is not None else ()
+            if _is_heating_rest_binding(b):
+                for pair in demand_pairs:
+                    match = next(
+                        (
+                            db
+                            for db in usable(bindings)
+                            if db is not b and db != b and _role_quantity(db) == pair
+                        ),
+                        None,
+                    )
+                    if match is not None and match.channel_key not in context_channels:
+                        context_channels = context_channels + (match.channel_key,)
             out.append(Bound(b.channel_key, (b.channel_key,), context_channels))
         return out
 
     # -- site context (ADR-048 D1, D5, section 9.2) -------------------------
 
     def context_signature(self, bound: Bound, context: Optional[SiteContext]) -> Optional[str]:
-        """Digest of the ``limit_rest`` rule (without ``dark_level``) alone; None when it does not apply.
+        """Digest of the ``limit_rest`` rule (without ``dark_level``) and the ``heating_rest`` rule (without ``margin``).
 
-        The season map is not part of it: it does not change this detector
+        None when neither applies; a binding without a heating spec gets the
+        same value as from ``limit_rest`` alone (None parts are dropped). The
+        season map is not part of it: it does not change this detector
         (ADR-048 section 9.2).
         """
         if context is None:
             return None
-        return site_context.context_signature({"limit_rest": _limit_rest_spec(bound, context)})
+        return site_context.context_signature(
+            {
+                "limit_rest": _limit_rest_spec(bound, context),
+                "heating_rest": _heating_rest_spec(bound, context),
+            }
+        )
 
     # -- calibrate ---------------------------------------------------------
 
@@ -663,6 +839,9 @@ class StuckTolerantDetector:
 
         The season map of ``context`` is not read. Without context, or with a
         context that gives no ``limit_rest``, the params are today's, key for key.
+        ``heating_rest`` is added for a heating pipe with an indoor air channel
+        of positive clean noise floor and a setpoint or outdoor channel
+        (ADR-055 section 4), whether or not the params are usable.
         """
         params = self._calibrate_weeks(bound, clean_frames_by_week)
         limit_rest = _limit_rest(bound, clean_frames_by_week, context)
@@ -671,6 +850,9 @@ class StuckTolerantDetector:
         signature = self.context_signature(bound, context)
         if signature is not None:
             params["site_context_signature"] = signature
+        heating_rest = _heating_rest(bound, clean_frames_by_week, context)
+        if heating_rest is not None:
+            params["heating_rest"] = copy.deepcopy(heating_rest)
         return params
 
     def _calibrate_weeks(self, bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame]) -> Dict[str, Any]:
@@ -750,6 +932,7 @@ class StuckTolerantDetector:
         dwell = [float(v) for v in params.get("dwell_values", [])]
         dwell_width = float(params.get("dwell_width", tolerance))
         limit_rest = params.get("limit_rest")
+        heating_rest = params.get("heating_rest")
         s, _, runs = _core(
             frame,
             key,
@@ -759,6 +942,7 @@ class StuckTolerantDetector:
             dwell,
             dwell_width,
             limit_rest=limit_rest if isinstance(limit_rest, Mapping) else None,
+            heating_rest=heating_rest if isinstance(heating_rest, Mapping) else None,
         )
         vals = s.to_numpy()
         ts = s.index
