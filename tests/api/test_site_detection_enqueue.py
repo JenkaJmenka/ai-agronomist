@@ -5,80 +5,63 @@
 the timer and the declaration re-run offer them to ``enqueue_explanations``
 after their commit. The enqueue spy records its kwargs and whether the session
 was inside a transaction at call time (False: the caller committed first).
+
+ADR-056 D8: an upload also offers the linked alert rows whose detector episodes
+overlap its span (``linked_alert_episode_ids``), so a site alert that a cap
+cut, that was written with ``LLM_ENABLED`` off or whose explanation failed is
+offered again. ADR-056 D9: the declaration re-run logs an enqueue failure under
+its own message. The doubles live in ``tests/api/_site_detection_helpers.py``.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from typing import Any
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from src.api.services import cold_run_upload as cold_mod
 from src.api.services import site_channel_declaration as decl
+from src.api.services import site_detection_alerts as alerts_mod
 from src.api.services import site_detection_runner as runner_mod
 from src.api.services import site_detection_timer as timer_mod
 from src.api.services.llm import explain_enqueue
 from src.config import SITE_DETECTOR_ALERTING_ENABLED
-from src.db.models import AnomalyEpisodeRecord, Base, RawReading
-from src.workers import upload_consumer as consumer_mod
-from tests.api.test_anomaly_episode_persistence import (
+from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, RawReading
+from tests.api._site_detection_helpers import (
     FIXTURE_A,
+    GH2,
     GH_ID,
-    TENANT,
-    _run_async_upload,
-)
-from tests.api.test_site_detection_runner import GH2, T_EP, FakeDetector, _seed, at
-from tests.api.test_site_detection_runner import GH as RUN_GH
-from tests.api.test_site_detection_runner import TENANT as RUN_TENANT
-from tests.api.test_site_detection_runner import _run as _runner_run
-from tests.api.test_site_detection_triggers import (
     NOW,
-    _FakeRun,
+    RUN_GH,
+    SITE_ALERT_ID,
+    T_EP,
+    TENANT,
+    FakeDetector,
+    _AlertRun,
+    _alert_ids,
+    _Db,
+    _enabled,  # noqa: F401  (autouse fixture)
+    _EnqueueSpy,
+    _FailingRelease,
     _row,
+    _run_async_upload,
+    _runner_run,
+    _seed,
+    _seed_anomaly,
+    _seed_detector_episode,
+    _seed_rows,
+    _sync_upload,
+    _UploadSpies,
+    at,
+    enqueue_spy,  # noqa: F401  (fixture)
+    factory,  # noqa: F401  (fixture)
 )
-from tests.api.test_site_detection_triggers import _seed as _seed_rows
-from tests.api.test_site_detection_triggers import _sync_upload
-from tests.api.test_site_detection_triggers import factory  # noqa: F401  (fixture)
-from tests.api.test_site_inventory_upload_hooks import _Db
 
 UTC = dt.timezone.utc
-SITE_ALERT_ID = "site-alert-sdx1"
-
-
-@pytest.fixture(autouse=True)
-def _env(monkeypatch):
-    monkeypatch.delenv("SITE_DETECTORS_ENABLED", raising=False)
-    monkeypatch.delenv("SITE_INVENTORY_ENABLED", raising=False)
-
-
-class _EnqueueSpy:
-    def __init__(self, *, raises: bool = False) -> None:
-        self.calls: list[dict[str, Any]] = []
-        self.raises = raises
-
-    async def __call__(self, db, **kw) -> None:
-        self.calls.append({**kw, "in_transaction": db.in_transaction()})
-        if self.raises:
-            raise RuntimeError("enqueue boom")
-
-
-@pytest.fixture
-def enqueue_spy(monkeypatch) -> _EnqueueSpy:
-    spy = _EnqueueSpy()
-    monkeypatch.setattr(explain_enqueue, "enqueue_explanations", spy)
-    return spy
-
-
-async def _alert_ids(db, gh: str) -> list[str]:
-    stmt = (
-        select(AnomalyEpisodeRecord.id)
-        .where(AnomalyEpisodeRecord.tenant_id == RUN_TENANT, AnomalyEpisodeRecord.greenhouse_id == gh)
-        .order_by(AnomalyEpisodeRecord.onset_ts)
-    )
-    return list((await db.execute(stmt)).scalars())
+LINKED_ID = "site-alert-linked"
 
 
 # ----------------------------- runner ------------------------------------- #
@@ -132,7 +115,7 @@ async def test_runner_appends_nothing_on_error(db_session, monkeypatch) -> None:
     real_write = runner_mod.write_alert_rows
     real_ids: list[list[str]] = []
 
-    async def write_then_fail(db, **kw):
+    async def write_then_fail(db: AsyncSession, **kw: Any) -> list[str]:
         # Rows really inserted, then a failure: none of their ids may leak.
         real_ids.append(await real_write(db, **kw))
         raise RuntimeError("write_alert_rows boom")
@@ -158,7 +141,7 @@ async def test_runner_appends_nothing_on_error(db_session, monkeypatch) -> None:
     real_begin_nested = db_session.begin_nested
     outer: list[_FailingRelease] = []
 
-    def begin_nested():
+    def begin_nested() -> Any:
         if not outer:  # the first SAVEPOINT is run_site_detectors' outer one
             outer.append(_FailingRelease(real_begin_nested()))
             return outer[0]
@@ -179,72 +162,15 @@ async def test_runner_appends_nothing_on_error(db_session, monkeypatch) -> None:
     assert ids2 == []
 
 
-class _FailingRelease:
-    """A SAVEPOINT whose release fails after its body completed: rolled back, then raises."""
-
-    def __init__(self, tx) -> None:
-        self.tx = tx
-        self.body_ok = False
-
-    async def __aenter__(self):
-        return await self.tx.__aenter__()
-
-    async def __aexit__(self, et, exc, tb):
-        if et is not None:
-            return await self.tx.__aexit__(et, exc, tb)
-        self.body_ok = True
-        err = RuntimeError("savepoint release boom")
-        await self.tx.__aexit__(RuntimeError, err, None)
-        raise err
-
-
 # ----------------------------- upload sites ------------------------------- #
 
 
-class _UploadSpies:
-    """run_site_detectors persists one anomaly_episodes row and hands its id out."""
-
-    def __init__(self, monkeypatch) -> None:
-        self.run_calls: list[dict[str, Any]] = []
-        self.upload_ids: list[list[str]] = []
-
-        async def run_spy(db, **kw):
-            self.run_calls.append(kw)
-            db.add(
-                AnomalyEpisodeRecord(
-                    id=SITE_ALERT_ID,
-                    tenant_id=kw["tenant_id"],
-                    greenhouse_id=kw["greenhouse_id"],
-                    channel="temperature",
-                    detector="stuck_tolerant",
-                    fault_type="stuck_fault",
-                    onset_ts=kw["span_start"],
-                    end_ts=kw["span_end"],
-                    detected_ts=kw["span_start"],
-                    duration_seconds=3600,
-                    severity="warning",
-                    is_ongoing=False,
-                    path="upload",
-                )
-            )
-            await db.flush()
-            kw["alert_episode_ids"].append(SITE_ALERT_ID)
-            return 1
-
-        monkeypatch.setattr(runner_mod, "run_site_detectors", run_spy)
-
-        for mod in (cold_mod, consumer_mod):
-            real = mod.persist_upload_episodes
-
-            async def capture(*a, _real=real, **kw):
-                out = await _real(*a, **kw)
-                self.upload_ids.append(list(out))
-                return out
-
-            monkeypatch.setattr(mod, "persist_upload_episodes", capture)
-
-
-async def _assert_upload_offer(db: AsyncSession, spies: _UploadSpies, enqueue_spy: _EnqueueSpy) -> None:
+async def _assert_upload_offer(
+    db: AsyncSession,
+    spies: _UploadSpies,
+    enqueue_spy: _EnqueueSpy,  # noqa: F811
+    tail: tuple[str, ...] = (SITE_ALERT_ID,),
+) -> None:
     assert len(spies.run_calls) == 1
     assert len(spies.upload_ids) == 1
     own = spies.upload_ids[0]
@@ -253,7 +179,7 @@ async def _assert_upload_offer(db: AsyncSession, spies: _UploadSpies, enqueue_sp
     call = enqueue_spy.calls[0]
     assert call["reason"] == "upload"
     assert call["tenant_id"] == TENANT and call["greenhouse_id"] == GH_ID
-    assert call["episode_ids"] == own + [SITE_ALERT_ID]
+    assert call["episode_ids"] == own + list(tail)
     assert call["in_transaction"] is False
     # The offered site alert id is persisted (committed before the enqueue).
     await db.rollback()
@@ -281,21 +207,7 @@ async def test_async_finalize_offers_alert_ids_after_upload_ids(monkeypatch, enq
 # ----------------------------- timer -------------------------------------- #
 
 
-class _AlertRun(_FakeRun):
-    """The timer fake run that also hands an alert id out, when given one."""
-
-    def __init__(self, alert_id: str | None) -> None:
-        super().__init__()
-        self.alert_id = alert_id
-
-    async def __call__(self, db, **kw) -> int:
-        written = await super().__call__(db, **kw)
-        if self.alert_id is not None:
-            kw["alert_episode_ids"].append(self.alert_id)
-        return written
-
-
-async def _one_due_scope(fac) -> None:
+async def _one_due_scope(fac: async_sessionmaker[AsyncSession]) -> None:
     await _seed_rows(fac, [_row("t1", "gA", NOW - dt.timedelta(hours=1))])
 
 
@@ -338,7 +250,21 @@ async def test_timer_enqueue_failure_does_not_fail_scope(factory, monkeypatch) -
 
 
 async def test_declaration_rerun_enqueues_alert_ids_live(enqueue_spy) -> None:
+    calls = await _declaration_rerun()
+
+    assert len(calls) == 1
+    assert len(enqueue_spy.calls) == 1
+    call = enqueue_spy.calls[0]
+    assert call["reason"] == "live"
+    assert call["tenant_id"] == "t_decl" and call["greenhouse_id"] == "g_decl"
+    assert call["episode_ids"] == [SITE_ALERT_ID]
+    assert call["in_transaction"] is False
+
+
+async def _declaration_rerun() -> list[dict[str, Any]]:
+    """Run the declaration re-run once on a fresh database; return the runner calls."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    calls: list[dict[str, Any]] = []
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -348,9 +274,8 @@ async def test_declaration_rerun_enqueues_alert_ids_live(enqueue_spy) -> None:
             db.add(RawReading(tenant_id="t_decl", greenhouse_id="g_decl", timestamp=newest,
                               source="csv", data={"a": 1}))
             await db.commit()
-        calls: list[dict[str, Any]] = []
 
-        async def fake_runner(db, **kw):
+        async def fake_runner(db: AsyncSession, **kw: Any) -> int:
             calls.append(kw)
             kw["alert_episode_ids"].append(SITE_ALERT_ID)
             return 1
@@ -360,11 +285,220 @@ async def test_declaration_rerun_enqueues_alert_ids_live(enqueue_spy) -> None:
         )
     finally:
         await engine.dispose()
+    return calls
+
+
+async def test_declaration_rerun_enqueue_failure_logs_own_message(
+    monkeypatch, caplog
+) -> None:
+    spy = _EnqueueSpy(raises=True)
+    monkeypatch.setattr(explain_enqueue, "enqueue_explanations", spy)
+    caplog.set_level(logging.WARNING, logger=decl.__name__)
+
+    calls = await _declaration_rerun()
 
     assert len(calls) == 1
-    assert len(enqueue_spy.calls) == 1
-    call = enqueue_spy.calls[0]
-    assert call["reason"] == "live"
-    assert call["tenant_id"] == "t_decl" and call["greenhouse_id"] == "g_decl"
-    assert call["episode_ids"] == [SITE_ALERT_ID]
-    assert call["in_transaction"] is False
+    assert len(spy.calls) == 1  # the raising call really happened
+    messages = [r.getMessage() for r in caplog.records]
+    assert any(
+        r.levelno == logging.WARNING
+        and "Explanation enqueue after site detector re-run failed" in r.getMessage()
+        for r in caplog.records
+    ), messages
+    assert not any("site detector re-run after declaration failed" in m for m in messages), messages
+
+
+# ----------------------------- linked alert ids (ADR-056 D8) -------------- #
+
+SPAN_START = dt.datetime(2026, 12, 10, tzinfo=UTC)
+SPAN_END = dt.datetime(2026, 12, 20, tzinfo=UTC)
+
+
+def _day(day: int, hour: int = 0) -> dt.datetime:
+    return dt.datetime(2026, 12, day, hour, tzinfo=UTC)
+
+
+async def test_linked_alert_ids_cover_the_upload_span(db_session) -> None:
+    db = db_session
+    seeded = {
+        # returned
+        "a-in": (_day(12), _day(13)),
+        "a-before-start": (_day(8), _day(11)),
+        "a-ongoing": (_day(15), None),
+        "a-shared": (_day(11), _day(17)),
+        # not returned
+        "a-ended": (_day(1), _day(5)),
+        "a-late": (_day(21), _day(22)),
+        "a-shadow": (_day(12, 6), _day(13)),
+        "a-other-gh": (_day(12, 7), _day(13)),
+    }
+    for eid, (onset, end) in seeded.items():
+        _seed_anomaly(
+            db, episode_id=eid, onset=onset, end=end, channel=f"ch-{eid}",
+            greenhouse_id="gh-other" if eid == "a-other-gh" else GH_ID,
+        )
+    _seed_detector_episode(db, binding_key="b-in", onset=_day(12), end=_day(13), anomaly_episode_id="a-in")
+    _seed_detector_episode(
+        db, binding_key="b-before", onset=_day(8), end=_day(11), anomaly_episode_id="a-before-start"
+    )
+    _seed_detector_episode(
+        db, binding_key="b-ongoing", onset=_day(15), end=None, is_ongoing=True,
+        anomaly_episode_id="a-ongoing",
+    )
+    _seed_detector_episode(db, binding_key="b-shared-1", onset=_day(11), end=_day(12),
+                           anomaly_episode_id="a-shared")
+    _seed_detector_episode(db, binding_key="b-shared-2", onset=_day(16), end=_day(17),
+                           anomaly_episode_id="a-shared")
+    _seed_detector_episode(db, binding_key="b-ended", onset=_day(1), end=_day(5), anomaly_episode_id="a-ended")
+    _seed_detector_episode(db, binding_key="b-late", onset=_day(21), end=_day(22), anomaly_episode_id="a-late")
+    _seed_detector_episode(
+        db, binding_key="b-shadow", onset=_day(12, 6), end=_day(13), mode="shadow",
+        anomaly_episode_id="a-shadow",
+    )
+    _seed_detector_episode(db, binding_key="b-unlinked", onset=_day(12, 3), end=_day(13), anomaly_episode_id=None)
+    _seed_detector_episode(
+        db, binding_key="b-other-gh", onset=_day(12, 7), end=_day(13), anomaly_episode_id="a-other-gh",
+        greenhouse_id="gh-other",
+    )
+    await db.commit()
+
+    ids = await alerts_mod.linked_alert_episode_ids(
+        db, tenant_id=TENANT, greenhouse_id=GH_ID, span_start=SPAN_START, span_end=SPAN_END
+    )
+
+    assert ids == ["a-before-start", "a-shared", "a-in", "a-ongoing"]
+
+
+async def test_linked_alert_ids_error_returns_empty_and_keeps_session(
+    db_session, monkeypatch, caplog
+) -> None:
+    db = db_session
+    _seed_anomaly(db, episode_id="a-in", onset=_day(12), end=_day(13))
+    _seed_detector_episode(db, binding_key="b-in", onset=_day(12), end=_day(13), anomaly_episode_id="a-in")
+    await db.commit()
+    real_execute = db.execute
+    failed: list[bool] = []
+
+    async def execute_fails_once(*a: Any, **kw: Any) -> Any:
+        if not failed:
+            failed.append(True)
+            raise RuntimeError("linked lookup boom")
+        return await real_execute(*a, **kw)
+
+    monkeypatch.setattr(db, "execute", execute_fails_once)
+    caplog.set_level(logging.WARNING, logger=alerts_mod.__name__)
+
+    ids = await alerts_mod.linked_alert_episode_ids(
+        db, tenant_id=TENANT, greenhouse_id=GH_ID, span_start=SPAN_START, span_end=SPAN_END
+    )
+
+    assert ids == []
+    assert failed == [True]
+    assert any(r.levelno == logging.WARNING and r.name == alerts_mod.__name__ for r in caplog.records)
+    # The same session still works: a query, a write and a commit.
+    assert (await db.execute(select(AnomalyEpisodeRecord.id))).scalars().all() == ["a-in"]
+    _seed_anomaly(db, episode_id="a-after", onset=_day(14), end=_day(15), channel="after")
+    await db.commit()
+    assert set((await db.execute(select(AnomalyEpisodeRecord.id))).scalars()) == {"a-in", "a-after"}
+    assert await alerts_mod.linked_alert_episode_ids(
+        db, tenant_id=TENANT, greenhouse_id=GH_ID, span_start=SPAN_START, span_end=SPAN_END
+    ) == ["a-in"]
+
+
+# FIXTURE_A's raw rows run from 2026-12-14 00:00 to 2026-12-26 00:00.
+_LINKED_ONSET = _day(20)
+_OLD_ID = "site-alert-ended-before"
+
+
+async def _seed_linked_alerts(db: AsyncSession, *, explanation: dict[str, Any] | None = None) -> None:
+    """A linked alert inside FIXTURE_A's span and one ending before its first timestamp."""
+    _seed_anomaly(db, episode_id=LINKED_ID, onset=_LINKED_ONSET, end=_day(20, 6), channel="linked")
+    _seed_detector_episode(
+        db, binding_key="b-linked", onset=_LINKED_ONSET, end=_day(20, 6), anomaly_episode_id=LINKED_ID
+    )
+    _seed_anomaly(db, episode_id=_OLD_ID, onset=_day(1), end=_day(5), channel="old")
+    _seed_detector_episode(db, binding_key="b-old", onset=_day(1), end=_day(5), anomaly_episode_id=_OLD_ID)
+    if explanation is not None:
+        db.add(EpisodeExplanation(episode_id=LINKED_ID, tenant_id=TENANT, greenhouse_id=GH_ID, **explanation))
+    await db.commit()
+
+
+async def test_sync_upload_offers_linked_alert_rows_in_span(monkeypatch, enqueue_spy) -> None:  # noqa: F811
+    spies = _UploadSpies(monkeypatch)
+    async with _Db() as db:
+        await _seed_linked_alerts(db)
+        response = await _sync_upload(db, fixture=FIXTURE_A)
+        assert response.data_persisted is True
+        await _assert_upload_offer(db, spies, enqueue_spy, (SITE_ALERT_ID, LINKED_ID))
+
+
+async def test_async_finalize_offers_linked_alert_rows_in_span(monkeypatch, enqueue_spy) -> None:  # noqa: F811
+    spies = _UploadSpies(monkeypatch)
+    async with _Db() as db:
+        await _seed_linked_alerts(db)
+        await _run_async_upload(db, FIXTURE_A, persist=True)
+        await _assert_upload_offer(db, spies, enqueue_spy, (SITE_ALERT_ID, LINKED_ID))
+
+
+async def test_upload_offers_inserted_alert_once_when_also_linked(monkeypatch, enqueue_spy) -> None:  # noqa: F811
+    spies = _UploadSpies(monkeypatch, link_inserted=True)
+    async with _Db() as db:
+        response = await _sync_upload(db, fixture=FIXTURE_A)
+        assert response.data_persisted is True
+        await _assert_upload_offer(db, spies, enqueue_spy, (SITE_ALERT_ID,))
+
+
+def _real_enqueue(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """LLM on, caps above the upload's episode count, publish recorded, site run writes nothing."""
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("LLM_EXPLAIN_MAX_PER_UPLOAD", "1000")
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "100000")
+    monkeypatch.delenv("LLM_MAX_SERIES_LEN", raising=False)
+    published: list[str] = []
+
+    async def publish(routing_key: str, payload: Any, *, attempt: int = 0) -> None:
+        published.append(payload.episode_id)
+
+    async def run_nothing(db: AsyncSession, **kw: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(explain_enqueue, "publish_json", publish)
+    monkeypatch.setattr(runner_mod, "run_site_detectors", run_nothing)
+    return published
+
+
+async def _explanation_state(db: AsyncSession, episode_id: str) -> tuple[str, str | None] | None:
+    row = (
+        await db.execute(
+            select(EpisodeExplanation.status, EpisodeExplanation.error).where(
+                EpisodeExplanation.episode_id == episode_id
+            )
+        )
+    ).one_or_none()
+    return None if row is None else (row[0], row[1])
+
+
+async def test_upload_requeues_failed_linked_alert_row(monkeypatch) -> None:
+    published = _real_enqueue(monkeypatch)
+    async with _Db() as db:
+        await _seed_linked_alerts(db, explanation={"status": "failed", "error": "publish_failed"})
+        assert await _explanation_state(db, LINKED_ID) == ("failed", "publish_failed")
+        response = await _sync_upload(db, fixture=FIXTURE_A)
+        assert response.data_persisted is True
+        assert await _explanation_state(db, LINKED_ID) == ("pending", None)
+        assert await _explanation_state(db, _OLD_ID) is None
+    assert published.count(LINKED_ID) == 1
+    assert _OLD_ID not in published
+
+
+async def test_upload_offers_linked_alert_without_row(monkeypatch) -> None:
+    published = _real_enqueue(monkeypatch)
+    async with _Db() as db:
+        await _seed_linked_alerts(db)
+        assert await _explanation_state(db, LINKED_ID) is None
+        response = await _sync_upload(db, fixture=FIXTURE_A)
+        assert response.data_persisted is True
+        assert await _explanation_state(db, LINKED_ID) == ("pending", None)
+        assert await _explanation_state(db, _OLD_ID) is None
+    assert published.count(LINKED_ID) == 1
+    assert _OLD_ID not in published

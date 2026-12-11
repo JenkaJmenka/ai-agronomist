@@ -13,7 +13,7 @@ fields are dropped from the inventory rows before anything is derived from them.
 Per ADR-039 §2 the baseline window is the episode window length clamped
 between ``BASELINE_MIN`` (6 h) and ``BASELINE_CAP`` (24 h), so a short or
 zero-length episode still gets 6 h of history.
-Per ADR-056 D4 a pair-check rule hit carries a fixed template from ``reasoning_for``.
+Per ADR-056 D3 a pair-check rule hit carries a fixed template from ``reasoning_for``.
 """
 from __future__ import annotations
 

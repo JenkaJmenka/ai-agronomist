@@ -1,15 +1,18 @@
-"""F1 for site detectors (ADR-056 D3-D7): fixed pair-check reasoning, prompt rule 8, three validator rules."""
+"""F1 for site detectors (ADR-056 D3-D7, D9): fixed pair-check reasoning, prompt rule 8, three validator rules."""
 from __future__ import annotations
 
 import datetime as dt
 import re
+from typing import Any
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.llm import site_detectors as sd
 from src.api.services.llm.evidence import build_f1_evidence
-from src.api.services.llm.f1 import F1_SYSTEM_PROMPT, PROMPT_VERSION, validate_f1
+from src.api.services.llm.f1 import ALLOWED_CAUSE_CODES, F1_SYSTEM_PROMPT, PROMPT_VERSION, validate_f1
 from src.api.services.llm.guard import check_egress
+from src.api.services.llm.types import EvidencePack
 from src.db.models import AnomalyEpisodeRecord, RawReading, SiteChannel
 from src.models.site_detection.registry import registered_detectors
 
@@ -21,11 +24,11 @@ CAP = 8
 
 
 @pytest.fixture(autouse=True)
-def _pin_cap(monkeypatch):
+def _pin_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_MAX_SERIES_LEN", str(CAP))
 
 
-def _episode(detector: str, **kw) -> AnomalyEpisodeRecord:
+def _episode(detector: str, **kw: Any) -> AnomalyEpisodeRecord:
     base = dict(
         id="ep-1", tenant_id=TENANT, greenhouse_id=GH, channel="air_temp", detector=detector,
         fault_type="band_breach", onset_ts=ONSET, end_ts=END, detected_ts=ONSET, severity="high",
@@ -39,7 +42,7 @@ def _chan(key: str) -> SiteChannel:
     return SiteChannel(tenant_id=TENANT, greenhouse_id=GH, channel_key=key, status="measured", role="unclassified")
 
 
-def _readings(channels, start, minutes, step=10):
+def _readings(channels: list[str], start: dt.datetime, minutes: int, step: int = 10) -> list[RawReading]:
     return [
         RawReading(
             tenant_id=TENANT, greenhouse_id=GH, timestamp=start + dt.timedelta(minutes=m),
@@ -49,7 +52,7 @@ def _readings(channels, start, minutes, step=10):
     ]
 
 
-async def _pack(db, detector: str, *, episode_data: bool = True):
+async def _pack(db: AsyncSession, detector: str, *, episode_data: bool = True) -> EvidencePack:
     """air_temp is measured; with episode_data False it has readings only before onset (episode count 0)."""
     if episode_data:
         rows = _readings(["air_temp"], ONSET - dt.timedelta(hours=2), 240)
@@ -60,7 +63,9 @@ async def _pack(db, detector: str, *, episode_data: bool = True):
     return await build_f1_evidence(db, episode_id="ep-1", tenant_id=TENANT, greenhouse_id=GH)
 
 
-def _answer(code: str, supports: list[str], *, cause_conf="low", hyp_conf="low", status="explained") -> dict:
+def _answer(
+    code: str, supports: list[str], *, cause_conf: str = "low", hyp_conf: str = "low", status: str = "explained"
+) -> dict[str, Any]:
     return {
         "status": status,
         "likely_cause": {"code": code, "label": "Probe reading problem", "confidence": cause_conf}
@@ -73,7 +78,7 @@ def _answer(code: str, supports: list[str], *, cause_conf="low", hyp_conf="low",
     }
 
 
-def _data_ref(pack) -> str:
+def _data_ref(pack: EvidencePack) -> str:
     w = pack.channel_windows[0]
     assert w.episode is not None and w.episode.count > 0
     return w.ref
@@ -87,6 +92,9 @@ def test_site_and_pair_ids_follow_the_registry():
     assert sd.SITE_DETECTOR_IDS == ids
     assert sd.PAIR_CHECK_IDS == {i for i in ids if i.startswith("pair_")}
     assert sd.PAIR_CHECK_IDS  # the registry has pair checks; an empty set would make the pair tests vacuous
+    # ADR-056 D9 (N4): the night note names this detector; a rename must update it.
+    assert "pair_air_canopy" in sd.PAIR_CHECK_IDS
+    assert sd.PAIR_ALLOWED_CAUSES <= ALLOWED_CAUSE_CODES
 
 
 @pytest.mark.parametrize("pair_id", sorted(sd.PAIR_CHECK_IDS))
@@ -182,3 +190,20 @@ async def test_exact_rule_episode_rules_unchanged(db_session):
         _answer("sensor_fault", [pack.episode.ref], cause_conf="medium", hyp_conf="medium"), pack
     )
     assert (res.status, res.rule) == ("explained", None)
+
+
+async def test_site_unknown_answer_with_medium_hypothesis_is_unknown_by_rule(db_session):
+    # ADR-056 D9 (N5): site_confidence_above_low applies whatever the status.
+    pack = await _pack(db_session, "stuck_tolerant")
+    res = validate_f1(_answer("sensor_fault", [_data_ref(pack)], status="unknown", hyp_conf="medium"), pack)
+    assert res.status == "unknown"
+    assert res.unknown_reason == "ungrounded_output:site_confidence_above_low"
+    assert res.raw_text and "not enough evidence" in res.raw_text
+
+
+async def test_site_unknown_low_answer_keeps_own_reason(db_session):
+    pack = await _pack(db_session, "stuck_tolerant")
+    res = validate_f1(_answer("sensor_fault", [_data_ref(pack)], status="unknown", hyp_conf="low"), pack)
+    assert res.status == "unknown"
+    assert res.rule is None
+    assert res.unknown_reason == "not enough evidence"
