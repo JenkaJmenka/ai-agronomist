@@ -1,11 +1,11 @@
 ## Summary per arm, stuck_tolerant (counts summed over modes)
 
-| arm | pipe false CTX-7 | pipe false now | pipe_false_dropped | pipe true CTX-7 | pipe true now | true REAL-1 | true covered now | all_true_covered |
-|---|---|---|---|---|---|---|---|---|
-| no_config | 99 | 25 | yes | 16 | 18 | 41 | 32 | no |
-| day_window_only | 99 | 25 | yes | 16 | 18 | 41 | 32 | no |
-| season_map_only | 99 | 25 | yes | 16 | 18 | 41 | 32 | no |
-| full | 99 | 25 | yes | 16 | 18 | 41 | 32 | no |
+| arm | pipe false CTX-7 | pipe false now | pipe_false_dropped | pipe true CTX-7 | pipe true now | true REAL-1 | true covered now | all_true_covered | pipe true REAL-1 | pipe true covered now |
+|---|---|---|---|---|---|---|---|---|---|---|
+| no_config | 99 | 25 | yes | 16 | 18 | 41 | 32 | no | 16 | 7 |
+| day_window_only | 99 | 25 | yes | 16 | 18 | 41 | 32 | no | 16 | 7 |
+| season_map_only | 99 | 25 | yes | 16 | 18 | 41 | 32 | no | 16 | 7 |
+| full | 99 | 25 | yes | 16 | 18 | 41 | 32 | no | 16 | 7 |
 
 ## Pipe channels, stuck_tolerant (counts summed over modes)
 
@@ -77,3 +77,4 @@
 - the REAL-1 rules compare an episode with neighbouring days that hold no other episode of the binding, so the verdict of an unchanged episode can change when other episodes disappear
 - a pipe probe that freezes while heating is not demanded cannot be told from a resting pipe by these readings (ADR-055 4.5)
 - the success test is computed and reported; whether the drop is clear is Eugene's judgement
+- the follow-up's met counts a REAL-1 true episode lost to the heating-rest rule as explained because a reason is stated (CTX-7's definition); true covered here counts only overlap

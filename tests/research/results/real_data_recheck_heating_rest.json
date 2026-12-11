@@ -1,9 +1,9 @@
 {
  "meta": {
-  "commit": "56f030c6490462227e47581c873216f350c570e8",
-  "commit_date": "2026-12-11T20:31:21+00:00",
+  "commit": "c0290d927cca60aa956de2702c02a078502dabf2",
+  "commit_date": "2026-12-11T22:24:19+00:00",
   "tracked_changes_at_run": false,
-  "run_started_utc": "2026-12-11T20:47:11+00:00",
+  "run_started_utc": "2026-12-11T22:24:26+00:00",
   "tenant": {
    "sha256": "92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267",
    "data_lines": 105121
@@ -76,13 +76,17 @@
    "season_map_only",
    "full"
   ],
-  "duration_seconds_per_arm": {
-   "no_config": 88.2,
-   "day_window_only": 90.6,
-   "season_map_only": 91.9,
-   "full": 94.3
+  "baseline": {
+   "path": "tests/research/results/real_data_recheck_ctx7.json",
+   "commit": "fefe7b1c5ffa2fa36435331d2242960510d51ea4"
   },
-  "duration_seconds": 365.0
+  "duration_seconds_per_arm": {
+   "no_config": 93.7,
+   "day_window_only": 91.4,
+   "season_map_only": 99.9,
+   "full": 106.1
+  },
+  "duration_seconds": 391.2
  },
  "before": {
   "commit": "7925d76c44c704116c05167fb096c09384eb0211",
@@ -228,6 +232,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -244,6 +249,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": true,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -260,6 +266,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": true,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -276,6 +283,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": true,
      "usable_seasons": []
     },
     {
@@ -292,6 +300,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": true,
      "usable_seasons": []
     },
     {
@@ -308,6 +317,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -324,6 +334,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     }
    ],
@@ -504,7 +515,7 @@
          "level_position": "inside"
         },
         "deciding": "flat_ratio 0.00, coverage 1.00, same_level 1, inside",
-        "note": "In season_map_only and full a measured_pipe_1_temp episode starts 2.0 h from this span on the same day (verdict false) without overlapping it."
+        "note": ""
        },
        {
         "detector": "stuck_tolerant",
@@ -20009,6 +20020,7 @@
      "params_has_regime": true,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -20025,6 +20037,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": true,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -20041,6 +20054,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": true,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -20057,6 +20071,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": true,
      "usable_seasons": []
     },
     {
@@ -20073,6 +20088,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": true,
      "usable_seasons": []
     },
     {
@@ -20089,6 +20105,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -20105,6 +20122,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     }
    ],
@@ -20285,7 +20303,7 @@
          "level_position": "inside"
         },
         "deciding": "flat_ratio 0.00, coverage 1.00, same_level 1, inside",
-        "note": "In season_map_only and full a measured_pipe_1_temp episode starts 2.0 h from this span on the same day (verdict false) without overlapping it."
+        "note": ""
        },
        {
         "detector": "stuck_tolerant",
@@ -38271,6 +38289,7 @@
      "params_has_regime": false,
      "params_has_seasonal": true,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": [
       "summer",
       "winter"
@@ -38290,6 +38309,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": true,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -38306,6 +38326,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": true,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -38322,6 +38343,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": true,
      "usable_seasons": []
     },
     {
@@ -38338,6 +38360,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": true,
      "usable_seasons": []
     },
     {
@@ -38354,6 +38377,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -38370,6 +38394,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     }
    ],
@@ -38550,7 +38575,7 @@
          "level_position": "inside"
         },
         "deciding": "flat_ratio 0.00, coverage 1.00, same_level 1, inside",
-        "note": "In season_map_only and full a measured_pipe_1_temp episode starts 2.0 h from this span on the same day (verdict false) without overlapping it."
+        "note": ""
        },
        {
         "detector": "stuck_tolerant",
@@ -56143,6 +56168,7 @@
      "params_has_regime": true,
      "params_has_seasonal": true,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": [
       "summer",
       "winter"
@@ -56162,6 +56188,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": true,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -56178,6 +56205,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": true,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -56194,6 +56222,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": true,
      "usable_seasons": []
     },
     {
@@ -56210,6 +56239,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": true,
      "usable_seasons": []
     },
     {
@@ -56226,6 +56256,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     },
     {
@@ -56242,6 +56273,7 @@
      "params_has_regime": false,
      "params_has_seasonal": false,
      "params_has_limit_rest": false,
+     "params_has_heating_rest": false,
      "usable_seasons": []
     }
    ],
@@ -56422,7 +56454,7 @@
          "level_position": "inside"
         },
         "deciding": "flat_ratio 0.00, coverage 1.00, same_level 1, inside",
-        "note": "In season_map_only and full a measured_pipe_1_temp episode starts 2.0 h from this span on the same day (verdict false) without overlapping it."
+        "note": ""
        },
        {
         "detector": "stuck_tolerant",
@@ -74350,7 +74382,7 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.20, coverage 1.00, same_level 1, inside",
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.20, coverage 1.00, same_level 1, inside",
    "note": ""
   },
   {
@@ -74376,7 +74408,7 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.21, coverage 1.00, same_level 0, inside",
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.21, coverage 1.00, same_level 0, inside",
    "note": ""
   },
   {
@@ -74402,7 +74434,7 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.01, coverage 1.00, same_level 0, inside",
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.01, coverage 1.00, same_level 0, inside",
    "note": ""
   },
   {
@@ -74428,7 +74460,7 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside",
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside",
    "note": ""
   },
   {
@@ -74454,8 +74486,8 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside",
-   "note": "In season_map_only and full a measured_pipe_1_temp episode starts 2.0 h from this span on the same day (verdict false) without overlapping it."
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside",
+   "note": ""
   },
   {
    "detector": "stuck_tolerant",
@@ -74480,7 +74512,7 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.05, coverage 1.00, same_level 0, inside",
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.05, coverage 1.00, same_level 0, inside",
    "note": ""
   },
   {
@@ -74506,7 +74538,7 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside",
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside",
    "note": ""
   },
   {
@@ -74532,7 +74564,7 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside",
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside",
    "note": ""
   },
   {
@@ -74558,7 +74590,7 @@
     "season_map_only",
     "full"
    ],
-   "reason": "light rule of stuck_tolerant (ADR-048 D5); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside",
+   "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside",
    "note": ""
   }
  ],

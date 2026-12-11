@@ -8,7 +8,7 @@
   "commits": {
    "before": "7925d76c44c704116c05167fb096c09384eb0211",
    "previous": "fefe7b1c5ffa2fa36435331d2242960510d51ea4",
-   "current": "56f030c6490462227e47581c873216f350c570e8"
+   "current": "c0290d927cca60aa956de2702c02a078502dabf2"
   },
   "config_source": {
    "before": null,
@@ -19,7 +19,8 @@
    "the code default document is not the greenhouse's saved config",
    "the REAL-1 rules compare an episode with neighbouring days that hold no other episode of the binding, so the verdict of an unchanged episode can change when other episodes disappear",
    "a pipe probe that freezes while heating is not demanded cannot be told from a resting pipe by these readings (ADR-055 4.5)",
-   "the success test is computed and reported; whether the drop is clear is Eugene's judgement"
+   "the success test is computed and reported; whether the drop is clear is Eugene's judgement",
+   "the follow-up's met counts a REAL-1 true episode lost to the heating-rest rule as explained because a reason is stated (CTX-7's definition); true covered here counts only overlap"
   ]
  },
  "summary": {
