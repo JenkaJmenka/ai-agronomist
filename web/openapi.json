@@ -8543,6 +8543,166 @@
           }
         }
       }
+    },
+    "/api/greenhouses/{greenhouse_id}/channels/declaration": {
+      "put": {
+        "tags": [
+          "Site channels"
+        ],
+        "summary": "Put Site Channel Declaration",
+        "description": "Declare a channel's descriptor, reset it to the adapter's, or confirm removal.\n\nADR-041 \u00a73.2. The route always writes source='manual' with no proposal id;\nthe F2 confirm path calls the service directly. After a successful commit\nthe site detectors re-run in the background (ADR-041 \u00a76).",
+        "operationId": "put_site_channel_declaration_api_greenhouses__greenhouse_id__channels_declaration_put",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelDeclarationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteChannelItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/greenhouses/{greenhouse_id}/channels/vocabulary": {
+      "get": {
+        "tags": [
+          "Site channels"
+        ],
+        "summary": "Get Site Channel Vocabulary",
+        "description": "Roles, quantities with their roles and units, and the location pattern (ADR-041 \u00a73.1).",
+        "operationId": "get_site_channel_vocabulary_api_greenhouses__greenhouse_id__channels_vocabulary_get",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelVocabularyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9677,6 +9837,168 @@
         ],
         "title": "BootstrapRunResponse",
         "description": "Top-level response from POST /api/v1/bootstrap/run.\n\n``pass1_warnings`` (BACKLOG-14 Phase 2) surfaces Pass 1's operator-facing\ndiscard/MAD warnings to the caller \u2014 a tenant who just uploaded a year of\ndata deserves to be told part of it was thrown away, not just have it\nlogged server-side. Empty on a clean run; non-empty does not mean the\npipeline failed (a \"warn\" discard status still returns 200 \u2014 only \"fail\"\nraises).\n\nThe field is a list of structured objects, not strings: Pass 1 now\nreturns ``tuple[Pass1Warning, ...]`` (a `(code, message)` pair each, see\n``src/models/pass1_warning.py``), and this schema mirrors that shape\nrather than collapsing it to prose the caller can't branch on."
+      },
+      "ChannelDeclarationRequest": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tenant Id"
+          },
+          "channel_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Channel Key"
+          },
+          "operator_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Operator Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "declare",
+              "reset",
+              "confirm_absent"
+            ],
+            "title": "Action"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "channel_key",
+          "operator_id",
+          "action"
+        ],
+        "title": "ChannelDeclarationRequest",
+        "description": "Body of PUT /api/greenhouses/{id}/channels/declaration (ADR-041 \u00a73.2).\n\n``role``, ``quantity``, ``unit`` and ``location`` are read for\n``declare`` only. ``proposal_id`` is accepted for the F2 confirm path's\nshape but the HTTP route never uses it (it passes source='manual')."
+      },
+      "ChannelVocabularyQuantity": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "units": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Units"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "roles",
+          "units"
+        ],
+        "title": "ChannelVocabularyQuantity",
+        "description": "One quantity with the roles and units it allows."
+      },
+      "ChannelVocabularyResponse": {
+        "properties": {
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "roles_without_quantity": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles Without Quantity"
+          },
+          "quantities": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelVocabularyQuantity"
+            },
+            "type": "array",
+            "title": "Quantities"
+          },
+          "location_pattern": {
+            "type": "string",
+            "title": "Location Pattern"
+          }
+        },
+        "type": "object",
+        "required": [
+          "roles",
+          "roles_without_quantity",
+          "quantities",
+          "location_pattern"
+        ],
+        "title": "ChannelVocabularyResponse",
+        "description": "The channel vocabulary of ADR-041 \u00a73.1, without the plausible ranges."
       },
       "ComprehensiveInferenceRequest": {
         "properties": {

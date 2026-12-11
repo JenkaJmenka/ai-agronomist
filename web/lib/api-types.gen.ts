@@ -2109,6 +2109,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/greenhouses/{greenhouse_id}/channels/declaration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Site Channel Declaration
+         * @description Declare a channel's descriptor, reset it to the adapter's, or confirm removal.
+         *
+         *     ADR-041 §3.2. The route always writes source='manual' with no proposal id;
+         *     the F2 confirm path calls the service directly. After a successful commit
+         *     the site detectors re-run in the background (ADR-041 §6).
+         */
+        put: operations["put_site_channel_declaration_api_greenhouses__greenhouse_id__channels_declaration_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/greenhouses/{greenhouse_id}/channels/vocabulary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Site Channel Vocabulary
+         * @description Roles, quantities with their roles and units, and the location pattern (ADR-041 §3.1).
+         */
+        get: operations["get_site_channel_vocabulary_api_greenhouses__greenhouse_id__channels_vocabulary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2631,6 +2675,63 @@ export interface components {
             results: components["schemas"]["BootstrapRowResult"][];
             /** Pass1 Warnings */
             pass1_warnings?: components["schemas"]["BootstrapPass1Warning"][];
+        };
+        /**
+         * ChannelDeclarationRequest
+         * @description Body of PUT /api/greenhouses/{id}/channels/declaration (ADR-041 §3.2).
+         *
+         *     ``role``, ``quantity``, ``unit`` and ``location`` are read for
+         *     ``declare`` only. ``proposal_id`` is accepted for the F2 confirm path's
+         *     shape but the HTTP route never uses it (it passes source='manual').
+         */
+        ChannelDeclarationRequest: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Channel Key */
+            channel_key: string;
+            /** Operator Id */
+            operator_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "declare" | "reset" | "confirm_absent";
+            /** Role */
+            role?: string | null;
+            /** Quantity */
+            quantity?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Proposal Id */
+            proposal_id?: number | null;
+        };
+        /**
+         * ChannelVocabularyQuantity
+         * @description One quantity with the roles and units it allows.
+         */
+        ChannelVocabularyQuantity: {
+            /** Quantity */
+            quantity: string;
+            /** Roles */
+            roles: string[];
+            /** Units */
+            units: string[];
+        };
+        /**
+         * ChannelVocabularyResponse
+         * @description The channel vocabulary of ADR-041 §3.1, without the plausible ranges.
+         */
+        ChannelVocabularyResponse: {
+            /** Roles */
+            roles: string[];
+            /** Roles Without Quantity */
+            roles_without_quantity: string[];
+            /** Quantities */
+            quantities: components["schemas"]["ChannelVocabularyQuantity"][];
+            /** Location Pattern */
+            location_pattern: string;
         };
         /**
          * ComprehensiveInferenceRequest
@@ -8563,6 +8664,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteDetectorEpisodesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_site_channel_declaration_api_greenhouses__greenhouse_id__channels_declaration_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelDeclarationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteChannelItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_channel_vocabulary_api_greenhouses__greenhouse_id__channels_vocabulary_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelVocabularyResponse"];
                 };
             };
             /** @description Validation Error */
