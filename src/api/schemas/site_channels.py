@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SiteChannelItem(BaseModel):
@@ -63,3 +63,39 @@ class SiteChannelEventsResponse(BaseModel):
     tenant_id: str
     greenhouse_id: str
     events: list[SiteChannelEventItem]
+
+
+class ChannelDeclarationRequest(BaseModel):
+    """Body of PUT /api/greenhouses/{id}/channels/declaration (ADR-041 §3.2).
+
+    ``role``, ``quantity``, ``unit`` and ``location`` are read for
+    ``declare`` only. ``proposal_id`` is accepted for the F2 confirm path's
+    shape but the HTTP route never uses it (it passes source='manual').
+    """
+
+    tenant_id: str = Field(..., min_length=1)
+    channel_key: str = Field(..., min_length=1, max_length=255)
+    operator_id: str = Field(..., min_length=1, max_length=255)
+    action: Literal["declare", "reset", "confirm_absent"]
+    role: Optional[str] = None
+    quantity: Optional[str] = None
+    unit: Optional[str] = None
+    location: Optional[str] = None
+    proposal_id: Optional[int] = None
+
+
+class ChannelVocabularyQuantity(BaseModel):
+    """One quantity with the roles and units it allows."""
+
+    quantity: str
+    roles: list[str]
+    units: list[str]
+
+
+class ChannelVocabularyResponse(BaseModel):
+    """The channel vocabulary of ADR-041 §3.1, without the plausible ranges."""
+
+    roles: list[str]
+    roles_without_quantity: list[str]
+    quantities: list[ChannelVocabularyQuantity]
+    location_pattern: str
