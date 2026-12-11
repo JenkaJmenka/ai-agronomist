@@ -3295,9 +3295,9 @@
       "notes": "Effort: M. PLAN ONLY (ADR-041, status Proposed): dispatch after Eugene's go for the plan; ADR-041 §10 choices 5 (operator id as free text) and 6 (trigger 'timer') shape this task. One owner (backend-engineer: src/vendors/, src/api/); tests are for its own change. Ships in one PR with F2-2 (OpenAPI snapshot). Independent of F2-4 and F2-5 (disjoint files). Not measured by the architect (no shell): that tests/api/test_site_channels_api.py fixtures can be reused as described, the 401/403 code of the tenant check (the test compares with an existing route), and that declare_interim gives every listed tenant_1 key a descriptor inside the vocabulary of ADR-041 §3.1 (if one fails, extend the vocabulary only if ADR-016 §2.1 names that quantity or unit, else stop and report).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
-      "attempts": 0
+      "status": "done",
+      "passes": true,
+      "attempts": 1
     },
     {
       "id": "F2-2",
@@ -3322,8 +3322,8 @@
       "notes": "Effort: XS. PLAN ONLY (ADR-041). Stacked on agent/F2-1: dispatch only after F2-1's verifier PASS; never merge agent/F2-1 into its base before (lessons.md, T3).",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3354,8 +3354,8 @@
       "notes": "Effort: M. PLAN ONLY (ADR-041; §10 choice 4 places the page). Develops against the F2-1 contract with mocks, so it can run in parallel with F2-1 (the RQ-3 precedent). MERGE ORDER: its PR merges only after the PR with F2-1 and F2-2 is on main and deployed; depends_on is empty on purpose so dispatch.sh does not hold it. If F2-1's review changes the contract, the architect updates this spec before the merge. F2-9 later adds the F2 section to the same folder. Not measured by the architect: the exact nuqs and sheet primitives available (reuse what web/features/anomalies uses for the ADR-018 §8 explanation panel).",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3397,8 +3397,8 @@
       "notes": "Effort: S-M. PLAN ONLY (ADR-041). Independent of every other F2 task. Risk: site_inventory.py is inventory code, not detector code, but if the noise-fix thread has an open branch that edits it, the later of the two rebases; the orchestrator checks open branches before dispatch. Not measured by the architect: refresh run time on a year of 5-min rows with the profile added (expected small: one pass per key in the existing thread); the worker reports the run time of test_profile_metrics_on_four_days.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3448,8 +3448,8 @@
       "notes": "Effort: S-M. PLAN ONLY (ADR-041). One owner (backend-engineer: alembic/, src/db/, src/mq/, src/api/). Independent of F2-1 and F2-4. The new queue is declared by both API and worker at startup (declare_topology is idempotent), but nothing consumes it until F2-7: messages cannot be published before F2-7 either (no route), so the queue stays empty. Migration 040 is the next number on a tree whose head is 039 (read from files, not measured); if another branch adds a migration first, the later one renumbers.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3498,8 +3498,8 @@
       "notes": "Effort: M. PLAN ONLY (ADR-041; §10 choice 1 is LLM_F2_ENABLED). Needs src/vendors/channel_vocabulary.py from F2-1 on main. Does not need F2-4: stats are copied by name and missing keys become None; the eval F2-11 needs both. One owner (backend-engineer, src/api/services/llm/). Not read by the architect: how evidence.py fills SiteEvidence (the spec allows site None with a report).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3555,8 +3555,8 @@
       "notes": "Effort: M-L. PLAN ONLY (ADR-041; §10 choice 2: the daily cap is shared with F1). Ships in one PR with F2-8 (OpenAPI snapshot) and F2-10 (end-to-end tests). If the worker finds it larger than one worktree, stop after PART 1-2 with tests and report; the architect then splits PART 3-4 into a new task. Railway: the worker service needs no new variable for F2 to stay off (LLM_F2_ENABLED unset = off); the API service publishes to llm.map and needs the MQ variables it already has for llm.explain enqueue.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3582,8 +3582,8 @@
       "notes": "Effort: XS. PLAN ONLY (ADR-041). Stacked on agent/F2-7; sibling of F2-10 on the same base (disjoint paths, can run in parallel). If F2-2 is not yet on main when F2-7 branches, the diff also shows F2-1's paths: stop and report (the orchestrator merges {F2-1, F2-2} first).",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3615,8 +3615,8 @@
       "notes": "Effort: M. PLAN ONLY (ADR-041). Depends on F2-3 being merged (same folder). MERGE ORDER: its PR merges only after the PR with F2-7, F2-8 and F2-10 is on main and deployed; until then the section calls routes that do not exist. The section renders only when the API says enabled, so with LLM_F2_ENABLED off in production nothing shows even after merge.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3627,7 +3627,7 @@
         "`scripts/agents/venv-python.sh -m pytest tests/api/test_channel_mapping_upload_e2e.py -v -p no:randomly -s` passes with no test skipped or xfailed and lists the six tests of the spec",
         "Reading the file: the fixture copy differs from tests/fixtures/native_july_clearsky.csv only in the one header; no SiteChannel, ChannelMappingRun or ChannelMappingProposal row is inserted by the test itself; the proposal is produced by handle_llm_map through LlmGateway",
         "`git diff agent/F2-7 --name-only` prints exactly tests/api/test_channel_mapping_upload_e2e.py",
-        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) copying the stored role into targets in f2_evidence.py makes test_payload_carries_no_identity_and_no_series fail; (2) removing the background re-run from the confirm route makes test_confirm_reruns_site_detectors_with_new_binding fail; (3) making _apply_descriptor ignore declared_by makes test_reupload_keeps_operator_declaration fail",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) copying the stored role into targets in f2_evidence.py makes test_payload_carries_no_identity_and_no_series fail; (2) removing the background re-run from the confirm route makes test_confirm_reruns_site_detectors_with_new_binding fail; (3) removing the operator override in refresh_site_inventory (the `if row is not None and row.declared_by == \"operator\": d = ChannelDescriptor(...)` block at src/api/services/site_inventory.py:552-556 on agent/F2-7) makes test_reupload_keeps_operator_declaration fail",
         "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing, and does not fail the task, only when its file is not in `git diff origin/main --name-only` and it fails with the same test id and the same assertion on a pristine copy of origin/main; the verifier lists each such test with its output"
       ],
       "files_scope": [
@@ -3639,11 +3639,11 @@
       ],
       "depends_on": [],
       "base_ref": "agent/F2-7",
-      "notes": "Effort: M. PLAN ONLY (ADR-041). Stacked on agent/F2-7: dispatch only after F2-7's verifier PASS; never merge agent/F2-7 into its base before (lessons.md, T3); depends_on is empty because the tasks merge as one PR. Not measured by the architect: that the renamed header yields the cleaned key 'mystery_channel_7' (by reading _clean_col_name, csv_adapter.py:361-368, it should), and that the July fixture spans enough hours for the site detectors to plan a binding (test 2 asserts only the call and the inventory the run sees, not episodes).",
+      "notes": "Effort: M. PLAN ONLY (ADR-041). Stacked on agent/F2-7: dispatch only after F2-7's verifier PASS; never merge agent/F2-7 into its base before (lessons.md, T3); depends_on is empty because the tasks merge as one PR. Not measured by the architect: that the renamed header yields the cleaned key 'mystery_channel_7' (by reading _clean_col_name, csv_adapter.py:361-368, it should), and that the July fixture spans enough hours for the site detectors to plan a binding (test 2 asserts only the call and the inventory the run sees, not episodes). AMENDED 2026-12-11 (Eugene, card; evidence tasks/done/worker-F2-10.json): mutation 4(3) was 'make _apply_descriptor ignore declared_by', an equivalent mutant no test can kill, because refresh_site_inventory already rebuilds the descriptor from the operator row at site_inventory.py:552-556 before _apply_descriptor runs; replaced by removing that override. Test 2 patching: rerun_site_detectors_after_declaration (src/api/services/site_channel_declaration.py:200-206) binds runner=run_site_detectors and session_factory=AsyncSessionLocal as keyword-only defaults at def time, so patching site_channel_declaration.run_site_detectors alone never reaches it; the test must patch that module attribute and rerun_site_detectors_after_declaration.__kwdefaults__['runner'] with the same call-through spy (the route stays unpatched).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3676,8 +3676,8 @@
       "notes": "Effort: M. PLAN ONLY (ADR-041; §10 choice 3). The live run is NOT part of this task: after it merges and Eugene approves sending tenant_1 channel summaries to Anthropic, the orchestrator re-dispatches the qa-engineer with a brief to run `F2_EVAL_LIVE=1 ... run_eval` where ANTHROPIC_API_KEY is available and to force-add tests/research/results/f2_mapping_eval.json (.gitignore has results/). LLM_F2_ENABLED stays off on Railway until Eugene has read that report. Not measured by the architect: how many tenant_1 channels are measured on the July fixture (the screen may be flatlined or placeholder, ADR-030 §4.1 limits), so the number of held-out targets is whatever the run shows.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3703,8 +3703,8 @@
       "notes": "Effort: S. PLAN ONLY (ADR-041). devops-lead owns docs/runbooks/. Dispatch after the {F2-7, F2-8, F2-10} PR is merged.",
       "assignee": "devops-lead",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
