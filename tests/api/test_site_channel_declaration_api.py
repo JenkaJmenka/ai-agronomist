@@ -253,9 +253,11 @@ async def test_reset_returns_to_interim_descriptor(session, client) -> None:
     assert r.status_code == 200, r.text
     assert (await _row(session, "humidity")).declared_by == "operator"
 
-    declared_at = (await _row(session, "humidity")).operator_override["at"]
+    declared = dict((await _row(session, "humidity")).operator_override)
 
-    # Another operator resets: the record names them, not the declarer.
+    # Another operator resets: ADR-041 §3.2, the override keeps its last
+    # value (the declarer's source, proposal_id, operator_id, at) with only
+    # action='reset' and the new previous.
     r = client.put(_url(), json={**_body("humidity", "reset"), "operator_id": "op-9"},
                    headers=KEY)
     assert r.status_code == 200, r.text
@@ -263,14 +265,16 @@ async def test_reset_returns_to_interim_descriptor(session, client) -> None:
     assert (row.role, row.quantity, row.unit, row.location, row.declared_by) == (
         "indoor_sensor", "relative_humidity", "%", None, "adapter"
     )
-    assert row.operator_override["action"] == "reset"
-    assert row.operator_override["operator_id"] == "op-9"
-    assert row.operator_override["source"] == "manual"
-    assert row.operator_override["at"] >= declared_at
-    assert row.operator_override["previous"] == {
-        "role": "exogenous_weather", "quantity": "relative_humidity", "unit": None,
-        "location": "meteo", "declared_by": "operator",
+    assert row.operator_override == {
+        **declared,
+        "action": "reset",
+        "previous": {
+            "role": "exogenous_weather", "quantity": "relative_humidity", "unit": None,
+            "location": "meteo", "declared_by": "operator",
+        },
     }
+    assert row.operator_override["operator_id"] == "op-7"
+    assert row.operator_override["at"] == declared["at"]
 
 
 @pytest.mark.asyncio
@@ -307,6 +311,17 @@ async def test_direct_call_records_f2_proposal(session) -> None:
         "f2_proposal", 12, "op-3"
     )
 
+    # A reset as the HTTP route calls it keeps the F2 proposal's provenance.
+    await decl.declare_site_channel(
+        session, tenant_id=TENANT, greenhouse_id=GH, channel_key="humidity",
+        operator_id="op-9", action="reset", source="manual", proposal_id=None,
+    )
+    await session.commit()
+    override = (await _row(session, "humidity")).operator_override
+    assert (override["action"], override["source"], override["proposal_id"],
+            override["operator_id"]) == ("reset", "f2_proposal", 12, "op-3")
+    assert override["previous"]["location"] == "compartment:1"
+
 
 @pytest.mark.parametrize(
     ("status", "metrics"),
@@ -334,6 +349,7 @@ async def test_confirm_absent_only_for_suspect(session, client) -> None:
                      _channel("temperature", status="suspect")])
     await session.commit()
     before = _snapshot(await _row(session, "humidity"))
+    suspect_override = (await _row(session, "temperature")).operator_override
 
     r = client.put(_url(), json=_body("humidity", "confirm_absent"), headers=KEY)
     assert r.status_code == 409
@@ -349,11 +365,8 @@ async def test_confirm_absent_only_for_suspect(session, client) -> None:
     assert [(e.channel_key, e.old_status, e.new_status, e.trigger, e.reason) for e in events] == [
         ("temperature", "suspect", "absent", "operator", "operator:confirm_absent")
     ]
-    # The event has no operator column: operator_override records who confirmed.
-    override = (await _row(session, "temperature")).operator_override
-    assert override["action"] == "confirm_absent"
-    assert override["operator_id"] == "op-7"
-    assert override["previous"]["declared_by"] == "adapter"
+    # confirm_absent writes the event only; the descriptor's override is untouched.
+    assert (await _row(session, "temperature")).operator_override == suspect_override
 
 
 @pytest.mark.asyncio

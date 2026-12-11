@@ -144,10 +144,8 @@ async def declare_site_channel(
     now = dt.datetime.now(dt.timezone.utc)
 
     def audit(previous: dict[str, Any]) -> dict[str, Any]:
-        # Every action records who did it and when, from this request. Keys
-        # of an earlier record that this one does not name are kept.
+        # A declaration records who did it and when, from this request.
         return {
-            **(row.operator_override or {}),
             "action": action,
             "source": source,
             "proposal_id": proposal_id,
@@ -177,15 +175,19 @@ async def declare_site_channel(
         row.unit = d.unit
         row.location = d.location
         row.declared_by = "adapter"
-        row.operator_override = audit(previous)
+        # ADR-041 §3.2: the override keeps its last value (source,
+        # proposal_id, operator_id, at of the declaration), with only
+        # action='reset' and the new previous.
+        row.operator_override = {
+            **(row.operator_override or {}),
+            "action": "reset",
+            "previous": previous,
+        }
         _reclassify(db, row, "operator:reset")
     else:  # confirm_absent
         if row.status != "suspect":
             raise NotSuspect(channel_key)
         reason = "operator:confirm_absent"
-        # The event table has no operator column: the record of who confirmed
-        # the removal lives in operator_override (descriptor unchanged).
-        row.operator_override = audit(_descriptor_of(row))
         db.add(_event(row, row.status, "absent", reason))
         row.status = "absent"
         row.status_reason = reason
