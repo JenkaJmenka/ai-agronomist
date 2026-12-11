@@ -25,6 +25,16 @@ A window resting at one of the channel's clean dwell values (a level the clean
 data itself rests at in at least two weeks, e.g. a sensor floor at night) is
 not a fault.
 
+A rest at saturation (ADR-048 D5). When the bound channel's inventory quantity
+(and, where required, unit) is in ``SITE_SATURATION_REST_LEVELS``, a flat window
+whose median lies within ``dwell_width`` of that level is cleared like a dwell
+value when the rest so far is explained: by the light channel (most of the
+rest's light samples are dark) or by the stored humidity band of the regime in
+force (it reaches saturation). Everything needed is frozen into
+``params["limit_rest"]`` at calibration. Calibration is one pool over all the
+clean weeks given; the season map of the site context is not read (ADR-048
+section 9.2). Without a site context params and episodes are today's.
+
 Nothing here names a channel, a quantity, a unit or a vendor: the channel is
 whatever ``selection.scorable`` returns, and every number the test compares
 against is calibrated per channel from its clean weeks (search grids in
@@ -33,6 +43,7 @@ against is calibrated per channel from its clean weeks (search grids in
 
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -40,15 +51,23 @@ import numpy as np
 import pandas as pd
 
 from src.config import (
+    SITE_CONTEXT_DARK_QUANTILE,
+    SITE_CONTEXT_LIGHT_QUANTITIES,
     SITE_DETECTOR_EPISODE_GAP_MINUTES,
     SITE_DETECTOR_EVIDENCE_MAX_LIST,
     SITE_DETECTOR_MIN_CLEAN_WEEKS,
+    SITE_SATURATION_DARK_SHARE,
+    SITE_SATURATION_MIN_LIGHT_COVERAGE,
+    SITE_SATURATION_REST_LEVELS,
+    SITE_SATURATION_SETPOINT_KEY,
+    SITE_SATURATION_SETPOINT_LEVEL,
     STUCK_TOLERANT_MIN_HOURS_GRID,
     STUCK_TOLERANT_TOLERANCE_FACTORS,
 )
+from src.models.site_detection import site_context
 from src.models.site_detection.budget import budget_stats, meets_budget, merge_runs
-from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, PlanEntry
-from src.models.site_detection.selection import calibrating_reason, scorable
+from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, PlanEntry, SiteContext
+from src.models.site_detection.selection import calibrating_reason, scorable, usable
 
 # Definition of the spread statistic (see module docstring): the range between
 # these two quantiles of the window's finite samples. A statistic definition,
@@ -110,6 +129,13 @@ def _finite_series(frame: pd.DataFrame, key: str) -> pd.Series:
     s = pd.Series(s.to_numpy(), index=idx).sort_index()
     s = s[np.isfinite(s.to_numpy())]
     return s[~s.index.duplicated(keep="first")]
+
+
+def _utc_hours(index: pd.Index) -> np.ndarray:
+    """Hour of day of ``index`` in UTC; a naive index is UTC (as ``residual_rule._utc_index``)."""
+    idx = pd.DatetimeIndex(index)
+    idx = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+    return idx.hour.to_numpy()
 
 
 def _frame_start(frame: pd.DataFrame) -> Optional[pd.Timestamp]:
@@ -205,6 +231,8 @@ def _decisions(
     tolerance: float,
     dwell_values: Sequence[float],
     dwell_width: float,
+    limit_level: Optional[float] = None,
+    explained: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """``_FLAG`` / ``_CLEAR`` / ``_UNDECIDED`` per finite sample.
 
@@ -215,6 +243,11 @@ def _decisions(
     count) or the window rests at a dwell value. Undecided otherwise (window
     starts before the frame, or too few samples to call it flat): an
     undecided sample neither extends nor breaks a run, like a NaN.
+
+    With ``limit_level`` and ``explained`` (ADR-048 D5): a window whose median
+    is within ``dwell_width`` of the limit level, at a sample whose rest is
+    explained, is treated exactly like a window at a dwell value. Without
+    them the result is today's.
     """
     spread, count, median = rolled[0], rolled[1], rolled[2]
     persistent_ok = _persistence_ok(rolled, tolerance)
@@ -227,6 +260,8 @@ def _decisions(
         inside = (s.index - pd.Timedelta(hours=min_hours)) >= frame_start
     flat = (spread <= tolerance) & persistent_ok
     at_dwell = _near_any(median, dwell_values, dwell_width)
+    if limit_level is not None and explained is not None:
+        at_dwell = at_dwell | (_at_limit(median, limit_level, dwell_width) & explained)
     out[~flat] = _CLEAR
     # Persistence alone is undecidable on too few samples: only a spread
     # above tolerance is decisive whatever the count.
@@ -279,6 +314,7 @@ def _core(
     dwell_values: Sequence[float],
     dwell_width: float,
     rolled_cache: Optional[Tuple[pd.Series, Tuple]] = None,
+    limit_rest: Optional[Mapping[str, Any]] = None,
 ) -> Tuple[pd.Series, Tuple, List[Tuple[int, int, int, bool]]]:
     """Runs as (onset pos, detected pos, end pos, ongoing) over the finite samples."""
     if rolled_cache is None:
@@ -286,7 +322,23 @@ def _core(
         rolled = _rolling(s, min_hours)
     else:
         s, rolled = rolled_cache
-    dec = _decisions(s, _frame_start(frame), rolled, min_hours, min_samples, tolerance, dwell_values, dwell_width)
+    limit_level: Optional[float] = None
+    explained: Optional[np.ndarray] = None
+    if limit_rest is not None:
+        limit_level = float(limit_rest["level"])
+        explained = _explained_rest(s, frame, limit_rest, dwell_width)
+    dec = _decisions(
+        s,
+        _frame_start(frame),
+        rolled,
+        min_hours,
+        min_samples,
+        tolerance,
+        dwell_values,
+        dwell_width,
+        limit_level,
+        explained,
+    )
     start_idx = rolled[3]
     out = [(int(start_idx[a]), a, b, ongoing) for a, b, ongoing in _runs(s, dec)]
     return s, rolled, out
@@ -366,6 +418,201 @@ def _clean_spread_quantiles(spreads: Sequence[np.ndarray]) -> Dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
+# rest at saturation (ADR-048 D5)
+# ---------------------------------------------------------------------------
+
+
+def _at_limit(values: np.ndarray, level: float, width: float) -> np.ndarray:
+    """Within ``width`` of the saturation ``level`` (both the window median and the rest's samples)."""
+    return np.abs(np.asarray(values, dtype="float64") - level) <= width
+
+
+def _aligned_column(frame: pd.DataFrame, key: str, index: pd.DatetimeIndex) -> np.ndarray:
+    """``frame[key]`` at the timestamps of ``index`` (NaN where missing; the first finite value per timestamp)."""
+    if key not in frame.columns or frame.empty or len(index) == 0:
+        return np.full(len(index), np.nan)
+    v = pd.to_numeric(frame[key], errors="coerce").astype("float64")
+    ser = pd.Series(v.to_numpy(), index=pd.DatetimeIndex(pd.to_datetime(frame.index, utc=True)))
+    ser = ser.groupby(level=0).first()
+    return ser.reindex(index).to_numpy(dtype="float64")
+
+
+def _rest_start(at_level: np.ndarray) -> np.ndarray:
+    """Per position t, the first position of the run of consecutive at-level samples ending at t (t + 1 when t is not at level)."""
+    n = at_level.size
+    pos = np.arange(n)
+    # Last position <= t that is not at level; the rest starts right after it.
+    last_off = np.where(~at_level, pos, -1)
+    last_off = np.maximum.accumulate(last_off) if n else last_off
+    return last_off + 1
+
+
+def _explained_rest(
+    s: pd.Series, frame: pd.DataFrame, limit_rest: Mapping[str, Any], width: float
+) -> np.ndarray:
+    """Per finite sample t: is the rest ending at t explained (ADR-048 D5).
+
+    The rest of t is the run of consecutive finite samples within ``width`` of
+    the level that ends at t; when t itself is just off the level, the rest
+    that ended last before t (the caller clears only while the trailing
+    window's median is still at the level). Light:
+    the light column is finite for at least ``SITE_SATURATION_MIN_LIGHT_COVERAGE``
+    of the rest's samples and at least ``SITE_SATURATION_DARK_SHARE`` of those
+    finite light samples are at or below ``dark_level``. Setpoint: the stored
+    flag of t's regime, whatever t's own value (the caller already requires
+    the window median at the level). Causal: only samples up to t are used.
+    """
+    n = len(s)
+    if n == 0:
+        return np.zeros(0, dtype=bool)
+    at_level = _at_limit(s.to_numpy(), float(limit_rest["level"]), width)
+    explained = np.zeros(n, dtype=bool)
+
+    light = limit_rest.get("light")
+    if isinstance(light, Mapping):
+        lv = _aligned_column(frame, str(light["channel"]), s.index)
+        finite = np.isfinite(lv)
+        dark = finite & (np.where(finite, lv, np.inf) <= float(light["dark_level"]))
+        cf = np.concatenate(([0], np.cumsum(finite)))
+        cd = np.concatenate(([0], np.cumsum(dark)))
+        pos = np.arange(n)
+        start = _rest_start(at_level)
+        n_rest = pos - start + 1
+        n_fin = cf[pos + 1] - cf[np.minimum(start, pos + 1)]
+        n_dark = cd[pos + 1] - cd[np.minimum(start, pos + 1)]
+        covered = (n_fin > 0) & (n_fin >= SITE_SATURATION_MIN_LIGHT_COVERAGE * n_rest)
+        mostly_dark = n_dark >= SITE_SATURATION_DARK_SHARE * n_fin
+        light_ok = at_level & covered & mostly_dark
+        # A sample just off the level whose trailing window still rests there
+        # (the first sample after the rest, a single jitter sample) keeps the
+        # answer of the rest that ended last before it; still causal.
+        last_at = np.maximum.accumulate(np.where(at_level, pos, -1))
+        explained |= np.where(last_at >= 0, light_ok[np.maximum(last_at, 0)], False)
+
+    setpoint = limit_rest.get("setpoint")
+    if isinstance(setpoint, Mapping):
+        day_reaches = bool(setpoint.get("day_reaches"))
+        night_reaches = bool(setpoint.get("night_reaches"))
+        window = setpoint.get("day_window")
+        if isinstance(window, Mapping):
+            # The day window is in UTC hours: convert here, not through _finite_series.
+            day = site_context.is_day(_utc_hours(s.index), window)
+            explained |= np.where(day, day_reaches, night_reaches)
+        else:
+            explained |= day_reaches
+
+    return explained
+
+
+def _binding_of(context: SiteContext, key: str) -> Optional[ChannelBinding]:
+    """The binding of channel ``key`` in ``context.bindings`` (None when absent)."""
+    return next((b for b in context.bindings if b.channel_key == key), None)
+
+
+def _saturation_level(context: SiteContext, key: str) -> Optional[Tuple[float, str]]:
+    """(level, side) when the channel's inventory quantity (and required unit) has a saturation level."""
+    binding = _binding_of(context, key)
+    if binding is None or binding.quantity not in SITE_SATURATION_REST_LEVELS:
+        return None
+    level, side, unit = SITE_SATURATION_REST_LEVELS[binding.quantity]
+    if unit is not None and binding.unit != unit:
+        return None
+    return float(level), str(side)
+
+
+def _number(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    v = float(value)
+    return v if math.isfinite(v) else None
+
+
+def _band(raw: Any) -> Optional[Tuple[float, float]]:
+    """[lo, hi] of two finite numbers with lo < hi, else None."""
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        return None
+    lo, hi = _number(raw[0]), _number(raw[1])
+    if lo is None or hi is None or not lo < hi:
+        return None
+    return lo, hi
+
+
+def _setpoint_explanation(context: SiteContext) -> Optional[Dict[str, Any]]:
+    """``{'day_reaches', 'night_reaches', 'day_window'}`` when a stored humidity band reaches saturation.
+
+    The night band falls back to the day band when it is None or absent; a
+    night band that is present but malformed does not reach saturation.
+    """
+    setpoints = context.setpoints
+    if not isinstance(setpoints, Mapping):
+        return None
+    entry = setpoints.get(SITE_SATURATION_SETPOINT_KEY)
+    if not isinstance(entry, Mapping):
+        return None
+    day = _band(entry.get("day"))
+    if day is None:
+        return None
+    day_reaches = day[1] >= SITE_SATURATION_SETPOINT_LEVEL
+    night_raw = entry.get("night")
+    if night_raw is None:
+        night_reaches = day_reaches
+    else:
+        night = _band(night_raw)
+        night_reaches = night is not None and night[1] >= SITE_SATURATION_SETPOINT_LEVEL
+    if not (day_reaches or night_reaches):
+        return None
+    return {
+        "day_reaches": bool(day_reaches),
+        "night_reaches": bool(night_reaches),
+        "day_window": site_context._valid_day_window(context.day_window),
+    }
+
+
+def _limit_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[Dict[str, Any]]:
+    """The ``limit_rest`` block computable from ``bound`` and ``context`` alone (light without ``dark_level``).
+
+    None without context, without a saturation level for the bound channel's
+    quantity and unit, or without any explanation.
+    """
+    if context is None or not bound.channels:
+        return None
+    level = _saturation_level(context, bound.channels[0])
+    if level is None:
+        return None
+    block: Dict[str, Any] = {"level": level[0], "side": level[1]}
+    if bound.context_channels:
+        block["light"] = {"channel": bound.context_channels[0]}
+    setpoint = _setpoint_explanation(context)
+    if setpoint is not None:
+        block["setpoint"] = setpoint
+    if "light" not in block and "setpoint" not in block:
+        return None
+    return block
+
+
+def _limit_rest(
+    bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame], context: Optional[SiteContext]
+) -> Optional[Dict[str, Any]]:
+    """The calibrated ``limit_rest`` block: the spec plus the light channel's ``dark_level`` from clean weeks."""
+    block = _limit_rest_spec(bound, context)
+    if block is None:
+        return None
+    light = block.pop("light", None)
+    if light is not None:
+        frames = [clean_frames_by_week[k] for k in sorted(clean_frames_by_week, key=str)]
+        key = str(light["channel"])
+        samples = [_finite_series(f, key).to_numpy() for f in frames]
+        samples = [v for v in samples if v.size]
+        if samples:
+            robust_std, step = _noise_floor(frames, key)
+            dark_level = float(np.quantile(np.concatenate(samples), SITE_CONTEXT_DARK_QUANTILE)) + max(robust_std, step)
+            block["light"] = {"channel": key, "dark_level": float(dark_level)}
+    if "light" not in block and "setpoint" not in block:
+        return None
+    return block
+
+
+# ---------------------------------------------------------------------------
 # detector
 # ---------------------------------------------------------------------------
 
@@ -375,15 +622,59 @@ class StuckTolerantDetector:
 
     detector_id = "stuck_tolerant"
     lookback_hours: float = float(max(STUCK_TOLERANT_MIN_HOURS_GRID))
+    accepts_site_context = True
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:
-        """One Bound per scorable binding, binding_key = channel_key."""
-        return [Bound(b.channel_key, (b.channel_key,)) for b in scorable(bindings)]
+        """One Bound per scorable binding, binding_key = channel_key.
+
+        ``context_channels`` holds the first usable light binding (inventory
+        order, quantity in ``SITE_CONTEXT_LIGHT_QUANTITIES``) other than the
+        bound channel itself, or () when there is none (ADR-048 D5).
+        """
+        lights = [b for b in usable(bindings) if b.quantity in SITE_CONTEXT_LIGHT_QUANTITIES]
+        out: List[PlanEntry] = []
+        for b in scorable(bindings):
+            light = next((lb for lb in lights if lb is not b and lb != b), None)
+            context_channels = (light.channel_key,) if light is not None else ()
+            out.append(Bound(b.channel_key, (b.channel_key,), context_channels))
+        return out
+
+    # -- site context (ADR-048 D1, D5, section 9.2) -------------------------
+
+    def context_signature(self, bound: Bound, context: Optional[SiteContext]) -> Optional[str]:
+        """Digest of the ``limit_rest`` rule (without ``dark_level``) alone; None when it does not apply.
+
+        The season map is not part of it: it does not change this detector
+        (ADR-048 section 9.2).
+        """
+        if context is None:
+            return None
+        return site_context.context_signature({"limit_rest": _limit_rest_spec(bound, context)})
 
     # -- calibrate ---------------------------------------------------------
 
-    def calibrate(self, bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame]) -> Dict[str, Any]:
-        """Learn (min_hours, tolerance, dwell values) from clean weeks only."""
+    def calibrate(
+        self,
+        bound: Bound,
+        clean_frames_by_week: Mapping[Any, pd.DataFrame],
+        context: Optional[SiteContext] = None,
+    ) -> Dict[str, Any]:
+        """One calibration over all the clean weeks given; ``limit_rest`` when explained (ADR-048 D5, section 9.2).
+
+        The season map of ``context`` is not read. Without context, or with a
+        context that gives no ``limit_rest``, the params are today's, key for key.
+        """
+        params = self._calibrate_weeks(bound, clean_frames_by_week)
+        limit_rest = _limit_rest(bound, clean_frames_by_week, context)
+        if limit_rest is not None:
+            params["limit_rest"] = copy.deepcopy(limit_rest)
+        signature = self.context_signature(bound, context)
+        if signature is not None:
+            params["site_context_signature"] = signature
+        return params
+
+    def _calibrate_weeks(self, bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame]) -> Dict[str, Any]:
+        """Learn (min_hours, tolerance, dwell values) from one set of clean weeks."""
         key = bound.channels[0]
         frames = [clean_frames_by_week[k] for k in sorted(clean_frames_by_week, key=str)]
         n_weeks = len(frames)
@@ -448,6 +739,9 @@ class StuckTolerantDetector:
 
     def detect(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
         """Episodes where the trailing min_hours window is flat within tolerance."""
+        return self._detect_one(bound, frame, params)
+
+    def _detect_one(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
         if not params.get("usable"):
             return []
         key = bound.channels[0]
@@ -455,7 +749,17 @@ class StuckTolerantDetector:
         tolerance = float(params["tolerance"])
         dwell = [float(v) for v in params.get("dwell_values", [])]
         dwell_width = float(params.get("dwell_width", tolerance))
-        s, _, runs = _core(frame, key, min_hours, int(params["min_samples"]), tolerance, dwell, dwell_width)
+        limit_rest = params.get("limit_rest")
+        s, _, runs = _core(
+            frame,
+            key,
+            min_hours,
+            int(params["min_samples"]),
+            tolerance,
+            dwell,
+            dwell_width,
+            limit_rest=limit_rest if isinstance(limit_rest, Mapping) else None,
+        )
         vals = s.to_numpy()
         ts = s.index
         episodes = []

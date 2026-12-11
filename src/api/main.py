@@ -44,6 +44,7 @@ from src.api.routes import (
     anomalies,
     backfill,
     bootstrap,
+    channel_mapping,
     drift_watch,
     feedback,
     feedback_integrated,
@@ -459,6 +460,7 @@ app.include_router(seasonal_baselines.router)
 app.include_router(backfill.router)
 app.include_router(drift_watch.router)
 app.include_router(site_channels.router)
+app.include_router(channel_mapping.router)
 
 
 @app.get("/metrics", include_in_schema=False)

@@ -39,6 +39,7 @@ class LlmSettings:
     publish_timeout_seconds: float = 5.0
     pending_max_age_seconds: int = 3600
     pending_reap_interval_seconds: int = 600
+    f2_enabled: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "LlmSettings":
@@ -59,4 +60,5 @@ class LlmSettings:
             publish_timeout_seconds=_float(e, "LLM_PUBLISH_TIMEOUT_SECONDS", 5.0),
             pending_max_age_seconds=_int(e, "LLM_PENDING_MAX_AGE_SECONDS", 3600),
             pending_reap_interval_seconds=_int(e, "LLM_PENDING_REAP_INTERVAL_SECONDS", 600),
+            f2_enabled=_bool(e.get("LLM_F2_ENABLED")),
         )

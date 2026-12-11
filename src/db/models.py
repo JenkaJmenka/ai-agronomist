@@ -1451,6 +1451,155 @@ class SiteChannelEvent(Base):
         )
 
 
+# ADR-041 section 5.7: status vocabulary of an F2 channel-mapping run and of
+# one proposal. Migration 040 hard-codes the same literals.
+CHANNEL_MAPPING_RUN_STATUSES = ("pending", "done", "unknown", "failed")
+CHANNEL_MAPPING_PROPOSAL_STATUSES = (
+    "proposed",
+    "unknown",
+    "confirmed",
+    "rejected",
+    "superseded",
+)
+
+
+class ChannelMappingRun(Base):
+    """One F2 "suggest roles" run: one provider call for a set of channels.
+
+    ``status`` is one of ``CHANNEL_MAPPING_RUN_STATUSES``; ``done`` means a
+    structurally valid answer, which may still contain unknown proposals.
+    ``channel_keys`` are the targets at request time, ``evidence`` the exact
+    pack sent; ``raw_output`` is kept only when the whole run is ungrounded.
+    The row is committed before its ``LlmMapMessage`` is published.
+
+    Migration: 040_channel_mapping.py (ADR-041 sections 5.1 and 5.7)
+    """
+
+    __tablename__ = "channel_mapping_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: uuid.uuid4().hex
+    )
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    requested_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    channel_keys: Mapped[Any] = mapped_column(JSON, nullable=False)
+    evidence: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    evidence_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    raw_output: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    unknown_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    provider: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    prompt_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    input_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=func.now(),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            _in_list("status", CHANNEL_MAPPING_RUN_STATUSES),
+            name="ck_channel_mapping_runs_status",
+        ),
+        Index(
+            "ix_channel_mapping_runs_tenant_gh_created",
+            "tenant_id",
+            "greenhouse_id",
+            "created_at",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<ChannelMappingRun(id={self.id!r}, tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r}, status={self.status!r})>"
+        )
+
+
+class ChannelMappingProposal(Base):
+    """One proposed role for one channel in one F2 run. Deleted with its run (CASCADE).
+
+    Unique on (run_id, channel_key). ``status`` is one of
+    ``CHANNEL_MAPPING_PROPOSAL_STATUSES``; ``confidence`` is NULL or one of
+    low / medium / high. There is no FK to ``site_channels``: a proposal is a
+    historical record and must outlive a channel's re-declaration.
+
+    Migration: 040_channel_mapping.py (ADR-041 section 5.7)
+    """
+
+    __tablename__ = "channel_mapping_proposals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("channel_mapping_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    channel_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    role: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    quantity: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    unit: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    location: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    confidence: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    evidence_refs: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    unknown_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    decided_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    decided_at: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=func.now(),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id", "channel_key", name="uq_channel_mapping_proposals_run_channel"
+        ),
+        CheckConstraint(
+            _in_list("status", CHANNEL_MAPPING_PROPOSAL_STATUSES),
+            name="ck_channel_mapping_proposals_status",
+        ),
+        CheckConstraint(
+            "confidence IS NULL OR " + _in_list("confidence", ("low", "medium", "high")),
+            name="ck_channel_mapping_proposals_confidence",
+        ),
+        Index(
+            "ix_channel_mapping_proposals_tenant_gh_key_created",
+            "tenant_id",
+            "greenhouse_id",
+            "channel_key",
+            "created_at",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<ChannelMappingProposal(id={self.id!r}, run_id={self.run_id!r},"
+            f" channel_key={self.channel_key!r}, status={self.status!r})>"
+        )
+
+
 # ADR-030 section 5: lifecycle states of a site detector, the episode modes and
 # the triggers of a detection run. The states equal
 # src.models.site_detection.contracts.STATES (pinned by a test); migration 039

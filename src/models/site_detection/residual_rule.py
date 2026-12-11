@@ -22,7 +22,7 @@ be UTC); hour buckets are UTC hours 0-23. Pure functions, no clock.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -35,6 +35,7 @@ from src.config import (
     SITE_DETECTOR_EPISODE_GAP_MINUTES,
 )
 from src.models.site_detection.budget import budget_stats, meets_budget, merge_runs
+from src.models.site_detection.site_context import is_day
 
 _HOURS = np.arange(24)
 
@@ -89,6 +90,39 @@ def hour_scale(clean_residuals_by_week: Mapping[Any, pd.Series]) -> pd.DataFrame
     return pd.DataFrame({"centre": centres, "scale": scales}, index=pd.Index(_HOURS, name="hour"))
 
 
+def regime_scale(clean_residuals_by_week: Mapping[Any, pd.Series], day_window: Mapping[str, int]) -> pd.DataFrame:
+    """Hourly centre and one robust spread per control regime (ADR-048 D3).
+
+    Same index and columns as ``hour_scale``. ``centre`` is ``hour_scale``'s
+    centre of each UTC hour. ``scale`` is, for the hours of each regime (day or
+    night by ``site_context.is_day`` with ``day_window``),
+    ``RESIDUAL_RULE_MAD_TO_SIGMA`` x the MAD of ``residual - centre[hour]``
+    pooled over the finite clean residuals of that regime, written to every
+    hour of the regime. Every scale is at least ``hour_scale``'s floor
+    (``RESIDUAL_RULE_SCALE_FLOOR_FRACTION`` x the pooled scale, strictly
+    positive); a regime without finite residuals takes the pooled scale.
+    """
+    hourly = hour_scale(clean_residuals_by_week)
+    parts = [_as_utc_series(s) for s in clean_residuals_by_week.values() if len(s)]
+    pooled = pd.concat(parts)
+    values = pooled.to_numpy()
+    _, pooled_scale = _robust(values)
+    floor = max(RESIDUAL_RULE_SCALE_FLOOR_FRACTION * pooled_scale, np.finfo("float64").eps)
+
+    centres = hourly["centre"].reindex(_HOURS).to_numpy()
+    sample_hours = pooled.index.hour.to_numpy()
+    centred = values - centres[sample_hours]
+    sample_day = is_day(sample_hours, day_window)
+    hour_day = is_day(_HOURS, day_window)
+    scales = np.empty(_HOURS.size, dtype="float64")
+    for regime_is_day in (True, False):
+        _, spread = _robust(centred[sample_day == regime_is_day])
+        if not np.isfinite(spread):
+            spread = pooled_scale
+        scales[hour_day == regime_is_day] = max(spread, floor)
+    return pd.DataFrame({"centre": centres, "scale": scales}, index=pd.Index(_HOURS, name="hour"))
+
+
 def standardise(residual: pd.Series, scale: pd.DataFrame) -> pd.Series:
     """``z = (residual - centre[hour]) / scale[hour]`` with ``scale`` from ``hour_scale``.
 
@@ -102,10 +136,16 @@ def standardise(residual: pd.Series, scale: pd.DataFrame) -> pd.Series:
     return pd.Series((r.to_numpy() - centre) / spread, index=r.index)
 
 
-def out_of_fold_z(clean_residuals_by_week: Mapping[Any, pd.Series]) -> Dict[Any, pd.Series]:
+def out_of_fold_z(
+    clean_residuals_by_week: Mapping[Any, pd.Series],
+    *,
+    scale_fn: Callable[[Mapping[Any, pd.Series]], pd.DataFrame] = hour_scale,
+) -> Dict[Any, pd.Series]:
     """Each week's residuals standardised by the hour scale of the *other* weeks.
 
-    Needs at least two weeks. Returns ``{week: z}`` with the input's keys.
+    ``scale_fn`` builds the scale from the other weeks (default ``hour_scale``;
+    ``regime_scale`` with a day window for ADR-048 D3). Needs at least two
+    weeks. Returns ``{week: z}`` with the input's keys.
     """
     weeks = list(clean_residuals_by_week)
     if len(weeks) < 2:
@@ -113,7 +153,7 @@ def out_of_fold_z(clean_residuals_by_week: Mapping[Any, pd.Series]) -> Dict[Any,
     out: Dict[Any, pd.Series] = {}
     for week in weeks:
         others = {w: clean_residuals_by_week[w] for w in weeks if w != week}
-        out[week] = standardise(clean_residuals_by_week[week], hour_scale(others))
+        out[week] = standardise(clean_residuals_by_week[week], scale_fn(others))
     return out
 
 

@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from itertools import combinations
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -43,13 +43,15 @@ from src.config import (
 )
 from src.models.psychrometric_validator import calculate_humidity_deficit
 from src.models.site_detection.budget import budget_stats
-from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, Inactive, PlanEntry
+from src.models.site_detection import site_context
+from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, Inactive, PlanEntry, SiteContext
 from src.models.site_detection.residual_rule import (
     calibrate_k,
     episodes_from_alerts,
     hour_scale,
     out_of_fold_z,
     persistent_alerts,
+    regime_scale,
     standardise,
 )
 from src.models.site_detection.selection import (
@@ -75,6 +77,12 @@ DERIVED_REASON = "derived: humidity deficit is computed from temperature and hum
 REDUNDANT_MISSING_REASON = f"missing: second {ROLE_INDOOR} of one quantity"
 
 _HOURS = range(24)
+
+# Regime words of ``pair_air_canopy`` with a day window (ADR-048 D3).
+REGIME_DAY = "day"
+REGIME_NIGHT = "night"
+
+ScaleFn = Callable[[Mapping[Any, pd.Series]], pd.DataFrame]
 
 
 # ---------------------------------------------------------------------------
@@ -197,11 +205,25 @@ class _PairCheck:
 
     def calibrate(self, bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame]) -> Dict[str, Any]:
         """Choose (window, k) on clean weeks only; the per-hour scale is stored in params."""
+        return self._calibrate_weeks(bound, clean_frames_by_week)
+
+    def _clean_residuals(self, bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame]) -> Dict[Any, pd.Series]:
+        """The residual of every clean week that has a finite one, weeks sorted by str."""
         residuals: Dict[Any, pd.Series] = {}
         for week in sorted(clean_frames_by_week, key=str):
             r = self.residual(bound, clean_frames_by_week[week])
             if np.isfinite(r.to_numpy()).any():
                 residuals[week] = r
+        return residuals
+
+    def _calibrate_weeks(
+        self,
+        bound: Bound,
+        clean_frames_by_week: Mapping[Any, pd.DataFrame],
+        scale_fn: ScaleFn = hour_scale,
+    ) -> Dict[str, Any]:
+        """Today's calibration of one set of weeks; ``scale_fn`` builds the out-of-fold and stored scale."""
+        residuals = self._clean_residuals(bound, clean_frames_by_week)
         n_weeks = len(residuals)
         if n_weeks < SITE_DETECTOR_MIN_CLEAN_WEEKS:
             return {"usable": False, "reason": calibrating_reason(n_weeks, SITE_DETECTOR_MIN_CLEAN_WEEKS)}
@@ -212,7 +234,7 @@ class _PairCheck:
         if early is not None:
             return {**early, **base}
 
-        z_oof = out_of_fold_z(residuals)
+        z_oof = out_of_fold_z(residuals, scale_fn=scale_fn)
         for window in sorted(RESIDUAL_RULE_WINDOW_MINUTES):
             k = calibrate_k([z_oof], window_minutes=float(window), share=RESIDUAL_RULE_SHARE)
             if k is None:
@@ -227,7 +249,7 @@ class _PairCheck:
                 "window_minutes": float(window),
                 "k": float(k),
                 "share": float(RESIDUAL_RULE_SHARE),
-                "hour_scale": _scale_to_params(hour_scale(residuals)),
+                "hour_scale": _scale_to_params(scale_fn(residuals)),
                 "clean_budget": budget_stats(counts),
             }
         return {
@@ -239,8 +261,16 @@ class _PairCheck:
 
     # -- detect ------------------------------------------------------------
 
+    def _episode_evidence(self, params: Mapping[str, Any], times: pd.DatetimeIndex) -> Dict[str, Any]:
+        """Hook: extra evidence of one episode from the timestamps of its finite samples."""
+        return {}
+
     def detect(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
         """Episodes of a persistent residual beyond k of its clean per-hour band."""
+        return self._detect_one(bound, frame, params)
+
+    def _detect_one(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
+        """Today's detection with one set of params."""
         if not params.get("usable") or frame.empty:
             return []
         k = float(params["k"])
@@ -285,6 +315,7 @@ class _PairCheck:
                 "duration_hours": float((end - onset).total_seconds() / 3600.0),
                 "sample_count": n_fin,
             }
+            evidence.update(self._episode_evidence(params, idx[fin]))
             episodes.append(
                 Episode(
                     channel=bound.channels[0],
@@ -331,11 +362,124 @@ class PsychrometricPairCheck(_PairCheck):
         return None
 
 
+def _context_parts(context: Optional[SiteContext]) -> Tuple[Optional[Dict[str, int]], Optional[Dict[str, str]]]:
+    """The valid ``day_window`` and ``season_map`` of ``context`` (each None when absent or malformed)."""
+    if context is None:
+        return None, None
+    return (
+        site_context._valid_day_window(context.day_window),
+        site_context._valid_season_map(context.season_map),
+    )
+
+
+def _finite_median(values: np.ndarray) -> Optional[float]:
+    v = values[np.isfinite(values)]
+    return float(np.median(v)) if v.size else None
+
+
 class AirCanopyPairCheck(_PairCheck):
-    """Canopy temperature vs air temperature of one location."""
+    """Canopy temperature vs air temperature of one location.
+
+    Site context (ADR-048 D3, D4). With a valid ``day_window`` the hourly
+    centres stay and the spread is one per control regime
+    (``residual_rule.regime_scale``); params gain ``regime`` and each episode's
+    evidence its ``regime``. With a valid ``season_map`` the calibration runs
+    per season through ``site_context.calibrate_by_season`` and detection
+    through ``site_context.detect_by_season``. Without either, params and
+    episodes are today's.
+    """
 
     detector_id = "pair_air_canopy"
+    accepts_site_context = True
+    # The runner selects clean weeks per season only for a kind that declares it (ADR-048 section 9.3).
+    calibrates_per_season = True
     _QUANTITIES: Tuple[str, ...] = (Q_AIR_T, Q_CANOPY_T)
+
+    def context_signature(self, bound: Bound, context: Optional[SiteContext]) -> Optional[str]:
+        """Digest of the context parts this check uses; None without context or without either part."""
+        if context is None:
+            return None
+        day_window, season_map = _context_parts(context)
+        return site_context.context_signature({"day_window": day_window, "season_map": season_map})
+
+    def calibrate(
+        self,
+        bound: Bound,
+        clean_frames_by_week: Mapping[Any, pd.DataFrame],
+        context: Optional[SiteContext] = None,
+    ) -> Dict[str, Any]:
+        """Today's calibration; with a day window a regime spread, with a season map one per season."""
+        day_window, season_map = _context_parts(context)
+
+        def calibrate_one(weeks: Mapping[Any, pd.DataFrame]) -> Dict[str, Any]:
+            return self._calibrate_with_window(bound, weeks, day_window)
+
+        if season_map is not None:
+            params = site_context.calibrate_by_season(calibrate_one, clean_frames_by_week, season_map)
+        else:
+            params = calibrate_one(clean_frames_by_week)
+        signature = self.context_signature(bound, context)
+        if signature is not None:
+            params["site_context_signature"] = signature
+        return params
+
+    def _calibrate_with_window(
+        self,
+        bound: Bound,
+        clean_frames_by_week: Mapping[Any, pd.DataFrame],
+        day_window: Optional[Mapping[str, int]],
+    ) -> Dict[str, Any]:
+        if day_window is None:
+            return self._calibrate_weeks(bound, clean_frames_by_week)
+
+        def scale_fn(residuals: Mapping[Any, pd.Series]) -> pd.DataFrame:
+            return regime_scale(residuals, day_window)
+
+        params = self._calibrate_weeks(bound, clean_frames_by_week, scale_fn=scale_fn)
+        if not params.get("usable"):
+            return params
+        residuals = self._clean_residuals(bound, clean_frames_by_week)
+        pooled = pd.concat([r for r in residuals.values() if len(r)])
+        values = pooled.to_numpy()
+        # The day window is in UTC hours: convert the index explicitly (a naive index is UTC).
+        idx = pd.DatetimeIndex(pooled.index)
+        utc = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+        sample_day = site_context.is_day(utc.hour.to_numpy(), day_window)
+        hour_day = site_context.is_day(np.arange(24), day_window)
+        scales = params["hour_scale"]["scale"]
+
+        def regime(is_day_regime: bool) -> Dict[str, Any]:
+            hours = [h for h in _HOURS if bool(hour_day[h]) == is_day_regime]
+            return {
+                "centre": _finite_median(values[sample_day == is_day_regime]),
+                "scale": float(scales[str(hours[0])]) if hours else None,
+            }
+
+        params["regime"] = {
+            "day_window": dict(day_window),
+            REGIME_DAY: regime(True),
+            REGIME_NIGHT: regime(False),
+        }
+        return params
+
+    def detect(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
+        """Today's detection, per season of the onset when params hold ``seasonal``."""
+
+        def detect_one(f: pd.DataFrame, p: Mapping[str, Any]) -> List[Episode]:
+            return self._detect_one(bound, f, p)
+
+        return site_context.detect_by_season(detect_one, frame, params)
+
+    def _episode_evidence(self, params: Mapping[str, Any], times: pd.DatetimeIndex) -> Dict[str, Any]:
+        """``regime``: where most finite samples of the episode lie (a tie is day), when params hold one."""
+        regime = params.get("regime")
+        if not isinstance(regime, Mapping):
+            return {}
+        # The day window is in UTC hours: convert ``times`` explicitly (a naive index is UTC).
+        idx = pd.DatetimeIndex(times)
+        utc = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+        n_day = int(site_context.is_day(utc.hour.to_numpy(), regime["day_window"]).sum())
+        return {"regime": REGIME_DAY if 2 * n_day >= len(times) else REGIME_NIGHT}
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:
         return _plan_by_location(self.detector_id, bindings, self._QUANTITIES)

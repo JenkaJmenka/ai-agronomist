@@ -2109,6 +2109,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/greenhouses/{greenhouse_id}/channels/declaration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Site Channel Declaration
+         * @description Declare a channel's descriptor, reset it to the adapter's, or confirm removal.
+         *
+         *     ADR-041 §3.2. The route always writes source='manual' with no proposal id;
+         *     the F2 confirm path calls the service directly. After a successful commit
+         *     the site detectors re-run in the background (ADR-041 §6).
+         */
+        put: operations["put_site_channel_declaration_api_greenhouses__greenhouse_id__channels_declaration_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/greenhouses/{greenhouse_id}/channels/vocabulary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Site Channel Vocabulary
+         * @description Roles, quantities with their roles and units, and the location pattern (ADR-041 §3.1).
+         */
+        get: operations["get_site_channel_vocabulary_api_greenhouses__greenhouse_id__channels_vocabulary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/greenhouses/{greenhouse_id}/channel-mapping/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Channel Mapping Runs
+         * @description Runs of the greenhouse, newest first, with their proposals.
+         */
+        get: operations["get_channel_mapping_runs_api_greenhouses__greenhouse_id__channel_mapping_runs_get"];
+        put?: never;
+        /**
+         * Post Channel Mapping Run
+         * @description Start one F2 run for the greenhouse's unclassified channels (ADR-041 §5.1).
+         */
+        post: operations["post_channel_mapping_run_api_greenhouses__greenhouse_id__channel_mapping_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/greenhouses/{greenhouse_id}/channel-mapping/proposals/{proposal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Channel Mapping Proposal
+         * @description Confirm or reject one proposal (ADR-041 §5.6).
+         *
+         *     A confirm declares the channel through the P3 write path and then re-runs
+         *     the site detectors in the background (ADR-041 §6).
+         */
+        put: operations["put_channel_mapping_proposal_api_greenhouses__greenhouse_id__channel_mapping_proposals__proposal_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2631,6 +2722,169 @@ export interface components {
             results: components["schemas"]["BootstrapRowResult"][];
             /** Pass1 Warnings */
             pass1_warnings?: components["schemas"]["BootstrapPass1Warning"][];
+        };
+        /**
+         * ChannelDeclarationRequest
+         * @description Body of PUT /api/greenhouses/{id}/channels/declaration (ADR-041 §3.2).
+         *
+         *     ``role``, ``quantity``, ``unit`` and ``location`` are read for
+         *     ``declare`` only. ``proposal_id`` is accepted for the F2 confirm path's
+         *     shape but the HTTP route never uses it (it passes source='manual').
+         */
+        ChannelDeclarationRequest: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Channel Key */
+            channel_key: string;
+            /** Operator Id */
+            operator_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "declare" | "reset" | "confirm_absent";
+            /** Role */
+            role?: string | null;
+            /** Quantity */
+            quantity?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Proposal Id */
+            proposal_id?: number | null;
+        };
+        /**
+         * ChannelMappingProposalItem
+         * @description One proposal of a run.
+         */
+        ChannelMappingProposalItem: {
+            /** Id */
+            id: number;
+            /** Run Id */
+            run_id: string;
+            /** Channel Key */
+            channel_key: string;
+            /** Status */
+            status: string;
+            /** Role */
+            role?: string | null;
+            /** Quantity */
+            quantity?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Confidence */
+            confidence?: string | null;
+            /** Evidence Refs */
+            evidence_refs?: unknown[] | null;
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+            /** Decided By */
+            decided_by?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ChannelMappingRunItem
+         * @description One run, with its proposals (empty while pending).
+         */
+        ChannelMappingRunItem: {
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+            /** Requested By */
+            requested_by: string;
+            /** Channel Keys */
+            channel_keys: string[];
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Proposals */
+            proposals?: components["schemas"]["ChannelMappingProposalItem"][];
+        };
+        /**
+         * ChannelMappingRunRequest
+         * @description Body of POST /api/greenhouses/{id}/channel-mapping/runs.
+         */
+        ChannelMappingRunRequest: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Operator Id */
+            operator_id: string;
+            /** Channel Keys */
+            channel_keys?: string[] | null;
+        };
+        /**
+         * ChannelMappingRunsResponse
+         * @description GET …/channel-mapping/runs: ``{enabled, runs}``, newest run first (ADR-041 §5.6).
+         */
+        ChannelMappingRunsResponse: {
+            /** Enabled */
+            enabled: boolean;
+            /** Runs */
+            runs: components["schemas"]["ChannelMappingRunItem"][];
+        };
+        /**
+         * ChannelVocabularyQuantity
+         * @description One quantity with the roles and units it allows.
+         */
+        ChannelVocabularyQuantity: {
+            /** Quantity */
+            quantity: string;
+            /** Roles */
+            roles: string[];
+            /** Units */
+            units: string[];
+        };
+        /**
+         * ChannelVocabularyResponse
+         * @description The channel vocabulary of ADR-041 §3.1, without the plausible ranges.
+         */
+        ChannelVocabularyResponse: {
+            /** Roles */
+            roles: string[];
+            /** Roles Without Quantity */
+            roles_without_quantity: string[];
+            /** Quantities */
+            quantities: components["schemas"]["ChannelVocabularyQuantity"][];
+            /** Location Pattern */
+            location_pattern: string;
         };
         /**
          * ComprehensiveInferenceRequest
@@ -4313,6 +4567,32 @@ export interface components {
              * @description False when the frozen base model produced the prediction
              */
             learner_active: boolean;
+        };
+        /**
+         * ProposalDecisionRequest
+         * @description Body of PUT …/channel-mapping/proposals/{proposal_id}.
+         *
+         *     On ``confirm``, any of ``role``/``quantity``/``unit``/``location`` given
+         *     replaces the proposal's descriptor as a whole (edit and confirm).
+         */
+        ProposalDecisionRequest: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Operator Id */
+            operator_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "confirm" | "reject";
+            /** Role */
+            role?: string | null;
+            /** Quantity */
+            quantity?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Location */
+            location?: string | null;
         };
         /** RTTCheckRequest */
         RTTCheckRequest: {
@@ -8563,6 +8843,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteDetectorEpisodesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_site_channel_declaration_api_greenhouses__greenhouse_id__channels_declaration_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelDeclarationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteChannelItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_channel_vocabulary_api_greenhouses__greenhouse_id__channels_vocabulary_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelVocabularyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_channel_mapping_runs_api_greenhouses__greenhouse_id__channel_mapping_runs_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                limit?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelMappingRunsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_channel_mapping_run_api_greenhouses__greenhouse_id__channel_mapping_runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelMappingRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelMappingRunItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_channel_mapping_proposal_api_greenhouses__greenhouse_id__channel_mapping_proposals__proposal_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+                proposal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelMappingProposalItem"];
                 };
             };
             /** @description Validation Error */

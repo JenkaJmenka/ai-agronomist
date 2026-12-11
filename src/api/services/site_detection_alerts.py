@@ -34,7 +34,7 @@ import logging
 import uuid
 from typing import Any, Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.anomaly_episode_writer import (
@@ -332,4 +332,58 @@ async def write_alert_rows(
     return inserted
 
 
-__all__ = ["fault_type_for", "write_alert_rows"]
+async def linked_alert_episode_ids(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    span_start: dt.datetime,
+    span_end: dt.datetime,
+) -> list[str]:
+    """Ids of the ``anomaly_episodes`` rows linked from alert-mode episodes overlapping a span.
+
+    Per ADR-056 D8 an upload offers F1 every linked site alert of the scope
+    whose ``site_detector_episodes`` row overlaps ``[span_start, span_end]``
+    (onset at or before ``span_end``; ongoing, open-ended or ending at or after
+    ``span_start``), not only the rows ``write_alert_rows`` inserted, so an
+    alert cut by a cap, written with ``LLM_ENABLED`` off or whose explanation
+    ended ``failed`` reaches the re-queue on a re-upload. Shadow rows and
+    unlinked rows are never returned. Ordered by onset then row id, each id
+    once at its first position. The select runs in a SAVEPOINT; any error is
+    logged at WARNING and yields ``[]`` (never raises, never rolls the
+    caller's session back).
+    """
+    start = _utc(span_start)
+    end = _utc(span_end)
+    try:
+        async with db.begin_nested():
+            rows = (
+                await db.execute(
+                    select(SiteDetectorEpisode.anomaly_episode_id)
+                    .where(
+                        SiteDetectorEpisode.tenant_id == tenant_id,
+                        SiteDetectorEpisode.greenhouse_id == greenhouse_id,
+                        SiteDetectorEpisode.mode == "alert",
+                        SiteDetectorEpisode.anomaly_episode_id.is_not(None),
+                        SiteDetectorEpisode.onset_ts <= end,
+                        or_(
+                            SiteDetectorEpisode.is_ongoing.is_(True),
+                            SiteDetectorEpisode.end_ts.is_(None),
+                            SiteDetectorEpisode.end_ts >= start,
+                        ),
+                    )
+                    .order_by(SiteDetectorEpisode.onset_ts, SiteDetectorEpisode.id)
+                )
+            ).all()
+    except Exception:
+        logger.warning(
+            "Linked site alert lookup failed for tenant=%s greenhouse=%s",
+            tenant_id,
+            greenhouse_id,
+            exc_info=True,
+        )
+        return []
+    return list(dict.fromkeys(str(r[0]) for r in rows))
+
+
+__all__ = ["fault_type_for", "linked_alert_episode_ids", "write_alert_rows"]

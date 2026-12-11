@@ -5,8 +5,9 @@ Two entry points, matching the two routes in ``src/api/routes/upload.py``:
 - ``wipe_tenant_data`` — delete all greenhouse-scoped rows for a
   tenant/greenhouse: SensorReading + RawReading (including synthetic inject
   rows), related Incident / IncidentAction rows, operator feedback, learning
-  logs, metrics snapshots, site detector state / events / episodes, and the
-  live Redis stream.
+  logs, metrics snapshots, site detector state / events / episodes, F2
+  channel-mapping runs and proposals (ADR-041 §5.7; ``site_channels`` are
+  kept), and the live Redis stream.
 - ``wipe_live_demo_data`` — Go Live / mock SCADA persisted rows only; client
   CSV uploads and inject-test synthetic rows are left untouched.
 
@@ -34,6 +35,8 @@ from src.api.services.live_scope_state_service import (
     store_desired_state,
 )
 from src.db.models import (
+    ChannelMappingProposal,
+    ChannelMappingRun,
     Incident,
     IncidentAction,
     LearningLog,
@@ -196,6 +199,17 @@ async def wipe_tenant_data(
             delete(site_detector_model).where(
                 site_detector_model.tenant_id == tenant_id,
                 site_detector_model.greenhouse_id == greenhouse_id,
+            )
+        )
+    # F2 channel mapping (ADR-041 section 5.7): proposals before their runs
+    # (they also cascade, but SQLite enforces the FK only with PRAGMA
+    # foreign_keys=ON). Their evidence summarises the wiped readings.
+    # site_channels are deliberately not wiped.
+    for channel_mapping_model in (ChannelMappingProposal, ChannelMappingRun):
+        await db.execute(
+            delete(channel_mapping_model).where(
+                channel_mapping_model.tenant_id == tenant_id,
+                channel_mapping_model.greenhouse_id == greenhouse_id,
             )
         )
     await db.commit()
