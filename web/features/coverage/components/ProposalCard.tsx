@@ -12,11 +12,11 @@ import { displayKey } from "@/features/coverage/lib/vocabulary";
 
 export const NOT_APPLIED_LABEL = "AI suggestion — not applied";
 
-const DECIDED_TEXT: Readonly<Record<string, string>> = {
-  confirmed: "Confirmed",
-  rejected: "Rejected",
-  superseded: "Replaced by another decision for this channel",
-};
+const DECIDED_TEXT: ReadonlyMap<string, string> = new Map([
+  ["confirmed", "Confirmed"],
+  ["rejected", "Rejected"],
+  ["superseded", "Replaced by another decision for this channel"],
+]);
 
 const UNGROUNDED = "ungrounded_output:";
 
@@ -158,7 +158,7 @@ export function ProposalCard({
         </div>
       ) : (
         <p className="text-sm text-text-muted" data-testid="proposal-decided">
-          {DECIDED_TEXT[proposal.status] ?? proposal.status}
+          {DECIDED_TEXT.get(proposal.status) ?? proposal.status}
         </p>
       )}
 

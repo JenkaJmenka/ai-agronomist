@@ -7,23 +7,29 @@
  * then indoor_sensor, then the rest, by key within a role), capped likewise.
  *
  * Targets are exact: every target gets one proposal row, so the run's proposal
- * keys are the targets (the run's channel list is the fallback). Context is
- * rebuilt from the current channel list, without the run's own channels (they
- * were unclassified when the pack was built). A ref that does not land on a
- * channel resolves to null and is shown as "other channel".
+ * keys are the targets. Context is rebuilt from the current channel list,
+ * without those targets (they were unclassified when the pack was built). A key
+ * the run listed without a proposal was declared between the request and the
+ * pack, so it may well be in the pack's context and is not excluded. Only a run
+ * without proposals falls back to its channel list as targets (it shows no refs).
+ * A ref that does not land on a channel resolves to null ("other channel").
  */
 
 import type { SiteChannel } from "@/features/coverage/api/coverage";
 import type { MappingRun } from "@/features/coverage/api/mapping";
 
-/** `LLM_MAX_SERIES_LEN`: the pack's item cap for targets and for context. */
+/**
+ * `LLM_MAX_SERIES_LEN` (default 8): the pack's item cap for targets and for context.
+ * The API setting is env-configurable but not exposed; a changed value mis-resolves
+ * refs past the cap until GET /runs returns the ref map itself (review F2-9 N2).
+ */
 export const PACK_ITEM_CAP = 8;
 
 const CONTEXT_STATUSES = new Set(["measured", "suspect"]);
-const CONTEXT_ROLE_ORDER: Readonly<Record<string, number>> = {
-  exogenous_weather: 0,
-  indoor_sensor: 1,
-};
+const CONTEXT_ROLE_ORDER: ReadonlyMap<string, number> = new Map([
+  ["exogenous_weather", 0],
+  ["indoor_sensor", 1],
+]);
 
 export interface ResolvedRef {
   readonly ref: string;
@@ -50,8 +56,8 @@ function contextKeys(channels: readonly SiteChannel[], exclude: ReadonlySet<stri
         c.role !== "unclassified" && CONTEXT_STATUSES.has(c.status) && !exclude.has(c.channel_key),
     )
     .sort((a, b) => {
-      const ra = CONTEXT_ROLE_ORDER[a.role] ?? 2;
-      const rb = CONTEXT_ROLE_ORDER[b.role] ?? 2;
+      const ra = CONTEXT_ROLE_ORDER.get(a.role) ?? 2;
+      const rb = CONTEXT_ROLE_ORDER.get(b.role) ?? 2;
       return ra !== rb ? ra - rb : byCodePoint(a.channel_key, b.channel_key);
     })
     .slice(0, PACK_ITEM_CAP)
@@ -64,7 +70,7 @@ export function packKeys(
   channels: readonly SiteChannel[] | undefined,
 ): string[] {
   const targets = targetKeys(run);
-  const exclude = new Set([...run.channel_keys, ...targets]);
+  const exclude = new Set(run.proposals.length > 0 ? targets : [...run.channel_keys, ...targets]);
   return [...targets, ...contextKeys(channels ?? [], exclude)];
 }
 

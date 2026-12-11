@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ChannelEditSheet } from "@/features/coverage/components/ChannelEditSheet";
@@ -34,6 +34,19 @@ function CoverageBody() {
         (p.status === "proposed" || p.status === "unknown"),
     );
   const waitingForProposal = proposalId !== null && runs.isPending;
+  const [operatorId, setOperatorId] = useState("");
+  // A suggestion named in the URL that cannot be edited: say so, never fall back to the declaration form.
+  let notice: string | undefined;
+  if (proposalId !== null && !runs.isPending && !editing) {
+    const named = runs.data?.runs.flatMap((r) => r.proposals).find((p) => p.id === proposalId);
+    if (named && named.status !== "proposed" && named.status !== "unknown") {
+      notice = "This suggestion was already decided. Open the channel from the list to edit it.";
+    } else if (!runs.data) {
+      notice = `Could not load this suggestion: ${runs.error?.message ?? "unknown error"}`;
+    } else {
+      notice = "This suggestion is no longer available. Open the channel from the list to edit it.";
+    }
+  }
 
   function openRow(key: string | null) {
     setProposalId(null);
@@ -75,6 +88,8 @@ function CoverageBody() {
         tenant={tenant}
         gh={gh}
         channels={channels.data}
+        operatorId={operatorId}
+        onOperatorChange={setOperatorId}
         onEdit={(p) => {
           setProposalId(p.id);
           setOpenKey(p.channel_key);
@@ -89,7 +104,7 @@ function CoverageBody() {
 
       {openKey ? (
         <ChannelEditSheet
-          key={editing ? `proposal-${editing.id}` : "channel"}
+          key={editing ? `proposal-${editing.id}` : notice ? "notice" : "channel"}
           channelKey={openKey}
           channel={openChannel}
           channelsLoading={channels.isPending || waitingForProposal}
@@ -107,6 +122,8 @@ function CoverageBody() {
               : undefined
           }
           onSave={editing ? saveProposal : undefined}
+          operatorId={operatorId}
+          notice={notice}
         />
       ) : null}
     </div>

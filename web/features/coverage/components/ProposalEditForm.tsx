@@ -36,6 +36,8 @@ interface ProposalEditFormProps {
   readonly channel: SiteChannel;
   readonly vocabulary: ChannelVocabulary;
   readonly onSave: (input: DescriptorSave) => Promise<unknown>;
+  /** The operator id already typed in the suggestions section, if any. */
+  readonly initialOperatorId?: string;
 }
 
 const LABEL = "block text-xs font-semibold uppercase tracking-wide text-text-muted";
@@ -44,9 +46,14 @@ const LABEL = "block text-xs font-semibold uppercase tracking-wide text-text-mut
  * Descriptor fields for confirming an AI suggestion with the operator's edits.
  * The save goes through `onSave` (the proposals endpoint), never the declaration endpoint.
  */
-export function ProposalEditForm({ channel, vocabulary, onSave }: ProposalEditFormProps) {
+export function ProposalEditForm({
+  channel,
+  vocabulary,
+  onSave,
+  initialOperatorId,
+}: ProposalEditFormProps) {
   const [fields, setFields] = useState<Descriptor>(() => initialDescriptor(vocabulary, channel));
-  const [operatorId, setOperatorId] = useState("");
+  const [operatorId, setOperatorId] = useState(initialOperatorId ?? "");
   const mutation = useMutation<unknown, Error, DescriptorSave>({ mutationFn: onSave });
 
   const { role, quantity, unit, location } = fields;

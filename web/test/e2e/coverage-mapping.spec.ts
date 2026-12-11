@@ -113,6 +113,8 @@ interface State {
   readonly decisions: { url: string; body: Json }[];
   readonly declarations: Json[];
   postReply?: { status: number; json: Json };
+  /** Overrides every runs GET (e.g. a 500). */
+  getReply?: { status: number; json: Json };
 }
 
 async function mockBff(page: Page, initial: Partial<State> = {}): Promise<State> {
@@ -154,6 +156,7 @@ async function mockBff(page: Page, initial: Partial<State> = {}): Promise<State>
       return route.fulfill({ status: 202, json: created });
     }
     state.runGets += 1;
+    if (state.getReply) return route.fulfill(state.getReply);
     return route.fulfill({ json: { enabled: state.enabled, runs: state.runs } });
   });
   await page.route("**/api/bff/greenhouses/*/channel-mapping/proposals/*", (route) => {
@@ -206,6 +209,8 @@ test("hidden when disabled", async ({ page }) => {
 test("start run needs two clicks and an operator id, then shows pending and polls", async ({
   page,
 }) => {
+  // Fake timers: the 5 s poll interval is advanced, not waited for.
+  await page.clock.install();
   const state = await mockBff(page);
   await page.goto("/coverage");
   await expect(page.getByTestId("mapping-empty")).toBeVisible();
@@ -230,14 +235,18 @@ test("start run needs two clicks and an operator id, then shows pending and poll
 
   // Polls while pending: another GET arrives without any user action.
   const getsAtPending = state.runGets;
-  await expect.poll(() => state.runGets, { timeout: 8_000 }).toBeGreaterThan(getsAtPending);
+  await page.clock.runFor(5_500);
+  await expect.poll(() => state.runGets).toBeGreaterThan(getsAtPending);
 
   // The worker finishes: the next poll shows the proposals and polling stops.
   state.runs = [run("run-3", "done", proposals())];
-  await expect(page.getByTestId("proposal-11")).toBeVisible({ timeout: 8_000 });
+  await page.clock.runFor(5_500);
+  await expect(page.getByTestId("proposal-11")).toBeVisible();
   await expect(page.getByTestId("mapping-pending")).toHaveCount(0);
   const getsAtDone = state.runGets;
-  await page.waitForTimeout(6_000);
+  // Three poll intervals pass on the page clock; a fetch would be sent at once.
+  await page.clock.runFor(15_000);
+  await page.waitForTimeout(300);
   expect(state.runGets).toBe(getsAtDone);
 });
 
@@ -373,4 +382,124 @@ test("daily_cap error shows a plain message", async ({ page }) => {
   await expect(error).not.toContainText("daily_cap");
   expect(state.posts).toHaveLength(1);
   await expect(page.getByTestId("mapping-pending")).toHaveCount(0);
+});
+
+test("runs request failure hides the section (enabled is unknown)", async ({ page }) => {
+  const state = await mockBff(page, {
+    enabled: false,
+    getReply: { status: 500, json: { detail: "boom" } },
+  });
+  const runsAnswered = page.waitForResponse(
+    (res) => isRunsGet(res.request()) && res.status() === 500,
+  );
+  await page.goto("/coverage");
+  await runsAnswered;
+  await expect(page.getByTestId("channel-row-Zone_extra")).toBeVisible();
+  // The query client retries once: the query is in error only after the second 500.
+  await expect.poll(() => state.runGets, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("mapping-section")).toHaveCount(0);
+  await expect(page.getByTestId("mapping-load-error")).toHaveCount(0);
+  await expect(page.getByText("AI role suggestions")).toHaveCount(0);
+});
+
+test("a failed refetch keeps the proposals on screen with an inline alert", async ({ page }) => {
+  const state = await mockBff(page, { runs: [run("run-2", "done", proposals())] });
+  await page.goto("/coverage");
+  await expect(page.getByTestId("proposal-11")).toBeVisible();
+
+  state.getReply = { status: 500, json: { detail: "boom" } };
+  const failed = page.waitForResponse((res) => isRunsGet(res.request()) && res.status() === 500);
+  // A confirm invalidates the runs query: the refetch fails.
+  await page.getByTestId("mapping-operator").fill("op-eve");
+  await page.getByTestId("proposal-reject-11-trigger").click();
+  await page.getByTestId("proposal-reject-11-confirm").click();
+  await failed;
+
+  await expect(page.getByTestId("mapping-load-error")).toContainText("boom", { timeout: 10_000 });
+  await expect(page.getByTestId("mapping-section")).toBeVisible();
+  await expect(page.getByTestId("proposal-12")).toBeVisible();
+});
+
+test("set manually on an unknown proposal confirms the chosen role through the proposals endpoint", async ({
+  page,
+}) => {
+  const state = await mockBff(page, { runs: [run("run-2", "done", proposals())] });
+  await page.goto("/coverage");
+
+  // The operator id typed in the section carries over to the sheet.
+  await page.getByTestId("mapping-operator").fill("op-dan");
+  await page.getByTestId("proposal-edit-12").click();
+  const sheet = page.getByTestId("channel-edit-sheet");
+  await expect(sheet.getByTestId("proposal-edit-form")).toBeVisible();
+  await expect(sheet.getByTestId("edit-role")).toHaveValue("unclassified");
+  await expect(sheet.getByTestId("edit-operator")).toHaveValue("op-dan");
+  await expect(sheet.getByTestId("proposal-save-trigger")).toBeDisabled();
+
+  await sheet.getByTestId("edit-role").selectOption("indoor_sensor");
+  await sheet.getByTestId("edit-quantity").selectOption("relative_humidity");
+  await sheet.getByTestId("edit-unit").selectOption("%");
+  await sheet.getByTestId("edit-location").fill("compartment:3");
+  await sheet.getByTestId("proposal-save-trigger").click();
+  await expectNoRequest(page, () => state.decisions.length + state.declarations.length);
+  await sheet.getByTestId("proposal-save-confirm").click();
+
+  await expect(page.getByTestId("channel-edit-sheet")).toHaveCount(0);
+  expect(state.decisions).toHaveLength(1);
+  expect(new URL(state.decisions[0].url).pathname).toBe(
+    "/api/bff/greenhouses/gh_A/channel-mapping/proposals/12",
+  );
+  expect(state.decisions[0].body).toEqual({
+    tenant_id: "tenant_1",
+    operator_id: "op-dan",
+    decision: "confirm",
+    role: "indoor_sensor",
+    quantity: "relative_humidity",
+    unit: "%",
+    location: "compartment:3",
+  });
+  expect(state.declarations).toHaveLength(0);
+});
+
+test("reject sends decision reject and leaves the channel list alone", async ({ page }) => {
+  const state = await mockBff(page, { runs: [run("run-2", "done", proposals())] });
+  await page.goto("/coverage");
+
+  await page.getByTestId("mapping-operator").fill("op-fay");
+  await page.getByTestId("proposal-reject-11-trigger").click();
+  await expectNoRequest(page, () => state.decisions.length);
+  await page.getByTestId("proposal-reject-11-confirm").click();
+
+  await expect(page.getByTestId("proposal-11").getByTestId("proposal-decided")).toHaveText(
+    "Rejected",
+  );
+  expect(state.decisions).toHaveLength(1);
+  expect(new URL(state.decisions[0].url).pathname).toBe(
+    "/api/bff/greenhouses/gh_A/channel-mapping/proposals/11",
+  );
+  expect(state.decisions[0].body).toEqual({
+    tenant_id: "tenant_1",
+    operator_id: "op-fay",
+    decision: "reject",
+    role: null,
+    quantity: null,
+    unit: null,
+    location: null,
+  });
+  expect(state.declarations).toHaveLength(0);
+});
+
+test("a decided suggestion in the URL shows a notice, not the declaration form", async ({
+  page,
+}) => {
+  const decided = proposals().map((p) => (p.id === 11 ? { ...p, status: "confirmed" } : p));
+  await mockBff(page, { runs: [run("run-2", "done", decided)] });
+  await page.goto("/coverage?edit_channel=Zone_extra&edit_proposal=11");
+
+  const sheet = page.getByTestId("channel-edit-sheet");
+  await expect(sheet.getByTestId("edit-sheet-notice")).toHaveText(
+    "This suggestion was already decided. Open the channel from the list to edit it.",
+  );
+  await expect(sheet.getByTestId("proposal-edit-form")).toHaveCount(0);
+  await expect(sheet.getByTestId("edit-role")).toHaveCount(0);
 });

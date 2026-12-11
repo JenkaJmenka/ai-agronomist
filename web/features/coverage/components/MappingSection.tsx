@@ -1,7 +1,5 @@
 "use client";
 
-import { useState } from "react";
-
 import { Card } from "@/components/ui/Card";
 import type { SiteChannel } from "@/features/coverage/api/coverage";
 import type { MappingProposal, MappingRun } from "@/features/coverage/api/mapping";
@@ -19,6 +17,9 @@ interface MappingSectionProps {
   readonly gh: string;
   readonly channels: readonly SiteChannel[] | undefined;
   readonly onEdit: (proposal: MappingProposal) => void;
+  /** Shared with the edit sheet, so the operator types it once. */
+  readonly operatorId: string;
+  readonly onOperatorChange: (value: string) => void;
 }
 
 function hasUnclassified(channels: readonly SiteChannel[] | undefined): boolean {
@@ -46,23 +47,23 @@ function RunOutcome({ run }: { readonly run: MappingRun }) {
 
 /**
  * "AI role suggestions" (ADR-041 §5.1): rendered only when F2 is enabled and
- * there is something to do (an unclassified channel or a run to show). Nothing
- * renders while the first answer loads: a disabled installation must not flash it.
+ * there is something to do (an unclassified channel or a run to show). The
+ * decision rests on the last good answer, never on the error flag: nothing
+ * renders while the first answer loads or when it failed (`enabled` is then
+ * unknown, and a disabled installation must not show the section). A failed
+ * background refetch keeps the retained data on screen with an inline alert.
  */
-export function MappingSection({ tenant, gh, channels, onEdit }: MappingSectionProps) {
+export function MappingSection({
+  tenant,
+  gh,
+  channels,
+  onEdit,
+  operatorId,
+  onOperatorChange,
+}: MappingSectionProps) {
   const runs = useMappingRuns(tenant, gh);
-  const [operatorId, setOperatorId] = useState("");
 
-  if (runs.isError) {
-    return (
-      <Card title="AI role suggestions">
-        <p role="alert" className="text-sm text-sev-critical" data-testid="mapping-load-error">
-          Could not load AI role suggestions: {plainMappingError(runs.error.message)}
-        </p>
-      </Card>
-    );
-  }
-  if (runs.isPending) return null;
+  if (!runs.data) return null;
   const { enabled, runs: list } = runs.data;
   if (!enabled || (list.length === 0 && !hasUnclassified(channels))) return null;
 
@@ -73,11 +74,17 @@ export function MappingSection({ tenant, gh, channels, onEdit }: MappingSectionP
     <div data-testid="mapping-section">
       <Card title="AI role suggestions">
         <div className="space-y-4">
+          {runs.isError ? (
+            <p role="alert" className="text-sm text-sev-critical" data-testid="mapping-load-error">
+              Could not refresh AI role suggestions: {plainMappingError(runs.error.message)}.
+              Showing the last loaded state.
+            </p>
+          ) : null}
           <MappingRunControl
             tenant={tenant}
             gh={gh}
             operatorId={operatorId}
-            onOperatorChange={setOperatorId}
+            onOperatorChange={onOperatorChange}
             isPending={pending}
           />
           {!newest ? (

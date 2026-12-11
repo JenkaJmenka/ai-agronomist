@@ -26,6 +26,10 @@ interface ChannelEditSheetProps {
   readonly prefill?: Partial<Pick<SiteChannel, "role" | "quantity" | "unit" | "location">>;
   /** When given, saving calls this instead of the declaration endpoint. */
   readonly onSave?: (input: DescriptorSave) => Promise<unknown>;
+  /** Initial operator id for the overriding save's form. */
+  readonly operatorId?: string;
+  /** When given, shown instead of any form (e.g. the suggestion was already decided). */
+  readonly notice?: string;
 }
 
 /**
@@ -41,6 +45,8 @@ export function ChannelEditSheet({
   onClose,
   prefill,
   onSave,
+  operatorId,
+  notice,
 }: ChannelEditSheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, onClose);
@@ -63,6 +69,12 @@ export function ChannelEditSheet({
         <Skeleton className="h-9 w-full" />
       </div>
     );
+  } else if (notice) {
+    body = (
+      <p role="status" className="text-sm text-text-muted" data-testid="edit-sheet-notice">
+        {notice}
+      </p>
+    );
   } else if (!channel) {
     body = (
       <p className="text-sm text-text-muted" data-testid="edit-sheet-missing">
@@ -76,13 +88,14 @@ export function ChannelEditSheet({
         channel={{ ...channel, ...prefill }}
         vocabulary={vocabulary.data}
         onSave={onSave}
+        initialOperatorId={operatorId}
       />
     );
   } else {
     body = (
       <ChannelEditForm
         key={channel.channel_key}
-        channel={prefill ? { ...channel, ...prefill } : channel}
+        channel={channel}
         vocabulary={vocabulary.data}
         tenant={tenant}
         gh={gh}

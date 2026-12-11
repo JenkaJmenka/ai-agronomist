@@ -77,6 +77,28 @@ describe("resolveEvidenceRefs", () => {
     ]);
   });
 
+  it("keeps a run key without a proposal at its context position (declared before the pack)", () => {
+    // m_gone was declared a measured weather channel between the request and the pack,
+    // so the worker packed it as context: ev2 m_gone, ev3 Weather_Wind.
+    const withGone = [...CHANNELS, channel("m_gone", "exogenous_weather", "measured")];
+    const run: RunRefs = {
+      channel_keys: ["a_unknown", "m_gone"],
+      proposals: [proposal(1, "a_unknown")],
+    };
+    expect(packKeys(run, withGone)).toEqual([
+      "a_unknown",
+      "Weather_Wind",
+      "m_gone",
+      "Kas_1_Temp",
+      "Kas_2_RH",
+      "Gas_C2H4",
+    ]);
+    expect(resolveEvidenceRefs(["ev3", "ev4"], run, withGone)).toEqual([
+      { ref: "ev3", channelKey: "m_gone" },
+      { ref: "ev4", channelKey: "Kas_1_Temp" },
+    ]);
+  });
+
   it("caps targets and context at 8 items each", () => {
     const keys = Array.from({ length: 10 }, (_, i) => `t${i}`);
     const run: RunRefs = { channel_keys: keys, proposals: [] };
@@ -105,6 +127,12 @@ describe("plainMappingError", () => {
     expect(plainMappingError("daily_cap")).toMatch(/daily limit/);
     expect(plainMappingError("run_in_progress")).toMatch(/already being worked on/);
     expect(plainMappingError("Something else (500)")).toBe("Something else (500)");
+    expect(plainMappingError("invalid_descriptor:unit_not_allowed")).toBe(
+      "The fields do not fit together (unit not allowed). Check them and confirm again.",
+    );
+    // Prototype keys are not codes: shown as they came.
+    expect(plainMappingError("constructor")).toBe("constructor");
+    expect(plainMappingError("toString")).toBe("toString");
   });
 });
 
