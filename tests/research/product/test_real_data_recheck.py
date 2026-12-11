@@ -332,9 +332,10 @@ def test_run_stores_the_arm_document_before_the_one_upload(tmp_path: Path, monke
     for arm in rr.ARMS:
         assert {b["detector_id"] for b in report["arms"][arm]["bindings"]} == set(rr.DETECTOR_IDS)
         assert report["arms"][arm]["counts"] == rdc.tally(report["arms"][arm]["episodes"])
-    full_seasonal = [b["params_has_seasonal"] for b in report["arms"]["full"]["bindings"]]
+    full_seasonal = [b["params_has_seasonal"] for b in report["arms"]["full"]["bindings"]
+                     if b["detector_id"] == rr.PAIR_ID]
     none_seasonal = [b["params_has_seasonal"] for b in report["arms"]["no_config"]["bindings"]]
-    assert any(full_seasonal) and not any(none_seasonal)
+    assert full_seasonal and all(full_seasonal) and not any(none_seasonal)
     assert rr.forbidden_keys(report) == []
 
 
