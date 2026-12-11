@@ -162,8 +162,114 @@ FORBIDDEN_KEYS: frozenset[str] = frozenset({
 })
 
 # Engineer's notes, keyed by note_key(detector, binding_key, onset). A note is
-# free text next to the rule's verdict; it never changes a verdict or a count.
-NOTES: dict[str, str] = {}
+# free text next to the rule's verdict; it never changes a verdict or a count
+# (test_committed_verdicts_match_the_rules). Written after reading the
+# episodes of the committed real run; the onsets below are episode times.
+_HUMIDITY_REST_STUCK_FAULT = (
+    "I read this as unclear, not false. S3 excuses it because humidity rests at this level in many other "
+    "episodes, but a sensor that sticks at the same value again and again gives the same count. The span lasts "
+    "more than 12 h, the same hours on the neighbouring days are episodes too (flat_ratio null), measured_hd is "
+    "flat over the same hours, and the exact stuck_fault rule also flags stuck humidity in this span."
+)
+_HD_FOLLOWS_HUMIDITY = (
+    "measured_hd is computed from temperature and humidity at this site (pair_psychrometric calls it derived); "
+    "this span starts within 15 minutes of a humidity episode of more than 12 h and follows it, so I read it as "
+    "unclear like that one, not false."
+)
+_AIR_HELD_AT_NIGHT = (
+    "I read this as unclear rather than true. The air temperature leaves the span without a jump "
+    "(exit_jump_ratio below 1 noise floor), and about 2 h in the evening or night within one or two resolution "
+    "steps is also what a heating controller holding its setpoint gives; flat_ratio is low because other nights "
+    "are not held as tightly."
+)
+_GAP_SHIFT_AFTER_CALIBRATION = (
+    "No comparable day: pair episodes cover the same hours on most neighbouring days, in Nov to Dec after the "
+    "calibration span ended (2026-11-09). The gap stayed outside its calibrated band for more than 12 h; a "
+    "seasonal change the clean weeks did not contain gives that as well as a moved probe, and the readings alone "
+    "do not tell which."
+)
+
+_HUMIDITY_REST_STUCK_FAULT_ONSETS: tuple[str, ...] = (
+    "2026-11-24T21:55:00+00:00",
+    "2026-11-26T14:25:00+00:00",
+    "2026-11-27T20:20:00+00:00",
+    "2026-11-28T21:50:00+00:00",
+    "2026-12-02T11:15:00+00:00",
+    "2026-12-06T19:35:00+00:00",
+    "2026-12-09T16:45:00+00:00",
+    "2026-12-10T13:35:00+00:00",
+    "2026-12-12T11:35:00+00:00",
+    "2026-12-13T11:45:00+00:00",
+    "2026-12-16T11:15:00+00:00",
+    "2026-12-18T12:55:00+00:00",
+)
+_HD_FOLLOWS_HUMIDITY_ONSETS: tuple[str, ...] = (
+    "2026-11-24T22:00:00+00:00",
+    "2026-11-26T14:25:00+00:00",
+    "2026-11-27T20:30:00+00:00",
+    "2026-11-28T21:50:00+00:00",
+    "2026-12-02T11:30:00+00:00",
+    "2026-12-06T19:40:00+00:00",
+    "2026-12-09T16:50:00+00:00",
+    "2026-12-10T13:35:00+00:00",
+    "2026-12-12T11:35:00+00:00",
+    "2026-12-13T11:45:00+00:00",
+    "2026-12-16T11:15:00+00:00",
+    "2026-12-18T13:00:00+00:00",
+)
+_AIR_HELD_AT_NIGHT_ONSETS: tuple[str, ...] = (
+    "2026-10-02T02:05:00+00:00",
+    "2026-10-10T01:00:00+00:00",
+    "2026-10-11T00:35:00+00:00",
+    "2026-11-06T21:10:00+00:00",
+    "2026-11-21T18:40:00+00:00",
+    "2026-11-26T19:00:00+00:00",
+    "2026-12-01T20:50:00+00:00",
+    "2026-12-05T20:30:00+00:00",
+    "2026-12-08T22:45:00+00:00",
+)
+_GAP_SHIFT_AFTER_CALIBRATION_ONSETS: tuple[str, ...] = (
+    "2026-11-16T15:45:00+00:00",
+    "2026-11-17T15:45:00+00:00",
+    "2026-11-18T15:15:00+00:00",
+    "2026-11-19T13:05:00+00:00",
+    "2026-11-22T17:25:00+00:00",
+    "2026-11-23T20:40:00+00:00",
+    "2026-11-24T14:00:00+00:00",
+    "2026-11-27T16:45:00+00:00",
+    "2026-11-28T15:45:00+00:00",
+    "2026-11-29T15:35:00+00:00",
+    "2026-11-30T12:45:00+00:00",
+    "2026-12-02T16:45:00+00:00",
+    "2026-12-03T12:50:00+00:00",
+    "2026-12-04T12:00:00+00:00",
+    "2026-12-06T13:05:00+00:00",
+    "2026-12-07T15:45:00+00:00",
+    "2026-12-09T11:00:00+00:00",
+    "2026-12-12T15:05:00+00:00",
+    "2026-12-13T14:35:00+00:00",
+    "2026-12-15T12:45:00+00:00",
+    "2026-12-16T15:50:00+00:00",
+    "2026-12-17T15:45:00+00:00",
+    "2026-12-18T16:20:00+00:00",
+    "2026-12-20T12:15:00+00:00",
+    "2026-12-21T15:20:00+00:00",
+    "2026-12-22T15:05:00+00:00",
+    "2026-12-23T12:45:00+00:00",
+    "2026-12-26T16:45:00+00:00",
+    "2026-12-27T16:35:00+00:00",
+    "2026-12-28T16:00:00+00:00",
+    "2026-12-29T17:20:00+00:00",
+    "2026-12-30T17:45:00+00:00",
+)
+
+NOTES: dict[str, str] = {
+    **{f"{STUCK_ID}|humidity|{o}": _HUMIDITY_REST_STUCK_FAULT for o in _HUMIDITY_REST_STUCK_FAULT_ONSETS},
+    **{f"{STUCK_ID}|measured_hd|{o}": _HD_FOLLOWS_HUMIDITY for o in _HD_FOLLOWS_HUMIDITY_ONSETS},
+    **{f"{STUCK_ID}|temperature|{o}": _AIR_HELD_AT_NIGHT for o in _AIR_HELD_AT_NIGHT_ONSETS},
+    **{f"{PAIR_ID}|temperature|measured_plant_temp|{o}": _GAP_SHIFT_AFTER_CALIBRATION
+       for o in _GAP_SHIFT_AFTER_CALIBRATION_ONSETS},
+}
 
 
 # ---------------------------------------------------------------------------
