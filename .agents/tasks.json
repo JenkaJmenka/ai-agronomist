@@ -4036,8 +4036,8 @@
       "notes": "Effort: XS. ADR-059 D3, LV-5 review note 'Type hints'. First task of the review follow-up line LV-6 -> LV-7 -> LV-8; THE PULL REQUEST BECOMES agent/LV-8 INTO main (LV-1..LV-8), replacing agent/LV-5 (Eugene: every review note in the same pull request). OWNER: src/config.py is ml-engineer's; no test file in scope on purpose (the consumers and the identity test are LV-7's). Stacked on agent/LV-5; do not move agent/LV-5 after dispatch (lessons.md, T3). HR-1 also adds constants to src/config.py elsewhere; the second pull request to merge may need a trivial rebase. Not run by the architect: any command or test.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -4068,7 +4068,7 @@
       "notes": "Effort: S-M. ADR-059 D1, D2, D3 (consumer side), D4 (text) and the enabled-side test for upload_portions.py:657; review notes N2, N3, N6, Type hints, Tests. OWNER: src/api/, src/workers/, src/live/ are backend-engineer's; the test file is this task's own change (the :657 line is backend's LV-2 change, so no qa task, ADR-059 section 2). upload_portions.py is NOT in scope: the :657 note asks for a test, not a code change; mutation (4) is applied by the verifier in a scratch copy only. Stacked on agent/LV-6; do not move it after dispatch (lessons.md, T3). CI: openapi-drift is red on this branch until LV-8 regenerates the web files (same pull request agent/LV-8). PINS CHECKED by the architect with the Grep tool over tests/ of .claude/worktrees/LV-5 on 2026-12-11 (ADR-059 section 3): none. In particular tests/api/test_lstm_switch_learning.py::test_disabled_training_consumer_loads_no_model uses a real SQLite session with no recorded portion, so the moved guard is still reached. Not read by the architect: RetrainJobMessage's fields (src/mq/schemas.py), src/api/main.py's error handler body (LV-3's test shows the detail arrives as 'message'). Not run by the architect: any command or test.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
