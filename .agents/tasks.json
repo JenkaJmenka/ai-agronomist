@@ -3339,7 +3339,7 @@
       "notes": "Effort: S. ADR-048 D1, D2, D4. First task of one stack (CTX-1 to CTX-5, one pull request agent/CTX-5 into main; the merge needs Eugene's approval). WHY IT DEPENDS ON REAL-1: this task itself needs nothing of REAL-1, but CTX-5 imports REAL-1's modules and the whole stack is cut from this task's base, so origin/main must contain REAL-1 before this task is dispatched. dispatch.sh:142 tests `git merge-base --is-ancestor agent/REAL-1 origin/main`: REAL-1 must be merged with a merge commit or a fast-forward; after a squash merge that test never passes and the orchestrator must come back to the architect. REAL-1 is in_review today (2026-12-11), not pushed, not merged. Do not move agent/CTX-1 after CTX-2 has been dispatched (the next task's base is this branch; lessons.md, T3). The new test file sits under tests/ (qa-engineer's area) as the tests of this task's own change, which CLAUDE.md allows when files_scope lists it; no existing test file is in scope. The reading of 'a season with no clean week' as 'a season whose own calibration is not usable' (fewer than SITE_DETECTOR_MIN_CLEAN_WEEKS weeks) is ADR-048 D4 and section 6 point 3: Eugene may change it. NOT READ OR RUN BY THE ARCHITECT: origin/main at 81b2b93, any command, any test; STEP 0 guards the edit points.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
