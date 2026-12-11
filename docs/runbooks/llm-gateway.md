@@ -211,3 +211,275 @@ N replicas write N times the rows without any error. Full account: ADR-009
 | Is the guard blocking? | Worker logs: `outcome=EgressViolation:`. |
 | Is it an outage? | Worker logs: `llm call retry`, then DLQ growth. |
 | What does it cost? | §5; the Anthropic console is the bill. |
+
+## 10. F2 sensor mapping assistant
+
+F2 suggests roles for a greenhouse's `unclassified` sensor channels (ADR-041).
+An operator presses "Suggest roles (AI)", the API stores a `pending` run in
+`channel_mapping_runs` and publishes it to `llm.map`, and the worker makes
+**one** provider call and stores one row per target in
+`channel_mapping_proposals`. A proposal is only a suggestion: nothing changes
+the inventory until an operator confirms it (through the P3 write path,
+`source='f2_proposal'`). F2 never detects, never sets thresholds, and its
+proposals reach detection only after a confirm.
+
+Code: `src/api/services/channel_mapping_service.py` (API side),
+`src/api/routes/channel_mapping.py` (routes),
+`src/workers/llm_map_consumer.py` (worker), `src/api/services/llm/f2.py`
+(prompt, schema, validator), `src/api/services/llm/f2_evidence.py` (evidence
+pack). As for §1–§9, the code wins over this section.
+
+### 10.1 Switches: `LLM_F2_ENABLED` and `LLM_ENABLED`
+
+F2 runs only when **both** are on. Each is true only for `1`, `true`, `yes`,
+`on` (any case); unset or anything else is off.
+
+| Variable | Default | Service | What reads it |
+|---|---|---|---|
+| `LLM_F2_ENABLED` | off (`false`) | **API and worker** | API: `create_run` (`f2_enabled()`) refuses a new run; `GET …/runs` reports `enabled`. Worker: `handle_llm_map` checks it on every message before building the pack. |
+| `LLM_ENABLED` | off (`false`) | **API and worker** | Same two checks as above (both switches together). The worker's gateway also refuses the call (`LlmDisabled`, §3). |
+
+`LLM_ENABLED` is on in production for F1, which is why F2 has its own switch:
+without it F2 would go live with the deploy (ADR-041 §5.8). Note that §2 lists
+`LLM_ENABLED` for the worker only; F2 also needs it on the **API**, because the
+API's run checks read both switches.
+
+Other variables F2 reads (all in `settings.py`):
+
+| Variable | Default | Service | F2 use |
+|---|---|---|---|
+| `LLM_MAX_SERIES_LEN` | `8` | API and worker | API: the run records at most this many targets. Worker: at most this many targets and at most this many context channels in the pack. |
+| `LLM_DAILY_CALLS_PER_TENANT` | `200` | API and worker | API: refuses a run when today's count is already at the cap (a filter only). Worker: takes the slot atomically (`reserve_call`). |
+| `LLM_PENDING_MAX_AGE_SECONDS` | `3600` | API | A `pending` run at least this old is set `failed` / `stale_pending` by the next `POST …/runs` of the same greenhouse. |
+| `LLM_PUBLISH_TIMEOUT_SECONDS` | `5.0` | API | Deadline for publishing the run's message to `llm.map`. |
+| `LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS` | `30.0`, `1024` | worker | Put into F2's `LlmRequest` per run (as §2.1). |
+| `ANTHROPIC_API_KEY`, `LLM_ANTHROPIC_MODEL`, `LLM_MAX_RETRIES` | §2 | worker | Same gateway as F1. The API needs no key for F2. |
+
+A malformed `LLM_*` value on the API makes F2 count as **off** there:
+`POST …/runs` answers 409 `f2_disabled` and logs `invalid LLM settings: F2
+channel mapping treated as disabled`; `GET …/runs` returns `enabled: false`
+(the warning is rate-limited to once per 300 s there). On the worker a
+malformed value stops both `llm.explain` and `llm.map` from being consumed
+(`LLM settings are invalid — llm.explain and llm.map not consumed`); the other
+queues still start. Fix the value.
+
+### 10.2 Queue `llm.map`
+
+- F2 has its **own queue**, `llm.map`, separate from F1's `llm.explain`
+  (ADR-018 §9.2): a burst of upload explanations never delays an operator
+  waiting at the screen. F2 never publishes to `llm.explain`.
+- Message: `LlmMapMessage{run_id, tenant_id, greenhouse_id}`. No evidence is in
+  the message; the worker rebuilds the pack from `site_channels`.
+- Topology (`src/mq/topology.py`): `llm.map`, `llm.map.retry` (TTL
+  `MQ_RETRY_DELAY_MS`, default 30 s, dead-letters back to `llm.map`) and
+  `llm.map.dlq`.
+- Retries: a handler that raises (for example `LlmTimeout`,
+  `LlmConnectionError`, `LlmHttpError` after the gateway's own
+  `LLM_MAX_RETRIES`, or a database error) or times out goes to `llm.map.retry`.
+  After `MQ_MAX_RETRIES` attempts in total (default 3) the message goes to
+  `llm.map.dlq` and the terminal hook `_terminal_llm_map` sets a still-pending
+  run `failed` / `retries_exhausted` (or `retries_exhausted:handler_timeout`).
+- Outcomes the handler writes itself (`daily_cap`, `llm_disabled`,
+  `egress_violation`, `ungrounded_output:*`, `no_targets`, `done`) are **not**
+  retried.
+- Handler timeout: the same computed deadline as `llm.explain`
+  (`_llm_explain_handler_timeout()`, the gateway's worst case plus a margin).
+- An unparseable message goes straight to `llm.map.dlq`
+  (`Unparseable message on llm.map — moving raw body to DLQ`); no run changes.
+- A message for a run that is missing or no longer `pending` is acked and does
+  nothing. An outcome that arrives after the run left `pending` is dropped:
+  `llm_map outcome dropped run=<id>: run no longer pending`.
+
+No runbook covers re-driving `llm.map.dlq`. A re-driven message does nothing
+unless its run is still `pending`; the operator simply presses the button
+again.
+
+### 10.3 Cost
+
+Per run, at most: **one provider call** (plus the gateway's own retries of that
+call, §7), with at most `LLM_MAX_SERIES_LEN` (8) targets and as many context
+channels. **One pending run per greenhouse**: a second `POST …/runs` while one is
+pending answers 409 `run_in_progress`. A site with more targets than the cap
+runs again.
+
+The daily cap is the **same counter as F1**: `LLM_DAILY_CALLS_PER_TENANT` in
+the table `llm_daily_usage` (`tenant_id`, `day` (UTC date), `calls`). F2 and F1
+spend the same slots (an accepted risk, ADR-041 §8).
+
+- The worker takes **one slot per attempt** with `reserve_call` and commits it
+  **before** the call. The slot is given back (`release_call`) only when no
+  call was made: `llm_disabled` or `egress_violation` from the gateway.
+- A slot is **not** given back when the call raised (timeout, connection,
+  HTTP error) and the message is retried: each of the up to `MQ_MAX_RETRIES`
+  attempts takes its own slot. So a run that ends `retries_exhausted` can have
+  spent up to 3 slots.
+- `no_targets` and the worker's own `llm_disabled` check (before the pack is
+  built) take no slot.
+- `daily_cap` on the worker takes no slot and makes no call.
+
+Read the counter (read-only, a human with database access):
+
+```sql
+-- Today's calls per tenant (F1 + F2 together); compare with LLM_DAILY_CALLS_PER_TENANT.
+SELECT tenant_id, day, calls FROM llm_daily_usage
+WHERE day = (now() AT TIME ZONE 'utc')::date ORDER BY calls DESC;
+
+-- F2's share: runs per outcome in the last day, with tokens.
+SELECT status, coalesce(error, unknown_reason) AS reason, count(*),
+       sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens
+FROM channel_mapping_runs
+WHERE created_at > now() - interval '1 day'
+GROUP BY 1, 2 ORDER BY 3 DESC;
+```
+
+The gateway's `llm call provider=` line (§5) has no task field. To tell an F2
+call from an F1 call, match its `evidence_hash` with
+`channel_mapping_runs.evidence_hash`. The Anthropic console stays the bill.
+
+Quick brake without turning F2 off: lower `LLM_DAILY_CALLS_PER_TENANT` (this
+also brakes F1).
+
+### 10.4 Run statuses and reasons
+
+`channel_mapping_runs.status` is one of `pending`, `done`, `unknown`,
+`failed`. The reason is in `unknown_reason` (for `unknown`) or `error` (for
+`failed`); `GET …/runs` returns both, never `evidence` or `raw_output`.
+
+| Status | Reason | Written by | Meaning | What to do |
+|---|---|---|---|---|
+| `pending` | — | API `create_run` | Queued; the page polls. | Nothing. If it stays pending: check the worker is consuming `llm.map` (§10.2). The next `POST …/runs` after `LLM_PENDING_MAX_AGE_SECONDS` sets it `stale_pending`. |
+| `done` | — | worker | The answer was structurally valid. It may still hold `unknown` proposals (§10.5). | Nothing. |
+| `unknown` | `ungrounded_output:schema` | worker (`validate_f2`, or `LlmSchemaError` from the gateway) | The answer was not valid `F2Answer` JSON: bad shape, an extra field, `confidence` set on an unknown (or missing on a proposed), no `unknown_reason` on an unknown, a reason over 255 characters, or a model reason that starts with `ungrounded_output:`. Raw text kept in `raw_output`; no proposals; never retried. | Occasional: none, the operator can run again. Many: report to backend-engineer with the run ids and `prompt_version` (prompt or schema drift). |
+| `unknown` | `ungrounded_output:unknown_ref` | worker (`validate_f2`) | A `channel_ref` that is not a target, or a `supports` ref that is not in the pack. Raw text kept; no proposals. | As for `schema`. |
+| `unknown` | `ungrounded_output:duplicate_channel` | worker (`validate_f2`) | Two proposals for one target. Raw text kept; no proposals. | As for `schema`. |
+| `unknown` | `no_targets` | worker | When the worker built the pack, none of the run's keys was still `unclassified` (declared meanwhile). No slot, no call. | None. |
+| `failed` | `daily_cap` | worker | The tenant's daily slots were used up between the API check and the worker. No call. | Wait for the next UTC day, or raise `LLM_DAILY_CALLS_PER_TENANT` if the cap is too low (§10.3). |
+| `failed` | `egress_violation` | worker | The egress guard rejected the mapping pack; no call, slot given back. The gateway also logs `outcome=EgressViolation:<rule>`. | A bug in the evidence builder or a header holding an id or email: follow §6.2 (report rule and `evidence_hash`; a `real_id` or `email` is a data-policy incident). |
+| `failed` | `llm_disabled` | worker | A switch was off when the worker took the message (run queued before F2 was turned off), or the gateway raised `LlmDisabled` (slot given back). No call. | Expected after turning F2 off. If F2 should be on: set both switches on the **worker** (§10.1). |
+| `failed` | `publish_failed` | API `publish_run` | The message could not be published to `llm.map` within `LLM_PUBLISH_TIMEOUT_SECONDS`; `POST` answered 503. Log: `channel mapping publish failed for run <id>`. | Check the broker (RabbitMQ) and the API's connection to it; the operator retries afterwards. |
+| `failed` | `stale_pending` | API `create_run` | A pending run older than `LLM_PENDING_MAX_AGE_SECONDS`, found by the next `POST …/runs` of the greenhouse. Log: `channel mapping: <n> stale pending run(s) failed for <tenant>/<greenhouse>`. | One-off: none. Repeated: the worker is not consuming `llm.map` or dies mid-run; check worker logs. |
+| `failed` | `retries_exhausted` | worker terminal hook | Every attempt raised (provider timeout, connection or HTTP error after the gateway's retries, or a database error); message in `llm.map.dlq`. The raw error is only in the log: `llm_map run=<id> retries exhausted (attempt <n>): <error>`. | Read that log line. A provider outage: §7. A database error: report to backend-engineer. |
+| `failed` | `retries_exhausted:handler_timeout` | worker terminal hook | Every attempt hit the handler deadline. | As above; usually a provider outage (§7). |
+
+The F1 pending reaper (`api.llm_pending_reaper`) does **not** touch
+`channel_mapping_runs`; a stuck F2 run is cleared only by the next `POST`.
+
+API refusals that create **no** run (the page shows the code):
+
+| HTTP | `detail` | Meaning |
+|---|---|---|
+| 409 | `f2_disabled` | A switch is off on the API, or an `LLM_*` value is malformed there (§10.1). |
+| 409 | `run_in_progress` | A younger pending run exists for the greenhouse. |
+| 422 | `no_targets` | No channel qualifies: none `unclassified`, or each one's newest proposal is still `proposed`. |
+| 422 | `invalid_target:<key>` | A named key is not `unclassified`. |
+| 429 | `daily_cap` | Today's count is already at the cap. |
+| 503 | `publish_failed` | The run was created and then set `failed` / `publish_failed`. |
+
+### 10.5 Proposal statuses
+
+`channel_mapping_proposals.status` is one of:
+
+| Status | Meaning |
+|---|---|
+| `proposed` | A grounded suggestion with `confidence` `low`, `medium` or `high`. Waits for the operator. While it is the channel's newest proposal, the channel is not a target of a new run. |
+| `unknown` | No usable suggestion. `unknown_reason` is either the model's own short reason (stored as written, never logged) or a validator rule (below). |
+| `confirmed` | The operator confirmed it (as proposed or edited); the channel was declared through the P3 write path with `source='f2_proposal'` and the site detectors re-run. |
+| `rejected` | The operator rejected it; nothing else changed. |
+| `superseded` | Another proposal of the same channel was confirmed. |
+
+Per-proposal validator rules (`unknown_reason = ungrounded_output:<rule>`; the
+other proposals of the run stay):
+
+| Rule | Meaning |
+|---|---|
+| `vocabulary` | Role, quantity, unit or location is not in the vocabulary (`validate_descriptor` fails), or the role is `unclassified`. |
+| `no_support` | A `proposed` answer with empty `supports`. |
+| `range_conflict` | The target's stats `min` or `max` lies outside `PLAUSIBLE_RANGES[quantity]`. Can reject a correct proposal on data with sentinel values (accepted risk; the result is safe). |
+| `not_answered` | The model gave no proposal for this target; stored so every target has a row. |
+
+A validator failure never triggers a retry. Many proposals with one rule: report
+to backend-engineer with the run ids and `prompt_version`.
+
+Operator decisions (`PUT …/proposals/{id}`): only `proposed` and `unknown` are
+open. A closed one answers 409 `proposal_not_open`; confirming an `unknown`
+without an edited descriptor answers 409 `needs_descriptor`; a proposal id
+outside the tenant and greenhouse answers 404 (`proposal_not_found` in the
+service, "Proposal not found" on the wire).
+
+### 10.6 What is sent, and what never is
+
+The provider receives one `MappingEvidencePack` (`src/api/services/llm/types.py`)
+per run, and only after it passed the egress guard (§6), checked against the
+mapping pack's own keys:
+
+- `site`: `SiteEvidence` (`crop`, `greenhouse_type`). Today always null, as in
+  F1.
+- `targets`: up to `LLM_MAX_SERIES_LEN` `MappingChannel` items with refs
+  `ev1…evN`, ordered by key.
+- `context`: up to `LLM_MAX_SERIES_LEN` channels of the same site with a known
+  role and status `measured` or `suspect` (`exogenous_weather` first, then
+  `indoor_sensor`, then the rest), next refs.
+- Each `MappingChannel`: `ref`, `channel_key`, `vendor_field` (at most 128
+  characters), `role`, `quantity`, `unit`, `location` (all null for a target,
+  so no answer leaks), `status`, `declared_by` (`adapter` or `operator`),
+  `stats`.
+- `ChannelStats` (summary numbers only): `span_hours`, `coverage_ratio`,
+  `distinct_values`, `mode_share`, `longest_constant_run`, `min_nonzero_step`,
+  `diff_robust_std`, `min`, `max`, `mean`, `diurnal_amplitude`,
+  `diurnal_peak_hour_utc`, `diurnal_corr_light`, `diurnal_corr_outdoor_temp`.
+
+**Never sent:** any series, the 24-bin profile, `mode_value`,
+`span_start`/`span_end` timestamps, tenant or greenhouse ids,
+`operator_override`, `status_reason`, file names, `oob_share`. The exact pack
+sent is stored in `channel_mapping_runs.evidence` (with `evidence_hash`) and is
+never returned by the API.
+
+**Vendor field (ADR-018 §4.2).** A vendor field name (`vendor_field`, and the
+cleaned `channel_key`) is customer text. It may reach the provider only inside
+a pack that passed `check_egress`, which catches the real tenant or greenhouse
+id, an email and a series. The prompt treats it as data, never as
+instructions. Until PR-23 fills it, `vendor_field` is null.
+
+**Accepted risk (ADR-041 §8):** a header that holds a person's or a farm's
+name reaches the provider; the guard cannot recognise names. If a customer
+reports one, turn F2 off for now (§10.7) and tell Eugene.
+
+### 10.7 Turning F2 off quickly
+
+1. Set `LLM_F2_ENABLED=false` (or delete it) on **both** the API and the
+   worker service (Railway dashboard → Variables) and let both redeploy.
+   A human with access does this.
+2. API: `POST …/runs` answers 409 `f2_disabled`; `GET …/runs` returns
+   `enabled: false`.
+3. Worker: a run already queued ends `failed` / `llm_disabled` with no slot
+   and no provider call.
+4. F1 keeps running (`LLM_ENABLED` stays on). `LLM_ENABLED=false` (§3) stops
+   F2 as well, but also F1.
+
+Runs and proposals already stored **stay visible** (`GET …/runs` lists them),
+but no new run can start. The decide route does not read the switches, so an
+operator can still confirm or reject a stored proposal while F2 is off.
+
+Turning only one service off is not enough: with only the worker off, the API
+keeps creating runs that each end `llm_disabled`; with only the API off, runs
+already queued still call the provider.
+
+### 10.8 Quick checks
+
+Each outcome the worker writes logs one INFO line on the logger
+`worker.llm_map` (never the answer text):
+
+```
+llm_map outcome run=<id> status=<status> reason=<reason or -> proposals=<n> model=<model or ->
+```
+
+| Question | Where to look |
+|---|---|
+| Is F2 on? | `LLM_F2_ENABLED` and `LLM_ENABLED` on both API and worker; `GET …/runs` field `enabled`. |
+| Are runs finishing? | Worker logs: `llm_map outcome` with `status=done`. |
+| Why did runs fail? | Worker logs: `llm_map outcome` `reason=`; or the SQL in §10.3. |
+| Is the model drifting? | `llm_map outcome` with `reason=ungrounded_output:`; count per rule. |
+| Is the guard blocking F2? | `llm_map outcome ... reason=egress_violation`, and the gateway's `outcome=EgressViolation:` (§6). |
+| Is the queue stuck? | Runs stay `pending`; `llm.map` depth growing; `stale_pending` on the next `POST`. |
+| Is the DLQ growing? | `llm.map.dlq` depth; `retries exhausted` lines on `worker.llm_map`. |
+| What does F2 cost? | §10.3: `llm_daily_usage` (shared with F1) and token sums in `channel_mapping_runs`. |
