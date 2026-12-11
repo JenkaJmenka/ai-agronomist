@@ -20,7 +20,7 @@ import logging
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.api.services import site_channel_declaration as decl
@@ -403,6 +403,48 @@ async def test_linked_alert_ids_error_returns_empty_and_keeps_session(
     assert await alerts_mod.linked_alert_episode_ids(
         db, tenant_id=TENANT, greenhouse_id=GH_ID, span_start=SPAN_START, span_end=SPAN_END
     ) == ["a-in"]
+
+
+async def test_linked_alert_ids_db_error_keeps_uncommitted_rows(db_session, monkeypatch, caplog) -> None:
+    """A real database error inside the lookup leaves the caller's uncommitted rows (ADR-056 D10).
+
+    Both upload sites call the lookup before their commit. The failing SQL runs
+    through the original ``db.execute`` and must run inside the SAVEPOINT
+    (``nested == [True]``); the flushed, uncommitted row survives the commit.
+    """
+    db = db_session
+    _seed_anomaly(db, episode_id="a-in", onset=_day(12), end=_day(13))
+    _seed_detector_episode(db, binding_key="b-in", onset=_day(12), end=_day(13), anomaly_episode_id="a-in")
+    await db.commit()
+    _seed_anomaly(db, episode_id="a-pending", onset=_day(14), end=_day(15), channel="pending")
+    await db.flush()
+    real_execute = db.execute
+    nested: list[bool] = []
+    errors: list[str] = []
+
+    async def execute_db_error_once(*a: Any, **kw: Any) -> Any:
+        if not nested:
+            nested.append(db.in_nested_transaction())
+            try:
+                await real_execute(text("SELECT * FROM no_such_table"))
+            except Exception as exc:
+                errors.append(type(exc).__name__)
+                raise
+        return await real_execute(*a, **kw)
+
+    monkeypatch.setattr(db, "execute", execute_db_error_once)
+    caplog.set_level(logging.WARNING, logger=alerts_mod.__name__)
+
+    ids = await alerts_mod.linked_alert_episode_ids(
+        db, tenant_id=TENANT, greenhouse_id=GH_ID, span_start=SPAN_START, span_end=SPAN_END
+    )
+
+    assert ids == []
+    assert nested == [True]
+    assert errors == ["OperationalError"]
+    assert any(r.levelno == logging.WARNING and r.name == alerts_mod.__name__ for r in caplog.records)
+    await db.commit()
+    assert set((await db.execute(select(AnomalyEpisodeRecord.id))).scalars()) == {"a-in", "a-pending"}
 
 
 # FIXTURE_A's raw rows run from 2026-12-14 00:00 to 2026-12-26 00:00.
