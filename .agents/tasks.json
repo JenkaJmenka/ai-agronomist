@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5); the PR #216 review pass 2 notes W1-W5 are T23 (ADR-025 §7); the md+ explanation panel covering the view tabs is T24 (ADR-025 §8); ADR-016 phase P1b (site_channels and site_channel_events in migration 036, the inventory service run on upload, live connect and a daily API task, and a read API), the blocker of F1-b..F1-d, is P1b-a..P1b-i (ADR-026); every note of the P1b code review (docs/review/review-p1b.md, N1-N8 and its type-hint and test-quality remarks) is fixed by P1bR-N1, P1bR-N2, P1bR-N378, P1bR-N5, P1bR-N4 and the qa tasks P1bR-QA-upload, P1bR-QA-service, P1bR-QA-live, P1bR-QA-hygiene and P1bR-QA-e2e (ADR-028).; the offline, research-only spike for a per-site relation-residual detector (injection harness with cross-sensor fault families, baseline of today's rules, ridge and boosted-tree relation models with a stop rule, one time-boxed pretrained-model comparison, and the LSTM-VAE re-measurement with elbo_sum and an hour-of-day input; no change to src/, upload or live) is RR-1..RR-7 (ADR-029); the product plan for better detection (a per-site detector layer run on stored readings after uploads and on a timer for live sites, with a jitter-tolerant stuck check on every measured channel, psychrometric, air-vs-canopy and redundant-pair checks where the channels exist, the per-site relation-residual detector in shadow first and gated on the ADR-029 spike result, F1 explanations for these alerts, and the LSTM-VAE kept as a score with a keep-or-retire decision after RR-6) is the gates PR-G0..PR-G4 and the tasks PR-1..PR-21 (ADR-030); Eugene's answers of 2026-12-09 to the three open questions of ADR-030 §13 add PR-22 (the upload panel says that a preview ran no per-site checks) and PR-23 (a Connext-only channel role map, gated on PR-G1), while gate PR-G0 stays open; every note of the F1-b..F1-d code review (docs/review/review-f1.md: B1, B2, S1-S7, N1-N9, its type-hint and test-quality remarks) and the verifier follow-ups of F1-b and F1-c are fixed in one PR by the backend tasks F1R-B1, F1R-S5, F1R-S6a, F1R-S6b, F1R-N5, F1R-S4, F1R-LIVE, F1R-EV1, F1R-EV2, F1R-B2, F1R-S1 and F1R-WR and the qa tasks F1R-QA-writer, F1R-QA-enqueue, F1R-QA-cap, F1R-QA-live, F1R-QA-pack, F1R-QA-windows, F1R-QA-validator and F1R-QA-worker (ADR-031).; PR-0 (dispatch.sh: a configurable base ref and a --decision line in worker and verifier briefs) lets the ADR-030 product tasks be built on release/detection-v2 and lets a gate brief quote Eugene's decision (ADR-030 §15); after the RR-4 stop rule failed, Eugene's choice of one more bounded iteration (2026-12-09) adds RR-8 (response-test fix, a wider budget search chosen on clean calibration weeks, per-family results, one last stop-rule read; ADR-029 §9A), and gate PR-G1 now also waits for RR-8.; the production fix F1-FIX-TOOLCHOICE makes the Anthropic provider send tool_choice auto with an instruction to answer through the tool, because the default model rejects a forced tool choice with HTTP 400 and every llm.explain row ended failed (ADR-032).; after the RR-8 stop rule passed on humidity_offset alone, Eugene's decision of 2026-12-09 ('Go for humidity only, then re-decide') re-words gate PR-G1 to read relation_spike_v2.json and narrows PR-19, PR-20, PR-21 and PR-23 to relative-humidity targets in shadow mode with RR-8's selected configuration, the response verdict as a label only, and a re-decision after two weeks of shadow data (ADR-033).; the production fix F1-FIX-ENQLOG makes enqueue_explanations emit exactly one summary log record per call (counts per filter, WARNING when the daily cap cuts), because after a re-upload no llm.explain ran and the log showed nothing (ADR-035).; the production fix F1-FIX-REQUEUE2 makes an upload re-queue an unknown explanation row only when its evidence hash changed, in the order new, failed, changed-unknown, because unchanged unknown rows filled the per-upload cap on every upload (ADR-037).; the production fix F1-FIX-LIGHT and its qa task F1-FIX-LIGHT-QA declare the Connext key light as a measured weather channel (global_radiation, no unit), put it into the F1 pack's weather list and keep the row annotation fields anomaly_columns and anomaly_detectors out of the pack, because 9 daytime episodes ended unknown on unmeasured_channel when the answer named light or solar radiation (ADR-038). ADR-039: F1-BASELINE-MIN and F1-BASELINE-MIN-QA give the F1 pack a minimum baseline of 6 h, because all 18 current unknown rows are episodes of 1 h or shorter (Part A, chosen by Eugene on 2026-12-10: 'yes baseline'); DET-HD-MIN, plan only and not chosen, measures then limits the tiny humidity-deficit episodes of the upload rolling-z rule on release/detection-v2 (Part B, open); the optional task F1-UPLOAD-CAP (a higher default per-upload explain cap, ADR-039 §10.2) is cancelled, because Eugene set the env var on Railway instead (ADR-039 §11.2), and PR-23's light rule is aligned with F1-FIX-LIGHT (unit None, ADR-039 §10.3).; after Eugene's choice of 2026-12-10 ('feed the que from the episodes'), the Operator Feedback review queue also lists open upload episodes from anomaly_episodes with their LLM cause line, and an operator verdict on an episode is stored as a label in the new table episode_verdicts (migration 038) without feeding any learner or retrain: RQ-1 (backend), RQ-2 (OpenAPI snapshot), RQ-3 (queue UI) and RQ-4 (end-to-end test through the upload path) (ADR-040).",
+  "goal": "ADR-018 LLM layer: fix the wrong LLM docstrings, persist every upload and live episode, add the episode_explanations table and API with its responsive UI, build the LLM gateway (Anthropic as the only provider, provider-neutral interface) with the egress guard, and wire the F1 explainer (F1-a now; F1-b..F1-d only after ADR-016 P1b has merged); the non-blocking review notes are triaged into these tasks and T13 (ADR-018 §14); the PR #213 review follow-ups are T14-T19 and the PR #214 pass-2 follow-ups are T19 (extended) and T20 (ADR-024); the remaining PR #216 review notes V6, V9, V10 and V12 are T21 and T22 (ADR-025 §5); the PR #216 review pass 2 notes W1-W5 are T23 (ADR-025 §7); the md+ explanation panel covering the view tabs is T24 (ADR-025 §8); ADR-016 phase P1b (site_channels and site_channel_events in migration 036, the inventory service run on upload, live connect and a daily API task, and a read API), the blocker of F1-b..F1-d, is P1b-a..P1b-i (ADR-026); every note of the P1b code review (docs/review/review-p1b.md, N1-N8 and its type-hint and test-quality remarks) is fixed by P1bR-N1, P1bR-N2, P1bR-N378, P1bR-N5, P1bR-N4 and the qa tasks P1bR-QA-upload, P1bR-QA-service, P1bR-QA-live, P1bR-QA-hygiene and P1bR-QA-e2e (ADR-028).; the offline, research-only spike for a per-site relation-residual detector (injection harness with cross-sensor fault families, baseline of today's rules, ridge and boosted-tree relation models with a stop rule, one time-boxed pretrained-model comparison, and the LSTM-VAE re-measurement with elbo_sum and an hour-of-day input; no change to src/, upload or live) is RR-1..RR-7 (ADR-029); the product plan for better detection (a per-site detector layer run on stored readings after uploads and on a timer for live sites, with a jitter-tolerant stuck check on every measured channel, psychrometric, air-vs-canopy and redundant-pair checks where the channels exist, the per-site relation-residual detector in shadow first and gated on the ADR-029 spike result, F1 explanations for these alerts, and the LSTM-VAE kept as a score with a keep-or-retire decision after RR-6) is the gates PR-G0..PR-G4 and the tasks PR-1..PR-21 (ADR-030); Eugene's answers of 2026-12-09 to the three open questions of ADR-030 §13 add PR-22 (the upload panel says that a preview ran no per-site checks) and PR-23 (a Connext-only channel role map, gated on PR-G1), while gate PR-G0 stays open; every note of the F1-b..F1-d code review (docs/review/review-f1.md: B1, B2, S1-S7, N1-N9, its type-hint and test-quality remarks) and the verifier follow-ups of F1-b and F1-c are fixed in one PR by the backend tasks F1R-B1, F1R-S5, F1R-S6a, F1R-S6b, F1R-N5, F1R-S4, F1R-LIVE, F1R-EV1, F1R-EV2, F1R-B2, F1R-S1 and F1R-WR and the qa tasks F1R-QA-writer, F1R-QA-enqueue, F1R-QA-cap, F1R-QA-live, F1R-QA-pack, F1R-QA-windows, F1R-QA-validator and F1R-QA-worker (ADR-031).; PR-0 (dispatch.sh: a configurable base ref and a --decision line in worker and verifier briefs) lets the ADR-030 product tasks be built on release/detection-v2 and lets a gate brief quote Eugene's decision (ADR-030 §15); after the RR-4 stop rule failed, Eugene's choice of one more bounded iteration (2026-12-09) adds RR-8 (response-test fix, a wider budget search chosen on clean calibration weeks, per-family results, one last stop-rule read; ADR-029 §9A), and gate PR-G1 now also waits for RR-8.; the production fix F1-FIX-TOOLCHOICE makes the Anthropic provider send tool_choice auto with an instruction to answer through the tool, because the default model rejects a forced tool choice with HTTP 400 and every llm.explain row ended failed (ADR-032).; after the RR-8 stop rule passed on humidity_offset alone, Eugene's decision of 2026-12-09 ('Go for humidity only, then re-decide') re-words gate PR-G1 to read relation_spike_v2.json and narrows PR-19, PR-20, PR-21 and PR-23 to relative-humidity targets in shadow mode with RR-8's selected configuration, the response verdict as a label only, and a re-decision after two weeks of shadow data (ADR-033).; the production fix F1-FIX-ENQLOG makes enqueue_explanations emit exactly one summary log record per call (counts per filter, WARNING when the daily cap cuts), because after a re-upload no llm.explain ran and the log showed nothing (ADR-035).; the production fix F1-FIX-REQUEUE2 makes an upload re-queue an unknown explanation row only when its evidence hash changed, in the order new, failed, changed-unknown, because unchanged unknown rows filled the per-upload cap on every upload (ADR-037).; the production fix F1-FIX-LIGHT and its qa task F1-FIX-LIGHT-QA declare the Connext key light as a measured weather channel (global_radiation, no unit), put it into the F1 pack's weather list and keep the row annotation fields anomaly_columns and anomaly_detectors out of the pack, because 9 daytime episodes ended unknown on unmeasured_channel when the answer named light or solar radiation (ADR-038). ADR-039: F1-BASELINE-MIN and F1-BASELINE-MIN-QA give the F1 pack a minimum baseline of 6 h, because all 18 current unknown rows are episodes of 1 h or shorter (Part A, chosen by Eugene on 2026-12-10: 'yes baseline'); DET-HD-MIN, plan only and not chosen, measures then limits the tiny humidity-deficit episodes of the upload rolling-z rule on release/detection-v2 (Part B, open); the optional task F1-UPLOAD-CAP (a higher default per-upload explain cap, ADR-039 §10.2) is cancelled, because Eugene set the env var on Railway instead (ADR-039 §11.2), and PR-23's light rule is aligned with F1-FIX-LIGHT (unit None, ADR-039 §10.3).; after Eugene's choice of 2026-12-10 ('feed the que from the episodes'), the Operator Feedback review queue also lists open upload episodes from anomaly_episodes with their LLM cause line, and an operator verdict on an episode is stored as a label in the new table episode_verdicts (migration 038) without feeding any learner or retrain: RQ-1 (backend), RQ-2 (OpenAPI snapshot), RQ-3 (queue UI) and RQ-4 (end-to-end test through the upload path) (ADR-040).; ADR-041 (plan only, F2 sensor mapping assistant, ADR-018 §9.2): the ADR-016 P3 prerequisites (channel vocabulary, the operator write endpoint for a channel's role with reset and removal confirm, a site-detector re-run after an edit, and the coverage page) are F2-1, F2-2 and F2-3; daily-cycle metrics in the inventory are F2-4; the F2 assistant itself (migration 040 with channel_mapping_runs and channel_mapping_proposals, the llm.map queue and consumer, a typed mapping evidence pack with the guard checked per pack type, prompt, schema and validator, LLM_F2_ENABLED default off, run and proposal API with confirm through the P3 write path, and its UI) is F2-5..F2-9; end-to-end tests, the hold-out accuracy eval on tenant_1 data against the interim channel_roles map, and the runbook are F2-10, F2-11 and F2-12; no F2 task edits detector code (do_not_touch per task).",
   "tasks": [
     {
       "id": "T1",
@@ -3245,6 +3245,465 @@
       "assignee_model": "claude-opus-5-5",
       "status": "done",
       "passes": true,
+      "attempts": 0
+    },
+    {
+      "id": "F2-1",
+      "title": "Channel vocabulary, the operator write endpoint for a channel's role (declare, reset, confirm removal), the vocabulary endpoint and a site-detector re-run after an edit",
+      "spec": "ADR-041 §3.1, §3.2, §6 (docs/architecture/ADR-041-f2-sensor-mapping-assistant.md; read it first). WHY: ADR-016 P3 has no backend write path: src/api/routes/site_channels.py:35-126 has GET routes only, while site_channels already has declared_by (CHECK adapter|operator) and operator_override (src/db/models.py:1357-1359, :1375) and site_channel_events accepts trigger 'operator' (src/db/models.py:1329); the refresh already keeps an operator's descriptor (src/api/services/site_inventory.py:233-240, :353-357). No migration is needed. Line numbers are of the tree read on 2026-12-11; find places by content if they moved. PART 1, new file src/vendors/channel_vocabulary.py (data only; no DB, API or src.models import): import ROLES from src.vendors.channel_roles (never copy it); QUANTITIES (closed tuple, exactly the list of ADR-041 §3.1); ROLE_QUANTITIES (role -> frozenset of allowed quantities) and ROLES_WITHOUT_QUANTITY = {'exogenous_weather', 'derived', 'unclassified'} (the only roles whose quantity may be None; 'unclassified' must have quantity, unit and location all None); QUANTITY_UNITS (quantity -> frozenset of unit strings; None is always allowed); LOCATION_PATTERN (re.fullmatch of compartment:<id>, circuit:<id> with id [A-Za-z0-9_-]{1,32}, or meteo; None allowed); PLAUSIBLE_RANGES (the bounds of ADR-041 §3.1; docstring: read only by the F2 validator, never by a detector or classifier); validate_descriptor(role, quantity, unit, location) -> str | None returning one of 'role', 'quantity_required', 'quantity', 'unit', 'location', 'unclassified_fields', or None; vocabulary_payload() -> dict with roles, quantities (each with its allowed roles and units) and the location pattern text, without PLAUSIBLE_RANGES. PART 2, new file src/api/services/site_channel_declaration.py: async declare_site_channel(db, *, tenant_id, greenhouse_id, channel_key, operator_id, action, role=None, quantity=None, unit=None, location=None, source='manual', proposal_id=None) -> SiteChannel with exactly the three actions of ADR-041 §3.2: load the row by the three key columns (missing -> ChannelNotFound); 'declare' validates with validate_descriptor (failure -> InvalidDescriptor(rule)), writes the four fields and declared_by='operator', operator_override = {action, source, proposal_id, operator_id, at (ISO UTC), previous: {role, quantity, unit, location, declared_by}}, then re-classifies: computed = classify(ChannelDescriptor(key, role, quantity, unit, location, row.vendor_field, 'operator'), row.metrics or {}, imputed=(row.status == 'imputed'), min_span_hours=SITE_INVENTORY_MIN_DECISION_SPAN_HOURS) and stored, reason, write_event = apply_transition(row.status, computed) (both imported from site_inventory, not changed); reason defaults to 'operator:declare'; an event row with trigger 'operator' when write_event; 'reset' sets declared_by='adapter' and the descriptor of declare_interim([channel_key])[0], re-classifies the same way with reason 'operator:reset', and sets operator_override.action='reset' keeping its other keys plus the new previous; 'confirm_absent' requires status 'suspect' (else NotSuspect), sets status 'absent', reason 'operator:confirm_absent', writes the event. updated_at = now. The function flushes and never commits. Also async rerun_site_detectors_after_declaration(tenant_id, greenhouse_id, *, session_factory=AsyncSessionLocal, runner=run_site_detectors) -> None: in its own session, read max(RawReading.timestamp) of the scope with non_synthetic_source(RawReading.source) (src/db/provenance.py); none -> return; else await runner(db, tenant_id=..., greenhouse_id=..., span_start=newest - 7 days, span_end=newest, trigger='timer', calibrate=True) then commit; any exception is logged at WARNING with exc_info and swallowed (ADR-041 §6 says why trigger 'timer'). run_site_detectors is imported from src.api.services.site_detection_runner and not changed. PART 3, schemas in src/api/schemas/site_channels.py (additive): ChannelDeclarationRequest {tenant_id (min_length 1), channel_key (min_length 1, max_length 255), operator_id (1-255), action: Literal['declare','reset','confirm_absent'], role, quantity, unit, location: Optional[str], proposal_id: Optional[int]}; the response is SiteChannelItem (existing). ChannelVocabularyResponse matching vocabulary_payload(). PART 4, routes in src/api/routes/site_channels.py: PUT /{greenhouse_id}/channels/declaration (response_model SiteChannelItem): enforce_tenant_access first; the HTTP route never accepts source or proposal_id from the body for its own decision: it passes source='manual' and proposal_id=None (the F2 confirm path of F2-7 calls the service directly); 404 'Channel not found', 422 with detail 'invalid_descriptor:<rule>', 409 'channel_not_suspect'; commit; then add rerun_site_detectors_after_declaration(tenant_id, greenhouse_id) as a FastAPI BackgroundTasks task only after a successful commit. GET /{greenhouse_id}/channels/vocabulary (response_model ChannelVocabularyResponse, require_api_key, no tenant query, not cached). Change nothing else in the router. DO NOT TOUCH (noise-fix thread, ADR-041 §8): every path in this task's do_not_touch field. web/openapi.json is regenerated by F2-2 on your branch; the openapi-drift check is red on your branch alone and that is expected. TESTS, two new files. tests/vendors/test_channel_vocabulary.py: test_declare_interim_descriptors_pass_vocabulary (every descriptor declare_interim returns for the 12 data keys of the tenant_1 Connext export after cleaning: outdoor_temp, measured_hd, humidity, measured_plant_temp, temperature, calculated_heating_temp, measured_pipe_2_temp, measured_screen_1, light, measured_leeward_vent_2, measured_pipe_1_temp, wind_speed; plus c2h4, no, no2, nox, co, gas_co2 and an unknown key: validate_descriptor returns None for each); test_validate_descriptor_rules (parametrized, one case per returned rule name, each asserting that exact name); test_roles_are_imported (channel_vocabulary.ROLES is channel_roles.ROLES); test_vocabulary_payload_has_no_ranges. tests/api/test_site_channel_declaration_api.py, with the in-memory SQLite, get_db override and AUTH_ENABLED test-key fixtures of tests/api/test_site_channels_api.py (read it; seed SiteChannel rows directly): test_declare_sets_operator_descriptor_and_override (fields, declared_by, operator_override.previous equals the old descriptor, source 'manual'); test_declare_reclassifies_from_stored_metrics (an 'unclassified' row whose stored metrics have finite_count > 0, span_hours >= 24 and distinct_values > 1 becomes 'measured' with one 'operator' event; a row whose metrics have distinct_values 1 becomes 'placeholder'); test_declare_invalid_descriptor_422 (parametrized over three rules, no row change, no event); test_unknown_and_foreign_channel_404 (unknown key; a key of another tenant posted with the caller's tenant_id); test_reset_returns_to_interim_descriptor (after declare then reset on key 'humidity': indoor_sensor/relative_humidity/% and declared_by 'adapter'); test_confirm_absent_only_for_suspect (measured -> 409 and unchanged; suspect -> absent with one event reason 'operator:confirm_absent'); test_refresh_keeps_operator_descriptor (after declare, refresh_site_inventory with trigger 'upload' over seeded RawReading rows leaves role, quantity, unit, location and declared_by as declared); test_tenant_enforced (other tenant's key: same status as GET /api/greenhouses/{gh}/channels gives it, no write); test_vocabulary_endpoint (roles equal ROLES, every quantity of QUANTITIES present, no key named like a range); test_write_schedules_rerun_once (patch rerun_site_detectors_after_declaration in the routes module: called once with (tenant_id, greenhouse_id) after a 200; not called after a 404, 409 or 422); test_rerun_uses_newest_week (direct call with a fake runner and a session factory on the test engine: span_end equals the newest non-synthetic timestamp, a newer synthetic row is ignored, span_start is 7 days earlier, trigger 'timer', calibrate True; no rows -> runner not called; a runner that raises -> no exception, one WARNING). Every assertion must be able to fail. Run only affected tests, in the foreground. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/vendors/test_channel_vocabulary.py tests/api/test_site_channel_declaration_api.py -v -p no:randomly` passes with no test skipped or xfailed and lists every test the spec names, each asserting what the spec lists for it (verifier reads the files)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_channels_api.py tests/api/test_site_inventory_service.py tests/vendors/test_channel_roles.py -q` passes",
+        "`git diff origin/main --name-only` lists only paths of files_scope; `git diff origin/main --stat -- src/models/ src/config.py src/api/services/site_detection_runner.py src/api/services/site_detection_data.py src/api/services/site_detection_alerts.py src/api/services/site_detection_timer.py src/api/services/site_detection_settings.py src/api/services/site_detector_store.py src/api/schemas/site_detectors.py src/api/services/cold_run_upload.py src/api/services/upload_portions.py src/workers/upload_consumer.py src/live/ src/vendors/channel_roles.py src/vendors/csv_adapter.py src/api/services/site_inventory.py alembic/` prints nothing",
+        "`grep -nE '^from src\\.(db|api|models)|^import src\\.(db|api|models)' src/vendors/channel_vocabulary.py` prints nothing (grep exit 1); reading the file: ROLES is imported from src.vendors.channel_roles, not redefined",
+        "Reading `git diff origin/main -- src/api/routes/site_channels.py src/api/schemas/site_channels.py`: only the two new routes, their imports and the new schemas were added; the four GET routes are unchanged",
+        "Mutation checks by the verifier in a scratch copy of the worktree (revert each afterwards): (1) skipping the re-classification in 'declare' makes test_declare_reclassifies_from_stored_metrics fail; (2) dropping the suspect check of confirm_absent makes test_confirm_absent_only_for_suspect fail; (3) removing tenant_id from the row lookup makes test_unknown_and_foreign_channel_404 fail; (4) scheduling the background task before the validation makes test_write_schedules_rerun_once fail; (5) removing the non_synthetic_source filter from the newest-timestamp query makes test_rerun_uses_newest_week fail; (6) adding 'unclassified' with a quantity as valid makes test_validate_descriptor_rules fail",
+        "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing, and does not fail the task, only when its file is not in `git diff origin/main --name-only` and it fails with the same test id and the same assertion on a pristine copy of origin/main; the verifier lists each such test with its output"
+      ],
+      "files_scope": [
+        "src/vendors/channel_vocabulary.py",
+        "src/api/services/site_channel_declaration.py",
+        "src/api/schemas/site_channels.py",
+        "src/api/routes/site_channels.py",
+        "tests/vendors/test_channel_vocabulary.py",
+        "tests/api/test_site_channel_declaration_api.py"
+      ],
+      "do_not_touch": [
+        "src/models/",
+        "src/config.py",
+        "src/api/services/site_detection_runner.py",
+        "src/api/services/site_detection_data.py",
+        "src/api/services/site_detection_alerts.py",
+        "src/api/services/site_detection_timer.py",
+        "src/api/services/site_detection_settings.py",
+        "src/api/services/site_detector_store.py",
+        "src/api/schemas/site_detectors.py",
+        "src/api/services/cold_run_upload.py",
+        "src/api/services/upload_portions.py",
+        "src/workers/upload_consumer.py",
+        "src/live/",
+        "src/vendors/channel_roles.py",
+        "src/vendors/csv_adapter.py",
+        "src/api/services/llm/f1.py",
+        "src/api/services/llm/evidence.py",
+        "src/api/services/llm/explain_enqueue.py",
+        "src/workers/llm_explain_consumer.py"
+      ],
+      "depends_on": [],
+      "base_ref": "origin/main",
+      "notes": "Effort: M. PLAN ONLY (ADR-041, status Proposed): dispatch after Eugene's go for the plan; ADR-041 §10 choices 5 (operator id as free text) and 6 (trigger 'timer') shape this task. One owner (backend-engineer: src/vendors/, src/api/); tests are for its own change. Ships in one PR with F2-2 (OpenAPI snapshot). Independent of F2-4 and F2-5 (disjoint files). Not measured by the architect (no shell): that tests/api/test_site_channels_api.py fixtures can be reused as described, the 401/403 code of the tenant check (the test compares with an existing route), and that declare_interim gives every listed tenant_1 key a descriptor inside the vocabulary of ADR-041 §3.1 (if one fails, extend the vocabulary only if ADR-016 §2.1 names that quantity or unit, else stop and report).",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-2",
+      "title": "Regenerate the OpenAPI snapshot and API types for F2-1",
+      "spec": "ADR-041 §9. F2-1 adds PUT /api/greenhouses/{greenhouse_id}/channels/declaration, GET /api/greenhouses/{greenhouse_id}/channels/vocabulary and their schemas (ChannelDeclarationRequest, ChannelVocabularyResponse and any nested model), and .github/workflows/openapi-drift.yml fails a PR whose web/openapi.json differs from scripts/dump_openapi.py output. web/ is frontend-engineer's, so this task runs on top of F2-1's branch (base_ref agent/F2-1) and the PR carries both (the T4/T5 and RQ-1/RQ-2 precedent); depends_on is empty because the two merge together. The orchestrator dispatches it only after F2-1 has a verifier PASS. Regenerate, never hand-edit (web/AGENTS.md, Commands): `scripts/agents/venv-python.sh scripts/dump_openapi.py`, then `corepack pnpm --dir web gen:api`. Change no other file. If the regenerated files differ in anything other than the two new paths and their schemas, stop and report what else differs. If typecheck fails, stop and report. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh scripts/dump_openapi.py && git diff --exit-code web/openapi.json` exits 0 after the commit",
+        "`corepack pnpm --dir web gen:api && git diff --exit-code web/lib/api-types.gen.ts` exits 0 after the commit",
+        "`grep -c 'channels/declaration' web/openapi.json` and `grep -c 'channels/vocabulary' web/openapi.json` each print a number of at least 1",
+        "`corepack pnpm --dir web typecheck` passes",
+        "`git diff agent/F2-1 --name-only` lists only web/openapi.json and web/lib/api-types.gen.ts; reading `git diff agent/F2-1 -- web/openapi.json`: only the two new paths and their schemas were added, nothing removed or changed"
+      ],
+      "files_scope": [
+        "web/openapi.json",
+        "web/lib/api-types.gen.ts"
+      ],
+      "do_not_touch": [
+        "src/"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/F2-1",
+      "notes": "Effort: XS. PLAN ONLY (ADR-041). Stacked on agent/F2-1: dispatch only after F2-1's verifier PASS; never merge agent/F2-1 into its base before (lessons.md, T3).",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-3",
+      "title": "Coverage page: channel list, detector states and an edit sheet that declares, resets or confirms removal of a channel",
+      "spec": "ADR-041 §3.3 (read it first; §3.2 is the API contract built by F2-1, which runs in parallel: develop against the contract with the BFF mocked and zod at the boundary, not against generated types). Follow web/AGENTS.md. WHY: ADR-016 P3 has no UI: no file under web/features or web/app reads /api/greenhouses/{gh}/channels, and the nav has no entry (web/features/shell/nav.ts:15-52). The generic BFF proxy forwards GET and PUT (web/app/api/bff/[...path]/route.ts:80-91); no BFF change is needed. CHANGE. (1) web/app/coverage/page.tsx: thin shell rendering CoverageView (the pattern of web/app/drift-watch/page.tsx). (2) web/features/shell/nav.ts: one entry { href: '/coverage', label: 'Sensors & coverage' } in the 'Configuration' section after 'Greenhouse Profile'; no other change. (3) New feature folder web/features/coverage/ with api/, hooks/, components/ and CoverageView.tsx: tenant and greenhouse from useScope (URL); api/coverage.ts with loose zod schemas and fetchers for GET /api/bff/greenhouses/{gh}/channels?tenant_id=, GET /api/bff/greenhouses/{gh}/detectors?tenant_id=, GET /api/bff/greenhouses/{gh}/channels/vocabulary, and putChannelDeclaration(input) -> PUT /api/bff/greenhouses/{gh}/channels/declaration with body {tenant_id, channel_key, operator_id, action, role, quantity, unit, location} (null for unused fields), throwing on !res.ok with the response detail. Channels section: one row per channel with key (underscores as spaces), role, quantity, unit, location, status chip, a 'set by operator' badge when declared_by is 'operator', last seen; unclassified channels first, each with the text 'Not watched until it has a role'. Detectors section: detector_id, state, state_reason, alerting_enabled; the line 'Faults not watched: not available yet (needs the coverage API of ADR-016 P2).' Edit sheet (one component per file): opened from a channel row; the open channel key is in the URL with nuqs (key 'channel'), so a reload reopens it; below md a full-screen sheet, from md up a side panel with the list visible; focus trapped, Esc and a close button close it. Fields: role select (vocabulary roles), quantity select filtered by the chosen role (empty choice only for roles whose quantity may be empty: derive it from the vocabulary payload), unit select from the quantity's units plus 'unknown', location text with the vocabulary pattern checked client-side, operator id text (default empty, required). Actions, each behind TwoStepConfirm: 'Save role' (action declare), 'Return to automatic' (action reset, shown only when declared_by is 'operator'), 'Confirm sensor removed' (action confirm_absent, shown only for status 'suspect'). On success invalidate the channels query and show 'Saved. The per-site checks use it from their next run; today's upload rules do not change.' On error show the API detail. Loading, error and explicit empty state ('No channels known for this greenhouse yet. Upload data or connect a live source.') on both sections. Add no Tailwind class without its token in globals.css (lessons.md); use components/ui primitives. One component per file, at most 300 lines, no `any`. TESTS. (a) New web/test/e2e/coverage.spec.ts mocking every /api/bff/** route: 'lists channels with unclassified first and detectors'; 'declare posts the chosen descriptor after two-step confirm' (choose indoor_sensor / air_temperature / °C; the captured PUT body has action 'declare', the chosen fields and the operator id; the first click does not send); 'reset is shown only for operator rows and posts action reset'; 'confirm removal only for suspect channels'; 'server 422 shows its detail'; 'reload reopens the edit sheet from the URL'. (b) vitest web/features/coverage/components/*.test.tsx: the quantity options for role exogenous_weather include an empty choice and for indoor_sensor do not (given a vocabulary fixture); the status chip and the operator badge render from the row; the empty state text. Every assertion must be able to fail. Run the five web gates in the foreground. Commit on the task branch before the report.",
+      "acceptance": [
+        "From web/: `corepack pnpm lint`, `corepack pnpm typecheck`, `corepack pnpm test` and `corepack pnpm build` each exit 0",
+        "From web/ after the build: `corepack pnpm exec playwright test test/e2e/coverage.spec.ts` passes with no test skipped and runs the six tests the spec names, each asserting what the spec lists (verifier reads the file); `corepack pnpm exec playwright test test/e2e/perf.spec.ts` still passes",
+        "`git diff origin/main --name-only` lists only web/app/coverage/page.tsx, web/features/shell/nav.ts, files under web/features/coverage/ and web/test/e2e/coverage.spec.ts; reading `git diff origin/main -- web/features/shell/nav.ts`: exactly one entry added; `wc -l` of every .tsx file under web/features/coverage/ is at most 300",
+        "Reading the diff: the browser calls only /api/bff/ paths; every response is parsed with zod; loading, error and the explicit empty state are present; destructive and committing actions use TwoStepConfirm; no `any`",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) sending the PUT on the first click makes 'declare posts the chosen descriptor after two-step confirm' fail; (2) showing 'Confirm sensor removed' for every channel makes 'confirm removal only for suspect channels' fail; (3) not filtering quantities by role makes the vitest quantity-options case fail"
+      ],
+      "files_scope": [
+        "web/app/coverage/page.tsx",
+        "web/features/shell/nav.ts",
+        "web/features/coverage/",
+        "web/test/e2e/coverage.spec.ts"
+      ],
+      "do_not_touch": [
+        "web/openapi.json",
+        "web/lib/api-types.gen.ts",
+        "web/app/api/bff/",
+        "src/"
+      ],
+      "depends_on": [],
+      "base_ref": "origin/main",
+      "notes": "Effort: M. PLAN ONLY (ADR-041; §10 choice 4 places the page). Develops against the F2-1 contract with mocks, so it can run in parallel with F2-1 (the RQ-3 precedent). MERGE ORDER: its PR merges only after the PR with F2-1 and F2-2 is on main and deployed; depends_on is empty on purpose so dispatch.sh does not hold it. If F2-1's review changes the contract, the architect updates this spec before the merge. F2-9 later adds the F2 section to the same folder. Not measured by the architect: the exact nuqs and sheet primitives available (reuse what web/features/anomalies uses for the ADR-018 §8 explanation panel).",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-4",
+      "title": "Daily-cycle metrics in the site inventory: hour-of-day profile amplitude, peak hour and correlation with light and outdoor temperature",
+      "spec": "ADR-041 §4 (read it first; it is the contract). WHY: ADR-018 §9.2 promises F2 a daily-cycle correlation with light and outdoor temperature, but compute_channel_metrics (src/api/services/site_inventory.py:60-137) is per channel and has none; _compute_all (:197-226) is the one place that sees every channel of a span, inside asyncio.to_thread; _refresh replaces row.metrics as a whole (:389), and the daily window is 26 h (SITE_INVENTORY_DAILY_WINDOW_HOURS, src/config.py:2965). Line numbers are of the tree read on 2026-12-11. CHANGE, in src/api/services/site_inventory.py only. (1) Module constants DIURNAL_MIN_SPAN_HOURS = 72.0 and DIURNAL_MIN_HOURS = 20 with a comment that classify and no detector read them (ADR-041 §4). (2) Pure function hourly_profile(timestamps, values) -> list[float | None] of 24 UTC hour-of-day means of finite values. (3) Pure function compute_diurnal_metrics(timestamps, values, *, span_hours, span_end_iso, references: Mapping[str, list[float | None] | None], is_reference: Mapping[str, bool]) -> dict with exactly the six keys of ADR-041 §4 (diurnal_hours_covered, diurnal_amplitude, diurnal_peak_hour_utc, diurnal_corr_light, diurnal_corr_outdoor_temp, diurnal_computed_to): all None except diurnal_hours_covered when span_hours < DIURNAL_MIN_SPAN_HOURS or fewer than DIURNAL_MIN_HOURS bins; amplitude = max - min of the defined bins; peak hour = lowest hour of the maximum; each correlation = Pearson over hours defined in both profiles, None with fewer than DIURNAL_MIN_HOURS shared hours, a zero spread in either, a missing reference, or when this channel is that reference; diurnal_computed_to = span_end_iso when the values were computed, else None. Values pass _num (JSON-safe, never NaN). (4) Pure function resolve_diurnal_references(keys, operator_descriptors: Mapping[str, tuple[str, str | None]]) -> dict {'light': key | None, 'outdoor_temp': key | None}: effective (role, quantity) of a key is operator_descriptors[key] when present, else declare_interim's; light = first sorted key with exogenous_weather/global_radiation, outdoor_temp = first with exogenous_weather/air_temperature. (5) _compute_all gains a keyword operator_descriptors (default empty mapping): after the per-key metrics, it resolves the references, builds their profiles once, and merges compute_diurnal_metrics into each key's metrics dict; everything stays inside the worker thread. compute_channel_metrics keeps its signature and its keys. (6) _refresh passes operator_descriptors built from existing rows with declared_by 'operator', and before row.metrics = metrics: when the new diurnal_computed_to is None and the stored row.metrics has a non-None diurnal_computed_to, copy the six keys from the stored metrics into the new dict (ADR-041 §4, kept across short refreshes). classify, apply_transition, the status rules, declare_live_channels and the readers do not change. DO NOT TOUCH: this task's do_not_touch field. TESTS, new file tests/api/test_site_inventory_diurnal.py (reuse the RawReading seeding style of tests/api/test_site_inventory_service.py:49-91; do not edit that file): test_profile_metrics_on_four_days (5-min samples over 4 days of a sine with its maximum at 13:00 UTC: hours_covered 24, peak hour 13, amplitude equal to max - min of hourly_profile of the same data); test_correlations_with_references (refresh over 4 days with keys light (a daytime curve), a key that declare_interim declares exogenous_weather/air_temperature (assert that precondition in the test), an in-phase indoor channel, an anti-phase channel and a constant channel: in-phase corr_light > 0.9, anti-phase < -0.9, constant None, light's own corr_light None); test_short_span_gives_none (48 h: the five values None, diurnal_hours_covered set); test_daily_refresh_keeps_previous_values (upload refresh over 4 days, then trigger 'daily' over the last 26 h: the six keys equal the upload's, diurnal_computed_to unchanged; the other metric keys show the 26 h span); test_operator_declared_reference (no 'light' key; a row 'sun_sensor' stored with declared_by 'operator', role exogenous_weather, quantity global_radiation: corr_light of an in-phase channel is computed against it); test_compute_channel_metrics_keys_unchanged (the key set of compute_channel_metrics equals the 16 keys listed at site_inventory.py:76-93); test_metrics_json_safe_with_diurnal (json.dumps(allow_nan=False) of every channel's metrics after a refresh). Every assertion must be able to fail. Run only affected tests, in the foreground. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_diurnal.py -v -p no:randomly` passes with no test skipped or xfailed and lists the seven tests of the spec, each asserting what the spec lists (verifier reads the file)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_site_inventory_service.py tests/api/test_site_inventory_daily.py tests/api/test_site_inventory_e2e.py tests/api/test_site_inventory_upload_hooks.py tests/api/test_site_channels_api.py -q` passes",
+        "`git diff origin/main --name-only` lists only src/api/services/site_inventory.py and tests/api/test_site_inventory_diurnal.py; `git diff origin/main --stat -- src/models/ src/config.py src/api/services/site_detection_runner.py src/api/services/site_detection_data.py src/api/services/site_detector_store.py src/vendors/ src/live/` prints nothing",
+        "Reading `git diff origin/main -- src/api/services/site_inventory.py`: classify and apply_transition are unchanged; compute_channel_metrics' signature and returned keys are unchanged; the profile and correlation work runs inside the function passed to asyncio.to_thread",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) removing the carry-over of stored diurnal keys makes test_daily_refresh_keeps_previous_values fail; (2) ignoring operator_descriptors in resolve_diurnal_references makes test_operator_declared_reference fail; (3) returning 1.0 instead of None for a reference's own correlation makes test_correlations_with_references fail; (4) lowering the span check to 24 h makes test_short_span_gives_none fail",
+        "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing, and does not fail the task, only when its file is not in `git diff origin/main --name-only` and it fails with the same test id and the same assertion on a pristine copy of origin/main; the verifier lists each such test with its output"
+      ],
+      "files_scope": [
+        "src/api/services/site_inventory.py",
+        "tests/api/test_site_inventory_diurnal.py"
+      ],
+      "do_not_touch": [
+        "src/models/",
+        "src/config.py",
+        "src/api/services/site_detection_runner.py",
+        "src/api/services/site_detection_data.py",
+        "src/api/services/site_detection_alerts.py",
+        "src/api/services/site_detection_timer.py",
+        "src/api/services/site_detection_settings.py",
+        "src/api/services/site_detector_store.py",
+        "src/api/schemas/site_detectors.py",
+        "src/api/services/cold_run_upload.py",
+        "src/api/services/upload_portions.py",
+        "src/workers/upload_consumer.py",
+        "src/live/",
+        "src/vendors/channel_roles.py",
+        "src/vendors/csv_adapter.py",
+        "tests/api/test_site_inventory_service.py"
+      ],
+      "depends_on": [],
+      "base_ref": "origin/main",
+      "notes": "Effort: S-M. PLAN ONLY (ADR-041). Independent of every other F2 task. Risk: site_inventory.py is inventory code, not detector code, but if the noise-fix thread has an open branch that edits it, the later of the two rebases; the orchestrator checks open branches before dispatch. Not measured by the architect: refresh run time on a year of 5-min rows with the profile added (expected small: one pass per key in the existing thread); the worker reports the run time of test_profile_metrics_on_four_days.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-5",
+      "title": "Migration 040 with channel_mapping_runs and channel_mapping_proposals, their ORM models, the llm.map queue, LlmMapMessage, and the tenant wipe of both tables",
+      "spec": "ADR-041 §5.1, §5.7 (read it first; §5.7 is the table contract). PART 1, alembic/versions/040_channel_mapping.py: revision '040', down_revision '039' (alembic/versions/039_site_detectors.py:18-19). If `alembic heads` on your base shows a head other than 039, stop and report instead of picking a number. Plain op.create_table, no dialect branching, no import from src/, literals inline (style of 038_episode_verdicts.py). Create channel_mapping_runs and channel_mapping_proposals exactly as the two tables of ADR-041 §5.7, with CHECK constraints named ck_channel_mapping_runs_status, ck_channel_mapping_proposals_status, ck_channel_mapping_proposals_confidence (confidence IS NULL OR IN low/medium/high), the FK run_id -> channel_mapping_runs.id ON DELETE CASCADE, unique uq_channel_mapping_proposals_run_channel (run_id, channel_key), indexes ix_channel_mapping_runs_tenant_gh_created and ix_channel_mapping_proposals_tenant_gh_key_created. downgrade drops indexes and both tables (proposals first). No existing table changes. PART 2, ORM in src/db/models.py: classes ChannelMappingRun and ChannelMappingProposal after SiteChannelEvent, matching the migration (style of SiteChannel: _in_list CHECKs, server_default func.now(), onupdate on updated_at, docstrings naming ADR-041 and the migration), plus module tuples CHANNEL_MAPPING_RUN_STATUSES and CHANNEL_MAPPING_PROPOSAL_STATUSES. Change no other model. PART 3, src/mq/topology.py: LLM_MAP_QUEUE = 'llm.map', appended to MAIN_QUEUES after LLM_EXPLAIN_QUEUE (retry and DLQ come from the existing loop, :53-69). src/mq/schemas.py: LlmMapMessage(BaseModel) {run_id: str (min 1, max 36), tenant_id: str, greenhouse_id: str, schema_version: int = 1}, docstring: ids only, the run row is committed before publish (ADR-041 §5.1). PART 4, src/api/services/tenant_data_wipe.py wipe_tenant_data: delete ChannelMappingProposal then ChannelMappingRun rows of the tenant and greenhouse, next to the site-detector deletes (:191-200), before the commit; do not wipe site_channels (unchanged behaviour); wipe_live_demo_data unchanged. DO NOT TOUCH: this task's do_not_touch field. TESTS. New tests/db/test_channel_mapping_migration.py following tests/db/test_episode_verdicts_migration.py: test_upgrade_creates_tables_and_downgrade_drops_them (upgrade to 039: no table; head: both tables with exactly the columns of ADR-041 §5.7, the unique constraint and the indexes; downgrade to 039: both gone, site_detectors still there; upgrade head again works; no literal head revision in an assertion); test_checks_reject_unknown_values (run status 'maybe', proposal status 'maybe', confidence 'certain' raise IntegrityError; valid rows insert); test_cascade_deletes_proposals (with PRAGMA foreign_keys=ON on SQLite); test_orm_matches_migration. tests/mq/test_llm_explain_mq.py: update ONLY test_llm_explain_is_last_main_queue so it asserts MAIN_QUEUES ends with ('llm.explain', 'llm.map') and keeps the five-queue prefix; rename it test_llm_queues_are_last; change nothing else in the file. New tests/mq/test_llm_map_mq.py: retry queue of llm.map dead-letters to 'llm.map' with MQ_RETRY_DELAY_MS, DLQ declared (the mock-channel pattern of test_llm_explain_mq.py:34-55); LlmMapMessage round trip; run_id of 37 characters rejected. New tests/api/test_tenant_wipe_channel_mapping.py: wipe_tenant_data deletes the runs and proposals of the scope, keeps those of another greenhouse and another tenant, and keeps site_channels rows (seed directly; call the function with live_runtime=None and patch the Redis and cache helpers as the existing wipe tests do: find them with grep -rn wipe_tenant_data tests/). Every assertion must be able to fail. Run only affected tests, in the foreground. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m alembic heads` prints exactly one revision, and it is 040",
+        "`scripts/agents/venv-python.sh -m pytest tests/db/test_channel_mapping_migration.py tests/mq/test_llm_map_mq.py tests/mq/test_llm_explain_mq.py tests/api/test_tenant_wipe_channel_mapping.py -v -p no:randomly` passes with no test skipped or xfailed and lists every test the spec names",
+        "`scripts/agents/venv-python.sh -m pytest tests/db -q` and `scripts/agents/venv-python.sh -m pytest tests/workers/test_worker_main.py -q` pass",
+        "`git diff origin/main --name-only` lists only paths of files_scope; reading `git diff origin/main -- tests/mq/test_llm_explain_mq.py`: only the one test the spec names changed; reading `git diff origin/main -- src/db/models.py src/api/services/tenant_data_wipe.py`: only the two classes and two tuples were added to models.py, and only the two deletes (and imports) to the wipe",
+        "Reading alembic/versions/040_channel_mapping.py: revision '040', down_revision '039', no import from src, upgrade only creates the two tables and their indexes, downgrade only drops them",
+        "`git diff origin/main --stat -- src/models/ src/config.py src/api/services/site_detection_runner.py src/api/services/site_detector_store.py src/live/ src/workers/` prints nothing",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) removing the proposal delete from the wipe makes test_tenant_wipe_channel_mapping fail; (2) dropping ondelete CASCADE in the migration makes test_cascade_deletes_proposals fail; (3) allowing 'maybe' in the run status CHECK makes test_checks_reject_unknown_values fail",
+        "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing, and does not fail the task, only when its file is not in `git diff origin/main --name-only` and it fails with the same test id and the same assertion on a pristine copy of origin/main; the verifier lists each such test with its output"
+      ],
+      "files_scope": [
+        "alembic/versions/040_channel_mapping.py",
+        "src/db/models.py",
+        "src/mq/topology.py",
+        "src/mq/schemas.py",
+        "src/api/services/tenant_data_wipe.py",
+        "tests/db/test_channel_mapping_migration.py",
+        "tests/mq/test_llm_explain_mq.py",
+        "tests/mq/test_llm_map_mq.py",
+        "tests/api/test_tenant_wipe_channel_mapping.py"
+      ],
+      "do_not_touch": [
+        "src/models/",
+        "src/config.py",
+        "src/api/services/site_detection_runner.py",
+        "src/api/services/site_detection_data.py",
+        "src/api/services/site_detection_alerts.py",
+        "src/api/services/site_detection_timer.py",
+        "src/api/services/site_detection_settings.py",
+        "src/api/services/site_detector_store.py",
+        "src/api/schemas/site_detectors.py",
+        "src/api/services/cold_run_upload.py",
+        "src/api/services/upload_portions.py",
+        "src/workers/",
+        "src/live/",
+        "src/vendors/channel_roles.py",
+        "src/vendors/csv_adapter.py"
+      ],
+      "depends_on": [],
+      "base_ref": "origin/main",
+      "notes": "Effort: S-M. PLAN ONLY (ADR-041). One owner (backend-engineer: alembic/, src/db/, src/mq/, src/api/). Independent of F2-1 and F2-4. The new queue is declared by both API and worker at startup (declare_topology is idempotent), but nothing consumes it until F2-7: messages cannot be published before F2-7 either (no route), so the queue stays empty. Migration 040 is the next number on a tree whose head is 039 (read from files, not measured); if another branch adds a migration first, the later one renumbers.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-6",
+      "title": "F2 core: MappingEvidencePack, guard and gateway per pack type, LLM_F2_ENABLED, the F2 prompt, output schema, validator and evidence builder",
+      "spec": "ADR-041 §5.2-§5.5, §5.8 (read it first; it is the contract). WHY: the gateway and guard are bound to F1's pack: LlmRequest.evidence is typed EvidencePack (src/api/services/llm/types.py:160-170), which requires an episode (:123-132), and allowed_keys() is built from EvidencePack only (src/api/services/llm/guard.py:35-49). PART 1, types.py: add ChannelStats(_Strict) with the fields of ADR-041 §5.2 (all Optional numbers), MappingChannel(_Item) {channel_key: str, vendor_field: str | None (max_length 128), role, quantity, unit, location: str | None, status: str, declared_by: Literal['adapter','operator'], stats: ChannelStats}, MappingEvidencePack(_Strict) {site: SiteEvidence | None, targets: list[MappingChannel], context: list[MappingChannel]} with refs(), the unique-ref validator and to_json() exactly as EvidencePack's (:134-154); LlmRequest.evidence: EvidencePack | MappingEvidencePack. EvidencePack does not change. PART 2, guard.py: allowed_keys(pack_type: type[BaseModel] = EvidencePack) cached per class; check_egress(..., pack_type: type[BaseModel] = EvidencePack) passes it to the walk; no rule changes. gateway.py: pass pack_type=type(req.evidence) to check_egress; nothing else. PART 3, settings.py: f2_enabled: bool = False read from LLM_F2_ENABLED with _bool; nothing else. PART 4, new file src/api/services/llm/f2.py (no DB, no queue, no provider): PROMPT_VERSION = 'f2-2026-12-11.1' (or the date of your commit); ChannelProposal and F2Answer exactly as ADR-041 §5.3 (extra='forbid'; model validator: confidence is None iff status is 'unknown'; unknown_reason required when unknown); F2_SYSTEM_PROMPT carrying the seven rules of ADR-041 §5.4 with the vocabulary rendered from src.vendors.channel_vocabulary (roles minus 'unclassified', quantities, units per quantity, the location pattern) at import time, never typed by hand, plus the answer shape; validate_f2(raw_text_or_parsed, pack) -> F2ValidationResult {status: 'done' | 'unknown', rule: str | None, raw_text, proposals: list[ValidatedProposal(channel_key, status 'proposed'|'unknown', role, quantity, unit, location, confidence, evidence_refs, unknown_reason)]} with the run-level rules schema, unknown_ref, duplicate_channel (status 'unknown', proposals empty) and the per-proposal rules vocabulary (validate_descriptor fails or role 'unclassified'), no_support, range_conflict (target stats min or max outside PLAUSIBLE_RANGES[quantity]), not_answered, each stored as unknown_reason 'ungrounded_output:<rule>' with role, quantity, unit, location and confidence None; channel_ref is mapped back to the target's channel_key through the pack, never from model text. PART 5, new file src/api/services/llm/f2_evidence.py: async build_mapping_pack(db, *, tenant_id, greenhouse_id, channel_keys: Sequence[str], max_items: int) -> MappingEvidencePack reading site_channels through list_site_channels (src/api/services/site_inventory.py:492-503): targets = the requested keys that exist with status 'unclassified', sorted, at most max_items, refs ev1..; each target's role, quantity, unit and location are None; context = up to max_items rows with role not 'unclassified' and status 'measured' or 'suspect', ordered exogenous_weather first, then indoor_sensor, then the rest, by key; stats copied from metrics by name (missing keys -> None; ADR-041 §4 names the diurnal ones); vendor_field truncated to 128 characters; site: the same SiteEvidence F1 sends (find how evidence.py fills it and call the same reader, read-only; if it is private to evidence.py, send site None and say so in your report); raise NoTargets when targets is empty. Also select_targets(rows, newest_open_proposal_keys, requested) -> list[str] as a pure helper: unclassified keys, minus keys with an undecided proposal, intersected with requested when given. DO NOT TOUCH: this task's do_not_touch field (F1's f1.py, evidence.py, explain_enqueue.py and the consumer stay as they are). TESTS, new files under tests/api/llm/: test_f2_types_and_guard.py: an F1 golden pack still passes check_egress with the default pack type and allowed_keys() equals allowed_keys(EvidencePack); a mapping pack passes with pack_type=MappingEvidencePack and is rejected with rule 'unknown_key' when checked as EvidencePack; a mapping pack whose channel_key contains the real greenhouse id (4+ characters) is rejected 'real_id'; a vendor_field with an email is rejected 'email'; LlmGateway.complete with a fake provider sends a mapping pack (the provider receives payload_json equal to pack.to_json()); LLM_F2_ENABLED parsing. test_f2_validator.py: one test per run-level rule and per proposal rule, each asserting the exact rule name; a valid answer maps refs to channel keys; an 'unknown' proposal with a reason is kept as written; a range_conflict leaves the other proposals proposed; the prompt contains every quantity of QUANTITIES and does not contain the word 'unclassified' as an allowed role. test_f2_evidence.py (in-memory SQLite, seeded SiteChannel rows with metrics): targets carry no descriptor, are sorted and capped; context order and cap; no list in the serialized pack has more numeric leaves than max_items; span_start, span_end and mode_value are absent from the JSON; NoTargets on a site without unclassified channels; select_targets drops keys with an open proposal. Every assertion must be able to fail. Run only affected tests, in the foreground. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm/test_f2_types_and_guard.py tests/api/llm/test_f2_validator.py tests/api/llm/test_f2_evidence.py -v -p no:randomly` passes with no test skipped or xfailed and lists every test the spec names (verifier reads the files)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm tests/workers/test_llm_explain_consumer.py -q` passes (F1 unchanged)",
+        "`git diff origin/main --name-only` lists only paths of files_scope; `git diff origin/main --stat -- src/api/services/llm/f1.py src/api/services/llm/evidence.py src/api/services/llm/explain_enqueue.py src/workers/ src/models/ src/config.py src/vendors/` prints nothing",
+        "Reading `git diff origin/main -- src/api/services/llm/guard.py src/api/services/llm/gateway.py`: no egress rule changed; the only behaviour change is that the allowlist comes from the request's pack class; reading src/api/services/llm/f2.py: the vocabulary in the prompt is built from src.vendors.channel_vocabulary, and channel keys in results come from the pack",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) building the allowlist from the union of both packs for every request makes the 'rejected as EvidencePack' test fail; (2) copying the target's stored role into the pack makes the 'targets carry no descriptor' test fail; (3) removing the range_conflict rule makes its test fail; (4) taking channel_key from model text instead of the ref makes the ref-mapping test fail",
+        "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing, and does not fail the task, only when its file is not in `git diff origin/main --name-only` and it fails with the same test id and the same assertion on a pristine copy of origin/main; the verifier lists each such test with its output"
+      ],
+      "files_scope": [
+        "src/api/services/llm/types.py",
+        "src/api/services/llm/guard.py",
+        "src/api/services/llm/gateway.py",
+        "src/api/services/llm/settings.py",
+        "src/api/services/llm/f2.py",
+        "src/api/services/llm/f2_evidence.py",
+        "tests/api/llm/test_f2_types_and_guard.py",
+        "tests/api/llm/test_f2_validator.py",
+        "tests/api/llm/test_f2_evidence.py"
+      ],
+      "do_not_touch": [
+        "src/models/",
+        "src/config.py",
+        "src/api/services/site_detection_runner.py",
+        "src/api/services/site_detector_store.py",
+        "src/api/services/site_inventory.py",
+        "src/api/services/cold_run_upload.py",
+        "src/workers/",
+        "src/live/",
+        "src/vendors/",
+        "src/api/services/llm/f1.py",
+        "src/api/services/llm/evidence.py",
+        "src/api/services/llm/explain_enqueue.py",
+        "tests/api/llm/test_guard.py",
+        "tests/api/llm/test_gateway.py"
+      ],
+      "depends_on": [
+        "F2-1"
+      ],
+      "base_ref": "origin/main",
+      "notes": "Effort: M. PLAN ONLY (ADR-041; §10 choice 1 is LLM_F2_ENABLED). Needs src/vendors/channel_vocabulary.py from F2-1 on main. Does not need F2-4: stats are copied by name and missing keys become None; the eval F2-11 needs both. One owner (backend-engineer, src/api/services/llm/). Not read by the architect: how evidence.py fills SiteEvidence (the spec allows site None with a report).",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-7",
+      "title": "F2 wiring: llm.map consumer and binding, run and proposal service and routes, confirm through the P3 write path",
+      "spec": "ADR-041 §5.1, §5.6, §6 (read it first; §5.6 is the API contract that F2-9 builds against). PART 1, new file src/workers/llm_map_consumer.py, modelled on src/workers/llm_explain_consumer.py (read it; do not change it): handle_llm_map(msg: LlmMapMessage, db, *, gateway=None): load the ChannelMappingRun by id AND tenant_id AND greenhouse_id; missing or status != 'pending' -> return; build_mapping_pack(db, tenant_id, greenhouse_id, channel_keys=run.channel_keys, max_items=settings.max_series_len); NoTargets -> run 'unknown', unknown_reason 'no_targets', no reservation; reserve_call (src/api/services/llm/usage.py:33-58) with LLM_DAILY_CALLS_PER_TENANT and commit; refused -> 'failed'/'daily_cap', no call; LlmRequest(task='f2_map', system=F2_SYSTEM_PROMPT, evidence=pack, output_schema=F2Answer, max_output_tokens=settings.max_output_tokens, timeout_s=settings.timeout_seconds) through LlmGateway.complete only (never set payload_json); LlmDisabled or EgressViolation -> release_call, 'failed' with error 'llm_disabled' or 'egress_violation'; LlmSchemaError -> 'unknown', unknown_reason 'ungrounded_output:schema', raw_output kept, tokens stored, never retried; else validate_f2: run status 'done' or 'unknown' (rule -> unknown_reason 'ungrounded_output:<rule>', raw_output kept), and in the same transaction one ChannelMappingProposal per validated proposal (status 'proposed' or 'unknown'); always store evidence (pack.model_dump(mode='json')), evidence_hash, prompt_version, provider, model, tokens, latency. One INFO line 'llm_map outcome run=... status=... reason=... proposals=... model=...' per written outcome, never answer text. _terminal_llm_map sets 'failed' with the error. PART 2, src/workers/main.py: inside the existing llm.explain try block (:179-204), after the llm.explain append, append QueueBinding(LLM_MAP_QUEUE, LlmMapMessage, handle_llm_map, _terminal_llm_map, handler_timeout=llm_timeout) (the same computed value); an invalid LLM setting skips both bindings and the one ERROR line names both queues; ImportError of the map consumer alone logs a warning and keeps llm.explain. PART 3, new src/api/services/channel_mapping_service.py and src/api/schemas/channel_mapping.py: create_run(db, *, tenant_id, greenhouse_id, operator_id, channel_keys | None, settings) applying the checks of ADR-041 §5.6 in that order (f2_disabled unless enabled and f2_enabled; stale pending -> 'failed'/'stale_pending' then continue; run_in_progress; targets via select_targets over list_site_channels and the newest undecided proposals -> no_targets, or a named key not unclassified -> invalid_target:<key>; calls_today >= cap -> daily_cap), then insert the pending run (uuid4 hex) and commit; publish_run(run) publishes LlmMapMessage to LLM_MAP_QUEUE with publish_json bounded by LLM_PUBLISH_TIMEOUT_SECONDS (see how explain_enqueue.py bounds it, read-only); failure -> run 'failed'/'publish_failed', commit, error to the route. list_runs(db, tenant_id, greenhouse_id, limit) with exactly two statements (runs, then their proposals by run_id IN) and never evidence or raw_output in the response. decide_proposal(db, *, tenant_id, greenhouse_id, proposal_id, operator_id, decision, role/quantity/unit/location overrides): load by id AND tenant_id AND greenhouse_id (404); status not 'proposed' or 'unknown' -> 409; 'reject' -> 'rejected' with decided_by/decided_at; 'confirm' -> descriptor = overrides when any is given, else the proposal's (an 'unknown' proposal needs overrides, else 409 'needs_descriptor'); call declare_site_channel(..., action='declare', source='f2_proposal', proposal_id=id) from src/api/services/site_channel_declaration.py (F2-1; not changed); proposal 'confirmed'; every other 'proposed' row of the same channel 'superseded'; one commit. PART 4, new router src/api/routes/channel_mapping.py, prefix /api/greenhouses/{greenhouse_id}/channel-mapping: POST /runs (202, the run; 409 f2_disabled | run_in_progress, 422 no_targets | invalid_target:<key>, 429 daily_cap, 503 publish_failed), GET /runs?tenant_id&limit (default 10, max 50; response {enabled, runs}), PUT /proposals/{proposal_id} (200 the proposal; 404, 409, 422 invalid_descriptor:<rule>); after a successful confirm add rerun_site_detectors_after_declaration as a BackgroundTasks task (F2-1). enforce_tenant_access before any query; no @cache. Register the router in src/api/main.py with its import; nothing else there. DO NOT TOUCH: this task's do_not_touch field. web/openapi.json is regenerated by F2-8 on your branch. TESTS. New tests/workers/test_llm_map_consumer.py (in-memory SQLite, fake provider through a real LlmGateway with LLM_ENABLED and LLM_F2_ENABLED set): test_valid_answer_writes_proposals_and_done; test_schema_error_unknown_keeps_raw_and_no_retry; test_egress_violation_releases_slot (calls_today unchanged); test_daily_cap_no_provider_call; test_no_targets_unknown_without_reservation; test_ungrounded_run_rule_unknown; test_non_pending_run_ignored; test_terminal_hook_sets_failed; test_outcome_log_has_no_answer_text. tests/workers/test_worker_main.py: update only the two expected binding lists to end with LLM_MAP_QUEUE after LLM_EXPLAIN_QUEUE (and without both in the invalid-setting case) and assert the ERROR line names 'llm.map' too; add test_llm_map_timeout_equals_llm_explain_timeout. New tests/api/test_channel_mapping_api.py (fixtures of tests/api/test_review_queue_api.py; patch publish_json): test_post_run_disabled_409 (each switch off); test_post_run_creates_pending_and_publishes_once; test_post_run_in_progress_409_and_stale_pending_recovered; test_post_run_no_targets_and_invalid_target_422; test_post_run_daily_cap_429; test_publish_failure_503_and_run_failed; test_get_runs_statement_count_constant (1 run vs 5 runs with 8 proposals each: same count, at most 3 including auth-free overhead measured in the test); test_get_runs_hides_evidence_and_raw_output; test_confirm_applies_descriptor_and_supersedes (site_channels row declared_by operator with operator_override.source 'f2_proposal' and proposal_id; an 'operator' event; the other proposed row of the channel superseded; rerun scheduled once); test_confirm_with_edit_uses_operator_descriptor; test_confirm_unknown_needs_descriptor_409; test_reject_changes_nothing_else; test_foreign_tenant_proposal_404; test_tenant_enforced. Every assertion must be able to fail. Run only affected tests, in the foreground. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/workers/test_llm_map_consumer.py tests/workers/test_worker_main.py tests/api/test_channel_mapping_api.py -v -p no:randomly` passes with no test skipped or xfailed and lists every test the spec names (verifier reads the files)",
+        "`scripts/agents/venv-python.sh -m pytest tests/workers/test_llm_explain_consumer.py tests/api/llm tests/api/test_site_channel_declaration_api.py -q` passes",
+        "`grep -nE 'payload_json\\s*=' src/workers/llm_map_consumer.py src/api/services/channel_mapping_service.py src/api/routes/channel_mapping.py` prints nothing; `grep -n 'llm.explain\\|LLM_EXPLAIN_QUEUE' src/api/services/channel_mapping_service.py src/workers/llm_map_consumer.py` prints nothing (F2 never uses F1's queue)",
+        "`git diff origin/main --name-only` lists only paths of files_scope; reading `git diff origin/main -- tests/workers/test_worker_main.py src/api/main.py`: only the binding lists, the ERROR assertion and the one new test changed in the test file; main.py gained only the import and the include_router line",
+        "`git diff origin/main --stat -- src/models/ src/config.py src/api/services/site_detection_runner.py src/api/services/site_detector_store.py src/api/services/site_inventory.py src/api/services/site_channel_declaration.py src/workers/llm_explain_consumer.py src/api/services/llm/ src/live/ src/vendors/` prints nothing",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) not releasing the slot on EgressViolation makes test_egress_violation_releases_slot fail; (2) loading proposals per run makes test_get_runs_statement_count_constant fail; (3) skipping the supersede step makes test_confirm_applies_descriptor_and_supersedes fail; (4) dropping the LLM_F2_ENABLED check makes test_post_run_disabled_409 fail; (5) publishing before the commit (or publishing to llm.explain) makes test_post_run_creates_pending_and_publishes_once fail",
+        "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing, and does not fail the task, only when its file is not in `git diff origin/main --name-only` and it fails with the same test id and the same assertion on a pristine copy of origin/main; the verifier lists each such test with its output"
+      ],
+      "files_scope": [
+        "src/workers/llm_map_consumer.py",
+        "src/workers/main.py",
+        "src/api/services/channel_mapping_service.py",
+        "src/api/schemas/channel_mapping.py",
+        "src/api/routes/channel_mapping.py",
+        "src/api/main.py",
+        "tests/workers/test_llm_map_consumer.py",
+        "tests/workers/test_worker_main.py",
+        "tests/api/test_channel_mapping_api.py"
+      ],
+      "do_not_touch": [
+        "src/models/",
+        "src/config.py",
+        "src/api/services/site_detection_runner.py",
+        "src/api/services/site_detection_data.py",
+        "src/api/services/site_detection_alerts.py",
+        "src/api/services/site_detection_timer.py",
+        "src/api/services/site_detection_settings.py",
+        "src/api/services/site_detector_store.py",
+        "src/api/schemas/site_detectors.py",
+        "src/api/services/cold_run_upload.py",
+        "src/api/services/upload_portions.py",
+        "src/workers/upload_consumer.py",
+        "src/workers/llm_explain_consumer.py",
+        "src/live/",
+        "src/vendors/",
+        "src/api/services/site_inventory.py",
+        "src/api/services/site_channel_declaration.py",
+        "src/api/services/llm/"
+      ],
+      "depends_on": [
+        "F2-1",
+        "F2-5",
+        "F2-6"
+      ],
+      "base_ref": "origin/main",
+      "notes": "Effort: M-L. PLAN ONLY (ADR-041; §10 choice 2: the daily cap is shared with F1). Ships in one PR with F2-8 (OpenAPI snapshot) and F2-10 (end-to-end tests). If the worker finds it larger than one worktree, stop after PART 1-2 with tests and report; the architect then splits PART 3-4 into a new task. Railway: the worker service needs no new variable for F2 to stay off (LLM_F2_ENABLED unset = off); the API service publishes to llm.map and needs the MQ variables it already has for llm.explain enqueue.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-8",
+      "title": "Regenerate the OpenAPI snapshot and API types for F2-7",
+      "spec": "ADR-041 §9. F2-7 adds POST and GET /api/greenhouses/{greenhouse_id}/channel-mapping/runs, PUT /api/greenhouses/{greenhouse_id}/channel-mapping/proposals/{proposal_id} and their schemas. Same procedure and stop rules as F2-2: runs on top of F2-7's branch (base_ref agent/F2-7), dispatched only after F2-7's verifier PASS; `scripts/agents/venv-python.sh scripts/dump_openapi.py`, then `corepack pnpm --dir web gen:api`; change no other file; stop and report when anything other than the three paths and their schemas differs or typecheck fails. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh scripts/dump_openapi.py && git diff --exit-code web/openapi.json` exits 0 after the commit",
+        "`corepack pnpm --dir web gen:api && git diff --exit-code web/lib/api-types.gen.ts` exits 0 after the commit",
+        "`grep -c 'channel-mapping/runs' web/openapi.json` and `grep -c 'channel-mapping/proposals' web/openapi.json` each print a number of at least 1",
+        "`corepack pnpm --dir web typecheck` passes",
+        "`git diff agent/F2-7 --name-only` lists only web/openapi.json and web/lib/api-types.gen.ts; reading the diff of web/openapi.json: only the new paths and their schemas were added"
+      ],
+      "files_scope": [
+        "web/openapi.json",
+        "web/lib/api-types.gen.ts"
+      ],
+      "do_not_touch": [
+        "src/"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/F2-7",
+      "notes": "Effort: XS. PLAN ONLY (ADR-041). Stacked on agent/F2-7; sibling of F2-10 on the same base (disjoint paths, can run in parallel). If F2-2 is not yet on main when F2-7 branches, the diff also shows F2-1's paths: stop and report (the orchestrator merges {F2-1, F2-2} first).",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-9",
+      "title": "Coverage page: 'Suggest roles (AI)' run, pending state, and per-proposal confirm, edit and confirm, or reject",
+      "spec": "ADR-041 §5.1, §5.3, §5.6 (read it first; §5.6 is the contract built by F2-7: develop against it with the BFF mocked and zod at the boundary). Follow web/AGENTS.md. Builds on F2-3's web/features/coverage/ (merged before this task starts). CHANGE, under web/features/coverage/ only. (1) api/mapping.ts: loose zod schemas and fetchers: fetchMappingRuns({tenant, gh}) -> GET /api/bff/greenhouses/{gh}/channel-mapping/runs?tenant_id=&limit=10 ({enabled, runs: [{id, status, created_at, requested_by, channel_keys, unknown_reason, error, proposals: [{id, channel_key, status, role, quantity, unit, location, confidence, evidence_refs, unknown_reason}]}]}); startMappingRun -> POST .../runs {tenant_id, operator_id}; decideProposal -> PUT .../proposals/{id} {tenant_id, operator_id, decision, role, quantity, unit, location}. Throw on !res.ok with the API detail. (2) hooks/useMappingRuns.ts: refetchInterval 5 s while the newest run is 'pending', none otherwise; invalidates the channels query after a confirm. (3) components: a section 'AI role suggestions' shown only when enabled is true and at least one channel is unclassified or a run exists; a 'Suggest roles (AI)' button with the operator id field (required) behind TwoStepConfirm, disabled while a run is pending, with the text 'Sends channel names and summary statistics of this greenhouse to the AI provider. Nothing changes until you confirm.'; pending state 'Working on suggestions…'; errors show the detail mapped to plain words (f2_disabled, run_in_progress, no_targets, daily_cap, publish_failed); per proposal of the newest run: channel key, suggested role / quantity / unit / location, confidence chip (low, medium, high; never a percentage), the label 'AI suggestion — not applied', the cited evidence as the channel keys of the refs when they can be resolved from the run's channel list and the channels query (refs that cannot be resolved are shown as 'other channel'), and actions Confirm (TwoStepConfirm), 'Edit and confirm' (opens F2-3's edit sheet prefilled; saving calls decideProposal with the edited fields, not the declaration endpoint), Reject; an 'unknown' proposal shows 'Cannot tell' with its reason as plain text and offers 'Set manually' (edit and confirm) and Reject only; decided proposals show their status. When enabled is false the section is not rendered. One component per file, at most 300 lines, no `any`, no new Tailwind class without its token. Do not edit F2-3's files except CoverageView.tsx (to mount the section) and the edit sheet (to accept an optional prefill and an onSave override); keep their testids. TESTS. New web/test/e2e/coverage-mapping.spec.ts (mock every /api/bff/**): 'hidden when disabled'; 'start run needs two clicks and an operator id, then shows pending and polls'; 'proposals render with confidence chip and not-applied label'; 'confirm sends decision confirm and refreshes the channel list'; 'edit and confirm sends the edited descriptor to the proposals endpoint, not to channels/declaration'; 'unknown proposal shows Cannot tell and no Confirm button'; 'daily_cap error shows a plain message'. vitest for the ref-to-key resolution helper. Every assertion must be able to fail. Run the five web gates in the foreground. Commit on the task branch before the report.",
+      "acceptance": [
+        "From web/: `corepack pnpm lint`, `corepack pnpm typecheck`, `corepack pnpm test` and `corepack pnpm build` each exit 0",
+        "From web/ after the build: `corepack pnpm exec playwright test test/e2e/coverage-mapping.spec.ts test/e2e/coverage.spec.ts` passes with no test skipped; coverage-mapping runs the seven tests the spec names (verifier reads the file)",
+        "`git diff origin/main --name-only` lists only files under web/features/coverage/ and web/test/e2e/coverage-mapping.spec.ts; `wc -l` of every .tsx file under web/features/coverage/ is at most 300",
+        "`grep -rn '%' web/features/coverage/components/ | grep -i confidence` prints nothing (no percentage confidence)",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) rendering the section when enabled is false makes 'hidden when disabled' fail; (2) sending 'Edit and confirm' to channels/declaration makes its test fail; (3) showing Confirm on unknown proposals makes 'unknown proposal shows Cannot tell and no Confirm button' fail"
+      ],
+      "files_scope": [
+        "web/features/coverage/",
+        "web/test/e2e/coverage-mapping.spec.ts"
+      ],
+      "do_not_touch": [
+        "web/openapi.json",
+        "web/lib/api-types.gen.ts",
+        "web/app/api/bff/",
+        "web/test/e2e/coverage.spec.ts",
+        "src/"
+      ],
+      "depends_on": [
+        "F2-3"
+      ],
+      "base_ref": "origin/main",
+      "notes": "Effort: M. PLAN ONLY (ADR-041). Depends on F2-3 being merged (same folder). MERGE ORDER: its PR merges only after the PR with F2-7, F2-8 and F2-10 is on main and deployed; until then the section calls routes that do not exist. The section renders only when the API says enabled, so with LLM_F2_ENABLED off in production nothing shows even after merge.",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-10",
+      "title": "Tests: an unclassified channel from a real upload gets an F2 proposal, a confirm declares it and re-runs the site detectors, and nothing identifying leaves",
+      "spec": "ADR-041 §5, §6, §7 (read it first). Stacked on agent/F2-7 (base_ref). Change no file under src/; if a test exposes a defect, report it, do not work around it. New file tests/api/test_channel_mapping_upload_e2e.py only. SETUP (model: tests/api/test_connext_roles_f1_e2e.py:116-146 and tests/api/test_review_queue_upload_e2e.py): one shared in-memory SQLite per test; a copy of tests/fixtures/native_july_clearsky.csv written to tmp_path with exactly one header changed, 'Measured Screen 1 (%) [connext2:COMPARTMENT 1 SCREEN 1]' -> 'Mystery Channel 7 (%)', so its cleaned key 'mystery_channel_7' is unclassified (assert that after the upload; the exact input that reaches the code path, lessons.md); uploaded through run_cold_run_upload with persist_db and the mock detector; HTTP through TestClient on src.api.main.app with get_db overridden and AUTH_ENABLED; LLM_ENABLED=1 and LLM_F2_ENABLED=1 set with monkeypatch; publish_json patched to capture the LlmMapMessage, which the test then hands to handle_llm_map with a real LlmGateway over a scripted fake provider that records the payload it receives. TESTS. (1) test_unclassified_channel_gets_proposal_and_confirm_declares_it: POST /runs returns 202 with channel_keys containing 'mystery_channel_7'; after the handler, GET /runs shows status 'done' and one proposal for that key with the scripted actuator_state / screen_position / % ; PUT confirm -> site_channels row declared_by 'operator', role and quantity as proposed, operator_override.source 'f2_proposal', one site_channel_events row with trigger 'operator'. (2) test_confirm_reruns_site_detectors_with_new_binding: patch run_site_detectors where site_channel_declaration imports it with a spy that calls through; after the confirm the spy ran once with trigger 'timer' and span_end equal to the newest uploaded timestamp, and list_site_channels inside it shows the confirmed role. (3) test_payload_carries_no_identity_and_no_series: the recorded payload contains neither the tenant id nor the greenhouse id, no list with more numeric leaves than LLM_MAX_SERIES_LEN, no key 'span_start', 'mode_value' or 'operator_override', and the target's role, quantity, unit and location are null; check_egress(payload, pack_type=MappingEvidencePack) passes. (4) test_disabled_switch_and_daily_cap: with LLM_F2_ENABLED unset POST gives 409; with LLM_DAILY_CALLS_PER_TENANT=1 and one call already reserved, POST gives 429 and no message is published. (5) test_weak_evidence_unknown_is_stored_and_not_confirmable: the fake provider answers 'unknown' with a reason; the proposal is stored 'unknown'; PUT confirm without a descriptor gives 409; site_channels is unchanged. (6) test_reupload_keeps_operator_declaration: after the confirm, upload the same modified file again; the row keeps declared_by 'operator' and the confirmed descriptor. Pin no count you did not take from a run; prefer set and equality relations. Every assertion must be able to fail. Run only affected tests, in the foreground. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_channel_mapping_upload_e2e.py -v -p no:randomly -s` passes with no test skipped or xfailed and lists the six tests of the spec",
+        "Reading the file: the fixture copy differs from tests/fixtures/native_july_clearsky.csv only in the one header; no SiteChannel, ChannelMappingRun or ChannelMappingProposal row is inserted by the test itself; the proposal is produced by handle_llm_map through LlmGateway",
+        "`git diff agent/F2-7 --name-only` prints exactly tests/api/test_channel_mapping_upload_e2e.py",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) copying the stored role into targets in f2_evidence.py makes test_payload_carries_no_identity_and_no_series fail; (2) removing the background re-run from the confirm route makes test_confirm_reruns_site_detectors_with_new_binding fail; (3) making _apply_descriptor ignore declared_by makes test_reupload_keeps_operator_declaration fail",
+        "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing, and does not fail the task, only when its file is not in `git diff origin/main --name-only` and it fails with the same test id and the same assertion on a pristine copy of origin/main; the verifier lists each such test with its output"
+      ],
+      "files_scope": [
+        "tests/api/test_channel_mapping_upload_e2e.py"
+      ],
+      "do_not_touch": [
+        "src/",
+        "tests/fixtures/"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/F2-7",
+      "notes": "Effort: M. PLAN ONLY (ADR-041). Stacked on agent/F2-7: dispatch only after F2-7's verifier PASS; never merge agent/F2-7 into its base before (lessons.md, T3); depends_on is empty because the tasks merge as one PR. Not measured by the architect: that the renamed header yields the cleaned key 'mystery_channel_7' (by reading _clean_col_name, csv_adapter.py:361-368, it should), and that the July fixture spans enough hours for the site detectors to plan a binding (test 2 asserts only the call and the inventory the run sees, not episodes).",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-11",
+      "title": "F2 accuracy eval: hold out known-role tenant_1 channels and measure agreement with the interim channel_roles map (offline harness tests; live run behind an env switch)",
+      "spec": "ADR-041 §7 (read it first; it is the method). WHY: at tenant_1 no channel is unclassified (ADR-041 §1.3), so accuracy is measured by hold-out against declare_interim (src/vendors/channel_roles.py:150-185). New folder tests/research/f2_mapping/ (qa-engineer, shared research harness area): (1) harness.py: build_inventory(csv_paths) -> site_channels rows produced by the production path (run_cold_run_upload with persist_db into a scratch SQLite, which runs refresh_site_inventory); truth(key) = declare_interim([key])[0] descriptor; holdout_packs(rows, variant: 'named' | 'opaque', max_items) -> one MappingEvidencePack per known-role channel with status measured or suspect: that channel is the only target, with role, quantity, unit and location None and status shown as 'unclassified'; context = the other measured channels by the F2-6 ordering and cap; in 'opaque' the target's channel_key becomes 'col_<n>' and vendor_field None (context keys stay); the packs are built with the same stats copying as build_mapping_pack (import its helper if public, else report and replicate only the field copying); score(results) -> per variant: targets, proposed, unknown, role_agree, quantity_agree (only where truth quantity is not None), unit_agree (only where truth unit is not None), confident_wrong (confidence high or medium and role or quantity wrong), rejections_by_rule, input_tokens, output_tokens. Every result goes through validate_f2 first. (2) run_eval.py: CLI `scripts/agents/venv-python.sh -m tests.research.f2_mapping.run_eval [--csv PATH ...]` defaulting to tests/fixtures/native_july_clearsky.csv (plus F2_EVAL_CSV when set); without F2_EVAL_LIVE=1 it refuses to call a provider and exits 2 with a message; with F2_EVAL_LIVE=1 and ANTHROPIC_API_KEY it calls LlmGateway.complete (task 'f2_map') per pack with LLM_ENABLED forced on in-process only, prints the score, and writes tests/research/results/f2_mapping_eval.json {date, git_commit, prompt_version, model, csv_names, per_variant scores, per_target rows (key, variant, truth, answer, rule)}; it never writes raw rows. (3) test_f2_harness.py (runs in CI, no network): test_holdout_target_carries_no_truth (descriptor None, not in context, opaque key and null vendor_field in the opaque variant, real key in the named variant); test_every_known_role_channel_is_held_out_once_per_variant; test_score_counts_with_scripted_answers (a scripted answer set with one right, one wrong-high, one unknown and one validator rejection gives exactly those counts); test_packs_pass_egress (check_egress with pack_type=MappingEvidencePack and the scratch tenant and greenhouse ids); test_run_eval_refuses_without_live_flag (exit code 2, no provider constructed). Report measured values only; set no threshold and no expected agreement in any test. Do not run the live mode in this task. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/research/f2_mapping/ -v -p no:randomly` passes with no test skipped or xfailed and lists the five tests of the spec",
+        "`scripts/agents/venv-python.sh -m tests.research.f2_mapping.run_eval` without F2_EVAL_LIVE exits 2 and prints a message naming F2_EVAL_LIVE",
+        "`grep -rnE 'assert .*(agree|accuracy|confident_wrong).*(>|<|>=|<=) *[0-9]' tests/research/f2_mapping/` prints nothing (no target number); `git diff origin/main --name-only` lists only files under tests/research/f2_mapping/",
+        "Mutation checks by the verifier in a scratch copy (revert each afterwards): (1) leaving the target's true role in the pack makes test_holdout_target_carries_no_truth fail; (2) counting low-confidence wrong answers as confident_wrong makes test_score_counts_with_scripted_answers fail",
+        "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing, and does not fail the task, only when its file is not in `git diff origin/main --name-only` and it fails with the same test id and the same assertion on a pristine copy of origin/main; the verifier lists each such test with its output"
+      ],
+      "files_scope": [
+        "tests/research/f2_mapping/",
+        "tests/research/results/f2_mapping_eval.json"
+      ],
+      "do_not_touch": [
+        "src/",
+        "tests/fixtures/",
+        "tests/research/relation/",
+        "tests/research/foundation/",
+        "tests/research/lstm/"
+      ],
+      "depends_on": [
+        "F2-4",
+        "F2-6"
+      ],
+      "base_ref": "origin/main",
+      "notes": "Effort: M. PLAN ONLY (ADR-041; §10 choice 3). The live run is NOT part of this task: after it merges and Eugene approves sending tenant_1 channel summaries to Anthropic, the orchestrator re-dispatches the qa-engineer with a brief to run `F2_EVAL_LIVE=1 ... run_eval` where ANTHROPIC_API_KEY is available and to force-add tests/research/results/f2_mapping_eval.json (.gitignore has results/). LLM_F2_ENABLED stays off on Railway until Eugene has read that report. Not measured by the architect: how many tenant_1 channels are measured on the July fixture (the screen may be flatlined or placeholder, ADR-030 §4.1 limits), so the number of held-out targets is whatever the run shows.",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "F2-12",
+      "title": "Runbook: F2 section in docs/runbooks/llm-gateway.md (switches, queue, cost, failure states, data sent)",
+      "spec": "ADR-041 §5.1, §5.2, §5.5, §5.8, §8 (read it first, and the merged code of F2-6 and F2-7: src/api/services/llm/settings.py, f2.py, src/workers/llm_map_consumer.py, src/api/services/channel_mapping_service.py). Add one section 'F2 sensor mapping assistant' to docs/runbooks/llm-gateway.md, without rewriting the F1 sections: (1) switches: LLM_F2_ENABLED (default off) and LLM_ENABLED both required, on which service each is read (API for the run checks, worker for the call); (2) queue llm.map with its retry and DLQ, separate from llm.explain; (3) cost: one provider call per run, at most LLM_MAX_SERIES_LEN targets, one pending run per greenhouse, shared LLM_DAILY_CALLS_PER_TENANT counter (how to read llm_daily_usage, as the existing spend section does); (4) every run status and reason the code writes (pending, done, unknown with each ungrounded_output rule and no_targets, failed with daily_cap, egress_violation, llm_disabled, publish_failed, stale_pending, retries exhausted) and what an operator does about each; every proposal status; (5) what is sent (the MappingEvidencePack fields) and what never is, the vendor-field rule of ADR-018 §4.2, and the accepted risk of names inside headers; (6) how to turn F2 off quickly and that proposals already stored stay visible but cannot start new runs; (7) quick checks: the outcome log line 'llm_map outcome'. Take every name from the code; where code and ADR-041 differ, follow the code and list the difference in your report. Commit on the task branch before the report.",
+      "acceptance": [
+        "`grep -c 'LLM_F2_ENABLED' docs/runbooks/llm-gateway.md` prints at least 1, and `grep -c 'llm.map' docs/runbooks/llm-gateway.md` prints at least 1",
+        "For every string literal assigned as a run error or unknown_reason in src/workers/llm_map_consumer.py and src/api/services/channel_mapping_service.py, and every validator rule name in src/api/services/llm/f2.py, `grep -c '<name>' docs/runbooks/llm-gateway.md` prints at least 1 (verifier lists them from the code)",
+        "`git diff origin/main --name-only` prints exactly docs/runbooks/llm-gateway.md; reading the diff: the F1 sections are unchanged apart from at most a pointer line"
+      ],
+      "files_scope": [
+        "docs/runbooks/llm-gateway.md"
+      ],
+      "do_not_touch": [
+        "src/",
+        "docs/architecture/"
+      ],
+      "depends_on": [
+        "F2-7"
+      ],
+      "base_ref": "origin/main",
+      "notes": "Effort: S. PLAN ONLY (ADR-041). devops-lead owns docs/runbooks/. Dispatch after the {F2-7, F2-8, F2-10} PR is merged.",
+      "assignee": "devops-lead",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
       "attempts": 0
     }
   ]
