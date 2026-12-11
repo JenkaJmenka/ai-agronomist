@@ -23,15 +23,24 @@ so patching ``site_channel_declaration.run_site_detectors`` alone would never re
 it. The tests patch that module attribute (as the brief names it) and the function's
 ``__kwdefaults__`` with the same spy, which calls through to the real
 ``run_site_detectors`` on this test's database. The route itself is unpatched.
+``_rerun_once`` swallows any runner exception and logs it at WARNING, so the
+re-run test also asserts that no WARNING record came from that module: a real
+runner that fails after the confirm turns the test red instead of passing silently.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
+import types
+from collections.abc import AsyncIterator, Callable, Generator
 from pathlib import Path
-from typing import Any, AsyncIterator, Generator
+from typing import Any
+from unittest.mock import MagicMock
 
+import httpx
+import numpy as np
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
@@ -49,8 +58,11 @@ from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import LlmRequest, LlmResponse, MappingEvidencePack
 from src.api.services.llm.usage import calls_today, reserve_call
 from src.api.services.orchestrator_registry import clear_orchestrator_cache
-from src.api.services.site_detection_runner import run_site_detectors as real_run_site_detectors
+from src.api.services.site_detection_runner import (
+    run_site_detectors as real_run_site_detectors,
+)
 from src.api.services.site_inventory import list_site_channels
+from src.config import LATENT_DIM
 from src.db.models import (
     Base,
     ChannelMappingProposal,
@@ -64,7 +76,10 @@ from src.mq.schemas import LlmMapMessage
 from src.mq.topology import LLM_MAP_QUEUE
 from src.vendors.csv_adapter import CSVAdapter
 from src.workers.llm_map_consumer import handle_llm_map
-from tests.api.test_anomaly_episode_persistence import _mock_detector
+
+Script = Callable[[dict[str, Any]], dict[str, Any]]
+SessionFactory = async_sessionmaker[AsyncSession]
+Published = list[tuple[str, Any]]
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "native_july_clearsky.csv"
 OLD_HEADER = "Measured Screen 1 (%) [connext2:COMPARTMENT 1 SCREEN 1]"
@@ -83,6 +98,7 @@ MAX_SERIES_LEN = 8  # pinned in env, so the pack does not depend on the host
 
 RUNS_URL = f"/api/greenhouses/{GH}/channel-mapping/runs"
 SERVICE = "src.api.services.channel_mapping_service"
+DECLARATION_LOGGER = site_channel_declaration.logger.name
 
 # What the scripted provider proposes for the target.
 PROPOSED = {"role": "actuator_state", "quantity": "screen_position", "unit": "%", "location": None}
@@ -103,9 +119,42 @@ def _utc(value: dt.datetime) -> dt.datetime:
 def _newest_csv_timestamp() -> dt.datetime:
     """The last data row's timestamp, read from the fixture text itself (not through the code under test)."""
     lines = [ln for ln in FIXTURE.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    stamps = [dt.datetime.strptime(ln.split(";", 1)[0], "%d.%m.%Y %H:%M") for ln in lines[1:]]
+    stamps = [
+        dt.datetime.strptime(ln.split(";", 1)[0] + " +0000", "%d.%m.%Y %H:%M %z") for ln in lines[1:]
+    ]
     assert stamps
-    return max(stamps).replace(tzinfo=dt.timezone.utc)
+    return max(stamps)
+
+
+def _mock_detector() -> MagicMock:
+    """Constant sub-threshold LSTM score, so the upload's detection is model-independent.
+
+    Local to this file (not imported from another test module) so the two files
+    do not depend on each other's private helpers.
+    """
+    detector = MagicMock()
+    detector.predict_batch_enriched.side_effect = lambda seqs: (
+        np.full(len(seqs), 0.05, dtype=np.float32),
+        np.zeros((len(seqs), LATENT_DIM), dtype=np.float32),
+        np.zeros(len(seqs), dtype=np.float32),
+    )
+    return detector
+
+
+def _frozen_dt_module(frozen: dt.datetime) -> types.SimpleNamespace:
+    """A stand-in for the ``datetime`` module whose ``datetime.now`` returns ``frozen``.
+
+    Everything else (``timedelta``, ``timezone``, ...) is the real module's.
+    """
+
+    class _FrozenDatetime(dt.datetime):
+        @classmethod
+        def now(cls, tz: dt.tzinfo | None = None) -> dt.datetime:  # type: ignore[override]
+            return frozen if tz is None else frozen.astimezone(tz)
+
+    attrs = {name: getattr(dt, name) for name in dir(dt) if not name.startswith("__")}
+    attrs["datetime"] = _FrozenDatetime
+    return types.SimpleNamespace(**attrs)
 
 
 # --------------------------------------------------------------------------- #
@@ -113,7 +162,7 @@ def _newest_csv_timestamp() -> dt.datetime:
 
 
 @pytest.fixture(autouse=True)
-def _env(monkeypatch):
+def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SITE_INVENTORY_ENABLED", raising=False)
     for name in (
         "LLM_ENABLED", "LLM_F2_ENABLED", "LLM_DAILY_CALLS_PER_TENANT", "LLM_PENDING_MAX_AGE_SECONDS",
@@ -124,7 +173,7 @@ def _env(monkeypatch):
 
 
 @pytest.fixture
-def csv_copy(tmp_path) -> Path:
+def csv_copy(tmp_path: Path) -> Path:
     """The fixture with exactly one header changed; asserted line by line."""
     original = FIXTURE.read_text(encoding="utf-8")
     assert original.count(OLD_HEADER) == 1
@@ -142,7 +191,7 @@ def csv_copy(tmp_path) -> Path:
 
 
 @pytest_asyncio.fixture
-async def factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+async def factory() -> AsyncIterator[SessionFactory]:
     """One shared in-memory DB for the upload(s), the HTTP requests, the consumer and the assertions."""
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:",
@@ -156,11 +205,11 @@ async def factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
 
 
 @pytest.fixture
-def published(monkeypatch) -> list[tuple[str, Any]]:
+def published(monkeypatch: pytest.MonkeyPatch) -> Published:
     """Captures every F2 publish; nothing reaches a broker."""
-    calls: list[tuple[str, Any]] = []
+    calls: Published = []
 
-    async def fake(routing_key, payload, *, attempt=0):
+    async def fake(routing_key: str, payload: Any, *, attempt: int = 0) -> None:
         calls.append((routing_key, payload))
 
     monkeypatch.setattr(f"{SERVICE}.publish_json", fake)
@@ -168,11 +217,11 @@ def published(monkeypatch) -> list[tuple[str, Any]]:
 
 
 @pytest.fixture(autouse=True)
-def explain_published(monkeypatch) -> list[tuple[str, Any]]:
+def explain_published(monkeypatch: pytest.MonkeyPatch) -> Published:
     """F1 enqueue (upload, re-run) never reaches a broker either."""
-    calls: list[tuple[str, Any]] = []
+    calls: Published = []
 
-    async def fake(routing_key, payload, *, attempt=0):
+    async def fake(routing_key: str, payload: Any, *, attempt: int = 0) -> None:
         calls.append((routing_key, payload))
 
     monkeypatch.setattr("src.api.services.llm.explain_enqueue.publish_json", fake)
@@ -180,14 +229,14 @@ def explain_published(monkeypatch) -> list[tuple[str, Any]]:
 
 
 @pytest.fixture(autouse=True)
-def rerun_spy(monkeypatch, factory) -> list[dict[str, Any]]:
+def rerun_spy(monkeypatch: pytest.MonkeyPatch, factory: SessionFactory) -> list[dict[str, Any]]:
     """Spy on the site detector re-run; calls through to the real ``run_site_detectors``.
 
     Records the keyword arguments and the inventory the runner sees in its own session.
     """
     calls: list[dict[str, Any]] = []
 
-    async def spy(db, **kwargs):
+    async def spy(db: AsyncSession, **kwargs: Any) -> Any:
         rows = await list_site_channels(db, tenant_id=kwargs["tenant_id"], greenhouse_id=kwargs["greenhouse_id"])
         calls.append({
             "kwargs": dict(kwargs),
@@ -206,8 +255,8 @@ def rerun_spy(monkeypatch, factory) -> list[dict[str, Any]]:
 
 
 @pytest.fixture
-def client(factory, monkeypatch) -> Generator[TestClient, None, None]:
-    async def override_get_db():
+def client(factory: SessionFactory, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    async def override_get_db() -> AsyncIterator[AsyncSession]:
         async with factory() as s:
             yield s
 
@@ -224,7 +273,7 @@ def client(factory, monkeypatch) -> Generator[TestClient, None, None]:
     clear_orchestrator_cache()
 
 
-def _llm_on(monkeypatch, *, f2: bool = True) -> None:
+def _llm_on(monkeypatch: pytest.MonkeyPatch, *, f2: bool = True) -> None:
     """Set after the app started (no reaper task) and after the upload (no F1 enqueue)."""
     monkeypatch.setenv("LLM_ENABLED", "1")
     if f2:
@@ -242,7 +291,7 @@ class ScriptedProvider:
 
     name = "anthropic"
 
-    def __init__(self, script) -> None:
+    def __init__(self, script: Script) -> None:
         self.script = script
         self.payloads: list[str] = []
 
@@ -278,7 +327,7 @@ def _unknown(payload: dict[str, Any]) -> dict[str, Any]:
     }]}
 
 
-async def _upload(factory, path: Path) -> None:
+async def _upload(factory: SessionFactory, path: Path) -> None:
     """The production upload path."""
     adapter = CSVAdapter({"filepath": str(path)})
     adapter.connect()
@@ -296,7 +345,7 @@ async def _upload(factory, path: Path) -> None:
     assert response.data_persisted is True
 
 
-async def _channels(factory) -> dict[str, SiteChannel]:
+async def _channels(factory: SessionFactory) -> dict[str, SiteChannel]:
     async with factory() as db:
         rows = await list_site_channels(db, tenant_id=TENANT, greenhouse_id=GH)
     assert rows, "inventory is empty"
@@ -304,7 +353,7 @@ async def _channels(factory) -> dict[str, SiteChannel]:
 
 
 @pytest_asyncio.fixture
-async def uploaded(factory, csv_copy) -> async_sessionmaker[AsyncSession]:
+async def uploaded(factory: SessionFactory, csv_copy: Path) -> SessionFactory:
     await _upload(factory, csv_copy)
     ch = await _channels(factory)
     # Premise: the renamed column reached the inventory as unclassified, and the
@@ -317,7 +366,7 @@ async def uploaded(factory, csv_copy) -> async_sessionmaker[AsyncSession]:
     return factory
 
 
-def _post_run(client: TestClient):
+def _post_run(client: TestClient) -> httpx.Response:
     return client.post(RUNS_URL, json={"tenant_id": TENANT, "operator_id": OPERATOR}, headers=HEADERS)
 
 
@@ -327,7 +376,7 @@ def _get_runs(client: TestClient) -> dict[str, Any]:
     return r.json()
 
 
-async def _run_consumer(factory, published, provider: ScriptedProvider) -> None:
+async def _run_consumer(factory: SessionFactory, published: Published, provider: ScriptedProvider) -> None:
     """Hand the captured message to the real consumer with a real gateway."""
     assert len(published) == 1, published
     routing_key, msg = published[0]
@@ -340,7 +389,13 @@ async def _run_consumer(factory, published, provider: ScriptedProvider) -> None:
     assert len(provider.payloads) == 1
 
 
-async def _proposal_flow(client, factory, published, monkeypatch, script) -> tuple[dict, ScriptedProvider]:
+async def _proposal_flow(
+    client: TestClient,
+    factory: SessionFactory,
+    published: Published,
+    monkeypatch: pytest.MonkeyPatch,
+    script: Script,
+) -> tuple[dict[str, Any], ScriptedProvider]:
     """POST /runs -> consumer -> GET /runs; returns the newest run and the provider."""
     _llm_on(monkeypatch)
     r = _post_run(client)
@@ -357,7 +412,7 @@ async def _proposal_flow(client, factory, published, monkeypatch, script) -> tup
     return run, provider
 
 
-def _confirm(client: TestClient, proposal_id: int, **descriptor: Any):
+def _confirm(client: TestClient, proposal_id: int, **descriptor: Any) -> httpx.Response:
     return client.put(
         _prop_url(proposal_id),
         json={"tenant_id": TENANT, "operator_id": OPERATOR, "decision": "confirm", **descriptor},
@@ -365,7 +420,7 @@ def _confirm(client: TestClient, proposal_id: int, **descriptor: Any):
     )
 
 
-async def _operator_events(factory, key: str) -> list[SiteChannelEvent]:
+async def _operator_events(factory: SessionFactory, key: str) -> list[SiteChannelEvent]:
     async with factory() as db:
         return list((await db.execute(
             select(SiteChannelEvent).where(
@@ -377,7 +432,9 @@ async def _operator_events(factory, key: str) -> list[SiteChannelEvent]:
         )).scalars())
 
 
-async def _confirmed(client, factory, published, monkeypatch) -> dict[str, Any]:
+async def _confirmed(
+    client: TestClient, factory: SessionFactory, published: Published, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, Any]:
     run, _ = await _proposal_flow(client, factory, published, monkeypatch, _proposing)
     [proposal] = run["proposals"]
     r = _confirm(client, proposal["id"])
@@ -413,7 +470,10 @@ def _walk(node: Any, keys: set[str], list_sizes: list[int]) -> None:
 
 @pytest.mark.asyncio
 async def test_unclassified_channel_gets_proposal_and_confirm_declares_it(
-    uploaded, client, published, monkeypatch
+    uploaded: SessionFactory,
+    client: TestClient,
+    published: Published,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     run, _ = await _proposal_flow(client, uploaded, published, monkeypatch, _proposing)
     assert run["status"] == "done"
@@ -462,13 +522,25 @@ async def test_unclassified_channel_gets_proposal_and_confirm_declares_it(
 
 @pytest.mark.asyncio
 async def test_confirm_reruns_site_detectors_with_new_binding(
-    uploaded, client, published, monkeypatch, rerun_spy
+    uploaded: SessionFactory,
+    client: TestClient,
+    published: Published,
+    monkeypatch: pytest.MonkeyPatch,
+    rerun_spy: list[dict[str, Any]],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     # The upload's own detector run goes through cold_run_upload, not this spy.
     assert rerun_spy == []
+    caplog.set_level(logging.WARNING, logger=DECLARATION_LOGGER)
     await _confirmed(client, uploaded, published, monkeypatch)
 
     assert len(rerun_spy) == 1, rerun_spy
+    # _rerun_once swallows a runner exception and logs it at WARNING: the real
+    # run_site_detectors behind the spy must have completed without one.
+    failures = [
+        r for r in caplog.records if r.name == DECLARATION_LOGGER and r.levelno >= logging.WARNING
+    ]
+    assert failures == [], [r.getMessage() for r in failures]
     call = rerun_spy[0]
     kw = call["kwargs"]
     assert kw["trigger"] == "timer"
@@ -484,7 +556,7 @@ async def test_confirm_reruns_site_detectors_with_new_binding(
     assert stored_newest is not None
     assert _utc(stored_newest) == newest
     assert _utc(kw["span_end"]) == newest
-    assert _utc(kw["span_start"]) < _utc(kw["span_end"])
+    assert _utc(kw["span_end"]) - _utc(kw["span_start"]) == site_channel_declaration.RERUN_WINDOW
 
     # The runner's own session sees the confirmed binding.
     assert call["channels"][KEY_7] == (
@@ -493,7 +565,12 @@ async def test_confirm_reruns_site_detectors_with_new_binding(
 
 
 @pytest.mark.asyncio
-async def test_payload_carries_no_identity_and_no_series(uploaded, client, published, monkeypatch) -> None:
+async def test_payload_carries_no_identity_and_no_series(
+    uploaded: SessionFactory,
+    client: TestClient,
+    published: Published,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _, provider = await _proposal_flow(client, uploaded, published, monkeypatch, _proposing)
     raw = provider.payloads[0]
     assert raw
@@ -526,7 +603,12 @@ async def test_payload_carries_no_identity_and_no_series(uploaded, client, publi
 
 
 @pytest.mark.asyncio
-async def test_disabled_switch_and_daily_cap(uploaded, client, published, monkeypatch) -> None:
+async def test_disabled_switch_and_daily_cap(
+    uploaded: SessionFactory,
+    client: TestClient,
+    published: Published,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _llm_on(monkeypatch, f2=False)
     r = _post_run(client)
     assert r.status_code == 409, r.text
@@ -536,6 +618,10 @@ async def test_disabled_switch_and_daily_cap(uploaded, client, published, monkey
     _llm_on(monkeypatch)
     monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "1")
     now = dt.datetime.now(dt.timezone.utc)
+    # The route's create_run reads its own clock; freeze it to the instant the slot
+    # is reserved with, so the reservation and the cap check fall on the same UTC
+    # day even when the test runs across midnight.
+    monkeypatch.setattr(f"{SERVICE}.dt", _frozen_dt_module(now))
     async with uploaded() as db:
         assert await reserve_call(db, tenant_id=TENANT, cap=1, now=now) is True
         await db.commit()
@@ -553,7 +639,11 @@ async def test_disabled_switch_and_daily_cap(uploaded, client, published, monkey
 
 @pytest.mark.asyncio
 async def test_weak_evidence_unknown_is_stored_and_not_confirmable(
-    uploaded, client, published, monkeypatch, rerun_spy
+    uploaded: SessionFactory,
+    client: TestClient,
+    published: Published,
+    monkeypatch: pytest.MonkeyPatch,
+    rerun_spy: list[dict[str, Any]],
 ) -> None:
     before = (await _channels(uploaded))[KEY_7]
     snapshot = (
@@ -589,7 +679,11 @@ async def test_weak_evidence_unknown_is_stored_and_not_confirmable(
 
 @pytest.mark.asyncio
 async def test_reupload_keeps_operator_declaration(
-    uploaded, client, published, monkeypatch, csv_copy
+    uploaded: SessionFactory,
+    client: TestClient,
+    published: Published,
+    monkeypatch: pytest.MonkeyPatch,
+    csv_copy: Path,
 ) -> None:
     await _confirmed(client, uploaded, published, monkeypatch)
     confirmed = (await _channels(uploaded))[KEY_7]
