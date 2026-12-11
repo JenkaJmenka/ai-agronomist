@@ -21,9 +21,11 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from src.models.site_detection import Bound, ChannelBinding, assert_json_value
 from src.models.site_detection import site_context
+from src.models.site_detection import stuck_tolerant
 from src.models.site_detection.contracts import SiteContext
 from src.models.site_detection.stuck_tolerant import StuckTolerantDetector
 
@@ -346,3 +348,43 @@ def test_heating_params_and_evidence_are_json_values():
     for ep in eps:
         assert set(ep.evidence) == EVIDENCE_KEYS
         assert_json_value(ep.evidence)
+
+
+def _weeks_with_air(value: float) -> Dict[pd.Timestamp, pd.DataFrame]:
+    """The clean weeks, copied, with the AIR column set to ``value`` in every week."""
+    weeks = {}
+    for start, frame in _clean_weeks().items():
+        week = frame.copy()
+        week[AIR] = value
+        weeks[start] = week
+    return weeks
+
+
+@pytest.mark.parametrize(
+    "bindings, air_value",
+    [
+        pytest.param((PIPE_B, AIR_B), None, id="no_setpoint_nor_outdoor"),
+        pytest.param(ALL, np.nan, id="air_never_finite_in_clean_weeks"),
+        pytest.param(ALL, 17.0, id="constant_air_gives_zero_margin"),
+    ],
+)
+def test_heating_rest_is_absent_without_usable_demand_data(bindings, air_value):
+    clean_before = _full_clean().copy()
+    bound = _bound(bindings, PIPE)
+    weeks = _clean_weeks() if air_value is None else _weeks_with_air(air_value)
+    if air_value is None:
+        assert bound.context_channels == (AIR,)
+        assert stuck_tolerant._heating_rest_spec(bound, _context(bindings)) is None
+    params = DET.calibrate(bound, weeks, context=_context(bindings))
+    assert params["usable"] is True
+    assert "heating_rest" not in params
+    # A rest with air above the setpoint is flagged, as without the rule.
+    assert len(_hits(DET.detect(bound, _rest_frame(), params), *REST)) >= 1
+
+    # Positive twin: ALL with the unmodified clean weeks explains the same rest.
+    full_bound = _bound(ALL, PIPE)
+    twin = DET.calibrate(full_bound, _clean_weeks(), context=_context(ALL))
+    assert "heating_rest" in twin
+    assert _hits(DET.detect(full_bound, _rest_frame(), twin), *REST) == []
+    # The cached clean frame stays unchanged for the other tests.
+    pd.testing.assert_frame_equal(_full_clean(), clean_before)
