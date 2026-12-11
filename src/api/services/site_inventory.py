@@ -159,20 +159,42 @@ def compute_channel_metrics(
     return metrics
 
 
+def _utc_hours(timestamps: Sequence[dt.datetime | None]) -> list[int | None]:
+    """UTC hour of day of each timestamp (None for a missing timestamp)."""
+    return [None if ts is None else _aware(ts).hour for ts in timestamps]
+
+
+def _profile_from_hours(
+    hours: Sequence[int | None], values: Sequence[Any]
+) -> list[float | None]:
+    """24 hour-of-day means of the finite values, from precomputed UTC hours."""
+    sums = [0.0] * 24
+    counts = [0] * 24
+    for h, v in zip(hours, values):
+        f = _num(v)
+        if f is None or h is None:
+            continue
+        sums[h] += f
+        counts[h] += 1
+    return [_num(sums[h] / counts[h]) if counts[h] else None for h in range(24)]
+
+
 def hourly_profile(
     timestamps: Sequence[dt.datetime], values: Sequence[Any]
 ) -> list[float | None]:
     """24 UTC hour-of-day means of the finite values (None for an empty hour)."""
-    sums = [0.0] * 24
-    counts = [0] * 24
-    for ts, v in zip(timestamps, values):
-        f = _num(v)
-        if f is None or ts is None:
-            continue
-        h = _aware(ts).hour
-        sums[h] += f
-        counts[h] += 1
-    return [_num(sums[h] / counts[h]) if counts[h] else None for h in range(24)]
+    return _profile_from_hours(_utc_hours(timestamps), values)
+
+
+# A profile whose spread is below this fraction of its scale is flat: float
+# rounding of per-bin means (uneven counts of a constant such as 21.3) leaves a
+# spread of ~1e-15, which must not yield a correlation, amplitude or peak.
+_FLAT_REL_TOL = 1e-9
+
+
+def _is_flat(x: np.ndarray) -> bool:
+    """True when the spread of ``x`` is negligible relative to its scale."""
+    return float(np.ptp(x)) <= _FLAT_REL_TOL * max(1.0, float(np.max(np.abs(x))))
 
 
 def _profile_corr(
@@ -188,6 +210,8 @@ def _profile_corr(
         return None
     x = np.array([p[0] for p in pairs], dtype=float)
     y = np.array([p[1] for p in pairs], dtype=float)
+    if _is_flat(x) or _is_flat(y):
+        return None
     dx = x - x.mean()
     dy = y - y.mean()
     sx = float(np.sqrt(np.sum(dx * dx)))
@@ -210,7 +234,24 @@ def compute_diurnal_metrics(
     is_reference: Mapping[str, bool],
 ) -> dict[str, Any]:
     """The six daily-cycle keys of ADR-041 §4 for one channel. Never holds NaN."""
-    profile = hourly_profile(timestamps, values)
+    return _diurnal_from_profile(
+        hourly_profile(timestamps, values),
+        span_hours=span_hours,
+        span_end_iso=span_end_iso,
+        references=references,
+        is_reference=is_reference,
+    )
+
+
+def _diurnal_from_profile(
+    profile: Sequence[float | None],
+    *,
+    span_hours: float,
+    span_end_iso: str | None,
+    references: Mapping[str, Sequence[float | None] | None],
+    is_reference: Mapping[str, bool],
+) -> dict[str, Any]:
+    """``compute_diurnal_metrics`` on an already built hourly profile."""
     defined = [v for v in profile if v is not None]
     out: dict[str, Any] = {
         "diurnal_hours_covered": len(defined),
@@ -222,9 +263,14 @@ def compute_diurnal_metrics(
     }
     if (_num(span_hours) or 0.0) < DIURNAL_MIN_SPAN_HOURS or len(defined) < DIURNAL_MIN_HOURS:
         return out
-    top = max(defined)
-    out["diurnal_amplitude"] = _num(top - min(defined))
-    out["diurnal_peak_hour_utc"] = next(h for h, v in enumerate(profile) if v == top)
+    if _is_flat(np.array(defined, dtype=float)):
+        # no daily cycle: rounding noise must not pick a peak hour
+        out["diurnal_amplitude"] = 0.0
+        out["diurnal_peak_hour_utc"] = next(h for h, v in enumerate(profile) if v is not None)
+    else:
+        top = max(defined)
+        out["diurnal_amplitude"] = _num(top - min(defined))
+        out["diurnal_peak_hour_utc"] = next(h for h, v in enumerate(profile) if v == top)
     for name, key in (("light", "diurnal_corr_light"), ("outdoor_temp", "diurnal_corr_outdoor_temp")):
         if is_reference.get(name):
             continue  # a reference's correlation with itself carries no information
@@ -251,7 +297,7 @@ def resolve_diurnal_references(
     out: dict[str, str | None] = {name: None for name in _DIURNAL_REFERENCES}
     for key in sorted(effective):
         for name, wanted in _DIURNAL_REFERENCES.items():
-            if out[name] is None and tuple(effective[key]) == wanted:
+            if out[name] is None and effective[key] == wanted:
                 out[name] = key
     return out
 
@@ -339,26 +385,28 @@ def _compute_all(
         keys.update(k for k in data if isinstance(k, str))
     timestamps = [_aware(ts) for ts, _ in rows]
     row_count = len(rows)
-    series = {key: [data.get(key) for _, data in rows] for key in keys}
-    all_metrics = {
-        key: compute_channel_metrics(
+    # timestamps are already UTC-aware: one hour per row, not one per row x key
+    hours: list[int | None] = [ts.hour for ts in timestamps]
+    all_metrics: dict[str, dict[str, Any]] = {}
+    profiles: dict[str, list[float | None]] = {}
+    for key in keys:
+        values = [data.get(key) for _, data in rows]
+        all_metrics[key] = compute_channel_metrics(
             timestamps,
-            series[key],
+            values,
             row_count=row_count,
             oob_limits=OOB_LIMITS.get(key),
         )
-        for key in keys
-    }
+        profiles[key] = _profile_from_hours(hours, values)
     ref_keys = resolve_diurnal_references(keys, operator_descriptors or {})
     ref_profiles = {
-        name: hourly_profile(timestamps, series[key]) if key is not None else None
+        name: profiles[key] if key is not None else None
         for name, key in ref_keys.items()
     }
     for key, metrics in all_metrics.items():
         metrics.update(
-            compute_diurnal_metrics(
-                timestamps,
-                series[key],
+            _diurnal_from_profile(
+                profiles[key],
                 span_hours=metrics["span_hours"],
                 span_end_iso=metrics["span_end"],
                 references=ref_profiles,

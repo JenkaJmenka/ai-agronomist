@@ -11,7 +11,10 @@ import pytest
 
 from src.api.services.site_inventory import (
     DIURNAL_KEYS,
+    DIURNAL_MIN_HOURS,
+    DIURNAL_MIN_SPAN_HOURS,
     compute_channel_metrics,
+    compute_diurnal_metrics,
     hourly_profile,
     list_site_channels,
     refresh_site_inventory,
@@ -120,6 +123,16 @@ async def test_profile_metrics_on_four_days(db_session):
     assert len(defined) == 24
     assert m["diurnal_amplitude"] == pytest.approx(max(defined) - min(defined))
     assert m["diurnal_amplitude"] > 5.0  # a real cycle, not a flat profile
+    # independent of hourly_profile: closed-form bin means of the 5-min cosine
+    bins = [
+        sum(
+            20.0 + 5.0 * math.cos(2 * math.pi * (h + k / 12.0 - 13.0) / 24.0)
+            for k in range(12)
+        )
+        / 12.0
+        for h in range(24)
+    ]
+    assert m["diurnal_amplitude"] == pytest.approx(max(bins) - min(bins), abs=1e-9)
     assert m["diurnal_computed_to"] == m["span_end"]
 
 
@@ -156,7 +169,7 @@ async def test_short_span_gives_none(db_session):
 
     for key in ("temperature", "humidity", "light"):
         m = ch[key].metrics
-        assert m["span_hours"] >= 24.0
+        assert 24.0 <= m["span_hours"] < DIURNAL_MIN_SPAN_HOURS
         assert m["diurnal_hours_covered"] == 24
         for k in FIVE_VALUES:
             assert m[k] is None, (key, k, m[k])
@@ -260,3 +273,104 @@ async def test_metrics_json_safe_with_diurnal(db_session):
         json.dumps(c.metrics, allow_nan=False)
     assert ch["temperature"].metrics["diurnal_corr_light"] is not None
 
+
+
+# --------------------------------------------------------------------------- #
+# Review notes (code-review-F2-4: F1, N3)
+
+
+def _frozen(i: int) -> dict[str, Any]:
+    """light plus a frozen 21.3 sensor with uneven per-hour sample counts."""
+    row: dict[str, Any] = {"light": _daylight(i)}
+    ts = T0 + i * STEP
+    # drop 1..3 samples in some hours, so bin counts differ
+    if not (ts.hour % 4 == 1 and ts.minute < 5 * (1 + ts.hour % 3)):
+        row["frozen"] = 21.3
+    return row
+
+
+async def test_constant_with_rounding_noise_is_flat(db_session):
+    # precondition: the per-bin means of 21.3 differ in the last bits
+    ts = [T0 + i * STEP for i in range(FOUR_DAYS)]
+    profile = hourly_profile(ts, [_frozen(i).get("frozen") for i in range(FOUR_DAYS)])
+    defined = [v for v in profile if v is not None]
+    assert len(defined) == 24
+    assert max(defined) != min(defined)
+
+    db_session.add_all(_rows(FOUR_DAYS, _frozen))
+    await db_session.flush()
+    await _refresh(db_session, T0, FOUR_DAYS)
+    m = (await _channels(db_session))["frozen"].metrics
+
+    assert m["diurnal_corr_light"] is None
+    assert m["diurnal_amplitude"] == 0.0
+    assert m["diurnal_peak_hour_utc"] == 0
+    assert m["diurnal_computed_to"] == m["span_end"]
+
+
+def _pure(values_by_hour: list[float | None], **refs: list[float | None] | None):
+    ts = [T0 + dt.timedelta(hours=h) for h in range(24)]
+    return compute_diurnal_metrics(
+        ts,
+        values_by_hour,
+        span_hours=96.0,
+        span_end_iso="2026-03-05T00:00:00+00:00",
+        references={"light": refs.get("light"), "outdoor_temp": refs.get("outdoor_temp")},
+        is_reference={"light": False, "outdoor_temp": False},
+    )
+
+
+def test_peak_hour_tie_lowest_wins():
+    values: list[float | None] = [float(h % 3) for h in range(24)]
+    values[5] = values[17] = 10.0
+    m = _pure(values)
+    assert m["diurnal_peak_hour_utc"] == 5
+    assert m["diurnal_amplitude"] == 10.0
+
+
+def test_correlation_needs_min_shared_hours():
+    values = [float(h) for h in range(24)]
+    short = [float(h) if h < DIURNAL_MIN_HOURS - 1 else None for h in range(24)]
+    enough = [float(h) if h < DIURNAL_MIN_HOURS else None for h in range(24)]
+    assert _pure(values, light=short)["diurnal_corr_light"] is None
+    assert _pure(values, light=enough)["diurnal_corr_light"] == pytest.approx(1.0)
+
+
+async def test_day_only_sensor_on_long_span(db_session):
+    def make(i: int) -> dict[str, Any]:
+        row: dict[str, Any] = {"light": _daylight(i)}
+        if 6 <= (T0 + i * STEP).hour < 18:
+            row["par_day"] = _daylight(i)
+        return row
+
+    db_session.add_all(_rows(FOUR_DAYS, make))
+    await db_session.flush()
+    await _refresh(db_session, T0, FOUR_DAYS)
+    m = (await _channels(db_session))["par_day"].metrics
+
+    assert m["span_hours"] >= DIURNAL_MIN_SPAN_HOURS
+    assert m["diurnal_hours_covered"] == 12
+    for k in FIVE_VALUES:
+        assert m[k] is None, (k, m[k])
+
+
+async def test_later_long_span_replaces_stored_values(db_session):
+    db_session.add_all(_rows(FOUR_DAYS, lambda i: {"temperature": _sine13(i)}))
+    start2 = T0 + FOUR_DAYS * STEP
+
+    def shifted(i: int) -> dict[str, Any]:
+        # maximum at 01:00 UTC instead of 13:00
+        return {"temperature": 20.0 + 5.0 * math.cos(2 * math.pi * (_hour(i) - 1.0) / 24.0)}
+
+    db_session.add_all(_rows(FOUR_DAYS, shifted, start=start2))
+    await db_session.flush()
+    await _refresh(db_session, T0, FOUR_DAYS)
+    first = dict((await _channels(db_session))["temperature"].metrics)
+    assert first["diurnal_peak_hour_utc"] == 13
+
+    await _refresh(db_session, start2, FOUR_DAYS)
+    m = (await _channels(db_session))["temperature"].metrics
+
+    assert m["diurnal_peak_hour_utc"] == 1
+    assert m["diurnal_computed_to"] == m["span_end"]
+    assert m["diurnal_computed_to"] != first["diurnal_computed_to"]
