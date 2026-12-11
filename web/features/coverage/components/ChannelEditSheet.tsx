@@ -7,6 +7,7 @@ import type { SiteChannel } from "@/features/coverage/api/coverage";
 import { ChannelEditForm } from "@/features/coverage/components/ChannelEditForm";
 import { useVocabulary } from "@/features/coverage/hooks/useCoverage";
 import { useFocusTrap } from "@/features/coverage/hooks/useFocusTrap";
+import { useIsWide } from "@/features/coverage/hooks/useIsWide";
 import { displayKey } from "@/features/coverage/lib/vocabulary";
 
 interface ChannelEditSheetProps {
@@ -34,6 +35,8 @@ export function ChannelEditSheet({
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, onClose);
   const vocabulary = useVocabulary(gh);
+  // Modal only as the full-screen sheet; from md up the list beside it stays usable.
+  const isWide = useIsWide();
 
   let body: ReactNode;
   if (vocabulary.isError) {
@@ -72,11 +75,11 @@ export function ChannelEditSheet({
     <div
       ref={ref}
       role="dialog"
-      aria-modal="true"
+      aria-modal={isWide ? undefined : true}
       aria-labelledby="channel-edit-title"
       tabIndex={-1}
       data-testid="channel-edit-sheet"
-      className="fixed inset-0 z-50 flex flex-col overflow-hidden border-border bg-bg-elevated md:left-auto md:w-[28rem] md:border-l md:shadow-lg"
+      className="fixed inset-0 z-50 flex flex-col overflow-hidden border-border bg-bg-elevated md:left-auto md:w-[20rem] lg:w-[28rem] md:border-l md:shadow-lg"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <h2 id="channel-edit-title" className="text-base font-semibold">

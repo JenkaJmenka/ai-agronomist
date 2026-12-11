@@ -85,17 +85,40 @@ const VOCABULARY = {
 };
 
 interface Mocks {
-  /** Bodies of every PUT …/channels/declaration, in order. */
+  /** Bodies of every PUT …/channels/declaration that reached the mock, in order. */
   readonly puts: Record<string, unknown>[];
+  /** PUTs counted when the browser issues them (before the route handler runs). */
+  putsIssued: number;
   /** Number of GET …/channels calls. */
   channelGets: number;
 }
 
-async function mockBff(
-  page: Page,
-  putResponse: { status: number; json: unknown } = { status: 200, json: CHANNELS[0] },
-): Promise<Mocks> {
-  const mocks: Mocks = { puts: [], channelGets: 0 };
+type PutReply = { status: number; json: unknown };
+
+interface MockOptions {
+  /** Fixed PUT reply; default echoes the saved row (descriptor + declared_by). */
+  readonly put?: PutReply;
+  readonly vocabularyStatus?: number;
+}
+
+/** What the API returns for a successful PUT: the channel row after the action. */
+function echoRow(body: Record<string, unknown>): PutReply {
+  const current = CHANNELS.find((c) => c.channel_key === body.channel_key) ?? CHANNELS[0];
+  if (body.action !== "declare") return { status: 200, json: current };
+  const { role, quantity, unit, location } = body;
+  return {
+    status: 200,
+    json: { ...current, role, quantity, unit, location, declared_by: "operator" },
+  };
+}
+
+async function mockBff(page: Page, options: MockOptions = {}): Promise<Mocks> {
+  const mocks: Mocks = { puts: [], putsIssued: 0, channelGets: 0 };
+  page.on("request", (req) => {
+    if (req.method() === "PUT" && req.url().includes("/channels/declaration")) {
+      mocks.putsIssued += 1;
+    }
+  });
   // Catch-all first: Playwright matches the most recently registered route first.
   await page.route("**/api/bff/**", (route) =>
     route.fulfill({ status: 404, json: { detail: "not mocked" } }),
@@ -112,14 +135,28 @@ async function mockBff(
     }),
   );
   await page.route("**/api/bff/greenhouses/*/channels/vocabulary", (route) =>
-    route.fulfill({ json: VOCABULARY }),
+    options.vocabularyStatus
+      ? route.fulfill({ status: options.vocabularyStatus, json: { detail: "vocabulary down" } })
+      : route.fulfill({ json: VOCABULARY }),
   );
   await page.route("**/api/bff/greenhouses/*/channels/declaration", (route) => {
     if (route.request().method() !== "PUT") return route.fulfill({ status: 405, json: {} });
-    mocks.puts.push(route.request().postDataJSON() as Record<string, unknown>);
-    return route.fulfill(putResponse);
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    mocks.puts.push(body);
+    return route.fulfill(options.put ?? echoRow(body));
   });
   return mocks;
+}
+
+/**
+ * Asserts that no PUT was issued. Absence can only be shown within a window:
+ * a wrongly wired click fires fetch synchronously, and the browser reports the
+ * request well inside this window, so the check fails on that wiring.
+ */
+async function expectNoPutIssued(page: Page, mocks: Mocks) {
+  await page.waitForTimeout(300);
+  expect(mocks.putsIssued).toBe(0);
+  expect(mocks.puts).toHaveLength(0);
 }
 
 async function openSheet(page: Page, key: string) {
@@ -175,9 +212,7 @@ test("declare posts the chosen descriptor after two-step confirm", async ({ page
   const getsBefore = mocks.channelGets;
   await page.getByTestId("action-declare-trigger").click();
   await expect(page.getByTestId("action-declare-confirm")).toBeVisible();
-  // Give a wrongly wired first click time to reach the network.
-  await page.waitForTimeout(500);
-  expect(mocks.puts).toHaveLength(0);
+  await expectNoPutIssued(page, mocks);
 
   const putSent = page.waitForRequest(
     (req) => req.method() === "PUT" && req.url().includes("/channels/declaration"),
@@ -217,8 +252,7 @@ test("reset is shown only for operator rows and posts action reset", async ({ pa
   await expect(page.getByTestId("channel-edit-sheet")).toContainText("Weather Wind");
   await page.getByTestId("edit-operator").fill("op-ben");
   await page.getByTestId("action-reset-trigger").click();
-  await page.waitForTimeout(300);
-  expect(mocks.puts).toHaveLength(0);
+  await expectNoPutIssued(page, mocks);
   await page.getByTestId("action-reset-confirm").click();
 
   await expect(page.getByTestId("declaration-saved")).toBeVisible();
@@ -252,8 +286,7 @@ test("confirm removal only for suspect channels", async ({ page }) => {
   );
   await page.getByTestId("edit-operator").fill("op-cara");
   await page.getByTestId("action-confirm-absent-trigger").click();
-  await page.waitForTimeout(300);
-  expect(mocks.puts).toHaveLength(0);
+  await expectNoPutIssued(page, mocks);
   await page.getByTestId("action-confirm-absent-confirm").click();
 
   await expect(page.getByTestId("declaration-saved")).toBeVisible();
@@ -268,8 +301,7 @@ test("confirm removal only for suspect channels", async ({ page }) => {
 
 test("server 422 shows its detail", async ({ page }) => {
   const mocks = await mockBff(page, {
-    status: 422,
-    json: { detail: "invalid_descriptor:quantity" },
+    put: { status: 422, json: { detail: "invalid_descriptor:quantity" } },
   });
   await page.goto("/coverage");
   await openSheet(page, "Kas_1_Temp");
@@ -288,7 +320,7 @@ test("reload reopens the edit sheet from the URL", async ({ page }) => {
   await expect(page.getByTestId("channel-edit-sheet")).toHaveCount(0);
 
   await openSheet(page, "Kas_2_RH");
-  await expect(page).toHaveURL(/[?&]channel=Kas_2_RH(&|$)/);
+  await expect(page).toHaveURL(/[?&]edit_channel=Kas_2_RH(&|$)/);
 
   await page.reload();
   const sheet = page.getByTestId("channel-edit-sheet");
@@ -299,5 +331,77 @@ test("reload reopens the edit sheet from the URL", async ({ page }) => {
   // Esc closes it and drops the key from the URL.
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
-  await expect(page).not.toHaveURL(/channel=/);
+  await expect(page).not.toHaveURL(/edit_channel=/);
+});
+
+test("the shared dashboard channel param neither opens the sheet nor carries it away", async ({
+  page,
+}) => {
+  await mockBff(page);
+  // An anomaly jump leaves ?channel=… in the URL, and the sidebar carries it here.
+  await page.goto("/coverage?channel=co2");
+  await expect(page.locator('[data-testid^="channel-row-"]')).toHaveCount(4);
+  await expect(page.getByTestId("channel-edit-sheet")).toHaveCount(0);
+
+  // With a sheet open, the nav links carry no edit key to other pages.
+  await page.goto("/coverage?edit_channel=Kas_2_RH");
+  await expect(page.getByTestId("channel-edit-sheet")).toBeVisible();
+  const monitoring = page.getByRole("link", { name: "Monitoring", exact: true });
+  await expect(monitoring).toHaveAttribute("href", /^\/monitoring/);
+  await expect(monitoring).not.toHaveAttribute("href", /edit_channel|[?&]channel=Kas_2_RH/);
+});
+
+test("after reset the form shows the automatic descriptor", async ({ page }) => {
+  const automatic = {
+    ...CHANNELS[2],
+    quantity: "air_temperature",
+    unit: "°C",
+    declared_by: "adapter",
+  };
+  await mockBff(page, { put: { status: 200, json: automatic } });
+  await page.goto("/coverage");
+  await openSheet(page, "Weather_Wind");
+  await expect(page.getByTestId("edit-quantity")).toHaveValue("wind_speed");
+
+  await page.getByTestId("edit-operator").fill("op-ben");
+  await page.getByTestId("action-reset-trigger").click();
+  await page.getByTestId("action-reset-confirm").click();
+
+  await expect(page.getByTestId("declaration-saved")).toBeVisible();
+  await expect(page.getByTestId("edit-quantity")).toHaveValue("air_temperature");
+  await expect(page.getByTestId("edit-unit")).toHaveValue("°C");
+});
+
+test("an armed save does not send once the fields became invalid", async ({ page }) => {
+  const mocks = await mockBff(page);
+  await page.goto("/coverage");
+  await openSheet(page, "Kas_1_Temp");
+  await page.getByTestId("edit-operator").fill("op-eva");
+  await page.getByTestId("action-declare-trigger").click();
+  await page.getByTestId("edit-operator").fill("");
+  await page.getByTestId("action-declare-confirm").click();
+  await expectNoPutIssued(page, mocks);
+});
+
+test("an invalid location shows its rule and blocks saving", async ({ page }) => {
+  await mockBff(page);
+  await page.goto("/coverage");
+  await openSheet(page, "Kas_1_Temp");
+  await page.getByTestId("edit-operator").fill("op-eva");
+  await expect(page.getByTestId("action-declare-trigger")).toBeEnabled();
+
+  await page.getByTestId("edit-location").fill("room 5");
+  await expect(page.getByTestId("edit-location-error")).toBeVisible();
+  await expect(page.getByTestId("action-declare-trigger")).toBeDisabled();
+
+  await page.getByTestId("edit-location").fill("circuit:A");
+  await expect(page.getByTestId("edit-location-error")).toHaveCount(0);
+  await expect(page.getByTestId("action-declare-trigger")).toBeEnabled();
+});
+
+test("a vocabulary error shows in the sheet instead of the form", async ({ page }) => {
+  await mockBff(page, { vocabularyStatus: 500 });
+  await page.goto("/coverage?edit_channel=Kas_1_Temp");
+  await expect(page.getByTestId("edit-sheet-error")).toContainText("vocabulary down");
+  await expect(page.getByTestId("channel-edit-form")).toHaveCount(0);
 });

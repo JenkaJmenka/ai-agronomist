@@ -20,8 +20,9 @@ const VOCABULARY: ChannelVocabulary = {
   location_pattern: "(?:compartment|circuit):[A-Za-z0-9_-]{1,32}|meteo",
 };
 
-function optionValues(role: string): string[] {
-  render(<QuantitySelect vocabulary={VOCABULARY} role={role} value="" onChange={vi.fn()} />);
+/** Options for a role, rendered with a valid value (so no "Choose a quantity" placeholder). */
+function optionValues(role: string, value = "air_temperature"): string[] {
+  render(<QuantitySelect vocabulary={VOCABULARY} role={role} value={value} onChange={vi.fn()} />);
   const select = screen.getByTestId("edit-quantity") as HTMLSelectElement;
   return Array.from(select.options).map((o) => o.value);
 }
@@ -60,6 +61,18 @@ describe("QuantitySelect", () => {
 
   it("offers no empty choice for indoor_sensor, and only its quantities", () => {
     expect(optionValues("indoor_sensor")).toEqual(["air_temperature", "co2"]);
+  });
+
+  it("shows a disabled placeholder, not a real option, when a required quantity is unset", () => {
+    const gas = "gas";
+    render(
+      <QuantitySelect vocabulary={VOCABULARY} role={gas} value="raw_gas_key" onChange={vi.fn()} />,
+    );
+    const select = screen.getByTestId("edit-quantity") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(["", "c2h4"]);
+    expect(select.options[0].disabled).toBe(true);
+    expect(select.options[0]).toHaveTextContent("Choose a quantity");
+    expect(select.value).toBe("");
   });
 });
 
@@ -137,5 +150,16 @@ describe("empty states", () => {
       />,
     );
     expect(screen.getByTestId("channels-error")).toHaveTextContent("boom");
+  });
+
+  it("detectors section shows loading, then error, not the empty text", () => {
+    const { rerender } = render(<DetectorsSection detectors={undefined} isLoading error={null} />);
+    expect(screen.getByTestId("detectors-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("detectors-empty")).toBeNull();
+    rerender(
+      <DetectorsSection detectors={undefined} isLoading={false} error={new Error("down")} />,
+    );
+    expect(screen.getByTestId("detectors-error")).toHaveTextContent("down");
+    expect(screen.queryByTestId("detectors-table")).toBeNull();
   });
 });

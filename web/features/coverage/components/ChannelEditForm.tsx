@@ -12,6 +12,12 @@ import { FIELD_CLASS, FieldSelect } from "@/features/coverage/components/FieldSe
 import { QuantitySelect } from "@/features/coverage/components/QuantitySelect";
 import { useChannelDeclaration } from "@/features/coverage/hooks/useCoverage";
 import {
+  applyQuantity,
+  applyRole,
+  type Descriptor,
+  initialDescriptor,
+} from "@/features/coverage/lib/descriptor";
+import {
   displayKey,
   isLocationValid,
   quantityOptions,
@@ -33,45 +39,36 @@ const LABEL = "block text-xs font-semibold uppercase tracking-wide text-text-mut
 
 /** Descriptor fields for one channel plus its declare / reset / confirm-removal actions. */
 export function ChannelEditForm({ channel, vocabulary, tenant, gh }: ChannelEditFormProps) {
-  const [role, setRole] = useState(channel.role);
-  const [quantity, setQuantity] = useState(channel.quantity ?? "");
-  const [unit, setUnit] = useState(channel.unit ?? UNKNOWN_UNIT);
-  const [location, setLocation] = useState(channel.location ?? "");
+  const [fields, setFields] = useState<Descriptor>(() => initialDescriptor(vocabulary, channel));
   const [operatorId, setOperatorId] = useState("");
   const mutation = useChannelDeclaration(tenant, gh);
 
-  const units = unitOptions(vocabulary, quantity);
+  const { role, quantity, unit, location } = fields;
   const unclassified = role === "unclassified";
   const locationOk = unclassified || isLocationValid(vocabulary.location_pattern, location.trim());
   const quantityOk = quantityOptions(vocabulary, role).some((o) => o.value === quantity);
   const hasOperator = operatorId.trim().length > 0;
-
-  function changeQuantity(next: string) {
-    setQuantity(next);
-    const nextUnits = unitOptions(vocabulary, next);
-    if (!nextUnits.some((o) => o.value === unit)) setUnit(UNKNOWN_UNIT);
-  }
-
-  function changeRole(next: string) {
-    setRole(next);
-    const options = quantityOptions(vocabulary, next);
-    if (!options.some((o) => o.value === quantity)) changeQuantity(options[0]?.value ?? "");
-    if (next === "unclassified") setLocation("");
-  }
+  const canSave = hasOperator && locationOk && quantityOk;
 
   function submit(action: DeclarationAction) {
+    // An armed confirm does not re-check the fields: gate here as well.
+    if (action === "declare" ? !canSave : !hasOperator) return;
     const declare = action === "declare";
-    mutation.mutate({
-      gh,
-      tenant_id: tenant,
-      channel_key: channel.channel_key,
-      operator_id: operatorId.trim(),
-      action,
-      role: declare ? role : null,
-      quantity: declare && quantity !== "" ? quantity : null,
-      unit: declare && unit !== UNKNOWN_UNIT ? unit : null,
-      location: declare && !unclassified && location.trim() !== "" ? location.trim() : null,
-    });
+    mutation.mutate(
+      {
+        gh,
+        tenant_id: tenant,
+        channel_key: channel.channel_key,
+        operator_id: operatorId.trim(),
+        action,
+        role: declare ? role : null,
+        quantity: declare && quantity !== "" ? quantity : null,
+        unit: declare && unit !== UNKNOWN_UNIT ? unit : null,
+        location: declare && !unclassified && location.trim() !== "" ? location.trim() : null,
+      },
+      // The saved row is authoritative: after a reset it carries the automatic descriptor.
+      { onSuccess: (saved) => setFields(initialDescriptor(vocabulary, saved)) },
+    );
   }
 
   return (
@@ -81,20 +78,25 @@ export function ChannelEditForm({ channel, vocabulary, tenant, gh }: ChannelEdit
         testId="edit-role"
         value={role}
         options={vocabulary.roles.map((r) => ({ value: r, label: displayKey(r) }))}
-        onChange={changeRole}
+        onChange={(next) => setFields(applyRole(vocabulary, fields, next))}
       />
       <QuantitySelect
         vocabulary={vocabulary}
         role={role}
         value={quantity}
-        onChange={changeQuantity}
+        onChange={(next) => setFields(applyQuantity(vocabulary, fields, next))}
       />
+      {!quantityOk ? (
+        <p className="text-xs text-sev-critical" data-testid="edit-quantity-error">
+          Choose a quantity for this role to save.
+        </p>
+      ) : null}
       <FieldSelect
         label="Unit"
         testId="edit-unit"
         value={unit}
-        options={units}
-        onChange={setUnit}
+        options={unitOptions(vocabulary, quantity)}
+        onChange={(next) => setFields({ ...fields, unit: next })}
       />
       <label className={LABEL}>
         Location
@@ -106,7 +108,7 @@ export function ChannelEditForm({ channel, vocabulary, tenant, gh }: ChannelEdit
           disabled={unclassified}
           placeholder="compartment:1, circuit:A or meteo"
           aria-invalid={!locationOk}
-          onChange={(e) => setLocation(e.target.value)}
+          onChange={(e) => setFields({ ...fields, location: e.target.value })}
         />
       </label>
       {!locationOk ? (
@@ -132,7 +134,7 @@ export function ChannelEditForm({ channel, vocabulary, tenant, gh }: ChannelEdit
 
       <DeclarationActions
         channel={channel}
-        canSave={hasOperator && locationOk && quantityOk}
+        canSave={canSave}
         hasOperator={hasOperator}
         isBusy={mutation.isPending}
         onAction={submit}

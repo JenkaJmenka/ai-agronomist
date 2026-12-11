@@ -10,6 +10,7 @@ import { useChannels, useDetectors } from "@/features/coverage/hooks/useCoverage
 import { useOpenChannel } from "@/features/coverage/hooks/useOpenChannel";
 import { useScope } from "@/lib/useScope";
 
+/** Reserves the side panel width (20rem at md, 28rem from lg) so the list stays usable beside it. */
 function CoverageBody() {
   const { tenant, gh } = useScope();
   const channels = useChannels(tenant, gh);
@@ -18,7 +19,7 @@ function CoverageBody() {
   const openChannel = channels.data?.find((c) => c.channel_key === openKey);
 
   return (
-    <div className={`mx-auto max-w-6xl space-y-6 ${openKey ? "md:pr-[28rem]" : ""}`}>
+    <div className={`mx-auto max-w-6xl space-y-6 ${openKey ? "md:pr-[20rem] lg:pr-[28rem]" : ""}`}>
       <div>
         <h1 className="text-2xl font-bold">Sensors &amp; coverage</h1>
         <p className="mt-1 text-sm text-text-muted">

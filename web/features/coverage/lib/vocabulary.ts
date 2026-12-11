@@ -8,6 +8,8 @@ export const UNKNOWN_UNIT = "unknown";
 export interface SelectOption {
   readonly value: string;
   readonly label: string;
+  /** A placeholder that shows but cannot be chosen. */
+  readonly disabled?: boolean;
 }
 
 /** Channel keys come from vendor headers: show underscores as spaces. */
