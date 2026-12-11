@@ -80,6 +80,28 @@ describe("LiveBadge detector state", () => {
     render(<LiveBadge transport="sse" stale={true} sourceStatuses={[]} />);
     expect(screen.getByTestId("live-badge")).toHaveTextContent("Stalled");
   });
+
+  it("shows rules only when the LSTM is disabled", () => {
+    // LSTM_VAE_ENABLED=false: the rules still analyse, so neither the healthy
+    // transport label nor "not analysed" may show (ADR-055 §3.3).
+    mockStatus({ sources: [ONLINE_SOURCE], detector_state: "disabled" });
+    render(<LiveBadge transport="sse" stale={false} sourceStatuses={[]} />);
+
+    const badge = screen.getByTestId("live-badge");
+    expect(badge).toHaveAttribute("data-detector-state", "disabled");
+    expect(badge).toHaveTextContent("Live · rules only");
+    expect(badge).not.toHaveTextContent("Live · SSE");
+    expect(badge).not.toHaveTextContent("not analysed");
+  });
+
+  it("stalled still wins over disabled", () => {
+    mockStatus({ sources: [ONLINE_SOURCE], detector_state: "disabled" });
+    render(<LiveBadge transport="sse" stale={true} sourceStatuses={[]} />);
+
+    const badge = screen.getByTestId("live-badge");
+    expect(badge).toHaveTextContent("Stalled");
+    expect(badge).not.toHaveTextContent("rules only");
+  });
 });
 
 describe("LiveBadge paused sources", () => {

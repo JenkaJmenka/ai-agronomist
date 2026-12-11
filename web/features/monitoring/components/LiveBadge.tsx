@@ -157,6 +157,15 @@ function getBadgeStyle({
       dotClass: "bg-sev-warning",
     };
   }
+  // LSTM-VAE switched off: the rules still analyse, so this is neither healthy
+  // ML scoring nor "not analysed" (ADR-055 §3.3).
+  if (detectorState === "disabled") {
+    return {
+      label: "Live · rules only",
+      pillClass: "bg-sev-warning/15 text-sev-warning",
+      dotClass: "bg-sev-warning",
+    };
+  }
   if (transport === "sse") {
     return {
       label: "Live · SSE",

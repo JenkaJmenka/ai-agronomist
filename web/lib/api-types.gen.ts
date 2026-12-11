@@ -1111,7 +1111,7 @@ export interface paths {
          *
          *         {
          *           "greenhouse_status": "not_registered" | "no_source" | "live" | "paused",
-         *           "detector_state": "unknown" | "ready" | "missing" | "error",
+         *           "detector_state": "unknown" | "ready" | "missing" | "error" | "disabled",
          *           "sources": [...],
          *           "freshness": {
          *             "state": "live" | "paused" | "not_configured",
@@ -4352,7 +4352,7 @@ export interface components {
              * @default unknown
              * @enum {string}
              */
-            detector_state: "unknown" | "ready" | "missing" | "error";
+            detector_state: "unknown" | "ready" | "missing" | "error" | "disabled";
             /**
              * Sources
              * @description Always present, so consumers that only read 'sources' keep working.
