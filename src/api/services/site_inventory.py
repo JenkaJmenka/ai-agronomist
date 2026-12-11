@@ -12,7 +12,7 @@ import datetime as dt
 import logging
 import math
 from collections import Counter
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
 from sqlalchemy import select
@@ -33,6 +33,28 @@ _CHECK_TRIGGERS = frozenset({"placeholder", "sparse", "flatlined", "duplicate"})
 # 'placeholder' channel would otherwise flip to 'sparse' on every daily run and
 # lose its metrics; it is left untouched instead.
 _DAILY_ABSENT_TOUCH_STATUSES = frozenset({"measured", "suspect", "calibrating"})
+
+# ADR-041 §4: daily-cycle (diurnal) metrics. They describe the data and never
+# decide anything: ``classify`` and no detector read these two constants, and
+# the diurnal keys never change a status. They are therefore module constants
+# here, not ml-engineer's ``src/config.py`` thresholds.
+DIURNAL_MIN_SPAN_HOURS = 72.0
+DIURNAL_MIN_HOURS = 20
+
+DIURNAL_KEYS: tuple[str, ...] = (
+    "diurnal_hours_covered",
+    "diurnal_amplitude",
+    "diurnal_peak_hour_utc",
+    "diurnal_corr_light",
+    "diurnal_corr_outdoor_temp",
+    "diurnal_computed_to",
+)
+
+# reference name -> (effective role, effective quantity) of the reference key
+_DIURNAL_REFERENCES: dict[str, tuple[str, str]] = {
+    "light": ("exogenous_weather", "global_radiation"),
+    "outdoor_temp": ("exogenous_weather", "air_temperature"),
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -137,6 +159,149 @@ def compute_channel_metrics(
     return metrics
 
 
+def _utc_hours(timestamps: Sequence[dt.datetime | None]) -> list[int | None]:
+    """UTC hour of day of each timestamp (None for a missing timestamp)."""
+    return [None if ts is None else _aware(ts).hour for ts in timestamps]
+
+
+def _profile_from_hours(
+    hours: Sequence[int | None], values: Sequence[Any]
+) -> list[float | None]:
+    """24 hour-of-day means of the finite values, from precomputed UTC hours."""
+    sums = [0.0] * 24
+    counts = [0] * 24
+    for h, v in zip(hours, values):
+        f = _num(v)
+        if f is None or h is None:
+            continue
+        sums[h] += f
+        counts[h] += 1
+    return [_num(sums[h] / counts[h]) if counts[h] else None for h in range(24)]
+
+
+def hourly_profile(
+    timestamps: Sequence[dt.datetime], values: Sequence[Any]
+) -> list[float | None]:
+    """24 UTC hour-of-day means of the finite values (None for an empty hour)."""
+    return _profile_from_hours(_utc_hours(timestamps), values)
+
+
+# A profile whose spread is below this fraction of its scale is flat: float
+# rounding of per-bin means (uneven counts of a constant such as 21.3) leaves a
+# spread of ~1e-15, which must not yield a correlation, amplitude or peak.
+_FLAT_REL_TOL = 1e-9
+
+
+def _is_flat(x: np.ndarray) -> bool:
+    """True when the spread of ``x`` is negligible relative to its scale."""
+    return float(np.ptp(x)) <= _FLAT_REL_TOL * max(1.0, float(np.max(np.abs(x))))
+
+
+def _profile_corr(
+    profile: Sequence[float | None], reference: Sequence[float | None] | None
+) -> float | None:
+    """Pearson over hours defined in both profiles (ADR-041 §4), else None."""
+    if reference is None:
+        return None
+    pairs = [
+        (a, b) for a, b in zip(profile, reference) if a is not None and b is not None
+    ]
+    if len(pairs) < DIURNAL_MIN_HOURS:
+        return None
+    x = np.array([p[0] for p in pairs], dtype=float)
+    y = np.array([p[1] for p in pairs], dtype=float)
+    if _is_flat(x) or _is_flat(y):
+        return None
+    dx = x - x.mean()
+    dy = y - y.mean()
+    sx = float(np.sqrt(np.sum(dx * dx)))
+    sy = float(np.sqrt(np.sum(dy * dy)))
+    if sx == 0.0 or sy == 0.0:
+        return None
+    r = float(np.sum(dx * dy)) / (sx * sy)
+    if math.isfinite(r):
+        r = max(-1.0, min(1.0, r))
+    return _num(r)
+
+
+def compute_diurnal_metrics(
+    timestamps: Sequence[dt.datetime],
+    values: Sequence[Any],
+    *,
+    span_hours: float,
+    span_end_iso: str | None,
+    references: Mapping[str, list[float | None] | None],
+    is_reference: Mapping[str, bool],
+) -> dict[str, Any]:
+    """The six daily-cycle keys of ADR-041 §4 for one channel. Never holds NaN."""
+    return _diurnal_from_profile(
+        hourly_profile(timestamps, values),
+        span_hours=span_hours,
+        span_end_iso=span_end_iso,
+        references=references,
+        is_reference=is_reference,
+    )
+
+
+def _diurnal_from_profile(
+    profile: Sequence[float | None],
+    *,
+    span_hours: float,
+    span_end_iso: str | None,
+    references: Mapping[str, Sequence[float | None] | None],
+    is_reference: Mapping[str, bool],
+) -> dict[str, Any]:
+    """``compute_diurnal_metrics`` on an already built hourly profile."""
+    defined = [v for v in profile if v is not None]
+    out: dict[str, Any] = {
+        "diurnal_hours_covered": len(defined),
+        "diurnal_amplitude": None,
+        "diurnal_peak_hour_utc": None,
+        "diurnal_corr_light": None,
+        "diurnal_corr_outdoor_temp": None,
+        "diurnal_computed_to": None,
+    }
+    if (_num(span_hours) or 0.0) < DIURNAL_MIN_SPAN_HOURS or len(defined) < DIURNAL_MIN_HOURS:
+        return out
+    if _is_flat(np.array(defined, dtype=float)):
+        # no daily cycle: rounding noise must not pick a peak hour
+        out["diurnal_amplitude"] = 0.0
+        out["diurnal_peak_hour_utc"] = next(h for h, v in enumerate(profile) if v is not None)
+    else:
+        top = max(defined)
+        out["diurnal_amplitude"] = _num(top - min(defined))
+        out["diurnal_peak_hour_utc"] = next(h for h, v in enumerate(profile) if v == top)
+    for name, key in (("light", "diurnal_corr_light"), ("outdoor_temp", "diurnal_corr_outdoor_temp")):
+        if is_reference.get(name):
+            continue  # a reference's correlation with itself carries no information
+        out[key] = _profile_corr(profile, references.get(name))
+    out["diurnal_computed_to"] = span_end_iso
+    return out
+
+
+def resolve_diurnal_references(
+    keys: Iterable[str],
+    operator_descriptors: Mapping[str, tuple[str, str | None]],
+) -> dict[str, str | None]:
+    """{'light': key | None, 'outdoor_temp': key | None} (ADR-041 §4).
+
+    The effective (role, quantity) of a key is the operator's when present in
+    ``operator_descriptors``, else ``declare_interim``'s; each reference is the
+    first sorted key whose effective descriptor matches.
+    """
+    effective: dict[str, tuple[str, str | None]] = {}
+    for d in declare_interim(keys):
+        effective[d.channel_key] = operator_descriptors.get(
+            d.channel_key, (d.role, d.quantity)
+        )
+    out: dict[str, str | None] = {name: None for name in _DIURNAL_REFERENCES}
+    for key in sorted(effective):
+        for name, wanted in _DIURNAL_REFERENCES.items():
+            if out[name] is None and effective[key] == wanted:
+                out[name] = key
+    return out
+
+
 def classify(
     descriptor: ChannelDescriptor,
     metrics: dict[str, Any],
@@ -199,6 +364,7 @@ def _compute_all(
     extra_keys: Iterable[str],
     *,
     require_rows: bool,
+    operator_descriptors: Mapping[str, tuple[str, str | None]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Metrics for every key found in the rows plus every key in ``extra_keys``.
 
@@ -206,6 +372,10 @@ def _compute_all(
     rows x keys happens here, off the event loop. ``query_rows`` are the
     (timestamp, data) rows of the query; a row whose data is None is skipped.
     With ``require_rows``, no row with data left means no metrics ({}).
+
+    ADR-041 §4: after the per-key metrics, the daily-cycle keys are merged into
+    each key's metrics here, in the same thread, against the light and
+    outdoor-temperature references resolved over every key of the span.
     """
     rows = [(ts, data) for ts, data in query_rows if data is not None]
     if require_rows and not rows:
@@ -215,15 +385,35 @@ def _compute_all(
         keys.update(k for k in data if isinstance(k, str))
     timestamps = [_aware(ts) for ts, _ in rows]
     row_count = len(rows)
-    return {
-        key: compute_channel_metrics(
+    # timestamps are already UTC-aware: one hour per row, not one per row x key
+    hours: list[int | None] = [ts.hour for ts in timestamps]
+    all_metrics: dict[str, dict[str, Any]] = {}
+    profiles: dict[str, list[float | None]] = {}
+    for key in keys:
+        values = [data.get(key) for _, data in rows]
+        all_metrics[key] = compute_channel_metrics(
             timestamps,
-            [data.get(key) for _, data in rows],
+            values,
             row_count=row_count,
             oob_limits=OOB_LIMITS.get(key),
         )
-        for key in keys
+        profiles[key] = _profile_from_hours(hours, values)
+    ref_keys = resolve_diurnal_references(keys, operator_descriptors or {})
+    ref_profiles = {
+        name: profiles[key] if key is not None else None
+        for name, key in ref_keys.items()
     }
+    for key, metrics in all_metrics.items():
+        metrics.update(
+            _diurnal_from_profile(
+                profiles[key],
+                span_hours=metrics["span_hours"],
+                span_end_iso=metrics["span_end"],
+                references=ref_profiles,
+                is_reference={name: ref == key for name, ref in ref_keys.items()},
+            )
+        )
+    return all_metrics
 
 
 def _parse_iso(s: str | None) -> dt.datetime | None:
@@ -337,8 +527,17 @@ async def _refresh(
             k for k, r in existing.items() if r.status in _DAILY_ABSENT_TOUCH_STATUSES
         )
     # A daily run whose rows all lack data returns nothing, as with no rows.
+    operator_descriptors = {
+        k: (r.role, r.quantity)
+        for k, r in existing.items()
+        if r.declared_by == "operator"
+    }
     all_metrics = await asyncio.to_thread(
-        _compute_all, query_rows, extra_keys, require_rows=trigger == "daily"
+        _compute_all,
+        query_rows,
+        extra_keys,
+        require_rows=trigger == "daily",
+        operator_descriptors=operator_descriptors,
     )
     if not all_metrics:
         return []
@@ -386,6 +585,15 @@ async def _refresh(
         if last is not None:
             prev = _aware(row.last_seen) if row.last_seen else None
             row.last_seen = last if prev is None else max(prev, last)
+        stored_metrics = row.metrics if isinstance(row.metrics, dict) else {}
+        if (
+            metrics.get("diurnal_computed_to") is None
+            and stored_metrics.get("diurnal_computed_to") is not None
+        ):
+            # ADR-041 §4: a span too short for the daily cycle (the 26 h daily
+            # run) keeps the profile of the longer span it came from.
+            for k in DIURNAL_KEYS:
+                metrics[k] = stored_metrics.get(k)
         row.metrics = metrics
         row.calibrated_from = span_start
         row.calibrated_to = span_end
