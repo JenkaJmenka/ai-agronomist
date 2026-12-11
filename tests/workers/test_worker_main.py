@@ -12,6 +12,7 @@ from src.mq.schemas import UploadFinalizeMessage
 from src.mq.topology import (
     ATTEMPT_HEADER,
     LLM_EXPLAIN_QUEUE,
+    LLM_MAP_QUEUE,
     TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
@@ -77,6 +78,7 @@ class TestBuildBindings:
             TRAINING_RETRAIN_QUEUE,
             UPLOAD_PREPARE_QUEUE,
             LLM_EXPLAIN_QUEUE,
+            LLM_MAP_QUEUE,
         ]
 
     def test_llm_explain_handler_timeout_covers_retries_and_backoff(self, monkeypatch):
@@ -140,6 +142,22 @@ class TestBuildBindings:
         assert len(errors) == 1
         assert errors[0].name == "worker.main"
         assert LLM_EXPLAIN_QUEUE in errors[0].getMessage()
+        assert LLM_MAP_QUEUE in errors[0].getMessage()
+
+    def test_llm_map_timeout_equals_llm_explain_timeout(self, monkeypatch):
+        from src.config import MQ_HANDLER_TIMEOUT_SECONDS
+        from src.workers.main import _llm_explain_handler_timeout
+
+        _clear_llm_numeric_env(monkeypatch)
+        # A worst case above the floor, so both deadlines come from the settings.
+        monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "250")
+        monkeypatch.setenv("LLM_MAX_RETRIES", "3")
+        expected = _llm_explain_handler_timeout()
+        assert expected > MQ_HANDLER_TIMEOUT_SECONDS
+
+        by_name = {b.queue_name: b for b in build_bindings()}
+        assert by_name[LLM_MAP_QUEUE].handler_timeout == by_name[LLM_EXPLAIN_QUEUE].handler_timeout
+        assert by_name[LLM_MAP_QUEUE].handler_timeout == expected
 
     def test_gateway_default_backoff_is_the_shared_constant(self):
         from src.api.services.llm import gateway

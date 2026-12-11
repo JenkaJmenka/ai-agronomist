@@ -33,6 +33,7 @@ from src.mq.publisher import decode_message_body, publish_json, publish_raw
 from src.mq.topology import (
     ATTEMPT_HEADER,
     LLM_EXPLAIN_QUEUE,
+    LLM_MAP_QUEUE,
     TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
@@ -44,6 +45,7 @@ from src.mq.topology import (
 )
 from src.mq.schemas import (
     LlmExplainMessage,
+    LlmMapMessage,
     OnlineTrainingPortionMessage,
     RetrainJobMessage,
     UploadFinalizeMessage,
@@ -191,6 +193,22 @@ def build_bindings() -> list[QueueBinding]:
                 handler_timeout=llm_timeout,
             )
         )
+        # F2 (ADR-041 §5.1): its own queue, the same gateway worst case, so the
+        # same computed deadline.
+        try:
+            from src.workers.llm_map_consumer import _terminal_llm_map, handle_llm_map
+
+            bindings.append(
+                QueueBinding(
+                    queue_name=LLM_MAP_QUEUE,
+                    schema=LlmMapMessage,
+                    handler=handle_llm_map,
+                    on_terminal_failure=_terminal_llm_map,
+                    handler_timeout=llm_timeout,
+                )
+            )
+        except ImportError:
+            logger.warning("llm_map_consumer not available — %s not consumed", LLM_MAP_QUEUE)
     except ImportError:
         logger.warning("llm_explain_consumer not available — %s not consumed", LLM_EXPLAIN_QUEUE)
     except Exception:
@@ -198,8 +216,9 @@ def build_bindings() -> list[QueueBinding]:
         # fallback to defaults: a handler that raises on every message would
         # send each one to the DLQ (ADR-031 §7).
         logger.error(
-            "LLM settings are invalid — %s not consumed; the other queues start",
+            "LLM settings are invalid — %s and %s not consumed; the other queues start",
             LLM_EXPLAIN_QUEUE,
+            LLM_MAP_QUEUE,
             exc_info=True,
         )
     return bindings
