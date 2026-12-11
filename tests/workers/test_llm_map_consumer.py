@@ -1,13 +1,15 @@
 """llm.map consumer: fake provider through a real LlmGateway, no network (ADR-041 §5.1, §5.5)."""
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import logging
+import sys
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -261,7 +263,93 @@ async def test_terminal_hook_sets_failed(db):
     await _seed(db)
     await _terminal_llm_map(db, _msg(), "handler timeout after 300s", 3)
     run = await _run(db)
-    assert (run.status, run.error) == ("failed", "handler timeout after 300s")
+    assert (run.status, run.error) == ("failed", "retries_exhausted:handler_timeout")
+
+
+async def test_terminal_hook_stores_a_code_not_the_exception_text(db, caplog):
+    # run.error reaches GET /runs: SQL or provider text stays in the log only.
+    await _seed(db)
+    raw = "(sqlite3.OperationalError) SELECT secret_column FROM t WHERE x = 'BOUND_PARAM'"
+    with caplog.at_level(logging.WARNING, logger="worker.llm_map"):
+        await _terminal_llm_map(db, _msg(), raw, 3)
+    run = await _run(db)
+    assert (run.status, run.error) == ("failed", "retries_exhausted")
+    assert any("BOUND_PARAM" in r.getMessage() for r in caplog.records if r.name == "worker.llm_map")
+
+
+async def test_terminal_hook_leaves_a_finished_run(db):
+    await _seed(db, status="done")
+    await _terminal_llm_map(db, _msg(), "handler timeout after 300s", 3)
+    run = await _run(db)
+    assert (run.status, run.error) == ("done", None)
+
+
+async def test_run_no_longer_pending_outcome_dropped(db, caplog):
+    # While the call is in flight, a later POST marks the run stale: its
+    # terminal status stays and no proposal is written for it.
+    await _seed(db)
+
+    class StalingProvider(FakeProvider):
+        async def complete(self, req):
+            await db.execute(
+                update(ChannelMappingRun).where(ChannelMappingRun.id == RUN_ID)
+                .values(status="failed", error="stale_pending")
+            )
+            await db.commit()
+            return await super().complete(req)
+
+    provider = StalingProvider(VALID)
+    with caplog.at_level(logging.INFO, logger="worker.llm_map"):
+        await handle_llm_map(_msg(), db, gateway=_gateway(provider))
+
+    assert provider.calls == 1
+    run = await _run(db)
+    assert (run.status, run.error, run.model) == ("failed", "stale_pending", None)
+    assert await _proposals(db) == []
+    lines = [r.getMessage() for r in caplog.records if r.name == "worker.llm_map"]
+    assert lines == [f"llm_map outcome dropped run={RUN_ID}: run no longer pending"]
+
+
+async def test_kill_switch_fails_queued_run_without_call(db, monkeypatch):
+    await _seed(db)
+    monkeypatch.setenv("LLM_F2_ENABLED", "0")
+    provider = FakeProvider(VALID)
+    gw = LlmGateway(dataclasses.replace(LlmSettings.from_env(), f2_enabled=True), provider=provider,
+                    sleep=_nosleep)
+    await handle_llm_map(_msg(), db, gateway=gw)
+
+    run = await _run(db)
+    assert (run.status, run.error) == ("failed", "llm_disabled")
+    assert provider.calls == 0
+    assert (await db.execute(select(LlmDailyUsage))).scalars().all() == []
+
+
+async def test_gateway_llm_disabled_releases_slot(db):
+    await _seed(db)
+    db.add(LlmDailyUsage(tenant_id=TENANT, day=dt.datetime.now(dt.timezone.utc).date(), calls=1))
+    await db.commit()
+    provider = FakeProvider(VALID)
+    gw = LlmGateway(dataclasses.replace(LlmSettings.from_env(), enabled=False), provider=provider,
+                    sleep=_nosleep)
+    await handle_llm_map(_msg(), db, gateway=gw)
+
+    run = await _run(db)
+    assert (run.status, run.error) == ("failed", "llm_disabled")
+    assert provider.calls == 0
+    assert await calls_today(db, tenant_id=TENANT) == 1
+
+
+def test_map_consumer_import_error_keeps_llm_explain(monkeypatch, caplog):
+    from src.mq.topology import LLM_EXPLAIN_QUEUE, LLM_MAP_QUEUE
+    from src.workers.main import build_bindings
+
+    # None in sys.modules makes the import raise ImportError.
+    monkeypatch.setitem(sys.modules, "src.workers.llm_map_consumer", None)
+    with caplog.at_level(logging.WARNING, logger="worker.main"):
+        names = [b.queue_name for b in build_bindings()]
+    assert LLM_EXPLAIN_QUEUE in names
+    assert LLM_MAP_QUEUE not in names
+    assert any(LLM_MAP_QUEUE in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
 
 
 async def test_outcome_log_has_no_answer_text(db, caplog):

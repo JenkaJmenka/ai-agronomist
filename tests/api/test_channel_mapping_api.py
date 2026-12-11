@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import logging
 from typing import Any, AsyncIterator, Generator
 from unittest.mock import MagicMock
 
@@ -24,6 +25,8 @@ from src.db.models import (
     SiteChannel,
     SiteChannelEvent,
 )
+from src.api.services import channel_mapping_service as service
+from src.api.services.llm.settings import LlmSettings
 from src.db.session import get_db
 from src.mq.schemas import LlmMapMessage
 from src.mq.topology import LLM_MAP_QUEUE
@@ -372,6 +375,109 @@ async def test_publish_failure_503_and_run_failed(session, client, llm_on, monke
     assert [(x.status, x.error) for x in runs] == [("failed", "publish_failed")]
 
 
+@pytest.mark.asyncio
+async def test_concurrent_post_runs_create_one_run(factory, llm_on, monkeypatch) -> None:
+    # A double-click: two interleaved create_run calls for one greenhouse.
+    async with factory() as s:
+        s.add(_channel("hum_probe"))
+        await s.commit()
+
+    real_list = service.list_site_channels
+
+    async def slow_list(db, **kw):
+        await asyncio.sleep(0.05)  # yields between the pending check and the insert
+        return await real_list(db, **kw)
+
+    monkeypatch.setattr(f"{SERVICE}.list_site_channels", slow_list)
+    settings = LlmSettings.from_env()
+
+    async def attempt(operator: str):
+        async with factory() as s:
+            try:
+                return await service.create_run(
+                    s, tenant_id=TENANT, greenhouse_id=GH, operator_id=operator, channel_keys=None,
+                    settings=settings,
+                )
+            except service.RunInProgress as exc:
+                return exc
+
+    results = await asyncio.gather(attempt("op-1"), attempt("op-2"))
+    assert sorted(type(r).__name__ for r in results) == ["ChannelMappingRun", "RunInProgress"]
+    async with factory() as s:
+        runs = list((await s.execute(select(ChannelMappingRun))).scalars())
+    assert [r.status for r in runs] == ["pending"]
+
+    # Another greenhouse is not held up by that lock.
+    async with factory() as s:
+        s.add(_channel("hum_probe", greenhouse=GH2))
+        await s.commit()
+        other = await service.create_run(
+            s, tenant_id=TENANT, greenhouse_id=GH2, operator_id="op-3", channel_keys=None, settings=settings,
+        )
+    assert other.status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_open_proposal_keys_uses_the_newest_row_per_channel(session) -> None:
+    session.add_all([_run("r1", created_at=T0), _run("r2", created_at=T0 + dt.timedelta(hours=1))])
+    await session.flush()
+    session.add_all([
+        _proposal("r1", "old_proposed_new_rejected", created_at=T0),
+        _proposal("r2", "old_proposed_new_rejected", status="rejected", created_at=T0 + dt.timedelta(hours=1)),
+        _proposal("r1", "old_confirmed_new_proposed", status="confirmed", created_at=T0),
+        _proposal("r2", "old_confirmed_new_proposed", created_at=T0 + dt.timedelta(hours=1)),
+        _proposal("r1", "only_unknown", status="unknown", created_at=T0),
+        _proposal("r1", "only_proposed", created_at=T0),
+        _proposal("r1", "foreign_gh", greenhouse=GH2, created_at=T0),
+        _proposal("r1", "foreign_tenant", tenant=OTHER, created_at=T0),
+    ])
+    # Same created_at: the higher id is the newer row.
+    session.add(_proposal("r1", "tie", created_at=T0))
+    await session.flush()
+    session.add(_proposal("r2", "tie", status="superseded", created_at=T0))
+    await session.commit()
+
+    keys = await service._open_proposal_keys(session, tenant_id=TENANT, greenhouse_id=GH)
+    assert keys == {"old_confirmed_new_proposed", "only_proposed"}
+
+
+@pytest.mark.asyncio
+async def test_overlong_fields_rejected_before_echo(session, client, llm_on, published) -> None:
+    session.add(_channel("hum_probe"))
+    await session.commit()
+    long_key = "K" * 256
+
+    r = _post(client, channel_keys=[long_key])
+    assert r.status_code == 422, r.text
+    assert "invalid_target" not in r.text
+    assert await _all_runs(session) == []
+    assert _post(client, channel_keys=[""]).status_code == 422
+    assert published == []
+
+
+@pytest.mark.asyncio
+async def test_get_runs_malformed_setting_warns_once_without_traceback(
+    session, client, monkeypatch, caplog
+) -> None:
+    monkeypatch.setenv("LLM_DAILY_CALLS_PER_TENANT", "not-a-number")
+    monkeypatch.setattr(f"{ROUTES}._last_poll_warning", None)
+    with caplog.at_level(logging.WARNING, logger=ROUTES):
+        for _ in range(3):
+            r = client.get(_runs_url(), params={"tenant_id": TENANT}, headers=KEY)
+            assert r.status_code == 200, r.text
+            assert r.json()["enabled"] is False
+    warnings = [x for x in caplog.records if x.name == ROUTES and x.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert warnings[0].exc_info is None
+
+    # POST still logs the full traceback each time.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger=ROUTES):
+        assert _post(client).status_code == 409
+    posted = [x for x in caplog.records if x.name == ROUTES and x.levelno == logging.WARNING]
+    assert len(posted) == 1 and posted[0].exc_info is not None
+
+
 # --------------------------------------------------------------------------- #
 # GET /runs
 # --------------------------------------------------------------------------- #
@@ -438,6 +544,7 @@ async def test_get_runs_hides_evidence_and_raw_output(session, client, llm_on) -
     r = client.get(_runs_url(), params={"tenant_id": TENANT}, headers=KEY)
     assert r.status_code == 200, r.text
     body = r.json()
+    assert set(body) == {"enabled", "runs"}  # the ADR-041 §5.6 shape
     assert body["enabled"] is True
     assert [x["id"] for x in body["runs"]] == ["r3", "r2", "r1"]  # newest first, scoped
     assert [p["channel_key"] for p in body["runs"][1]["proposals"]] == ["hum_probe"]
@@ -564,6 +671,67 @@ async def test_confirm_unknown_needs_descriptor_409(session, client, rerun_mock)
     assert (row.role, row.quantity, row.unit, row.declared_by) == ("indoor_sensor", "co2", "ppm", "operator")
     assert row.operator_override["source"] == "f2_proposal"
     assert (await _get_proposal(session, uid)).status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_confirm_when_proposal_closed_meanwhile_409(session, client, rerun_mock, monkeypatch) -> None:
+    # Another request confirmed a sibling (superseding this row) after this
+    # one loaded it: the conditional status change matches nothing, and the
+    # declaration is rolled back with it.
+    ids = await _seed_decidable(session)
+    before = _snapshot(await _get_channel(session, "hum_probe"))
+    real_declare = service.declare_site_channel
+
+    async def declare_after_concurrent_supersede(db, **kw):
+        async with session.bind.connect() as conn:  # a separate connection, committed
+            await conn.execute(
+                ChannelMappingProposal.__table__.update()
+                .where(ChannelMappingProposal.id == ids["a_hum"])
+                .values(status="superseded")
+            )
+            await conn.commit()
+        return await real_declare(db, **kw)
+
+    monkeypatch.setattr(f"{SERVICE}.declare_site_channel", declare_after_concurrent_supersede)
+    r = _decide(client, ids["a_hum"])
+    assert r.status_code == 409, r.text
+    assert r.json()["message"] == "proposal_not_open"
+    assert (await _get_proposal(session, ids["a_hum"])).status == "superseded"
+    assert (await _get_proposal(session, ids["b_hum"])).status == "proposed"
+    assert _snapshot(await _get_channel(session, "hum_probe")) == before
+    assert await _events(session) == []
+    rerun_mock.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_reject_when_proposal_closed_meanwhile_409(session, factory) -> None:
+    ids = await _seed_decidable(session)
+    # Loaded as open by this session, then confirmed by another one.
+    stale = await _get_proposal(session, ids["b_hum"])
+    assert stale.status == "proposed"
+    async with factory() as other:
+        await other.execute(
+            ChannelMappingProposal.__table__.update()
+            .where(ChannelMappingProposal.id == ids["b_hum"])
+            .values(status="confirmed", decided_by="op-1")
+        )
+        await other.commit()
+
+    with pytest.raises(service.ProposalNotOpen):
+        await service._close_proposal(session, stale, status="rejected", operator_id="op-9",
+                                      now=dt.datetime.now(dt.timezone.utc))
+    await session.rollback()
+    row = await _get_proposal(session, ids["b_hum"])
+    assert (row.status, row.decided_by) == ("confirmed", "op-1")
+
+
+@pytest.mark.asyncio
+async def test_overlong_descriptor_rejected(session, client, rerun_mock) -> None:
+    ids = await _seed_decidable(session)
+    r = _decide(client, ids["b_hum"], role="r" * 33, quantity="co2", unit="ppm")
+    assert r.status_code == 422, r.text
+    assert (await _get_proposal(session, ids["b_hum"])).status == "proposed"
+    rerun_mock.assert_not_called()
 
 
 @pytest.mark.asyncio

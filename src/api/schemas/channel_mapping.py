@@ -7,9 +7,13 @@ carries a tenant or greenhouse id.
 from __future__ import annotations
 
 import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+
+# Bounds match the columns (site_channels / channel_mapping_proposals), so an
+# over-long value is refused before it can be echoed in an error detail.
+ChannelKey = Annotated[str, Field(min_length=1, max_length=255)]
 
 
 class ChannelMappingRunRequest(BaseModel):
@@ -18,7 +22,7 @@ class ChannelMappingRunRequest(BaseModel):
     tenant_id: str = Field(..., min_length=1)
     operator_id: str = Field(..., min_length=1, max_length=255)
     # None: every qualifying channel. A list names a subset (empty -> no_targets).
-    channel_keys: Optional[list[str]] = Field(default=None, max_length=1000)
+    channel_keys: Optional[list[ChannelKey]] = Field(default=None, max_length=1000)
 
 
 class ChannelMappingProposalItem(BaseModel):
@@ -66,10 +70,8 @@ class ChannelMappingRunItem(BaseModel):
 
 
 class ChannelMappingRunsResponse(BaseModel):
-    """GET …/channel-mapping/runs: newest run first."""
+    """GET …/channel-mapping/runs: ``{enabled, runs}``, newest run first (ADR-041 §5.6)."""
 
-    tenant_id: str
-    greenhouse_id: str
     enabled: bool
     runs: list[ChannelMappingRunItem]
 
@@ -84,7 +86,7 @@ class ProposalDecisionRequest(BaseModel):
     tenant_id: str = Field(..., min_length=1)
     operator_id: str = Field(..., min_length=1, max_length=255)
     decision: Literal["confirm", "reject"]
-    role: Optional[str] = None
-    quantity: Optional[str] = None
-    unit: Optional[str] = None
-    location: Optional[str] = None
+    role: Optional[str] = Field(default=None, max_length=32)
+    quantity: Optional[str] = Field(default=None, max_length=64)
+    unit: Optional[str] = Field(default=None, max_length=32)
+    location: Optional[str] = Field(default=None, max_length=64)

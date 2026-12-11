@@ -10,6 +10,7 @@ Deliberately not cached: an operator polls a pending run.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -55,12 +56,31 @@ router = APIRouter(
 )
 
 
-def _settings() -> LlmSettings | None:
-    """Current LLM settings; None (F2 off) when an LLM_* value is malformed."""
+# GET is polled while a run is pending: a malformed LLM_* value is logged at
+# most once per this many seconds there, without the traceback.
+_POLL_WARNING_INTERVAL_S = 300.0
+_last_poll_warning: float | None = None
+
+
+def _settings(*, polled: bool = False) -> LlmSettings | None:
+    """Current LLM settings; None (F2 off) when an LLM_* value is malformed.
+
+    ``polled`` (GET) rate-limits the warning and drops the traceback; POST
+    always logs it in full.
+    """
+    global _last_poll_warning
     try:
         return LlmSettings.from_env()
-    except Exception:
-        logger.warning("invalid LLM settings: F2 channel mapping treated as disabled", exc_info=True)
+    except Exception as exc:
+        if not polled:
+            logger.warning("invalid LLM settings: F2 channel mapping treated as disabled", exc_info=True)
+            return None
+        now = time.monotonic()
+        if _last_poll_warning is None or now - _last_poll_warning >= _POLL_WARNING_INTERVAL_S:
+            _last_poll_warning = now
+            logger.warning(
+                "invalid LLM settings: F2 channel mapping treated as disabled (%s)", type(exc).__name__
+            )
         return None
 
 
@@ -108,11 +128,9 @@ async def get_channel_mapping_runs(
 ) -> Any:
     """Runs of the greenhouse, newest first, with their proposals."""
     enforce_tenant_access(auth_tenant, tenant_id)
-    settings = _settings()
+    settings = _settings(polled=True)
     runs = await list_runs(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, limit=limit)
     return {
-        "tenant_id": tenant_id,
-        "greenhouse_id": greenhouse_id,
         "enabled": settings is not None and f2_enabled(settings),
         "runs": runs,
     }

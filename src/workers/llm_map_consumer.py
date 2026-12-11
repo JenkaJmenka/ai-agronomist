@@ -43,6 +43,8 @@ logger = logging.getLogger("worker.llm_map")
 
 # channel_mapping_runs.error is String(255).
 _ERROR_MAX = 255
+# workers/main.py words a handler timeout as "handler timeout after <n>s".
+_TIMEOUT_PREFIX = "handler timeout"
 
 _gateway: LlmGateway | None = None
 
@@ -62,13 +64,32 @@ def _run_filter(msg: LlmMapMessage) -> tuple[Any, ...]:
     )
 
 
-async def _update_run(db: AsyncSession, msg: LlmMapMessage, **values: Any) -> None:
-    await db.execute(update(ChannelMappingRun).where(*_run_filter(msg)).values(**values))
+async def _update_run(db: AsyncSession, msg: LlmMapMessage, **values: Any) -> bool:
+    """Write the outcome only while the run is still ``pending``; False when it no longer is.
+
+    The run may have changed while the call was in flight: a later POST marked
+    it ``failed`` / ``stale_pending``, or a redelivered copy finished first. Its
+    terminal status is then never overwritten.
+    """
+    result = await db.execute(
+        update(ChannelMappingRun)
+        .where(*_run_filter(msg), ChannelMappingRun.status == "pending")
+        .values(**values)
+    )
+    return result.rowcount == 1
 
 
-async def _save(db: AsyncSession, msg: LlmMapMessage, **values: Any) -> None:
-    await _update_run(db, msg, **values)
+async def _save(db: AsyncSession, msg: LlmMapMessage, **values: Any) -> bool:
+    """``_update_run`` and commit (a slot release in the same transaction is kept either way)."""
+    written = await _update_run(db, msg, **values)
     await db.commit()
+    if not written:
+        _log_dropped(msg.run_id)
+    return written
+
+
+def _log_dropped(run_id: str) -> None:
+    logger.info("llm_map outcome dropped run=%s: run no longer pending", run_id)
 
 
 def _log_outcome(
@@ -98,8 +119,8 @@ async def handle_llm_map(
 
     # The F2 kill switch also stops a run queued before it was turned off.
     if not (settings.enabled and settings.f2_enabled):
-        await _save(db, msg, status="failed", error="llm_disabled")
-        _log_outcome(msg.run_id, "failed", "llm_disabled", 0, None)
+        if await _save(db, msg, status="failed", error="llm_disabled"):
+            _log_outcome(msg.run_id, "failed", "llm_disabled", 0, None)
         return
 
     try:
@@ -112,8 +133,8 @@ async def handle_llm_map(
         )
     except NoTargets:
         # Nothing to ask: no reservation, no provider call.
-        await _save(db, msg, status="unknown", unknown_reason="no_targets", prompt_version=PROMPT_VERSION)
-        _log_outcome(msg.run_id, "unknown", "no_targets", 0, None)
+        if await _save(db, msg, status="unknown", unknown_reason="no_targets", prompt_version=PROMPT_VERSION):
+            _log_outcome(msg.run_id, "unknown", "no_targets", 0, None)
         return
 
     ev_hash = evidence_hash(pack.to_json())
@@ -125,8 +146,8 @@ async def handle_llm_map(
     # (ADR-031 §4); the counter is shared with F1 (ADR-041 §10 choice 2).
     now = dt.datetime.now(dt.timezone.utc)
     if not await reserve_call(db, tenant_id=msg.tenant_id, cap=settings.daily_calls_per_tenant, now=now):
-        await _save(db, msg, status="failed", error="daily_cap", **common)
-        _log_outcome(msg.run_id, "failed", "daily_cap", 0, None)
+        if await _save(db, msg, status="failed", error="daily_cap", **common):
+            _log_outcome(msg.run_id, "failed", "daily_cap", 0, None)
         return
     await db.commit()
 
@@ -156,26 +177,27 @@ async def handle_llm_map(
     if failure is not None:
         # No provider call was made: give the slot back.
         await release_call(db, tenant_id=msg.tenant_id, now=now)
-        await _save(db, msg, status="failed", error=failure, **common)
-        _log_outcome(msg.run_id, "failed", failure, 0, None)
+        if await _save(db, msg, status="failed", error=failure, **common):
+            _log_outcome(msg.run_id, "failed", failure, 0, None)
         return
 
     if schema_error is not None:
         reason = "ungrounded_output:schema"
-        await _save(
+        if await _save(
             db, msg, status="unknown", unknown_reason=reason, raw_output=schema_error.raw_text,
             provider=schema_error.provider, model=schema_error.model,
             input_tokens=schema_error.input_tokens, output_tokens=schema_error.output_tokens,
             latency_ms=schema_error.latency_ms, error=None, **common,
-        )
-        _log_outcome(msg.run_id, "unknown", reason, 0, schema_error.model)
+        ):
+            _log_outcome(msg.run_id, "unknown", reason, 0, schema_error.model)
         return
 
     assert resp is not None
     verdict = validate_f2(resp.raw_text, pack)
     grounded = verdict.rule is None
-    # Run outcome and proposals in one transaction.
-    await _update_run(
+    # Run outcome and proposals in one transaction; no proposals for a run
+    # that is no longer pending.
+    written = await _update_run(
         db, msg,
         status=verdict.status,
         unknown_reason=verdict.unknown_reason,
@@ -185,6 +207,10 @@ async def handle_llm_map(
         latency_ms=resp.latency_ms, error=None,
         **common,
     )
+    if not written:
+        await db.rollback()
+        _log_dropped(msg.run_id)
+        return
     db.add_all(
         ChannelMappingProposal(
             run_id=msg.run_id,
@@ -206,12 +232,29 @@ async def handle_llm_map(
     _log_outcome(msg.run_id, verdict.status, verdict.unknown_reason, len(verdict.proposals), resp.model)
 
 
+def _terminal_error_code(error: str) -> str:
+    """A short code for ``run.error``, which ``GET /runs`` returns.
+
+    The raw text is ``str(exc)`` of the last failure (workers/main.py) and can
+    hold SQL, bound parameters or a provider error body; it goes to the log,
+    never to the row.
+    """
+    if (error or "").startswith(_TIMEOUT_PREFIX):
+        return "retries_exhausted:handler_timeout"
+    return "retries_exhausted"
+
+
 async def _terminal_llm_map(db: AsyncSession, msg: LlmMapMessage, error: str, attempt: int) -> None:
-    """Retries exhausted: a still-pending run ends ``failed`` with the last error."""
-    await db.execute(
+    """Retries exhausted: a still-pending run ends ``failed`` with a short error code."""
+    code = _terminal_error_code(error)
+    logger.warning("llm_map run=%s retries exhausted (attempt %s): %s", msg.run_id, attempt, error)
+    result = await db.execute(
         update(ChannelMappingRun)
         .where(*_run_filter(msg), ChannelMappingRun.status == "pending")
-        .values(status="failed", error=(error or "retries_exhausted")[:_ERROR_MAX])
+        .values(status="failed", error=code[:_ERROR_MAX])
     )
     await db.commit()
-    _log_outcome(msg.run_id, "failed", "retries_exhausted", 0, None)
+    if result.rowcount == 1:
+        _log_outcome(msg.run_id, "failed", code, 0, None)
+    else:
+        _log_dropped(msg.run_id)

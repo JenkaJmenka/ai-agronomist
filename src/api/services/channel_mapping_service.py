@@ -16,12 +16,13 @@ import asyncio
 import datetime as dt
 import logging
 import uuid
+import weakref
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import aliased, defer
 
 from src.api.services.llm.f2_evidence import select_targets
 from src.api.services.llm.settings import LlmSettings
@@ -37,6 +38,23 @@ logger = logging.getLogger(__name__)
 
 # Proposal statuses an operator may still decide.
 OPEN_PROPOSAL_STATUSES = ("proposed", "unknown")
+
+# One create_run at a time per (tenant, greenhouse). The pending check and the
+# insert are separated by several awaits, so two interleaved requests (a
+# double-click) would both pass the check. The API is a single replica
+# (CLAUDE.md, ADR-009 §0.3), so a per-process lock closes that window, as
+# site_channel_declaration's per-process re-run map does. Weak values: a lock
+# lives only while a request holds or awaits it.
+_create_locks: "weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
+def _create_lock(tenant_id: str, greenhouse_id: str) -> asyncio.Lock:
+    key = (tenant_id, greenhouse_id)
+    lock = _create_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _create_locks[key] = lock
+    return lock
 
 
 class ChannelMappingError(Exception):
@@ -98,25 +116,31 @@ def _utc(ts: dt.datetime) -> dt.datetime:
 
 
 async def _open_proposal_keys(db: AsyncSession, *, tenant_id: str, greenhouse_id: str) -> set[str]:
-    """Channel keys whose newest proposal is still undecided ('proposed')."""
+    """Channel keys whose newest proposal is still undecided ('proposed').
+
+    One bounded statement: only 'proposed' rows with no newer proposal of the
+    same channel, served by the (tenant, greenhouse, channel_key, created_at)
+    index; never the whole proposal history.
+    """
+    p = ChannelMappingProposal
+    newer = aliased(ChannelMappingProposal)
+    newer_exists = exists().where(
+        newer.tenant_id == p.tenant_id,
+        newer.greenhouse_id == p.greenhouse_id,
+        newer.channel_key == p.channel_key,
+        or_(newer.created_at > p.created_at, and_(newer.created_at == p.created_at, newer.id > p.id)),
+    )
     rows = (
         await db.execute(
-            select(ChannelMappingProposal.channel_key, ChannelMappingProposal.status)
-            .where(
-                ChannelMappingProposal.tenant_id == tenant_id,
-                ChannelMappingProposal.greenhouse_id == greenhouse_id,
-            )
-            .order_by(
-                ChannelMappingProposal.channel_key,
-                ChannelMappingProposal.created_at.desc(),
-                ChannelMappingProposal.id.desc(),
+            select(p.channel_key).where(
+                p.tenant_id == tenant_id,
+                p.greenhouse_id == greenhouse_id,
+                p.status == "proposed",
+                ~newer_exists,
             )
         )
-    ).all()
-    newest: dict[str, str] = {}
-    for key, status in rows:
-        newest.setdefault(key, status)
-    return {k for k, s in newest.items() if s == "proposed"}
+    ).scalars().all()
+    return set(rows)
 
 
 async def create_run(
@@ -133,12 +157,35 @@ async def create_run(
 
     Raises F2Disabled, RunInProgress, InvalidTarget(key), NoTargetsError or
     DailyCapReached. A stale pending run is set ``failed`` / ``stale_pending``
-    (committed) before the in-progress check.
+    (committed) before the in-progress check. Calls for the same greenhouse
+    run one at a time (``_create_lock``), so a concurrent second call sees the
+    first one's pending run and gets RunInProgress.
     """
     if not f2_enabled(settings):
         raise F2Disabled()
-    now = now or dt.datetime.now(dt.timezone.utc)
+    async with _create_lock(tenant_id, greenhouse_id):
+        return await _create_run_locked(
+            db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            operator_id=operator_id,
+            channel_keys=channel_keys,
+            settings=settings,
+            now=now or dt.datetime.now(dt.timezone.utc),
+        )
 
+
+async def _create_run_locked(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    operator_id: str,
+    channel_keys: Optional[Sequence[str]],
+    settings: LlmSettings,
+    now: dt.datetime,
+) -> ChannelMappingRun:
+    """``create_run`` under its per-greenhouse lock."""
     pending = (
         await db.execute(
             select(ChannelMappingRun.id, ChannelMappingRun.created_at).where(
@@ -332,9 +379,11 @@ async def decide_proposal(
     now = now or dt.datetime.now(dt.timezone.utc)
 
     if decision == "reject":
-        proposal.status = "rejected"
-        proposal.decided_by = operator_id
-        proposal.decided_at = now
+        try:
+            await _close_proposal(db, proposal, status="rejected", operator_id=operator_id, now=now)
+        except ProposalNotOpen:
+            await db.rollback()
+            raise
         await db.commit()
         await db.refresh(proposal)
         return proposal
@@ -348,6 +397,9 @@ async def decide_proposal(
         descriptor = (proposal.role, proposal.quantity, proposal.unit, proposal.location)
 
     try:
+        # The write path locks the site_channels row first (PostgreSQL), so
+        # concurrent confirms of the same channel run one after the other; the
+        # conditional status change below then sees the first one's outcome.
         await declare_site_channel(
             db,
             tenant_id=tenant_id,
@@ -362,12 +414,11 @@ async def decide_proposal(
             source="f2_proposal",
             proposal_id=proposal.id,
         )
+        await _close_proposal(db, proposal, status="confirmed", operator_id=operator_id, now=now)
     except Exception:
+        # Also undoes the declaration when the proposal was closed meanwhile.
         await db.rollback()
         raise
-    proposal.status = "confirmed"
-    proposal.decided_by = operator_id
-    proposal.decided_at = now
     await db.execute(
         update(ChannelMappingProposal)
         .where(
@@ -383,3 +434,32 @@ async def decide_proposal(
     await db.commit()
     await db.refresh(proposal)
     return proposal
+
+
+async def _close_proposal(
+    db: AsyncSession,
+    proposal: ChannelMappingProposal,
+    *,
+    status: str,
+    operator_id: str,
+    now: dt.datetime,
+) -> None:
+    """Move an open proposal to ``status``; ProposalNotOpen when it was closed meanwhile.
+
+    A conditional UPDATE, not an in-memory check: a concurrent decision (or a
+    supersede by another confirm) that committed since the load makes it match
+    no row.
+    """
+    result = await db.execute(
+        update(ChannelMappingProposal)
+        .where(
+            ChannelMappingProposal.id == proposal.id,
+            ChannelMappingProposal.tenant_id == proposal.tenant_id,
+            ChannelMappingProposal.greenhouse_id == proposal.greenhouse_id,
+            ChannelMappingProposal.status.in_(OPEN_PROPOSAL_STATUSES),
+        )
+        .values(status=status, decided_by=operator_id, decided_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        raise ProposalNotOpen()
