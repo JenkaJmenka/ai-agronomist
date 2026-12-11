@@ -17,6 +17,7 @@ from typing import Any, Optional
 import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL, lstm_enabled
 from src.db.jobs import increment_progress, record_portion_result, set_job_result, try_transition
 from src.db.learning_logs import DRIFT_CHECK_EVENT, LearningLogStore
 from src.mq.schemas import OnlineTrainingPortionMessage
@@ -76,6 +77,19 @@ async def handle_online_portion(
     db: AsyncSession,
 ) -> None:
     """Observe one portion of sequences; idempotent on redelivery."""
+    if not lstm_enabled():
+        # ADR-055 D-B5: LSTM_VAE_ENABLED=false — ack the portion without
+        # loading the base model; the job ends failed with the shared detail.
+        logger.info(
+            "Online portion %s/%s skipped: LSTM-VAE disabled",
+            msg.job_id,
+            msg.portion_idx,
+        )
+        await set_job_result(
+            db, msg.job_id, status="failed", error=LSTM_DISABLED_DETAIL
+        )
+        return
+
     from sqlalchemy import func, select
 
     from src.db.models import JobPortion

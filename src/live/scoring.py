@@ -45,7 +45,7 @@ from src.live.attribution import (
     compute_channel_attribution,
     forward_pass_sync,
 )
-from src.live.detector_resolver import DetectorResolver
+from src.live.detector_resolver import DETECTOR_STATE_DISABLED, DetectorResolver
 from src.live.enrichment import EnrichmentRunner, RuleDecision
 from src.live.episode_store import LiveEpisodeSink
 from src.live.events import LiveAnomalyEvent, LiveReadingEvent
@@ -306,7 +306,8 @@ class LiveScorer:
         persisted, and no rule that needs the channel can fire on it. The
         LSTM scores only when a model is deployed and all four channels are
         present across the window; otherwise the tick is rules only and
-        ``lstm_skip_reason`` says why.
+        ``lstm_skip_reason`` says why (``lstm_disabled`` when
+        ``LSTM_VAE_ENABLED=false``).
         """
         vector = self._extract_measured_vector(event)
         if vector is None:
@@ -325,7 +326,12 @@ class LiveScorer:
         scaled_score: Optional[float] = None
         reason: Optional[str] = None
         if detector is None:
-            reason = "no_model"
+            # ADR-055 D-B4: LSTM_VAE_ENABLED=false says so instead of "no_model".
+            reason = (
+                "lstm_disabled"
+                if self._resolver.state == DETECTOR_STATE_DISABLED
+                else "no_model"
+            )
         elif missing:
             reason = "missing_channels:" + ",".join(missing)
         else:
