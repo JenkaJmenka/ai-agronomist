@@ -11,6 +11,7 @@ from src.api.services.cold_run_upload import (
 )
 from src.models.bootstrap import InsufficientDataError
 from src.api.services.detector_cache import clear_detector_cache, get_cached_detector
+from src.api.services.lstm_switch import lstm_enabled
 from src.api.services.upload_checkpoint import (
     ColdStartTrainingError,
     attach_training_meta,
@@ -240,9 +241,14 @@ async def run_inference_from_csv(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to write uploaded file: {e}")
 
-    registry = ModelRegistry(db)
-    active_model_info = await registry.get_active_model(tenant_id)
-    checkpoint_path = active_model_info["checkpoint_path"] if active_model_info else None
+    # ADR-055 D-B2: with LSTM_VAE_ENABLED=false no model is looked up, trained
+    # or loaded; the upload scores its rules with detector=None.
+    use_lstm = lstm_enabled()
+    checkpoint_path: str | None = None
+    if use_lstm:
+        registry = ModelRegistry(db)
+        active_model_info = await registry.get_active_model(tenant_id)
+        checkpoint_path = active_model_info["checkpoint_path"] if active_model_info else None
     model_trained = False
     model_id_used: str | None = None
     training_skipped_reason: str | None = None
@@ -267,16 +273,18 @@ async def run_inference_from_csv(
             os.unlink(tmp_path)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    if model_trained:
-        clear_detector_cache()
+    detector: AnomalyDetector | None = None
+    if use_lstm:
+        if model_trained:
+            clear_detector_cache()
 
-    try:
-        checkpoint_path = await resolve_checkpoint(db, checkpoint_path)
-        detector = get_cached_detector(checkpoint_path)
-    except Exception as e:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise HTTPException(status_code=503, detail=f"Failed to initialize model: {e}")
+        try:
+            checkpoint_path = await resolve_checkpoint(db, checkpoint_path)
+            detector = get_cached_detector(checkpoint_path)
+        except Exception as e:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise HTTPException(status_code=503, detail=f"Failed to initialize model: {e}")
 
     adapter = CSVAdapter({"filepath": tmp_path})
     try:

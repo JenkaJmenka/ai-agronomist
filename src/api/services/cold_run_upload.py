@@ -259,7 +259,7 @@ async def run_cold_run_upload(
     *,
     tmp_path: str,
     adapter: CSVAdapter,
-    detector: AnomalyDetector,
+    detector: AnomalyDetector | None,
     tenant_id: str,
     greenhouse_id: str,
     seq_len: int = 20,
@@ -268,6 +268,10 @@ async def run_cold_run_upload(
     persist_db: AsyncSession | None = None,
 ) -> tuple[UploadInferenceResponse, list[str]]:
     """Score an uploaded CSV with file-calibrated LSTM + statistical detectors.
+
+    ``detector`` None (LSTM disabled, ADR-055) skips the LSTM and keeps the
+    window timestamps, so drift watch, the inventory refresh and the site
+    detectors still run.
 
     Single scoring pass with bounded memory: adaptive ranges come from a head
     sample, statistical detection streams with a rolling carry, and rows are
