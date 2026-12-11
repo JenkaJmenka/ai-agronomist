@@ -3725,8 +3725,8 @@
       "notes": "Effort: M. ADR-055 D-B2, D-B3. OWNER: src/api/ and src/workers/ are backend-engineer's; the test file is this task's own change. Stacked on agent/LV-1; do not move agent/LV-1 after dispatch (lessons.md, T3). PINS CHECKED by the architect with the Grep tool over tests/ of .claude/worktrees/CTX-7 on 2026-12-11: with the switch on (its default) no code path changes, and no existing test sets LSTM_VAE_ENABLED, so no existing test can turn red through the switch; signatures stay compatible (detector only widens to Optional; resolve_upload_checkpoint keeps its four-tuple). The LLM evidence fixtures that mention 'no_model' (tests/fixtures/llm/rules_only_no_model.json) concern live, not uploads. WHAT THE UI SHOWS (ADR-055 3.3): the upload panel reads sequences_processed 0 and threshold 0 while the switch is off; it shows neither threshold_method nor training_skipped_reason today (web/features/operations/api/operations.ts:27-34). Not read by the architect: preprocess_sequences (the worker reads it), the async finalize consumer (it calls finalize_scores, covered by STEP 4b), origin/main itself. SPEC AMENDED 2026-12-11 (ADR-057): the first worker run stopped blocked on STEP 0 (tasks/done/worker-LV-2.json) because the check `grep -c '^LSTM_VAE_ENABLED' src/config.py` also matched LV-1's `LSTM_VAE_ENABLED_ENV` line (src/config.py:167 on agent/LV-1) and printed 2; every other STEP 0 check passed. That block was a spec error by the architect, not a worker failure. The verifier FAILs recorded on that run (tasks/done/verifier-LV-2.json: empty diff, because the worker correctly made no edit) follow from the same spec error. The check is now `grep -c '^LSTM_VAE_ENABLED:' src/config.py` prints 1 (only :189 matches). attempts is left as found (2 on 2026-12-11) on purpose so the record is not hidden; it does not reflect work quality. attempts reset to 1 by the architect on Eugene's decision 2026-12-11 22:03Z; the earlier blocks were a spec error, ADR-057",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 1
     },
     {
@@ -3759,8 +3759,8 @@
       "notes": "Effort: M. ADR-055 D-B4, D-B5, D-B7. OWNER: src/live/, src/api/, src/workers/ are backend-engineer's. CLAUDE.md boundary 'a live task that changes detector loading needs both agents' concerns src/models/inference.py (ml-engineer); this task changes the resolver in src/live/ only and never touches inference.py, and the switch itself is ml-engineer's LV-1. CI: openapi-drift is red on this branch until LV-5 (same pull request agent/LV-5); the merge gate is the pull request's CI. PINS CHECKED (Grep over tests/ of .claude/worktrees/CTX-7, 2026-12-11): no test pins the exact DETECTOR_STATES set or the Literal; 'no_model' appears in tests/live/test_live_partial_channels.py and the LLM fixtures, all with the switch on, unchanged. DEPLOY (ADR-055 3.4): Eugene sets LSTM_VAE_ENABLED=false on the api and the worker only after both api and web run the commit with LV-5, because the web's zod enum rejects an unknown state. Not read by the architect: src/db/jobs.py status vocabulary (STEP 6 checks it), the bodies of the learning routes beyond their decorators.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3789,8 +3789,8 @@
       "notes": "Effort: S. ADR-055 D-B6. OWNER: backend-engineer. src/api/routes/inference.py is also in LV-2's scope (its upload route); the stack is sequential, so the two edits do not meet. The retrain and shadow-retrain workers are NOT in this task (ADR-055 3.4, question 4 for Eugene). PINS: no existing test sets LSTM_VAE_ENABLED; with the switch on nothing changes. Not read by the architect: the full bodies of the four routes (the lines cited are where the detector is resolved); the worker places each guard by content.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -3818,8 +3818,8 @@
       "notes": "Effort: S. ADR-055 D-B7, 3.3. OWNER: web/ is frontend-engineer's; follows web/AGENTS.md. Last task of the stack: THE PULL REQUEST IS agent/LV-5 INTO main (LV-1 to LV-5) after this task's verifier PASS, the code review and a green CI (backend full suite, web-ci, openapi-drift); THE MERGE NEEDS EUGENE'S APPROVAL on a decision card. DEPLOY ORDER for the card: merge, let Railway deploy api, worker and web, then Eugene sets LSTM_VAE_ENABLED=false on the api and the worker and restarts them; unsetting it returns to today's behaviour. The upload panel's 'threshold 0' while the switch is off is left as it is (ADR-055 section 6 Q2). Not run by the architect: any web command.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -4009,6 +4009,89 @@
       "base_ref": "agent/HR-4",
       "notes": "Effort: M. ADR-058 D5, Eugene's request for a pointed look at the heating-season losses. OWNER: tests/ is qa-engineer's by the CLAUDE.md table; new files only. Its results are named exactly in files_scope (force-added). COUNT: Eugene's brief says '5 heating-season losses', but it lists four spans, and the review names the same four (N2: 'The November and 31 December ones'). The task covers all nine lost pipe episodes and marks the four, so none is missed whichever count was meant. Last task of the line: THE PULL REQUEST IS agent/HR-5 INTO main (HR-0..HR-5) after this task's verifier PASS, the code review and a green CI full suite. THE MERGE NEEDS EUGENE'S YES on a decision card, which leads with heating_rest_check.md and then this report. Needs PASS1_TENANT_CSV for STEP 0, STEP 2 and the third and fifth criteria; CI runs STEP 3 without it. One upload of the year file, in the foreground, never beside a full suite or another tenant run. The private helpers of stuck_tolerant are called read-only; a need to edit src/ is a stop, not a reason to widen the scope. Not run by the architect: any command or test. The exact signature of the window helper behind _heating_explained's start_idx was not read; the worker finds it in the module.",
       "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "LV-6",
+      "title": "Add the shared constant LSTM_DISABLED_REASON = 'lstm_disabled' to src/config.py next to the LSTM switch",
+      "spec": "ADR-059 D3 (read it first: docs/architecture/ADR-059-lv-5-review-notes-retrain-gate-redelivery-order-and-schema-text.md in the main checkout; it wins over any shorter wording here). Why: the LV-5 code review (docs/review/agent-LV-5.md, Type hints) found the reason string 'lstm_disabled' twice: as the constant LSTM_DISABLED_REASON in src/api/services/lstm_switch.py:13 and as a literal in src/live/scoring.py:331, because src/live must not import src.api. One constant in src/config.py, which both packages already import, removes the duplication. src/config.py is yours by the CLAUDE.md table; LV-7 (backend) makes the two consumers use it. Line numbers were read on 2026-12-11 in .claude/worktrees/LV-5; find places by content. Your branch starts at agent/LV-5. STEP 0, before any edit: `git rev-list --count HEAD..agent/LV-5` prints 0; `grep -c '^LSTM_VAE_ENABLED:' src/config.py` prints 1; `grep -c 'LSTM_DISABLED_REASON' src/config.py` prints 0. If any differs, stop and report blocked. STEP 1, src/config.py, directly after the line `LSTM_VAE_ENABLED: bool = lstm_vae_enabled_from_env(...)` (:189): one comment line (ADR-059 D3: the reason reported when the switch is off, by uploads as threshold_method and training_skipped_reason and by live ticks as lstm_skip_reason; shared so src/live need not import src.api) and `LSTM_DISABLED_REASON: str = 'lstm_disabled'` (write it with the double quotes the file uses). Change nothing else in src/config.py and no other file. No new test: the value is pinned by the existing tests that assert 'lstm_disabled' (tests/api/test_lstm_switch_upload.py, tests/live/test_lstm_switch_live.py), and LV-7 adds the identity test. You do not edit any existing test; if one fails, stop and report it with its output (.agents/rules/common.md 3). REPORT, as measured: STEP 0 output; the output of `scripts/agents/affected-tests.sh`; the raw `git status --short`. Commit on the task branch before the report, message `feat(config): shared LSTM_DISABLED_REASON constant (LV-6, ADR-059 D3)`.",
+      "acceptance": [
+        "The work sits on LV-5: `git rev-list --count HEAD..agent/LV-5` prints 0. `git diff agent/LV-5...HEAD --name-only` prints exactly src/config.py; `git status --short` prints nothing",
+        "`git diff agent/LV-5...HEAD -- src/config.py | grep -E '^-[^-]'` prints nothing (exit code 1: added lines only); the added lines are one comment and the LSTM_DISABLED_REASON assignment, directly after the LSTM_VAE_ENABLED line",
+        "`grep -c '^LSTM_DISABLED_REASON: str = \"lstm_disabled\"' src/config.py` prints 1 and `grep -c '^LSTM_VAE_ENABLED:' src/config.py` prints 1",
+        "`env -u LSTM_VAE_ENABLED scripts/agents/venv-python.sh -c 'import src.config as c; print(c.LSTM_DISABLED_REASON)'` prints lstm_disabled",
+        "`env -u LSTM_VAE_ENABLED scripts/agents/venv-python.sh -m pytest tests/unit/test_lstm_vae_enabled_flag.py tests/api/test_lstm_switch_upload.py tests/live/test_lstm_switch_live.py -q` exits 0 having collected tests",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/config.py"
+      ],
+      "depends_on": [
+        "LV-5"
+      ],
+      "base_ref": "agent/LV-5",
+      "notes": "Effort: XS. ADR-059 D3, LV-5 review note 'Type hints'. First task of the review follow-up line LV-6 -> LV-7 -> LV-8; THE PULL REQUEST BECOMES agent/LV-8 INTO main (LV-1..LV-8), replacing agent/LV-5 (Eugene: every review note in the same pull request). OWNER: src/config.py is ml-engineer's; no test file in scope on purpose (the consumers and the identity test are LV-7's). Stacked on agent/LV-5; do not move agent/LV-5 after dispatch (lessons.md, T3). HR-1 also adds constants to src/config.py elsewhere; the second pull request to merge may need a trivial rebase. Not run by the architect: any command or test.",
+      "assignee": "ml-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "LV-7",
+      "title": "LV-5 review notes in the backend: full retrain obeys LSTM_VAE_ENABLED (409 + worker fail), online guard after the redelivery check, shared reason constant, detector_state description, enabled-side finalize test",
+      "spec": "ADR-059 (read sections 1 to 3 first, in the main checkout; they win over any shorter wording here) and the review docs/review/agent-LV-5.md (N2, N3, N6, Type hints, Tests). Why: Eugene's rule is that every review note is applied in the same pull request. Line numbers were read on 2026-12-11 in .claude/worktrees/LV-5; find every place by content. Your branch starts at agent/LV-6. STEP 0, before any edit: `git rev-list --count HEAD..agent/LV-6` prints 0; `grep -c '^LSTM_DISABLED_REASON' src/config.py` prints 1; `grep -n 'async def train_customer_model' src/api/routes/models.py` and `grep -n 'async def handle_retrain_job' src/workers/retrain_consumer.py` each print one line; `grep -c 'lstm_enabled' src/api/routes/models.py src/workers/retrain_consumer.py` prints 0 for both; `test -e tests/api/test_lstm_switch_followup.py` exits 1. If any differs, stop and report blocked. STEP 1 (N2, ADR-059 D1), src/api/routes/models.py train_customer_model (:46-87): directly after enforce_tenant_access (:58) and before the lazy imports, the ModelRegistry query (:64), create_job (:67) and publish_json (:73): `if not lstm_enabled(): raise HTTPException(status_code=409, detail=LSTM_DISABLED_DETAIL)`, both imported from src.api.services.lstm_switch; the docstring gains one sentence (409 while LSTM_VAE_ENABLED=false, ADR-059 D1). No other route of the file changes. STEP 2 (N2, D1), src/workers/retrain_consumer.py handle_retrain_job (:54-67): AFTER the claim block (try_transition pending -> running and its early return, :56-61) and BEFORE resolve_checkpoint (:64) and TransferLearner (:65): when not lstm_enabled() (import lstm_enabled and LSTM_DISABLED_DETAIL from src.api.services.lstm_switch, as training_consumer.py:20 does), one info log naming the job and `await set_job_result(db, msg.job_id, status='failed', error=LSTM_DISABLED_DETAIL)`, then return. The module docstring gains one sentence. STEP 3 (N3, D2), src/workers/training_consumer.py handle_online_portion (:75-111): move the whole disabled block (:80-91, comment, log, set_job_result, return) unchanged to after the redelivery check (the `existing.scalar()` early return, :97-109) and before try_transition (:111); update its comment to say the redelivery check runs first so a recorded portion never rewrites the job (ADR-059 D2). Nothing else in the function changes. STEP 4 (Type hints, D3), src/api/services/lstm_switch.py: `LSTM_DISABLED_REASON = src.config.LSTM_DISABLED_REASON` replaces the literal (keep the public name; its importers do not change; the module still imports only src.config); src/live/scoring.py: the literal 'lstm_disabled' in _score_measured (:331) becomes LSTM_DISABLED_REASON, added to the existing `from src.config import (` block (:35); src/live still imports nothing from src.api. STEP 5 (N6, D4), src/api/schemas/live.py LiveStatusResponse.detector_state Field description (:151-160): append exactly the sentence `'disabled' = the LSTM-VAE is switched off (LSTM_VAE_ENABLED=false), no model is looked up and the rules still run on every tick.` after the 'unknown' sentence. Nothing else in the file changes. Do not touch web/: LV-8 regenerates web/openapi.json and web/lib/api-types.gen.ts; the CI job openapi-drift is red on this branch until then (same pull request). STEP 6, tests in the new file tests/api/test_lstm_switch_followup.py (reuse patterns of tests/api/test_lstm_switch_learning.py: in-memory SQLite session, ASGI client with get_db overridden, src.config.LSTM_VAE_ENABLED monkeypatched; for the retrain worker read tests/workers/test_training_consumers.py:170-225; for finalize_scores read how tests/api/test_lstm_switch_upload.py builds portions and state; write your own helpers, do not edit other test files). Names exact: test_disabled_train_route_answers_409 (switch off: POST /api/models/<tenant>/train answers 409 with LSTM_DISABLED_DETAIL in the body (src/api/main.py's handler carries it as 'message'); spies on ModelRegistry.get_active_model, create_job and publish_json record no call; the Job table count is 0); test_enabled_train_route_still_queues (switch on, publish_json spied: 200, status 'started', publish called once); test_disabled_retrain_worker_fails_job_without_training (a pending training_retrain job, switch off: handle_retrain_job leaves it 'failed' with error LSTM_DISABLED_DETAIL and finished_at set; spies on resolve_checkpoint and TransferLearner in the retrain_consumer module record no call); test_disabled_retrain_redelivery_keeps_finished_job (the job already 'completed', switch off: after handle_retrain_job the status is still 'completed' and error is None); test_disabled_online_redelivery_keeps_completed_job (a training_online job whose portion 0 is recorded with record_portion_result and whose status was set 'completed' with set_job_result; switch off; handle_online_portion for portion 0: status still 'completed', error None, _load_base_model and _get_manager not called); test_enabled_finalize_without_windows_calibrates (finalize_scores over portions that carry no score, upload_portions._calibrate_upload_threshold monkeypatched with a spy returning (0.5, 'spy'): with the switch on the spy is called once and threshold_method is 'spy', not 'lstm_disabled'; with the switch off and the same portions the spy is not called and threshold_method is 'lstm_disabled'); test_disabled_reason_is_one_constant (lstm_switch.LSTM_DISABLED_REASON is src.config.LSTM_DISABLED_REASON and equals 'lstm_disabled'; and a monkeypatch of src.config.LSTM_DISABLED_REASON is not needed: assert identity, not just equality); test_live_status_description_names_disabled ('disabled' and 'LSTM_VAE_ENABLED=false' are in LiveStatusResponse.model_fields['detector_state'].description). No skip, no xfail. You do not edit any existing test; if one fails, stop and report it with its output, change neither it nor an expected value (.agents/rules/common.md 3). ADR-059 section 3 lists the existing tests the architect checked (tests/api/test_models.py:63, tests/workers/test_training_consumers.py:145-225, tests/api/test_lstm_switch_learning.py:203-234); they must stay green. REPORT, as measured: STEP 0 output; pytest result lines; the result line and exit code of `scripts/agents/affected-tests.sh --full`; the raw `git status --short`. Commit on the task branch before the report, message `fix(lstm-switch): LV-5 review notes: retrain obeys the switch, guard after redelivery, shared reason, schema text (LV-7, ADR-059)`.",
+      "acceptance": [
+        "The work sits on LV-6: `git rev-list --count HEAD..agent/LV-6` prints 0. `git diff agent/LV-6...HEAD --name-only` lists only paths of the task's files_scope and includes src/api/routes/models.py, src/workers/retrain_consumer.py, src/workers/training_consumer.py, src/api/services/lstm_switch.py, src/live/scoring.py, src/api/schemas/live.py and tests/api/test_lstm_switch_followup.py; nothing under web/ changed; `git status --short` prints nothing",
+        "`env -u LSTM_VAE_ENABLED scripts/agents/venv-python.sh -m pytest tests/api/test_lstm_switch_followup.py -v` exits 0 with no test skipped or xfailed and lists as passed: test_disabled_train_route_answers_409, test_enabled_train_route_still_queues, test_disabled_retrain_worker_fails_job_without_training, test_disabled_retrain_redelivery_keeps_finished_job, test_disabled_online_redelivery_keeps_completed_job, test_enabled_finalize_without_windows_calibrates, test_disabled_reason_is_one_constant, test_live_status_description_names_disabled",
+        "Existing tests are untouched and pass: `git diff agent/LV-6...HEAD --stat -- tests/` lists only tests/api/test_lstm_switch_followup.py; `env -u LSTM_VAE_ENABLED scripts/agents/venv-python.sh -m pytest tests/api/test_lstm_switch_learning.py tests/api/test_lstm_switch_upload.py tests/live/test_lstm_switch_live.py tests/api/test_models.py tests/workers/test_training_consumers.py -q` exits 0 having collected tests; `env -u LSTM_VAE_ENABLED scripts/agents/affected-tests.sh --full` exits 0 having collected tests (0 collected is a FAIL)",
+        "By reading `git diff agent/LV-6...HEAD -- src/`: the train route guard comes after enforce_tenant_access and before any registry, create_job or publish_json call; the retrain worker guard comes after the try_transition claim and its early return and before resolve_checkpoint and TransferLearner; in training_consumer.py the disabled block now follows the existing.scalar() redelivery return and precedes try_transition, with no other change; lstm_switch.py imports only src.config; src/live/ imports nothing from src.api; with the switch on every changed function runs today's path; the schema change is the one appended description sentence; no module-level cache or global was added (single replica, CLAUDE.md)",
+        "Mutation checks by the verifier in a scratch copy, each alone, with the pytest command of the second criterion: (1) training_consumer's disabled block moved back before the redelivery check: test_disabled_online_redelivery_keeps_completed_job fails; (2) retrain_consumer's guard moved before the try_transition claim: test_disabled_retrain_redelivery_keeps_finished_job fails; (3) the train route guard moved after create_job: test_disabled_train_route_answers_409 fails; (4) upload_portions.py's finalize condition changed to `if not anomaly_scores:` (switch ignored, LV-2 mutant 4): test_enabled_finalize_without_windows_calibrates fails; (5) lstm_switch.LSTM_DISABLED_REASON set back to its own literal 'lstm_disabled': test_disabled_reason_is_one_constant fails",
+        "`scripts/agents/affected-tests.sh` exits 0"
+      ],
+      "files_scope": [
+        "src/api/routes/models.py",
+        "src/workers/retrain_consumer.py",
+        "src/workers/training_consumer.py",
+        "src/api/services/lstm_switch.py",
+        "src/live/scoring.py",
+        "src/api/schemas/live.py",
+        "tests/api/test_lstm_switch_followup.py"
+      ],
+      "depends_on": [
+        "LV-6"
+      ],
+      "base_ref": "agent/LV-6",
+      "notes": "Effort: S-M. ADR-059 D1, D2, D3 (consumer side), D4 (text) and the enabled-side test for upload_portions.py:657; review notes N2, N3, N6, Type hints, Tests. OWNER: src/api/, src/workers/, src/live/ are backend-engineer's; the test file is this task's own change (the :657 line is backend's LV-2 change, so no qa task, ADR-059 section 2). upload_portions.py is NOT in scope: the :657 note asks for a test, not a code change; mutation (4) is applied by the verifier in a scratch copy only. Stacked on agent/LV-6; do not move it after dispatch (lessons.md, T3). CI: openapi-drift is red on this branch until LV-8 regenerates the web files (same pull request agent/LV-8). PINS CHECKED by the architect with the Grep tool over tests/ of .claude/worktrees/LV-5 on 2026-12-11 (ADR-059 section 3): none. In particular tests/api/test_lstm_switch_learning.py::test_disabled_training_consumer_loads_no_model uses a real SQLite session with no recorded portion, so the moved guard is still reached. Not read by the architect: RetrainJobMessage's fields (src/mq/schemas.py), src/api/main.py's error handler body (LV-3's test shows the detail arrives as 'message'). Not run by the architect: any command or test.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "LV-8",
+      "title": "Regenerate web/openapi.json and web/lib/api-types.gen.ts after the detector_state description names 'disabled'",
+      "spec": "ADR-059 D4 (read it first, in the main checkout) and web/AGENTS.md. Why: LV-5 review note N6: the detector_state description in the OpenAPI schema did not mention 'disabled'; LV-7 added one sentence to src/api/schemas/live.py, so the generated web files must follow or the CI job openapi-drift stays red. Your branch starts at agent/LV-7. STEP 0, before any edit: `git rev-list --count HEAD..agent/LV-7` prints 0; `grep -c 'LSTM_VAE_ENABLED=false), no model is looked up' src/api/schemas/live.py` prints 1; `grep -c 'no model is looked up and the rules still run on every tick' web/openapi.json` prints 0. If any differs, stop and report blocked. STEP 1: regenerate web/openapi.json and web/lib/api-types.gen.ts with the repository's generator (`corepack pnpm gen:api:refresh` from web/; it needs the repository venv: if it does not resolve from your worktree, run the same two steps the script runs, scripts/dump_openapi.py through scripts/agents/venv-python.sh and then `corepack pnpm gen:api`, as LV-5 did); never hand-edit either file. Expected difference: in each file only the detector_state description gains the sentence; if the regenerated files differ in anything else, stop and report the diff. Change no other file. Run the gates of web/AGENTS.md that run locally (lint, typecheck, test; build if your environment allows). REPORT, as measured: STEP 0 output; `git diff --stat` of the two files and the changed lines; the gate results; the raw `git status --short`. Commit on the task branch before the report, message `chore(web): regenerate OpenAPI types for the detector_state description (LV-8, ADR-059 D4)`.",
+      "acceptance": [
+        "The work sits on LV-7: `git rev-list --count HEAD..agent/LV-7` prints 0. `git diff agent/LV-7...HEAD --name-only` lists exactly web/openapi.json and web/lib/api-types.gen.ts; `git status --short` prints nothing",
+        "By reading `git diff agent/LV-7...HEAD`: in each file the only change is the detector_state description, which now contains `'disabled' = the LSTM-VAE is switched off (LSTM_VAE_ENABLED=false), no model is looked up and the rules still run on every tick.`",
+        "The files equal the generator's output: the verifier runs the STEP 1 generator in a scratch copy of the branch and `git diff --exit-code -- web/openapi.json web/lib/api-types.gen.ts` there exits 0 (the CI job openapi-drift on the pull request is the final check)",
+        "From web/: `corepack pnpm lint`, `corepack pnpm typecheck` and `corepack pnpm test` each exit 0"
+      ],
+      "files_scope": [
+        "web/openapi.json",
+        "web/lib/api-types.gen.ts"
+      ],
+      "depends_on": [
+        "LV-7"
+      ],
+      "base_ref": "agent/LV-7",
+      "notes": "Effort: XS. ADR-059 D4, review note N6. OWNER: web/ is frontend-engineer's; follows web/AGENTS.md. Last task of the line: THE PULL REQUEST IS agent/LV-8 INTO main (LV-1..LV-8, replacing agent/LV-5) after this task's verifier PASS, a code review of agent/LV-8 and a green CI (backend full suite, web-ci, openapi-drift); THE MERGE NEEDS EUGENE'S YES on a decision card. The architect-owned parts (ADR-059, the ADR-055 edits for N4/N5, the LV-2/LV-3 status fix for N1) go into the same pull request through the orchestrator's agent-role: architect commit (ADR-059 section 4). DEPLOY NOTE for the card (ADR-055 3.4, ADR-059 D5): merge, let Railway deploy api, worker and web; wait until no async upload job is pending or running; then Eugene sets LSTM_VAE_ENABLED=false on the api and the worker and restarts them; the same wait applies before unsetting it. With the switch off, POST /api/models/{tenant_id}/train answers 409 and queued retrain or online-learning jobs end failed with the shared detail. Not run by the architect: any web command.",
+      "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
       "status": "todo",
       "passes": false,
