@@ -64,7 +64,7 @@ class _Spies:
             finally:
                 spies.phase = previous
 
-        def stuck_cal_spy(self_, bound, frames):
+        def stuck_cal_spy(self_, bound, frames, context=None):
             spies.stuck_calibrate.append(
                 {
                     "phase": spies.phase,
@@ -72,7 +72,7 @@ class _Spies:
                     "ranges": {pd.Timestamp(k): (f.index.min(), f.index.max(), len(f)) for k, f in frames.items()},
                 }
             )
-            return real_stuck_cal(self_, bound, frames)
+            return real_stuck_cal(self_, bound, frames, context=context)
 
         mp.setattr(upload_mod, "run_cold_run_upload", upload_spy)
         mp.setattr(runner_mod, "run_site_detectors", run_spy)
