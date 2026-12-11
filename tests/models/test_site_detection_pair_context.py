@@ -353,6 +353,12 @@ def test_regime_centre_uses_utc_hours_for_a_non_utc_index():
     day_centre = utc_params["regime"]["day"]["centre"]
     night_centre = utc_params["regime"]["night"]["centre"]
     assert abs(day_centre - night_centre) > 0.1, (day_centre, night_centre)
+    # Expected centres built here from the UTC hours of the clean residuals, independent of the code.
+    pooled = pd.concat(_residuals(utc_frames).values())
+    utc_day = np.isin(pooled.index.tz_convert("UTC").hour.to_numpy(), sorted(DAY_HOURS))
+    values = pooled.to_numpy()
+    assert abs(day_centre - float(np.median(values[utc_day]))) <= 1e-12, day_centre
+    assert abs(night_centre - float(np.median(values[~utc_day]))) <= 1e-12, night_centre
     assert tokyo_params["regime"]["day"]["centre"] == day_centre
     assert tokyo_params["regime"]["night"]["centre"] == night_centre
     assert tokyo_params == utc_params
