@@ -224,6 +224,16 @@ def _accepts_context(detector: Any) -> bool:
     return getattr(detector, "accepts_site_context", False) is True
 
 
+def _calibrates_per_season(detector: Any) -> bool:
+    """ADR-048 §9.3: a kind calibrates per season only when it accepts the context
+    AND its class attribute ``calibrates_per_season`` is exactly ``True``.
+
+    Identity with True, as for ``accepts_site_context``, so a MagicMock or any
+    other test double gets the newest clean weeks overall, as before.
+    """
+    return _accepts_context(detector) and getattr(detector, "calibrates_per_season", False) is True
+
+
 def _context_channels(bound: Bound) -> tuple[str, ...]:
     return tuple(getattr(bound, "context_channels", ()) or ())
 
@@ -339,13 +349,15 @@ async def _calibrate_detector(
     """Store the lifecycle state of every planned binding of one detector kind.
 
     ADR-048 for a detector that accepts the site context: ``ctx`` goes into
-    every calibrate call; with a stored season map (and no explicit clean
-    weeks) the clean weeks are selected per season and calibrated on as one
-    sorted union; a changed context signature recalibrates a binding that
-    has enough clean weeks, also without new ones.
+    every calibrate call; a changed context signature recalibrates a binding
+    that has enough clean weeks, also without new ones. Only a kind that also
+    declares ``calibrates_per_season = True`` (§9.3) gets, with a stored season
+    map and no explicit clean weeks, the newest clean weeks of each season as
+    one sorted union; every other kind, accepting or not, gets the newest
+    clean weeks overall, with or without a stored season map.
     """
     detector_id = detector.detector_id
-    accepts = _accepts_context(detector)
+    per_season = _calibrates_per_season(detector)
     status_by_key = {b.channel_key: b.status for b in bindings}
     stored = await _stored_states(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, detector_id=detector_id
@@ -385,8 +397,9 @@ async def _calibrate_detector(
         max_weeks = max(SITE_DETECTOR_TARGET_CLEAN_WEEKS, used + SITE_DETECTOR_MIN_CLEAN_WEEKS)
         if explicit is not None:
             weeks = explicit
-        elif accepts and ctx.season_map is not None:
-            # ADR-048 D4: the newest clean weeks of each season, as one sorted union.
+        elif per_season and ctx.season_map is not None:
+            # ADR-048 D4, §9.3: only for a kind that calibrates per season, the
+            # newest clean weeks of each season, as one sorted union.
             season_map = ctx.season_map
             selected: set[tuple[dt.datetime, dt.datetime]] = set()
             for name in site_context.season_names(season_map):

@@ -75,8 +75,10 @@ class AcceptingFake:
         channel: str = "a",
         episodes: Any = None,
         signature: Any = None,
+        per_season: bool = False,
     ) -> None:
         self.detector_id = detector_id
+        self.calibrates_per_season = per_season
         self.lookback_hours = 6.0
         self._channel = channel
         self._context_channels = context_channels
@@ -414,7 +416,7 @@ async def test_clean_weeks_are_selected_per_season(db_session):
         await _seed_inventory(db_session, A_INVENTORY, gh=gh)
     await _store_config(db_session, {"season_map": dict(DEFAULT_SEASON_MAP)}, gh=GH)
 
-    with_map = AcceptingFake()
+    with_map = AcceptingFake(per_season=True)
     await _calibrate(db_session, [with_map], gh=GH, until=UNTIL_JAN)
     assert with_map.cal_weeks[0] == frozenset(pd.Timestamp(w) for w in WINTER + SUMMER[-8:])
     assert (await _row(db_session, "ctx_fake", "a")).clean_weeks_used == 13
@@ -422,6 +424,28 @@ async def test_clean_weeks_are_selected_per_season(db_session):
     no_config = AcceptingFake()
     await _calibrate(db_session, [no_config], gh=GH2, until=UNTIL_JAN)
     assert no_config.cal_weeks[0] == frozenset(pd.Timestamp(w) for w in WINTER + SUMMER[-3:])
+
+
+async def test_season_map_does_not_change_the_weeks_of_a_kind_that_does_not_calibrate_per_season(
+    db_session,
+):
+    # ADR-048 §9.3: a stored season map, but the kind does not declare
+    # calibrates_per_season: it gets the 8 newest clean weeks overall, as
+    # without a map, and still receives the context with the map.
+    await _seed_weeks(db_session, SUMMER + WINTER)
+    await _seed_inventory(db_session, A_INVENTORY)
+    await _store_config(db_session, {"season_map": dict(DEFAULT_SEASON_MAP)})
+
+    det = AcceptingFake()
+    assert det.calibrates_per_season is False
+    await _calibrate(db_session, [det], until=UNTIL_JAN)
+
+    assert det.cal_weeks[0] == frozenset(pd.Timestamp(w) for w in WINTER + SUMMER[-3:])
+    assert (await _row(db_session, "ctx_fake", "a")).clean_weeks_used == 8
+    assert det.contexts, "calibrate was not called"
+    assert isinstance(det.contexts[0], SiteContext)
+    assert det.contexts[0].season_map == dict(DEFAULT_SEASON_MAP)
+    assert all(c == det.contexts[0] for c in det.contexts)
 
 
 async def test_select_clean_weeks_week_filter(db_session):
@@ -570,6 +594,7 @@ async def test_real_detectors_get_context_through_the_runner(db_session):
     assert "dark_level" in stuck.params["limit_rest"]["light"]
     assert "site_context_signature" in stuck.params
     assert stuck.channels == ["rh"]
+    assert "seasonal" not in stuck.params
 
     plain_pair = await _row(db_session, "pair_air_canopy", "air|canopy", gh=GH2)
     assert plain_pair is not None and isinstance(plain_pair.params, dict)
