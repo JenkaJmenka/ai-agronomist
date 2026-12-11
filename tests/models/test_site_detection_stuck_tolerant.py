@@ -365,9 +365,14 @@ def test_evidence_is_json_and_has_no_series(det, params, faults):
 
 
 def test_calibrate_signature_has_no_fault_input(det):
-    assert list(inspect.signature(det.calibrate).parameters) == ["bound", "clean_frames_by_week"]
-    assert list(inspect.signature(StuckTolerantDetector.calibrate).parameters) == [
-        "self",
-        "bound",
-        "clean_frames_by_week",
-    ]
+    # ADR-048 D1: a kind that declares accepts_site_context takes the site context (stored config and bindings) as its only further calibration input; never fault data.
+    accepts = getattr(StuckTolerantDetector, "accepts_site_context", False) is True
+    expected = ["bound", "clean_frames_by_week", "context"] if accepts else ["bound", "clean_frames_by_week"]
+    assert list(inspect.signature(det.calibrate).parameters) == expected
+    class_params = inspect.signature(StuckTolerantDetector.calibrate).parameters
+    assert list(class_params) == ["self"] + expected
+    if accepts:
+        assert class_params["context"].default is None
+    for name in class_params:
+        for word in ("fault", "inject", "event", "label", "test"):
+            assert word not in name, f"calibrate parameter {name!r} contains {word!r}"
