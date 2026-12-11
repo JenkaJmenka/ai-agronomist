@@ -60,13 +60,15 @@ from src.config import (
     SITE_DETECTOR_MIN_CLEAN_WEEKS,
     SITE_DETECTOR_TARGET_CLEAN_WEEKS,
 )
-from src.db.models import SiteDetector, SiteDetectorEpisode
+from src.db.models import OperationalConfig, SiteDetector, SiteDetectorEpisode
+from src.models.site_detection import site_context
 from src.models.site_detection.budget import budget_stats, episodes_per_week, meets_budget
 from src.models.site_detection.contracts import (
     Bound,
     ChannelBinding,
     Episode,
     Inactive,
+    SiteContext,
     assert_json_value,
 )
 from src.models.site_detection.registry import registered_detectors
@@ -214,32 +216,98 @@ def _week_frames(
     }
 
 
+def _accepts_context(detector: Any) -> bool:
+    """ADR-048 D1: only a kind whose class attribute is exactly ``True`` gets the context.
+
+    Identity with True, so a MagicMock or any other test double is called as before.
+    """
+    return getattr(detector, "accepts_site_context", False) is True
+
+
+def _calibrates_per_season(detector: Any) -> bool:
+    """ADR-048 §9.3: a kind calibrates per season only when it accepts the context
+    AND its class attribute ``calibrates_per_season`` is exactly ``True``.
+
+    Identity with True, as for ``accepts_site_context``, so a MagicMock or any
+    other test double gets the newest clean weeks overall, as before.
+    """
+    return _accepts_context(detector) and getattr(detector, "calibrates_per_season", False) is True
+
+
+def _context_channels(bound: Bound) -> tuple[str, ...]:
+    return tuple(getattr(bound, "context_channels", ()) or ())
+
+
+def _frame_channels(bound: Bound) -> list[str]:
+    """Bound channels, then the context channels (ADR-048 D1), without duplicates."""
+    return list(dict.fromkeys([*bound.channels, *_context_channels(bound)]))
+
+
+def _context_signature(detector: Any, bound: Bound, ctx: SiteContext) -> Any:
+    """The detector's signature of ``ctx`` when it accepts context and offers one, else None."""
+    if not _accepts_context(detector):
+        return None
+    fn = getattr(detector, "context_signature", None)
+    if fn is None:
+        return None
+    return fn(bound, ctx)
+
+
+async def _site_context(
+    db: AsyncSession, *, tenant_id: str, greenhouse_id: str, bindings: Sequence[ChannelBinding]
+) -> SiteContext:
+    """The scope's context from its STORED ``operational_config`` row (ADR-048 D2).
+
+    Read from the database on every call (column query; no store, no code
+    defaults): a scope without a row gets a context whose config parts are None.
+    """
+    stored = (
+        await db.execute(
+            select(OperationalConfig.config_json).where(
+                OperationalConfig.tenant_id == tenant_id,
+                OperationalConfig.greenhouse_id == greenhouse_id,
+            )
+        )
+    ).scalar_one_or_none()
+    return site_context.build_site_context(stored if isinstance(stored, Mapping) else None, bindings)
+
+
 def _calibrate_binding_sync(
     detector: Any,
     bound: Bound,
     frame: pd.DataFrame,
     weeks: Sequence[tuple[dt.datetime, dt.datetime]],
+    ctx: Optional[SiteContext] = None,
 ) -> tuple[Any, dict[str, int]]:
     """Calibrate on every clean week, then count out-of-fold episodes per week.
 
     For each clean week the detector is calibrated on the OTHER weeks only and
     detects on that week: no week is ever detected on with parameters it
-    helped to learn. Runs in a thread.
+    helped to learn. A detector that accepts the site context gets
+    ``context=ctx`` in every calibrate call; every other detector is called
+    with two arguments. Runs in a thread.
     """
     frames = _week_frames(frame, weeks)
-    params = detector.calibrate(bound, frames)
+    accepts = _accepts_context(detector)
+
+    def calibrate(weekly: Mapping[Any, pd.DataFrame]) -> Any:
+        if accepts:
+            return detector.calibrate(bound, weekly, context=ctx)
+        return detector.calibrate(bound, weekly)
+
+    params = calibrate(frames)
     assert_json_value(params)
     counts: dict[str, int] = {}
     for week in frames:
         others = {k: v for k, v in frames.items() if k != week}
-        fold_params = detector.calibrate(bound, others)
+        fold_params = calibrate(others)
         episodes = list(detector.detect(bound, frames[week], fold_params))
         counts[_week_key(week.to_pydatetime())] = int(episodes_per_week(episodes, [week])[0])
     return params, counts
 
 
 def _detect_sync(detector: Any, bound: Bound, frame: pd.DataFrame, params: Any) -> list[Episode]:
-    cols = [c for c in bound.channels if c in frame.columns]
+    cols = [c for c in _frame_channels(bound) if c in frame.columns]
     episodes = list(detector.detect(bound, frame[cols], params))
     for ep in episodes:
         if not isinstance(ep, Episode):
@@ -276,9 +344,20 @@ async def _calibrate_detector(
     entries: list,
     bindings: Sequence[ChannelBinding],
     clean_weeks: Optional[Sequence[tuple[dt.datetime, dt.datetime]]],
+    ctx: SiteContext,
 ) -> None:
-    """Store the lifecycle state of every planned binding of one detector kind."""
+    """Store the lifecycle state of every planned binding of one detector kind.
+
+    ADR-048 for a detector that accepts the site context: ``ctx`` goes into
+    every calibrate call; a changed context signature recalibrates a binding
+    that has enough clean weeks, also without new ones. Only a kind that also
+    declares ``calibrates_per_season = True`` (§9.3) gets, with a stored season
+    map and no explicit clean weeks, the newest clean weeks of each season as
+    one sorted union; every other kind, accepting or not, gets the newest
+    clean weeks overall, with or without a stored season map.
+    """
     detector_id = detector.detector_id
+    per_season = _calibrates_per_season(detector)
     status_by_key = {b.channel_key: b.status for b in bindings}
     stored = await _stored_states(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, detector_id=detector_id
@@ -315,8 +394,29 @@ async def _calibrate_detector(
         row = stored.get(bound.binding_key)
         has_params = row is not None and row.params is not None
         used = (row.clean_weeks_used or 0) if has_params else 0
+        max_weeks = max(SITE_DETECTOR_TARGET_CLEAN_WEEKS, used + SITE_DETECTOR_MIN_CLEAN_WEEKS)
         if explicit is not None:
             weeks = explicit
+        elif per_season and ctx.season_map is not None:
+            # ADR-048 D4, §9.3: only for a kind that calibrates per season, the
+            # newest clean weeks of each season, as one sorted union.
+            season_map = ctx.season_map
+            selected: set[tuple[dt.datetime, dt.datetime]] = set()
+            for name in site_context.season_names(season_map):
+                selected.update(
+                    await select_clean_weeks(
+                        db,
+                        tenant_id=tenant_id,
+                        greenhouse_id=greenhouse_id,
+                        channel_keys=channels,
+                        until=until,
+                        max_weeks=max_weeks,
+                        week_filter=lambda ws, _we, name=name, smap=season_map: (
+                            site_context.week_season(ws, smap) == name
+                        ),
+                    )
+                )
+            weeks = sorted(selected)
         else:
             weeks = await select_clean_weeks(
                 db,
@@ -324,11 +424,25 @@ async def _calibrate_detector(
                 greenhouse_id=greenhouse_id,
                 channel_keys=channels,
                 until=until,
-                max_weeks=max(SITE_DETECTOR_TARGET_CLEAN_WEEKS, used + SITE_DETECTOR_MIN_CLEAN_WEEKS),
+                max_weeks=max_weeks,
             )
         n = len(weeks)
 
-        if has_params and n < used + SITE_DETECTOR_MIN_CLEAN_WEEKS:
+        # ADR-048 D1: a changed context signature means the stored params were
+        # learned under another context.
+        sig_now = _context_signature(detector, bound, ctx)
+        sig_stored = (
+            row.params.get("site_context_signature")
+            if has_params and isinstance(row.params, dict)
+            else None
+        )
+        context_changed = sig_now != sig_stored
+
+        if (
+            has_params
+            and n < used + SITE_DETECTOR_MIN_CLEAN_WEEKS
+            and not (context_changed and n >= SITE_DETECTOR_MIN_CLEAN_WEEKS)
+        ):
             # Not enough new clean weeks: keep params and budget, re-decide the state.
             budget = row.budget if isinstance(row.budget, dict) else {}
             week_counts = budget.get("week_counts") if isinstance(budget.get("week_counts"), dict) else {}
@@ -358,10 +472,10 @@ async def _calibrate_detector(
             greenhouse_id=greenhouse_id,
             since=since,
             until=upto,
-            channel_keys=channels,
+            channel_keys=_frame_channels(bound),
         )
         params, week_counts = await asyncio.to_thread(
-            _calibrate_binding_sync, detector, bound, frame, list(weeks)
+            _calibrate_binding_sync, detector, bound, frame, list(weeks), ctx
         )
         stats = budget_stats(list(week_counts.values()))
         candidates.append(
@@ -420,6 +534,7 @@ async def _plan_and_calibrate(
     calibrate: bool,
     clean_weeks: Optional[Sequence[tuple[dt.datetime, dt.datetime]]],
     raise_on_error: bool,
+    ctx: SiteContext,
 ) -> list[_DetectorPlan]:
     """Plan (and calibrate) each detector in its own SAVEPOINT; return the plans that succeeded."""
     plans: list[_DetectorPlan] = []
@@ -438,6 +553,7 @@ async def _plan_and_calibrate(
                         entries=entries,
                         bindings=bindings,
                         clean_weeks=clean_weeks,
+                        ctx=ctx,
                     )
             plans.append(_DetectorPlan(detector=detector, entries=entries))
         except Exception:
@@ -478,6 +594,7 @@ async def calibrate_site_detectors(
     try:
         async with db.begin_nested():
             bindings = await _load_bindings(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+            ctx = await _site_context(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, bindings=bindings)
             await _plan_and_calibrate(
                 db,
                 tenant_id=tenant_id,
@@ -488,6 +605,7 @@ async def calibrate_site_detectors(
                 calibrate=True,
                 clean_weeks=clean_weeks,
                 raise_on_error=raise_on_error,
+                ctx=ctx,
             )
     except Exception:
         logger.warning(
@@ -563,15 +681,24 @@ async def _detect_detector(
             continue
         episodes = await asyncio.to_thread(_detect_sync, detector, entry, frame, row.params)
         keep = [ep for ep in episodes if _ends_at_or_after(ep, span_start)]
-        if keep:
+        # ADR-048 D4: a shadow_only episode is always written in shadow mode.
+        shadow_only = [ep for ep in keep if getattr(ep, "shadow_only", False)]
+        regular = [ep for ep in keep if not getattr(ep, "shadow_only", False)]
+        groups = (
+            (regular, "alert" if row.state == "alerting" else "shadow"),
+            (shadow_only, "shadow"),
+        )
+        for group, mode in groups:
+            if not group:
+                continue
             written += await upsert_episodes(
                 db,
                 tenant_id=tenant_id,
                 greenhouse_id=greenhouse_id,
                 detector_id=detector_id,
                 binding_key=entry.binding_key,
-                episodes=keep,
-                mode="alert" if row.state == "alerting" else "shadow",
+                episodes=group,
+                mode=mode,
                 trigger=trigger,
             )
 
@@ -626,6 +753,7 @@ async def _run(
     raise_on_error: bool,
 ) -> int:
     bindings = await _load_bindings(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+    ctx = await _site_context(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, bindings=bindings)
     plans = await _plan_and_calibrate(
         db,
         tenant_id=tenant_id,
@@ -636,6 +764,7 @@ async def _run(
         calibrate=calibrate,
         clean_weeks=None,
         raise_on_error=raise_on_error,
+        ctx=ctx,
     )
     if not plans:
         return 0
@@ -650,7 +779,7 @@ async def _run(
         lookback_hours = max(lookback_hours, float(getattr(p.detector, "lookback_hours", 0.0) or 0.0))
         for e in p.entries:
             if isinstance(e, Bound) and e.binding_key in stored and stored[e.binding_key].state in _RUNNABLE_STATES:
-                for c in e.channels:
+                for c in _frame_channels(e):
                     union[c] = None
 
     if union:
@@ -713,10 +842,13 @@ async def run_site_detectors(
     Returns the number of episodes upserted (inserted or updated). With
     ``calibrate=True`` the detectors are first calibrated with
     ``until=span_end``. One frame ``[span_start - max lookback_hours,
-    span_end]`` is loaded for the union of the bound channels of every
-    ``shadow`` / ``alerting`` binding. Episodes ending before ``span_start``
-    are not written; ``alerting`` bindings write ``mode='alert'``, ``shadow``
-    bindings ``mode='shadow'`` (an existing row keeps its mode).
+    span_end]`` is loaded for the union of the bound and context channels of
+    every ``shadow`` / ``alerting`` binding. Episodes ending before
+    ``span_start`` are not written; ``alerting`` bindings write
+    ``mode='alert'``, ``shadow`` bindings ``mode='shadow'``, and a
+    ``shadow_only`` episode is always ``mode='shadow'`` (ADR-048 D4; an
+    existing row keeps its mode). The site context comes from the scope's
+    stored ``operational_config`` row, read on every call (ADR-048 D2).
     ``evaluated_to`` is set to ``span_end`` for every planned binding. An
     ``alerting`` binding whose alert-mode episodes exceed
     ``SITE_DETECTOR_BUDGET_P90`` in each of the two newest complete UTC weeks

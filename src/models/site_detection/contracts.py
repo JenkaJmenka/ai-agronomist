@@ -9,13 +9,24 @@ column per channel key. ``params`` (from ``calibrate``) and ``evidence`` (on an
 ``Episode``) are JSON values: ``assert_json_value`` checks them. ``evidence``
 holds aggregates only (counts, means, quantiles, durations, verdict words),
 never a series (ADR-030 §4).
+
+Site context (ADR-048 D1). ``SiteContext`` carries the scope's stored
+operational config parts (``day_window``, ``season_map``, ``setpoints``) and
+the site's channel bindings, as plain values. A kind that sets the class
+attribute ``accepts_site_context = True`` is calibrated with
+``calibrate(bound, clean_frames_by_week, context=<SiteContext or None>)`` and
+offers ``context_signature(bound, context) -> Optional[str]``; ``detect`` keeps
+its signature (everything detection needs is frozen into ``params``). Every
+other kind is called exactly as before. ``Bound.context_channels`` lists
+channels a detector reads without being bound to them; ``Episode.shadow_only``
+marks an episode the runner must never write as an alert (ADR-048 D4).
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Protocol, Sequence, Tuple, Union, runtime_checkable
+from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple, Union, runtime_checkable
 
 import pandas as pd
 
@@ -46,10 +57,16 @@ class ChannelBinding:
 
 @dataclass(frozen=True)
 class Bound:
-    """A planned binding: the detector runs on ``channels`` (channel keys)."""
+    """A planned binding: the detector runs on ``channels`` (channel keys).
+
+    ``context_channels`` are channel keys the detector reads without being
+    bound to them (e.g. a light channel, ADR-048 D1). They never count for
+    clean-week coverage, for ``suspended``, or as episode channels.
+    """
 
     binding_key: str
     channels: Tuple[str, ...]
+    context_channels: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -71,7 +88,8 @@ class Episode:
     bound channels it involved. ``onset``/``detected``/``end`` are UTC
     timestamps (``end`` is None while ``ongoing``). ``evidence`` is a JSON
     value holding aggregates only (counts, means, quantiles, durations,
-    verdict words), never a series (ADR-030 §4).
+    verdict words), never a series (ADR-030 §4). ``shadow_only`` True means the
+    runner must never write this episode as an alert (ADR-048 D4).
     """
 
     channel: str
@@ -81,6 +99,22 @@ class Episode:
     end: Any
     ongoing: bool
     evidence: Dict[str, Any] = field(default_factory=dict)
+    shadow_only: bool = False
+
+
+@dataclass(frozen=True)
+class SiteContext:
+    """The scope's stored operational config parts and the site's bindings (ADR-048 D1).
+
+    Each config part is None when it is absent or malformed in the stored
+    document; code defaults are never filled in. Built by
+    ``site_context.build_site_context``.
+    """
+
+    day_window: Optional[Mapping[str, int]] = None
+    season_map: Optional[Mapping[str, str]] = None
+    setpoints: Optional[Mapping[str, Any]] = None
+    bindings: Tuple[ChannelBinding, ...] = ()
 
 
 @runtime_checkable
@@ -94,6 +128,13 @@ class SiteDetector(Protocol):
       parameter through which fault data could enter.
     - ``detect(bound, frame, params)`` returns episodes whose ``evidence`` is a
       JSON value of aggregates only, never a series.
+
+    Optional site context (ADR-048 D1), deliberately not a member of this
+    protocol: a kind that sets the class attribute
+    ``accepts_site_context = True`` is calibrated with
+    ``calibrate(bound, clean_frames_by_week, context=<SiteContext or None>)``
+    and offers ``context_signature(bound, context) -> Optional[str]``.
+    ``detect`` keeps its signature.
     """
 
     detector_id: str
