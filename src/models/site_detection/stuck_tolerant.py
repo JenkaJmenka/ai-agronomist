@@ -31,9 +31,9 @@ whose median lies within ``dwell_width`` of that level is cleared like a dwell
 value when the rest so far is explained: by the light channel (most of the
 rest's light samples are dark) or by the stored humidity band of the regime in
 force (it reaches saturation). Everything needed is frozen into
-``params["limit_rest"]`` at calibration; with a valid season map calibration
-and detection go per season (``site_context``). Without a site context params
-and episodes are today's.
+``params["limit_rest"]`` at calibration. Calibration is one pool over all the
+clean weeks given; the season map of the site context is not read (ADR-048
+section 9.2). Without a site context params and episodes are today's.
 
 Nothing here names a channel, a quantity, a unit or a vendor: the channel is
 whatever ``selection.scorable`` returns, and every number the test compares
@@ -129,6 +129,13 @@ def _finite_series(frame: pd.DataFrame, key: str) -> pd.Series:
     s = pd.Series(s.to_numpy(), index=idx).sort_index()
     s = s[np.isfinite(s.to_numpy())]
     return s[~s.index.duplicated(keep="first")]
+
+
+def _utc_hours(index: pd.Index) -> np.ndarray:
+    """Hour of day of ``index`` in UTC; a naive index is UTC (as ``residual_rule._utc_index``)."""
+    idx = pd.DatetimeIndex(index)
+    idx = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+    return idx.hour.to_numpy()
 
 
 def _frame_start(frame: pd.DataFrame) -> Optional[pd.Timestamp]:
@@ -488,7 +495,8 @@ def _explained_rest(
         night_reaches = bool(setpoint.get("night_reaches"))
         window = setpoint.get("day_window")
         if isinstance(window, Mapping):
-            day = site_context.is_day(s.index.hour.to_numpy(), window)
+            # The day window is in UTC hours: convert here, not through _finite_series.
+            day = site_context.is_day(_utc_hours(s.index), window)
             explained |= np.where(day, day_reaches, night_reaches)
         else:
             explained |= day_reaches
@@ -631,18 +639,17 @@ class StuckTolerantDetector:
             out.append(Bound(b.channel_key, (b.channel_key,), context_channels))
         return out
 
-    # -- site context (ADR-048 D1, D4, D5) -----------------------------------
+    # -- site context (ADR-048 D1, D5, section 9.2) -------------------------
 
     def context_signature(self, bound: Bound, context: Optional[SiteContext]) -> Optional[str]:
-        """Digest of the season map and the ``limit_rest`` rule (without ``dark_level``); None when neither applies."""
+        """Digest of the ``limit_rest`` rule (without ``dark_level``) alone; None when it does not apply.
+
+        The season map is not part of it: it does not change this detector
+        (ADR-048 section 9.2).
+        """
         if context is None:
             return None
-        return site_context.context_signature(
-            {
-                "season_map": site_context._valid_season_map(context.season_map),
-                "limit_rest": _limit_rest_spec(bound, context),
-            }
-        )
+        return site_context.context_signature({"limit_rest": _limit_rest_spec(bound, context)})
 
     # -- calibrate ---------------------------------------------------------
 
@@ -652,27 +659,15 @@ class StuckTolerantDetector:
         clean_frames_by_week: Mapping[Any, pd.DataFrame],
         context: Optional[SiteContext] = None,
     ) -> Dict[str, Any]:
-        """Today's calibration; per season with a valid season map; ``limit_rest`` when explained (ADR-048).
+        """One calibration over all the clean weeks given; ``limit_rest`` when explained (ADR-048 D5, section 9.2).
 
-        Without context, or with a context that gives no season map and no
-        ``limit_rest``, the params are today's, key for key.
+        The season map of ``context`` is not read. Without context, or with a
+        context that gives no ``limit_rest``, the params are today's, key for key.
         """
-        season_map = site_context._valid_season_map(context.season_map) if context is not None else None
-
-        def calibrate_one(weeks: Mapping[Any, pd.DataFrame]) -> Dict[str, Any]:
-            return self._calibrate_weeks(bound, weeks)
-
-        if season_map is not None:
-            params = site_context.calibrate_by_season(calibrate_one, clean_frames_by_week, season_map)
-        else:
-            params = calibrate_one(clean_frames_by_week)
+        params = self._calibrate_weeks(bound, clean_frames_by_week)
         limit_rest = _limit_rest(bound, clean_frames_by_week, context)
         if limit_rest is not None:
             params["limit_rest"] = copy.deepcopy(limit_rest)
-            seasonal = params.get("seasonal")
-            if isinstance(seasonal, dict):
-                for season_params in seasonal.get("seasons", {}).values():
-                    season_params["limit_rest"] = copy.deepcopy(limit_rest)
         signature = self.context_signature(bound, context)
         if signature is not None:
             params["site_context_signature"] = signature
@@ -743,12 +738,8 @@ class StuckTolerantDetector:
     # -- detect ------------------------------------------------------------
 
     def detect(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
-        """Episodes where the trailing min_hours window is flat within tolerance, per season when params hold one."""
-
-        def detect_one(f: pd.DataFrame, p: Mapping[str, Any]) -> List[Episode]:
-            return self._detect_one(bound, f, p)
-
-        return site_context.detect_by_season(detect_one, frame, params)
+        """Episodes where the trailing min_hours window is flat within tolerance."""
+        return self._detect_one(bound, frame, params)
 
     def _detect_one(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
         if not params.get("usable"):

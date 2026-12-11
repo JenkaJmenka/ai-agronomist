@@ -391,6 +391,8 @@ class AirCanopyPairCheck(_PairCheck):
 
     detector_id = "pair_air_canopy"
     accepts_site_context = True
+    # The runner selects clean weeks per season only for a kind that declares it (ADR-048 section 9.3).
+    calibrates_per_season = True
     _QUANTITIES: Tuple[str, ...] = (Q_AIR_T, Q_CANOPY_T)
 
     def context_signature(self, bound: Bound, context: Optional[SiteContext]) -> Optional[str]:
@@ -439,7 +441,10 @@ class AirCanopyPairCheck(_PairCheck):
         residuals = self._clean_residuals(bound, clean_frames_by_week)
         pooled = pd.concat([r for r in residuals.values() if len(r)])
         values = pooled.to_numpy()
-        sample_day = site_context.is_day(pooled.index.hour.to_numpy(), day_window)
+        # The day window is in UTC hours: convert the index explicitly (a naive index is UTC).
+        idx = pd.DatetimeIndex(pooled.index)
+        utc = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+        sample_day = site_context.is_day(utc.hour.to_numpy(), day_window)
         hour_day = site_context.is_day(np.arange(24), day_window)
         scales = params["hour_scale"]["scale"]
 
@@ -470,7 +475,10 @@ class AirCanopyPairCheck(_PairCheck):
         regime = params.get("regime")
         if not isinstance(regime, Mapping):
             return {}
-        n_day = int(site_context.is_day(times.hour.to_numpy(), regime["day_window"]).sum())
+        # The day window is in UTC hours: convert ``times`` explicitly (a naive index is UTC).
+        idx = pd.DatetimeIndex(times)
+        utc = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+        n_day = int(site_context.is_day(utc.hour.to_numpy(), regime["day_window"]).sum())
         return {"regime": REGIME_DAY if 2 * n_day >= len(times) else REGIME_NIGHT}
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:

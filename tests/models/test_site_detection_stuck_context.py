@@ -1,10 +1,10 @@
-"""stuck_tolerant with a site context (ADR-048 D4, D5; task CTX-3).
+"""stuck_tolerant with a site context (ADR-048 D5, section 9.2; tasks CTX-3, CTX-6).
 
 A flat rest at saturation (relative humidity 100 %, humidity deficit 0) is
 left alone when the light channel says it is dark for most of the rest, or
-when the stored humidity band of the regime in force reaches 100. With a valid
-season map calibration and detection go per season. Without a context params
-and episodes are today's.
+when the stored humidity band of the regime in force reaches 100. The season
+map is not read: calibration is one pool over the clean weeks given (ADR-048
+section 9.2, CTX-6). Without a context params and episodes are today's.
 
 All data are synthetic, built here: 8 clean UTC weeks at a 5 minute cadence of
 a humidity-like channel ``rh`` (daily cycle between about 60 and 90 plus noise,
@@ -286,31 +286,66 @@ def test_setpoint_band_that_reaches_saturation_explains_the_rest():
     assert len(_hits(DET.detect(bound, frame, params), *NIGHT)) >= 1
 
 
-def test_season_map_gives_seasonal_params_and_shadow_only():
+def test_season_map_does_not_change_stuck_tolerant():
+    """ADR-048 section 9.2: the season map is not read; params and episodes are the no-context ones."""
     bindings = [RH_BINDING]
     bound = _bound(bindings, RH)
     weeks = _clean_weeks(sun=False)
+    plain = DET.calibrate(bound, weeks)
     params = DET.calibrate(bound, weeks, context=_context(bindings, season_map=DEFAULT_SEASON_MAP))
-    seasons = params["seasonal"]["seasons"]
-    assert seasons["summer"]["usable"] is True
-    assert seasons["winter"]["usable"] is False
-    assert params["usable"] is True and params["pooled_usable"] is True
-    assert "limit_rest" not in params
+    assert plain["usable"] is True
+    assert set(params) == set(plain)
+    for key in plain:
+        assert params[key] == plain[key], key
+    assert params == plain
+    for key in ("seasonal", "pooled_usable", "site_context_signature", "limit_rest"):
+        assert key not in params
 
     freeze = _span(DECEMBER_DAY, 8.0, 9.0)
     december = _set(_test_frame(DECEMBER_DAY, sun=False), RH, *freeze, 70.0)
-    eps = _hits(DET.detect(bound, december, params), *freeze)
-    assert len(eps) >= 1
-    assert all(e.shadow_only is True and e.evidence["calibration"] == "pooled" for e in eps)
-
-    freeze = _span(TEST_DAY, 8.0, 9.0)
-    july = _set(_test_frame(sun=False), RH, *freeze, 70.0)
-    eps = _hits(DET.detect(bound, july, params), *freeze)
-    assert len(eps) >= 1
-    assert all(e.shadow_only is False and e.evidence["calibration"] == "season" for e in eps)
+    eps = DET.detect(bound, december, params)
+    hits = _hits(eps, *freeze)
+    assert len(hits) >= 1
+    for e in eps:
+        assert e.shadow_only is False
+        assert "season" not in e.evidence and "calibration" not in e.evidence
+    assert eps == DET.detect(bound, december, plain)
 
 
-def test_signature_changes_with_light_setpoint_and_season():
+def _noisy_weeks(start: pd.Timestamp, n: int, seed: int, sd: float) -> Dict[pd.Timestamp, pd.DataFrame]:
+    """``n`` clean weeks of ``rh`` from ``start`` whose noise standard deviation is ``sd``."""
+    rng = np.random.default_rng(seed)
+    idx = pd.date_range(start, periods=n * WEEK, freq="5min", tz="UTC")
+    h = _hours(idx)
+    x = 75.0 + 13.0 * np.cos(2 * np.pi * (h - 3.0) / 24.0) + rng.normal(0.0, sd, h.size)
+    full = pd.DataFrame({RH: np.round(np.clip(x, 55.0, 95.0) / STEP) * STEP}, index=idx)
+    return {start + pd.Timedelta(days=7 * i): full.iloc[i * WEEK : (i + 1) * WEEK] for i in range(n)}
+
+
+def test_calibration_is_one_pool_over_all_given_weeks():
+    bindings = [RH_BINDING]
+    bound = _bound(bindings, RH)
+    july = _noisy_weeks(pd.Timestamp("2026-07-06", tz="UTC"), 4, seed=11, sd=0.4)
+    december = _noisy_weeks(pd.Timestamp("2026-12-07", tz="UTC"), 4, seed=12, sd=1.6)  # a Monday; to 2027-01-03
+    assert {k.month for k in july} == {7} and {k.month for k in december} == {12}
+    assert {DEFAULT_SEASON_MAP[str(k.month)] for k in july} == {"summer"}
+    assert {DEFAULT_SEASON_MAP[str(k.month)] for k in december} == {"winter"}
+    weeks = {**july, **december}
+
+    # Not vacuous: a calibration per block gives other values than one over both.
+    july_only = DET.calibrate(bound, july)
+    december_only = DET.calibrate(bound, december)
+    assert july_only["noise_floor"] != december_only["noise_floor"]
+
+    plain = DET.calibrate(bound, weeks)
+    params = DET.calibrate(bound, weeks, context=_context(bindings, season_map=DEFAULT_SEASON_MAP))
+    assert params == plain
+    assert params["weeks"] == len(weeks) == 8
+    assert params["noise_floor"] not in (july_only["noise_floor"], december_only["noise_floor"])
+    assert "seasonal" not in params and "pooled_usable" not in params
+
+
+def test_signature_follows_light_and_setpoint_not_the_season_map():
     no_light = [RH_BINDING]
     light = [RH_BINDING, SUN_BINDING]
     b_plain = _bound(no_light, RH)
@@ -324,18 +359,24 @@ def test_signature_changes_with_light_setpoint_and_season():
         "light": DET.context_signature(b_light, _context(light)),
         "setpoint": DET.context_signature(b_plain, _context(no_light, setpoints=band)),
         "light_setpoint": DET.context_signature(b_light, _context(light, setpoints=band)),
-        "light_season": DET.context_signature(b_light, _context(light, season_map=DEFAULT_SEASON_MAP)),
     }
     assert sigs["no_light"] is None
     present = [v for k, v in sigs.items() if k != "no_light"]
     assert all(isinstance(v, str) and v for v in present)
     assert len(set(present)) == len(present)
 
+    # The season map is not part of the signature.
+    assert DET.context_signature(b_light, _context(light, season_map=DEFAULT_SEASON_MAP)) == sigs["light"]
+    assert DET.context_signature(b_plain, _context(no_light, season_map=DEFAULT_SEASON_MAP)) is None
+
     weeks = _clean_weeks()
     assert "site_context_signature" not in DET.calibrate(b_plain, weeks, context=_context(no_light))
+    assert "site_context_signature" not in DET.calibrate(
+        b_plain, weeks, context=_context(no_light, season_map=DEFAULT_SEASON_MAP)
+    )
     assert DET.calibrate(b_light, weeks, context=_context(light))["site_context_signature"] == sigs["light"]
-    seasonal = DET.calibrate(b_light, weeks, context=_context(light, season_map=DEFAULT_SEASON_MAP))
-    assert seasonal["site_context_signature"] == sigs["light_season"]
+    with_season = DET.calibrate(b_light, weeks, context=_context(light, season_map=DEFAULT_SEASON_MAP))
+    assert with_season["site_context_signature"] == sigs["light"]
 
 
 def test_context_params_and_evidence_are_json_values():
@@ -349,8 +390,7 @@ def test_context_params_and_evidence_are_json_values():
     )
     params = DET.calibrate(bound, _clean_weeks(), context=context)
     assert_json_value(params)
-    for season_params in params["seasonal"]["seasons"].values():
-        assert season_params["limit_rest"] == params["limit_rest"]
+    assert 'seasonal' not in params and 'pooled_usable' not in params
     assert params["limit_rest"]["setpoint"]["night_reaches"] is False
     freeze = _span(TEST_DAY, 8.0, 9.0)
     eps = DET.detect(bound, _set(_test_frame(), RH, *freeze, 70.0), params)

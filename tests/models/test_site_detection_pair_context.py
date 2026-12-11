@@ -333,3 +333,36 @@ def test_context_params_and_evidence_are_json_values():
             assert ep.evidence["regime"] in ("day", "night")
             seen += 1
     assert seen >= 2
+
+
+# --- CTX-6: UTC hours of the regime centres; per-season calibration declared (ADR-048 section 9) ----
+
+
+def test_regime_centre_uses_utc_hours_for_a_non_utc_index():
+    det = AirCanopyPairCheck()
+    bound = _bound()
+    utc_frames = _clean()
+    tokyo_frames = {w: f.set_axis(f.index.tz_convert("Asia/Tokyo")) for w, f in utc_frames.items()}
+    for w in utc_frames:
+        assert str(tokyo_frames[w].index.tz) == "Asia/Tokyo"
+        assert (tokyo_frames[w].index == utc_frames[w].index).all()  # the same instants
+    ctx = SiteContext(day_window=DAY_WINDOW)
+    utc_params = det.calibrate(bound, utc_frames, context=ctx)
+    tokyo_params = det.calibrate(bound, tokyo_frames, context=ctx)
+    assert utc_params["usable"] is True, utc_params
+    day_centre = utc_params["regime"]["day"]["centre"]
+    night_centre = utc_params["regime"]["night"]["centre"]
+    assert abs(day_centre - night_centre) > 0.1, (day_centre, night_centre)
+    assert tokyo_params["regime"]["day"]["centre"] == day_centre
+    assert tokyo_params["regime"]["night"]["centre"] == night_centre
+    assert tokyo_params == utc_params
+
+
+def test_only_air_canopy_calibrates_per_season():
+    from src.models.site_detection.stuck_tolerant import StuckTolerantDetector
+
+    assert AirCanopyPairCheck.calibrates_per_season is True
+    assert AirCanopyPairCheck().calibrates_per_season is True
+    for cls in (PsychrometricPairCheck, RedundantPairCheck, StuckTolerantDetector):
+        assert getattr(cls, "calibrates_per_season", None) is not True, cls
+        assert getattr(cls(), "calibrates_per_season", None) is not True, cls
