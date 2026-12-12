@@ -1,0 +1,1957 @@
+{
+ "meta": {
+  "paths": {
+   "before": "tests/research/results/real_data_check.json",
+   "previous": "tests/research/results/real_data_recheck_ctx7.json",
+   "current": "tests/research/results/real_data_recheck_heating_rest.json"
+  },
+  "commits": {
+   "before": "7925d76c44c704116c05167fb096c09384eb0211",
+   "previous": "fefe7b1c5ffa2fa36435331d2242960510d51ea4",
+   "current": "c0290d927cca60aa956de2702c02a078502dabf2"
+  },
+  "config_source": {
+   "previous": "code default",
+   "current": "code default"
+  },
+  "comparable": true,
+  "limits": [
+   "the REAL-1 rules compare an episode with neighbouring days that hold no other episode of the binding, so the verdict of an unchanged episode can change when other episodes disappear",
+   "previous: the code default document is not the greenhouse's real config",
+   "current: the code default document is not the greenhouse's real config",
+   "the success test counts a REAL-1 true episode as explained when a reason is stated; whether a reason is good enough is the reader's judgement"
+  ]
+ },
+ "counts": {
+  "before": [
+   {
+    "detector": "stuck_tolerant",
+    "mode": "alert",
+    "true": 0,
+    "false": 0,
+    "unclear": 0,
+    "total": 0
+   },
+   {
+    "detector": "stuck_tolerant",
+    "mode": "shadow",
+    "true": 41,
+    "false": 364,
+    "unclear": 13,
+    "total": 418
+   },
+   {
+    "detector": "pair_air_canopy",
+    "mode": "alert",
+    "true": 41,
+    "false": 19,
+    "unclear": 58,
+    "total": 118
+   },
+   {
+    "detector": "pair_air_canopy",
+    "mode": "shadow",
+    "true": 0,
+    "false": 0,
+    "unclear": 0,
+    "total": 0
+   }
+  ],
+  "per_arm": [
+   {
+    "arm": "no_config",
+    "detector": "stuck_tolerant",
+    "mode": "alert",
+    "previous": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    },
+    "current": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    }
+   },
+   {
+    "arm": "no_config",
+    "detector": "stuck_tolerant",
+    "mode": "shadow",
+    "previous": {
+     "true": 33,
+     "false": 357,
+     "unclear": 21,
+     "total": 411
+    },
+    "current": {
+     "true": 35,
+     "false": 283,
+     "unclear": 21,
+     "total": 339
+    }
+   },
+   {
+    "arm": "no_config",
+    "detector": "pair_air_canopy",
+    "mode": "alert",
+    "previous": {
+     "true": 41,
+     "false": 19,
+     "unclear": 58,
+     "total": 118
+    },
+    "current": {
+     "true": 41,
+     "false": 19,
+     "unclear": 58,
+     "total": 118
+    }
+   },
+   {
+    "arm": "no_config",
+    "detector": "pair_air_canopy",
+    "mode": "shadow",
+    "previous": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    },
+    "current": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    }
+   },
+   {
+    "arm": "day_window_only",
+    "detector": "stuck_tolerant",
+    "mode": "alert",
+    "previous": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    },
+    "current": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    }
+   },
+   {
+    "arm": "day_window_only",
+    "detector": "stuck_tolerant",
+    "mode": "shadow",
+    "previous": {
+     "true": 33,
+     "false": 357,
+     "unclear": 21,
+     "total": 411
+    },
+    "current": {
+     "true": 35,
+     "false": 283,
+     "unclear": 21,
+     "total": 339
+    }
+   },
+   {
+    "arm": "day_window_only",
+    "detector": "pair_air_canopy",
+    "mode": "alert",
+    "previous": {
+     "true": 26,
+     "false": 5,
+     "unclear": 47,
+     "total": 78
+    },
+    "current": {
+     "true": 26,
+     "false": 5,
+     "unclear": 47,
+     "total": 78
+    }
+   },
+   {
+    "arm": "day_window_only",
+    "detector": "pair_air_canopy",
+    "mode": "shadow",
+    "previous": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    },
+    "current": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    }
+   },
+   {
+    "arm": "season_map_only",
+    "detector": "stuck_tolerant",
+    "mode": "alert",
+    "previous": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    },
+    "current": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    }
+   },
+   {
+    "arm": "season_map_only",
+    "detector": "stuck_tolerant",
+    "mode": "shadow",
+    "previous": {
+     "true": 33,
+     "false": 357,
+     "unclear": 21,
+     "total": 411
+    },
+    "current": {
+     "true": 35,
+     "false": 283,
+     "unclear": 21,
+     "total": 339
+    }
+   },
+   {
+    "arm": "season_map_only",
+    "detector": "pair_air_canopy",
+    "mode": "alert",
+    "previous": {
+     "true": 28,
+     "false": 0,
+     "unclear": 39,
+     "total": 67
+    },
+    "current": {
+     "true": 28,
+     "false": 0,
+     "unclear": 39,
+     "total": 67
+    }
+   },
+   {
+    "arm": "season_map_only",
+    "detector": "pair_air_canopy",
+    "mode": "shadow",
+    "previous": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    },
+    "current": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    }
+   },
+   {
+    "arm": "full",
+    "detector": "stuck_tolerant",
+    "mode": "alert",
+    "previous": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    },
+    "current": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    }
+   },
+   {
+    "arm": "full",
+    "detector": "stuck_tolerant",
+    "mode": "shadow",
+    "previous": {
+     "true": 33,
+     "false": 357,
+     "unclear": 21,
+     "total": 411
+    },
+    "current": {
+     "true": 35,
+     "false": 283,
+     "unclear": 21,
+     "total": 339
+    }
+   },
+   {
+    "arm": "full",
+    "detector": "pair_air_canopy",
+    "mode": "alert",
+    "previous": {
+     "true": 23,
+     "false": 3,
+     "unclear": 36,
+     "total": 62
+    },
+    "current": {
+     "true": 23,
+     "false": 3,
+     "unclear": 36,
+     "total": 62
+    }
+   },
+   {
+    "arm": "full",
+    "detector": "pair_air_canopy",
+    "mode": "shadow",
+    "previous": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    },
+    "current": {
+     "true": 0,
+     "false": 0,
+     "unclear": 0,
+     "total": 0
+    }
+   }
+  ]
+ },
+ "stuck_season_ignored": {
+  "season_map_only_equals_no_config": true,
+  "full_equals_day_window_only": true,
+  "season_map_only_vs_no_config": {
+   "only_season_map_only": [],
+   "only_no_config": []
+  },
+  "full_vs_day_window_only": {
+   "only_full": [],
+   "only_day_window_only": []
+  }
+ },
+ "pair_unchanged_vs_previous": {
+  "no_config": {
+   "unchanged": true,
+   "only_previous": [],
+   "only_current": []
+  },
+  "day_window_only": {
+   "unchanged": true,
+   "only_previous": [],
+   "only_current": []
+  },
+  "season_map_only": {
+   "unchanged": true,
+   "only_previous": [],
+   "only_current": []
+  },
+  "full": {
+   "unchanged": true,
+   "only_previous": [],
+   "only_current": []
+  }
+ },
+ "not_true_now": [
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "humidity",
+   "channels": [
+    "humidity"
+   ],
+   "onset": "2026-12-25T20:55:00+00:00",
+   "end": "2026-12-25T23:50:00+00:00",
+   "duration_hours": 2.916667,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.09, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "day_window_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    }
+   },
+   "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 10 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "humidity",
+   "channels": [
+    "humidity"
+   ],
+   "onset": "2026-12-25T23:35:00+00:00",
+   "end": "2026-12-26T02:20:00+00:00",
+   "duration_hours": 2.75,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.19, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "day_window_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    }
+   },
+   "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 10 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "humidity",
+   "channels": [
+    "humidity"
+   ],
+   "onset": "2026-12-26T21:35:00+00:00",
+   "end": "2026-12-26T23:40:00+00:00",
+   "duration_hours": 2.083333,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.06, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "day_window_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    }
+   },
+   "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 9 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "humidity",
+   "channels": [
+    "humidity"
+   ],
+   "onset": "2026-12-26T23:55:00+00:00",
+   "end": "2026-12-27T02:10:00+00:00",
+   "duration_hours": 2.25,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.06, coverage 1.00, same_level 1, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "day_window_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    }
+   },
+   "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 9 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "humidity",
+   "channels": [
+    "humidity"
+   ],
+   "onset": "2026-12-28T22:35:00+00:00",
+   "end": "2026-12-29T02:10:00+00:00",
+   "duration_hours": 3.583333,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.05, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "day_window_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 168"
+    }
+   },
+   "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 7 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_hd",
+   "channels": [
+    "measured_hd"
+   ],
+   "onset": "2026-11-21T21:05:00+00:00",
+   "end": "2026-11-22T08:15:00+00:00",
+   "duration_hours": 11.166667,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.13, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S7 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "day_window_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S7 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S7 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S7 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    }
+   },
+   "note": "Same in all four arms. Reference windows went from 5 to 10 once the multi-day measured_hd episodes from 2026-11-24 no longer cover the following days; flat_ratio went from 0.13 to 0.26, just above the S6 limit of 0.25, so S7 (flatter than usual, but not clearly) applies."
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_hd",
+   "channels": [
+    "measured_hd"
+   ],
+   "onset": "2026-12-26T00:05:00+00:00",
+   "end": "2026-12-26T02:20:00+00:00",
+   "duration_hours": 2.25,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.14, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "day_window_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    }
+   },
+   "note": "Same in all four arms. In REAL-1 only 5 reference windows were valid: the multi-day measured_hd episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 12 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_hd",
+   "channels": [
+    "measured_hd"
+   ],
+   "onset": "2026-12-26T04:50:00+00:00",
+   "end": "2026-12-26T07:00:00+00:00",
+   "duration_hours": 2.166667,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.20, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "day_window_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 124, this arm 119"
+    }
+   },
+   "note": "Same in all four arms. In REAL-1 only 5 reference windows were valid: the multi-day measured_hd episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 12 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_1_temp",
+   "channels": [
+    "measured_pipe_1_temp"
+   ],
+   "onset": "2026-07-04T13:10:00+00:00",
+   "end": "2026-07-04T17:35:00+00:00",
+   "duration_hours": 4.416667,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.20, coverage 1.00, same_level 1, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.20, coverage 1.00, same_level 1, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.20, coverage 1.00, same_level 1, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.20, coverage 1.00, same_level 1, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.20, coverage 1.00, same_level 1, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_1_temp",
+   "channels": [
+    "measured_pipe_1_temp"
+   ],
+   "onset": "2026-07-09T02:35:00+00:00",
+   "end": "2026-07-09T06:55:00+00:00",
+   "duration_hours": 4.333333,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.21, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.21, coverage 1.00, same_level 0, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.21, coverage 1.00, same_level 0, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.21, coverage 1.00, same_level 0, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.21, coverage 1.00, same_level 0, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_1_temp",
+   "channels": [
+    "measured_pipe_1_temp"
+   ],
+   "onset": "2026-07-25T03:35:00+00:00",
+   "end": "2026-07-25T08:20:00+00:00",
+   "duration_hours": 4.75,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.01, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.01, coverage 1.00, same_level 0, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.01, coverage 1.00, same_level 0, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.01, coverage 1.00, same_level 0, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.01, coverage 1.00, same_level 0, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_1_temp",
+   "channels": [
+    "measured_pipe_1_temp"
+   ],
+   "onset": "2026-08-11T09:45:00+00:00",
+   "end": "2026-08-11T16:45:00+00:00",
+   "duration_hours": 7.0,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.00, coverage 1.00, same_level 1, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_1_temp",
+   "channels": [
+    "measured_pipe_1_temp"
+   ],
+   "onset": "2026-11-06T00:45:00+00:00",
+   "end": "2026-11-06T05:35:00+00:00",
+   "duration_hours": 4.833333,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.00, coverage 1.00, same_level 1, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_1_temp",
+   "channels": [
+    "measured_pipe_1_temp"
+   ],
+   "onset": "2026-11-06T18:10:00+00:00",
+   "end": "2026-11-06T22:40:00+00:00",
+   "duration_hours": 4.5,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.05, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.05, coverage 1.00, same_level 0, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.05, coverage 1.00, same_level 0, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.05, coverage 1.00, same_level 0, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.05, coverage 1.00, same_level 0, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_1_temp",
+   "channels": [
+    "measured_pipe_1_temp"
+   ],
+   "onset": "2026-11-06T22:30:00+00:00",
+   "end": "2026-11-07T03:00:00+00:00",
+   "duration_hours": 4.5,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.00, coverage 1.00, same_level 1, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 1, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_2_temp",
+   "channels": [
+    "measured_pipe_2_temp"
+   ],
+   "onset": "2026-08-09T04:40:00+00:00",
+   "end": "2026-08-09T07:15:00+00:00",
+   "duration_hours": 2.583333,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.00, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "stuck_tolerant",
+   "binding_key": "measured_pipe_2_temp",
+   "channels": [
+    "measured_pipe_2_temp"
+   ],
+   "onset": "2026-12-31T06:40:00+00:00",
+   "end": "2026-12-31T09:10:00+00:00",
+   "duration_hours": 2.5,
+   "mode_before": "shadow",
+   "rule": "S6",
+   "deciding": "flat_ratio 0.00, coverage 1.00, same_level 0, inside",
+   "arms": [
+    "no_config",
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "no_config": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside"
+    },
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "heating-rest rule of stuck_tolerant (ADR-055 section 4); REAL-1 verdict true by S6: flat_ratio 0.00, coverage 1.00, same_level 0, inside"
+    }
+   },
+   "note": ""
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-01-08T17:20:00+00:00",
+   "end": "2026-01-08T19:05:00+00:00",
+   "duration_hours": 1.75,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -3.2, excess -1.12, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.2, excess -1.12, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.2, excess -1.12, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.2, excess -1.12, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-01-18T16:45:00+00:00",
+   "end": "2026-01-18T18:15:00+00:00",
+   "duration_hours": 1.5,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -3.3, excess -0.99, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.3, excess -0.99, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.3, excess -0.99, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.3, excess -0.99, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-02-09T23:25:00+00:00",
+   "end": "2026-02-10T00:55:00+00:00",
+   "duration_hours": 1.5,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 3.8, excess 1.31, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "overlapped_not_true",
+     "reason": "overlapped only by 2026-02-09T23:35:00+00:00 to 2026-02-10T00:45:00+00:00: unclear by P5"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd 3.8, excess 1.31, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd 3.8, excess 1.31, coverage 1.00"
+    }
+   },
+   "note": "Lost once the season map is stored, also in full. The onset month is winter in the default map (October to April); in these arms the binding is calibrated on 16 clean weeks from 2026-03-16 to 2026-11-09 instead of 8 from 2026-08-10, with summer and winter both usable."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-02-11T17:15:00+00:00",
+   "end": "2026-02-11T19:05:00+00:00",
+   "duration_hours": 1.833333,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -3.7, excess -0.79, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.7, excess -0.79, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.7, excess -0.79, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.7, excess -0.79, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-02-12T17:20:00+00:00",
+   "end": "2026-02-12T19:05:00+00:00",
+   "duration_hours": 1.75,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -3.6, excess -0.60, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.6, excess -0.60, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.6, excess -0.60, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.6, excess -0.60, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-02-12T22:45:00+00:00",
+   "end": "2026-02-13T00:10:00+00:00",
+   "duration_hours": 1.416667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -5.0, excess -1.18, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -5.0, excess -1.18, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -5.0, excess -1.18, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -5.0, excess -1.18, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-02-21T02:25:00+00:00",
+   "end": "2026-02-21T05:10:00+00:00",
+   "duration_hours": 2.75,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 4.9, excess 1.49, coverage 1.00",
+   "arms": [
+    "full"
+   ],
+   "per_arm": {
+    "full": {
+     "kind": "lost",
+     "reason": "day window and season map together; REAL-1 verdict true by P4: excess_in_ref_sd 4.9, excess 1.49, coverage 1.00"
+    }
+   },
+   "note": "Lost in full only: each single-part arm still has an episode of the binding overlapping it."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-02-24T12:20:00+00:00",
+   "end": "2026-02-24T13:40:00+00:00",
+   "duration_hours": 1.333333,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -3.6, excess -2.16, coverage 1.00",
+   "arms": [
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd -3.6, excess -2.16, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd -3.6, excess -2.16, coverage 1.00"
+    }
+   },
+   "note": "Lost once the season map is stored, also in full. The onset month is winter in the default map (October to April); in these arms the binding is calibrated on 16 clean weeks from 2026-03-16 to 2026-11-09 instead of 8 from 2026-08-10, with summer and winter both usable."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-02-26T12:10:00+00:00",
+   "end": "2026-02-26T13:50:00+00:00",
+   "duration_hours": 1.666667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -5.8, excess -2.52, coverage 1.00",
+   "arms": [
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "season_map_only": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by P5 (REAL-1: true by P4); episodes of the binding: REAL-1 118, this arm 67"
+    },
+    "full": {
+     "kind": "same_span_verdict_changed",
+     "reason": "same span, verdict now unclear by P5 (REAL-1: true by P4); episodes of the binding: REAL-1 118, this arm 62"
+    }
+   },
+   "note": "As in CTX-5, the same arms. Same span; excess_in_ref_sd went from -5.8 to -2.9, between the P3 limit 2.0 and the P4 limit 3.0, so P5."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-03-11T01:35:00+00:00",
+   "end": "2026-03-11T03:10:00+00:00",
+   "duration_hours": 1.583333,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -3.5, excess -0.94, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.5, excess -0.94, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.5, excess -0.94, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -3.5, excess -0.94, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-04-02T16:35:00+00:00",
+   "end": "2026-04-02T17:50:00+00:00",
+   "duration_hours": 1.25,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -5.6, excess -1.14, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -5.6, excess -1.14, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -5.6, excess -1.14, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -5.6, excess -1.14, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-04-05T02:55:00+00:00",
+   "end": "2026-04-05T04:50:00+00:00",
+   "duration_hours": 1.916667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 5.9, excess 1.26, coverage 1.00",
+   "arms": [
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd 5.9, excess 1.26, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd 5.9, excess 1.26, coverage 1.00"
+    }
+   },
+   "note": "Lost once the season map is stored, also in full. The onset month is winter in the default map (October to April); in these arms the binding is calibrated on 16 clean weeks from 2026-03-16 to 2026-11-09 instead of 8 from 2026-08-10, with summer and winter both usable."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-04-09T19:30:00+00:00",
+   "end": "2026-04-09T20:40:00+00:00",
+   "duration_hours": 1.166667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -6.0, excess -2.13, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -6.0, excess -2.13, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -6.0, excess -2.13, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -6.0, excess -2.13, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-04-10T19:15:00+00:00",
+   "end": "2026-04-10T20:35:00+00:00",
+   "duration_hours": 1.333333,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -4.1, excess -1.58, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -4.1, excess -1.58, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -4.1, excess -1.58, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -4.1, excess -1.58, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-04-13T06:55:00+00:00",
+   "end": "2026-04-13T08:25:00+00:00",
+   "duration_hours": 1.5,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 4.0, excess 2.07, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 4.0, excess 2.07, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 4.0, excess 2.07, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 4.0, excess 2.07, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-04-14T16:40:00+00:00",
+   "end": "2026-04-14T18:05:00+00:00",
+   "duration_hours": 1.416667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -4.1, excess -1.13, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -4.1, excess -1.13, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -4.1, excess -1.13, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -4.1, excess -1.13, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-04-15T05:25:00+00:00",
+   "end": "2026-04-15T07:05:00+00:00",
+   "duration_hours": 1.666667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 3.7, excess 1.90, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 3.7, excess 1.90, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 3.7, excess 1.90, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 3.7, excess 1.90, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-05-23T20:45:00+00:00",
+   "end": "2026-05-23T23:00:00+00:00",
+   "duration_hours": 2.25,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -3.9, excess -1.11, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "overlapped_not_true",
+     "reason": "overlapped only by 2026-05-23T21:50:00+00:00 to 2026-05-23T22:55:00+00:00: unclear by P5"
+    },
+    "full": {
+     "kind": "overlapped_not_true",
+     "reason": "overlapped only by 2026-05-23T21:50:00+00:00 to 2026-05-23T22:55:00+00:00: unclear by P5"
+    }
+   },
+   "note": "As in CTX-5, the same arms. The episode now starts 65 min later and is shorter; its excess_in_ref_sd is -2.6 (REAL-1: -3.9), between the P3 and P4 limits, so P5."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-06-04T17:45:00+00:00",
+   "end": "2026-06-04T19:10:00+00:00",
+   "duration_hours": 1.416667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 3.9, excess 1.80, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 3.9, excess 1.80, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 3.9, excess 1.80, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-06-06T13:00:00+00:00",
+   "end": "2026-06-06T14:15:00+00:00",
+   "duration_hours": 1.25,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -3.3, excess -1.99, coverage 1.00",
+   "arms": [
+    "season_map_only"
+   ],
+   "per_arm": {
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd -3.3, excess -1.99, coverage 1.00"
+    }
+   },
+   "note": "Lost in season_map_only only: with the day window added (full) an episode of the binding overlaps it again."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-06-10T16:15:00+00:00",
+   "end": "2026-06-10T17:25:00+00:00",
+   "duration_hours": 1.166667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 5.0, excess 2.15, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 5.0, excess 2.15, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 5.0, excess 2.15, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 5.0, excess 2.15, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-06-24T22:25:00+00:00",
+   "end": "2026-06-25T00:15:00+00:00",
+   "duration_hours": 1.833333,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -6.9, excess -1.12, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -6.9, excess -1.12, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd -6.9, excess -1.12, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-07-28T13:00:00+00:00",
+   "end": "2026-07-28T14:40:00+00:00",
+   "duration_hours": 1.666667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -7.2, excess -2.23, coverage 1.00",
+   "arms": [
+    "season_map_only"
+   ],
+   "per_arm": {
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd -7.2, excess -2.23, coverage 1.00"
+    }
+   },
+   "note": "Lost in season_map_only only: with the day window added (full) an episode of the binding overlaps it again."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-08-25T04:50:00+00:00",
+   "end": "2026-08-25T05:55:00+00:00",
+   "duration_hours": 1.083333,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd -5.7, excess -1.28, coverage 1.00",
+   "arms": [
+    "season_map_only"
+   ],
+   "per_arm": {
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd -5.7, excess -1.28, coverage 1.00"
+    }
+   },
+   "note": "Lost in season_map_only only: with the day window added (full) an episode of the binding overlaps it again."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-09-11T09:45:00+00:00",
+   "end": "2026-09-11T10:55:00+00:00",
+   "duration_hours": 1.166667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 5.4, excess 2.01, coverage 1.00",
+   "arms": [
+    "season_map_only"
+   ],
+   "per_arm": {
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "per-season calibration (ADR-048 D4); REAL-1 verdict true by P4: excess_in_ref_sd 5.4, excess 2.01, coverage 1.00"
+    }
+   },
+   "note": "Lost in season_map_only only: with the day window added (full) an episode of the binding overlaps it again."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-10-16T18:15:00+00:00",
+   "end": "2026-10-16T19:25:00+00:00",
+   "duration_hours": 1.166667,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 3.6, excess 1.22, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 3.6, excess 1.22, coverage 1.00"
+    },
+    "season_map_only": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 3.6, excess 1.22, coverage 1.00"
+    },
+    "full": {
+     "kind": "lost",
+     "reason": "regime spread (ADR-048 D3); REAL-1 verdict true by P4: excess_in_ref_sd 3.6, excess 1.22, coverage 1.00"
+    }
+   },
+   "note": "Lost once the day window is stored. In day_window_only the nearest pair episode lies at least 16 h from this span. The report holds no regime spread (a calibrated value, ADR-047 D5), so this file cannot show whether the spread at this hour grew; the reason names the first arm in which it disappears, nothing more."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-11-15T16:45:00+00:00",
+   "end": "2026-11-16T11:00:00+00:00",
+   "duration_hours": 18.25,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 91.1, excess 2.70, coverage 1.00",
+   "arms": [
+    "day_window_only"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "overlapped_not_true",
+     "reason": "overlapped only by 2026-11-15T17:05:00+00:00 to 2026-11-16T12:05:00+00:00: unclear by P2"
+    }
+   },
+   "note": "As in CTX-5, the same arms. The overlapping episode is longer than the REAL-1 one and fewer than 5 of its reference windows are valid, so excess_in_ref_sd is null and P2 (no comparable days) applies."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-11-16T12:45:00+00:00",
+   "end": "2026-11-16T14:15:00+00:00",
+   "duration_hours": 1.5,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 3.5, excess 2.05, coverage 1.00",
+   "arms": [
+    "day_window_only"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "overlapped_not_true",
+     "reason": "overlapped only by 2026-11-16T12:40:00+00:00 to 2026-11-17T09:50:00+00:00: unclear by P2"
+    }
+   },
+   "note": "As in CTX-5, the same arms. The overlapping episode is longer than the REAL-1 one and fewer than 5 of its reference windows are valid, so excess_in_ref_sd is null and P2 (no comparable days) applies."
+  },
+  {
+   "detector": "pair_air_canopy",
+   "binding_key": "temperature|measured_plant_temp",
+   "channels": [
+    "temperature",
+    "measured_plant_temp"
+   ],
+   "onset": "2026-12-12T12:45:00+00:00",
+   "end": "2026-12-12T14:50:00+00:00",
+   "duration_hours": 2.083333,
+   "mode_before": "alert",
+   "rule": "P4",
+   "deciding": "excess_in_ref_sd 10.8, excess 2.40, coverage 1.00",
+   "arms": [
+    "day_window_only",
+    "season_map_only",
+    "full"
+   ],
+   "per_arm": {
+    "day_window_only": {
+     "kind": "overlapped_not_true",
+     "reason": "overlapped only by 2026-12-09T11:00:00+00:00 to 2026-12-13T11:20:00+00:00: unclear by P2"
+    },
+    "season_map_only": {
+     "kind": "overlapped_not_true",
+     "reason": "overlapped only by 2026-12-09T11:00:00+00:00 to 2026-12-13T12:10:00+00:00: unclear by P2"
+    },
+    "full": {
+     "kind": "overlapped_not_true",
+     "reason": "overlapped only by 2026-12-09T11:00:00+00:00 to 2026-12-16T10:45:00+00:00: unclear by P2"
+    }
+   },
+   "note": "As in CTX-5, the same arms. The overlapping episode is longer than the REAL-1 one and fewer than 5 of its reference windows are valid, so excess_in_ref_sd is null and P2 (no comparable days) applies."
+  }
+ ],
+ "success": {
+  "no_config": {
+   "false_before": 364,
+   "true_before": 41,
+   "false_now": 283,
+   "true_now": 35,
+   "false_ok": true,
+   "not_true_now": 17,
+   "with_reason": 17,
+   "true_ok": true,
+   "met": true
+  },
+  "day_window_only": {
+   "false_before": 364,
+   "true_before": 41,
+   "false_now": 283,
+   "true_now": 35,
+   "false_ok": true,
+   "not_true_now": 17,
+   "with_reason": 17,
+   "true_ok": true,
+   "met": true
+  },
+  "season_map_only": {
+   "false_before": 364,
+   "true_before": 41,
+   "false_now": 283,
+   "true_now": 35,
+   "false_ok": true,
+   "not_true_now": 17,
+   "with_reason": 17,
+   "true_ok": true,
+   "met": true
+  },
+  "full": {
+   "false_before": 364,
+   "true_before": 41,
+   "false_now": 283,
+   "true_now": 35,
+   "false_ok": true,
+   "not_true_now": 17,
+   "with_reason": 17,
+   "true_ok": true,
+   "met": true
+  }
+ },
+ "how_to_saved_config": [
+  "1. Export the stored row: the config_json of the operational_config row of the greenhouse (its tenant and greenhouse). The API's GET operational config returns that row merged with the code defaults and names the overridden keys in `sources`. If there is no row, or day_window and season_map are both `default` there, production behaves as arm no_config for those parts and no extra run is needed.",
+  "2. Save the exported JSON object to a file outside the repository (the runner refuses a path inside it). Never commit it.",
+  "3. Run the recheck with it, then this follow-up on the result:",
+  "   `REAL_CHECK_OPERATIONAL_CONFIG=<file outside the repository> PASS1_TENANT_CSV=<tenant file> scripts/agents/venv-python.sh -m tests.research.product.run_real_data_recheck --out <recheck.json>`",
+  "   `scripts/agents/venv-python.sh -m tests.research.product.run_recheck_followup --current <recheck.json> --out <followup.json>`",
+  "4. The runs compared in part 1 used the document their config_source names: `code default` is default_operational_config(), not the greenhouse's saved config; `file` is the file named by REAL_CHECK_OPERATIONAL_CONFIG."
+ ]
+}

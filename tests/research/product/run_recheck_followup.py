@@ -5,7 +5,7 @@
 Optional ``--previous`` (default ``tests/research/results/real_data_recheck.json``,
 CTX-5's run) and ``--before`` (default ``tests/research/results/real_data_check.json``,
 REAL-1's run). Loads the three files, stops with exit 3 and one line on stderr
-when their tenant sha256 differ, writes the follow-up JSON and the Markdown
+when their tenant sha256 differ or one is missing, writes the follow-up JSON and the Markdown
 beside it (same stem, ``.md``). Needs no tenant file and runs no detector.
 """
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,12 @@ def tenant_sha(report: dict[str, Any]) -> Any:
     return ((report.get("meta") or {}).get("tenant") or {}).get("sha256")
 
 
+def tenants_differ(shas: Mapping[str, Any]) -> bool:
+    """True when any tenant sha256 is missing (None) or the values are not all equal (ADR-058 D4)."""
+    values = list(shas.values())
+    return any(v is None for v in values) or len(set(values)) != 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--current", required=True, type=Path)
@@ -50,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     files = {"before": args.before, "previous": args.previous, "current": args.current}
     reports = {side: json.loads(Path(p).read_text(encoding="utf-8")) for side, p in files.items()}
     shas = {side: tenant_sha(r) for side, r in reports.items()}
-    if len(set(shas.values())) != 1:
+    if tenants_differ(shas):
         print(f"blocked: the tenant sha256 of the three reports differ: {shas}", file=sys.stderr)
         return EXIT_BLOCKED
 

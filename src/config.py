@@ -3166,3 +3166,25 @@ SITE_SATURATION_MIN_LIGHT_COVERAGE: float = 0.5
 # saturation on purpose (relative humidity 100 %, a physical fact).
 SITE_SATURATION_SETPOINT_KEY: str = "humidity"
 SITE_SATURATION_SETPOINT_LEVEL: float = 100.0
+# stuck_tolerant heating rest (ADR-055 section 4): a heating pipe resting while
+# heating is not demanded is not a fault. Inventory (role, quantity) pairs of the
+# heating pipes the rule applies to (a definition: the vocabulary of
+# src/vendors/channel_roles.py), not a value tuned on data.
+SITE_HEATING_REST_CHANNELS: Tuple[Tuple[str, str], ...] = (("heating_circuit", "pipe_temperature"),)
+# The indoor air temperature channel heating demand is judged on (a definition: a
+# role/quantity pair of src/vendors/channel_roles.py), not a value tuned on data.
+SITE_HEATING_DEMAND_AIR: Tuple[str, str] = ("indoor_sensor", "air_temperature")
+# The heating setpoint channel: not demanded when air is above it (a definition:
+# a role/quantity pair of src/vendors/channel_roles.py), not a value tuned on data.
+SITE_HEATING_DEMAND_SETPOINT: Tuple[str, str] = ("setpoint", "heating_temperature_setpoint")
+# The outdoor air temperature channel, used when no setpoint is known: not
+# demanded when outside is warmer than inside (a definition: a role/quantity
+# pair of src/vendors/channel_roles.py), not a value tuned on data.
+SITE_HEATING_DEMAND_OUTDOOR: Tuple[str, str] = ("exogenous_weather", "air_temperature")
+# Definition of "demand is known over the window": demand data for at least this
+# share of the window's samples (0.5 meaning "most"), not a value tuned on data.
+SITE_HEATING_REST_MIN_COVERAGE: float = 0.5
+# Definition of "heating is not demanded over the window": at least this share of
+# the window's samples with demand data are not demanded (0.5 meaning "most"),
+# not a value tuned on data.
+SITE_HEATING_REST_SHARE: float = 0.5

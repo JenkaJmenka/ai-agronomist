@@ -371,7 +371,7 @@ def test_committed_recheck_is_complete() -> None:
         a = rep["arms"][arm]
         assert set(a) == set(rr.ARM_KEYS)
         assert a["counts"] == rdc.tally(a["episodes"])
-        assert a["bindings"] and all(set(b) == set(rr.BINDING_KEYS) for b in a["bindings"])
+        assert a["bindings"] and all(set(b) == set(rr.LEGACY_BINDING_KEYS) for b in a["bindings"])
         for det in rr.DETECTOR_IDS:
             d = a["compare"]["detectors"][det]
             assert d["true_before"] == true_real1[det]
@@ -405,3 +405,216 @@ def test_committed_recheck_holds_no_channel_level() -> None:
     for key in CHECKED_KEYS:
         assert f'"{key}"' not in text, key
         assert key not in md, key
+
+
+# ---------------------------------------------------------------------------
+# HR-3 (ADR-058 2.1, 2.3): losses without a stored config against a named baseline
+# ---------------------------------------------------------------------------
+
+
+PIPE_B = "measured_pipe_1_temp"
+
+
+def _pipe_lost(onset: str, binding: str = PIPE_B) -> dict:
+    return rr._entry(ep(rr.STUCK_ID, binding, onset, onset.replace("T00", "T05")))
+
+
+def _baseline(true_lost: list[dict], sha: str = "f00") -> dict:
+    return {"meta": {"commit": "base", "tenant": {"sha256": sha}}, "true_lost": true_lost}
+
+
+def _baseline_entry(e: dict, lost_in: list[str], base: str) -> dict:
+    return {"detector": e["detector"], "binding_key": e["binding_key"], "onset": e["onset"], "lost_in": lost_in,
+            "reason": f"{base}; REAL-1 verdict true by S6: flat_ratio 0.10", "note": ""}
+
+
+def _with_heating_rest(facts: dict, arm: str) -> dict:
+    out = {a: dict(f) for a, f in facts.items()}
+    out[arm] = {k: {**v, "params_has_heating_rest": True} for k, v in out[arm].items()}
+    return out
+
+
+def test_reason_keeps_the_light_rule_without_baseline_or_heating_rest() -> None:
+    nc = ["no_config", "full"]
+    assert rr._reason_base(rr.STUCK_ID, nc) == rr.REASON_LIGHT
+    assert rr._reason_base(rr.STUCK_ID, nc, heating_rest=False, baseline_base=None) == rr.REASON_LIGHT
+    # the other branches keep CTX-5's logic, whatever the new facts say
+    for kw in ({}, {"heating_rest": True, "baseline_base": ""}, {"heating_rest": True, "baseline_base": "x"}):
+        assert rr._reason_base(rr.PAIR_ID, nc, **kw) == rr.REASON_PAIR_WITHOUT_CONFIG
+        assert rr._reason_base("other", nc, **kw) == "UNEXPECTED: other lost without a stored config"
+        assert rr._reason_base(rr.STUCK_ID, ["day_window_only", "full"], **kw) == rr.REASON_REGIME
+        assert rr._reason_base(rr.STUCK_ID, ["season_map_only"], **kw) == rr.REASON_SEASON
+        assert rr._reason_base(rr.STUCK_ID, ["full"], **kw) == rr.REASON_TOGETHER
+    # attribute without the new inputs, and the whole report without a baseline or heating_rest: the light rule
+    lost = _pipe_lost("2026-11-06T00:00:00+00:00")
+    out = rr.attribute({"no_config": [lost], "full": [lost]})
+    assert len(out) == 1 and out[0]["reason"].startswith(rr.REASON_LIGHT + "; ")
+    before, arms, facts, docs = _synthetic_arms()
+    report = rr.build_recheck_report(meta={"limits": []}, before_report=before, arm_reports=arms, arm_facts=facts,
+                                     arm_documents=docs)
+    stuck_nc = [e for e in report["true_lost"] if e["detector"] == rr.STUCK_ID and "no_config" in e["lost_in"]]
+    assert len(stuck_nc) == 1 and stuck_nc[0]["reason"].startswith(rr.REASON_LIGHT + "; ")
+
+
+def test_reason_without_baseline_on_a_heating_rest_binding_names_both_rules() -> None:
+    assert rr.REASON_LIGHT_OR_HEATING == (
+        "light rule or heating-rest rule of stuck_tolerant (no baseline recheck named)")
+    assert rr._reason_base(rr.STUCK_ID, ["no_config"], heating_rest=True) == rr.REASON_LIGHT_OR_HEATING
+    lost = _pipe_lost("2026-11-06T00:00:00+00:00")
+    out = rr.attribute({"no_config": [lost]}, heating_rest_of={(rr.STUCK_ID, PIPE_B): True})
+    assert out[0]["reason"].startswith(rr.REASON_LIGHT_OR_HEATING + "; ")
+    # build_recheck_report reads heating_rest from the no_config arm's bindings, not from another arm's
+    before, arms, facts, docs = _synthetic_arms()
+    for arm, expected in (("no_config", rr.REASON_LIGHT_OR_HEATING), ("full", rr.REASON_LIGHT)):
+        report = rr.build_recheck_report(meta={"limits": []}, before_report=before, arm_reports=arms,
+                                         arm_facts=_with_heating_rest(facts, arm), arm_documents=docs)
+        stuck_nc = [e for e in report["true_lost"] if e["detector"] == rr.STUCK_ID and "no_config" in e["lost_in"]]
+        assert len(stuck_nc) == 1 and stuck_nc[0]["reason"].startswith(expected + "; "), arm
+        nc_binding = [b for b in report["arms"]["no_config"]["bindings"] if b["detector_id"] == rr.STUCK_ID][0]
+        assert nc_binding["params_has_heating_rest"] is (arm == "no_config")
+
+
+def test_reason_names_heating_rest_for_a_pipe_loss_new_since_the_baseline() -> None:
+    assert rr.REASON_HEATING_REST == "heating-rest rule of stuck_tolerant (ADR-055 section 4)"
+    new = _pipe_lost("2026-11-06T00:00:00+00:00")
+    other = _pipe_lost("2026-08-01T00:00:00+00:00", binding="humidity")
+    baseline = _baseline([_baseline_entry(other, ["no_config", "full"], rr.REASON_LIGHT)])
+    lost = {"no_config": [new], "full": [new]}
+    out = rr.attribute(lost, heating_rest_of={(rr.STUCK_ID, PIPE_B): True}, baseline=baseline)
+    assert len(out) == 1
+    assert out[0]["reason"].startswith(rr.REASON_HEATING_REST + "; REAL-1 verdict true by S6")
+    # the twin on a binding without heating_rest is flagged
+    twin = rr.attribute(lost, heating_rest_of={(rr.STUCK_ID, PIPE_B): False}, baseline=baseline)
+    assert twin[0]["reason"].startswith(rr.REASON_UNEXPECTED_SINCE_BASELINE + "; ")
+    # a baseline that lost the episode only in an arm with a stored config does not count as lost there
+    only_full = _baseline([_baseline_entry(new, ["full"], rr.REASON_TOGETHER)])
+    out = rr.attribute(lost, heating_rest_of={(rr.STUCK_ID, PIPE_B): True}, baseline=only_full)
+    assert out[0]["reason"].startswith(rr.REASON_HEATING_REST + "; ")
+
+
+def test_reason_keeps_the_baseline_reason_when_lost_there_too() -> None:
+    assert rr._reason_base(rr.STUCK_ID, ["no_config"], heating_rest=True, baseline_base="some base") == "some base"
+    assert rr._reason_base(rr.STUCK_ID, ["no_config"], heating_rest=False, baseline_base="some base") == "some base"
+    e = _pipe_lost("2026-11-06T00:00:00+00:00")
+    baseline = _baseline([_baseline_entry(e, ["no_config", "season_map_only"], rr.REASON_LIGHT)])
+    for hr in (True, False):
+        out = rr.attribute({"no_config": [e]}, heating_rest_of={(rr.STUCK_ID, PIPE_B): hr}, baseline=baseline)
+        assert out[0]["reason"].startswith(rr.REASON_LIGHT + "; REAL-1 verdict true by S6"), hr
+        assert not out[0]["reason"].startswith(rr.REASON_HEATING_REST)
+    # the base is cut at the first "; " of the baseline's reason
+    assert rr.baseline_bases(baseline) == {(rr.STUCK_ID, PIPE_B, e["onset"]): rr.REASON_LIGHT}
+    assert rr.baseline_bases(None) is None
+
+
+def test_reason_is_unexpected_when_lost_since_the_baseline_without_heating_rest() -> None:
+    assert rr.REASON_UNEXPECTED_SINCE_BASELINE == (
+        "UNEXPECTED: stuck_tolerant lost without a stored config since the baseline recheck, on a binding without "
+        "heating_rest")
+    assert rr._reason_base(rr.STUCK_ID, ["no_config"], baseline_base="") == rr.REASON_UNEXPECTED_SINCE_BASELINE
+    assert rr._reason_base(rr.STUCK_ID, ["no_config"], heating_rest=True, baseline_base="") == rr.REASON_HEATING_REST
+    # through the report: a baseline that did not lose it, and no heating_rest on the binding
+    before, arms, facts, docs = _synthetic_arms()
+    report = rr.build_recheck_report(meta={"limits": []}, before_report=before, arm_reports=arms, arm_facts=facts,
+                                     arm_documents=docs, baseline=_baseline([]))
+    stuck_nc = [e for e in report["true_lost"] if e["detector"] == rr.STUCK_ID and "no_config" in e["lost_in"]]
+    assert len(stuck_nc) == 1 and stuck_nc[0]["reason"].startswith(rr.REASON_UNEXPECTED_SINCE_BASELINE + "; ")
+    # a missing binding in heating_rest_of means False
+    e = _pipe_lost("2026-11-06T00:00:00+00:00")
+    out = rr.attribute({"no_config": [e]}, heating_rest_of={}, baseline=_baseline([]))
+    assert out[0]["reason"].startswith(rr.REASON_UNEXPECTED_SINCE_BASELINE)
+    # the other losses keep their reasons with a baseline
+    by = {e["onset"][:10]: e for e in report["true_lost"]}
+    assert by["2026-06-02"]["reason"].startswith(rr.REASON_TOGETHER)
+    assert by["2026-06-04"]["reason"].startswith(rr.REASON_REGIME)
+
+
+def test_params_facts_has_heating_rest_and_margin_is_forbidden() -> None:
+    with_rule = rr.params_facts({"limit_rest": {"level": 1.0}, "heating_rest": {"air": "temperature", "margin": 0.4}})
+    without = rr.params_facts({"limit_rest": {"level": 1.0}})
+    assert with_rule["params_has_heating_rest"] is True
+    assert without["params_has_heating_rest"] is False
+    assert rr.params_facts({})["params_has_heating_rest"] is False
+    assert set(with_rule) == {"params_has_regime", "params_has_seasonal", "params_has_limit_rest",
+                              "params_has_heating_rest", "usable_seasons"}
+    assert "margin" not in json.dumps(with_rule)
+    b = {"detector_id": rr.STUCK_ID, "binding_key": PIPE_B, "channels": [PIPE_B], "state": "shadow"}
+    assert rr.arm_binding(b, {**with_rule, "params_has_heating_rest": 1})["params_has_heating_rest"] is True
+    assert rr.arm_binding(b, without)["params_has_heating_rest"] is False
+    assert list(rr.arm_binding(b, with_rule)) == list(rr.BINDING_KEYS)
+    keys = list(rr.BINDING_KEYS)
+    assert keys[keys.index("params_has_limit_rest") + 1] == "params_has_heating_rest"
+    assert [k for k in keys if k != "params_has_heating_rest"] == list(rr.LEGACY_BINDING_KEYS)
+    # margin is HR-1's calibrated heating_rest threshold (ADR-047 D5, ADR-058 D3)
+    assert "margin" in rdc.FORBIDDEN_KEYS and "margin" in rr.FORBIDDEN_KEYS
+    assert rr.forbidden_keys({"a": {"margin": 1}}) == ["$.a.margin"]
+    assert rdc.forbidden_keys({"a": [{"heating_rest": {"margin": 1}}]}) == ["$.a[0].heating_rest.margin"]
+
+
+def test_notes_for_a_baseline_run_hold_only_pair_notes() -> None:
+    assert rr.notes_for_run(False) == rr.NOTES
+    notes = rr.notes_for_run(True)
+    pair_notes = {k: v for k, v in rr.NOTES.items() if k.startswith(f"{rr.PAIR_ID}|")}
+    stuck_keys = [k for k in rr.NOTES if k.startswith(f"{rr.STUCK_ID}|")]
+    assert notes and stuck_keys
+    assert notes == pair_notes
+    assert all(k.startswith(f"{rr.PAIR_ID}|") for k in notes)
+    assert f"{rr.STUCK_ID}|measured_pipe_1_temp|2026-11-06T00:45:00+00:00" not in notes
+    assert len(notes) == len(rr.NOTES) - len(stuck_keys)
+    # the with_notes of a baseline run leaves the stuck note empty and keeps a pair note
+    pair_key = next(iter(pair_notes))
+    binding, onset = pair_key[len(rr.PAIR_ID) + 1:].rsplit("|", 1)
+    entries = [{"detector": rr.STUCK_ID, "binding_key": "measured_pipe_1_temp", "onset": "2026-11-06T00:45:00+00:00"},
+               {"detector": rr.PAIR_ID, "binding_key": binding, "onset": onset}]
+    assert [e["note"] for e in rr.with_notes(entries, notes)] == ["", pair_notes[pair_key]]
+    assert rr.with_notes(entries, rr.notes_for_run(False))[0]["note"] != ""
+
+
+def test_run_refuses_a_baseline_without_the_same_tenant_hash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                             capsys: pytest.CaptureFixture) -> None:
+    monkeypatch.delenv(run_mod.FORCE_OFF_ENV, raising=False)
+    monkeypatch.delenv(run_mod.CONFIG_ENV, raising=False)
+    csv = tmp_path / "s.csv"
+    csv.write_text("timestamp,temperature\n2026-01-01T00:00:00Z,20.0\n")
+    real1_report = json.loads(REAL1.read_text(encoding="utf-8"))
+    real1_sha = real1_report["meta"]["tenant"]["sha256"]
+    arm_calls: list[str] = []
+
+    def fake_arm(source, meta, document):
+        arm_calls.append(meta["arm"])
+        return report_of([], bindings=[]), {}
+
+    monkeypatch.setattr(run_mod, "run_arm", fake_arm)
+    out = tmp_path / "out" / "r.json"
+    no_hash = tmp_path / "no_hash.json"
+    no_hash.write_text(json.dumps({"meta": {"commit": "b"}, "true_lost": []}))
+    other_hash = tmp_path / "other_hash.json"
+    other_hash.write_text(json.dumps(_baseline([], sha="other")))
+    for path in (no_hash, other_hash):
+        assert run_mod.main(["--out", str(out), "--baseline", str(path)], source=csv) == 3
+        err = capsys.readouterr().err.strip().splitlines()
+        assert len(err) == 1 and err[0].startswith("blocked: the baseline"), err
+        assert arm_calls == []
+        assert not out.exists() and not out.with_suffix(".md").exists()
+        assert not out.parent.exists()
+
+    # the same hash: the arms run, meta.baseline names the file, the reasons and notes follow the baseline
+    same = tmp_path / "same.json"
+    same.write_text(json.dumps(_baseline([], sha=real1_sha)))
+    assert run_mod.main(["--out", str(out), "--baseline", str(same)], source=csv) == 0
+    assert arm_calls == list(rr.ARMS)
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert rep["meta"]["baseline"] == {"path": str(same), "commit": "base"}
+    stuck_nc = [e for e in rep["true_lost"] if e["detector"] == rr.STUCK_ID and "no_config" in e["lost_in"]]
+    assert stuck_nc
+    assert all(e["reason"].startswith(rr.REASON_UNEXPECTED_SINCE_BASELINE + "; ") for e in stuck_nc)
+    assert all(e["note"] == "" for e in rep["true_lost"] if e["detector"] == rr.STUCK_ID)
+
+    # without a baseline: no meta key, CTX-5's reasons and notes
+    capsys.readouterr()
+    arm_calls.clear()
+    assert run_mod.main(["--out", str(out)], source=csv) == 0
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert "baseline" not in rep["meta"]
+    stuck_nc = [e for e in rep["true_lost"] if e["detector"] == rr.STUCK_ID and "no_config" in e["lost_in"]]
+    assert stuck_nc and all(e["reason"].startswith(rr.REASON_LIGHT + "; ") for e in stuck_nc)
+    assert any(e["note"] for e in rep["true_lost"] if e["detector"] == rr.STUCK_ID)
