@@ -222,13 +222,16 @@ export const FRESHNESS_SCHEMA_MATCHES_OPENAPI: IsExactly<Freshness, GeneratedFre
  * Whether the scope can score at all. A live scope with no deployed model
  * persists readings but analyses nothing, and must not render as healthy:
  * `missing` is a provisioning state (deploy a model), `error` means resolution
- * itself is failing. See `src/live/detector_resolver.py`.
+ * itself is failing. `disabled` means the LSTM-VAE is switched off
+ * (`LSTM_VAE_ENABLED=false`) and the rules still analyse every reading, so it
+ * is not "not analysed" (ADR-055 §3.3). See `src/live/detector_resolver.py`.
  */
 export const DETECTOR_STATE_VALUES = [
   "unknown",
   "ready",
   "missing",
   "error",
+  "disabled",
 ] as const satisfies readonly GeneratedStatusResponse["detector_state"][];
 export type DetectorState = (typeof DETECTOR_STATE_VALUES)[number];
 

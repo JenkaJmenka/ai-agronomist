@@ -155,6 +155,41 @@ def _env_flag(name: str, default: bool) -> bool:
 # silence it once tuning is done — no code change, just a restart.
 PROFILE_LOGGING_ENABLED: bool = _env_flag("PROFILE_LOGGING_ENABLED", True)
 
+# LSTM-VAE env switch (ADR-055 D-B1). True (default) runs the LSTM-VAE as
+# today; False skips LSTM scoring, cold-start training and online learning
+# while the rules and the site detectors keep running. Only 0/false/no/off
+# (case-insensitive, stripped) turn it off; unset, empty or 1/true/yes/on keep
+# it on; any other value keeps it on and logs one warning, so a typo never
+# changes behaviour (deliberately NOT _env_flag, which maps unknown -> False).
+# Read once at import. Set it on the api AND the worker service. Consumers read
+# the module attribute src.config.LSTM_VAE_ENABLED at call time (no
+# `from src.config import LSTM_VAE_ENABLED`), so tests can monkeypatch it.
+LSTM_VAE_ENABLED_ENV: str = "LSTM_VAE_ENABLED"
+
+
+def lstm_vae_enabled_from_env(raw: Optional[str]) -> bool:
+    """Parse the raw LSTM_VAE_ENABLED value (pure: reads no env, no global)."""
+    if raw is None:
+        return True
+    value = raw.strip().lower()
+    if not value:
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    if value in ("1", "true", "yes", "on"):
+        return True
+    logging.getLogger(__name__).warning(
+        "%s=%r is not a recognised boolean; the LSTM-VAE stays on",
+        "LSTM_VAE_ENABLED",
+        raw,
+    )
+    return True
+
+
+LSTM_VAE_ENABLED: bool = lstm_vae_enabled_from_env(os.environ.get(LSTM_VAE_ENABLED_ENV))
+# ADR-059 D3: switch-off reason (upload threshold_method/training_skipped_reason, live lstm_skip_reason); no src.api import
+LSTM_DISABLED_REASON: str = "lstm_disabled"
+
 # =============================================================================
 # Reproducibility & Global Settings
 # =============================================================================

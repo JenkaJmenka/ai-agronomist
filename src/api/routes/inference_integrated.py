@@ -19,6 +19,7 @@ from src.api.services.detector_cache import (
     resolve_tenant_detector,
 )
 from src.config import MAX_PIPELINE_CACHE_SIZE
+from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL, lstm_enabled
 from src.api.services.orchestrator_registry import get_memory_cache
 from src.api.schemas.inference_integrated import (
     BatchInferenceRequest,
@@ -129,6 +130,8 @@ async def comprehensive_inference(
 ) -> ComprehensiveInferenceResponse:
     """Run the full anomaly detection pipeline for one sequence."""
     enforce_tenant_access(auth_tenant, request.customer_id)
+    if not lstm_enabled():
+        raise HTTPException(status_code=409, detail=LSTM_DISABLED_DETAIL)
     try:
         pipeline = await _resolve_pipeline(request.customer_id, db)
         sensor_pairs_raw = None
@@ -178,6 +181,8 @@ async def batch_inference(
 ) -> BatchInferenceResponse:
     """Run comprehensive inference for multiple sequences."""
     enforce_tenant_access(auth_tenant, request.customer_id)
+    if not lstm_enabled():
+        raise HTTPException(status_code=409, detail=LSTM_DISABLED_DETAIL)
     try:
         pipeline = await _resolve_pipeline(request.customer_id, db)
 

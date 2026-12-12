@@ -52,14 +52,17 @@ FreshnessState = Literal["live", "paused", "not_configured"]
 
 # Why a scope may not be scoring. "missing" is a provisioning state (no model
 # deployed for the tenant) and resolves by deploying one; "error" means the
-# lookup itself is broken and is an incident. A live scope that is not scoring
+# lookup itself is broken and is an incident. "disabled" means the LSTM-VAE is
+# switched off by LSTM_VAE_ENABLED=false (ADR-055 D-B7): no model is looked up
+# and the rules still run on every tick. A live scope that is not scoring
 # must never read as healthy — see src/live/detector_resolver.py.
 DETECTOR_STATE_UNKNOWN = "unknown"
 DETECTOR_STATE_READY = "ready"
 DETECTOR_STATE_MISSING = "missing"
 DETECTOR_STATE_ERROR = "error"
+DETECTOR_STATE_DISABLED = "disabled"
 
-DetectorState = Literal["unknown", "ready", "missing", "error"]
+DetectorState = Literal["unknown", "ready", "missing", "error", "disabled"]
 
 # Runtime-checkable form of the Literal above. The status route duck-types the
 # live runtime (it is None in readings-service fallback mode, and a stand-in in
@@ -71,6 +74,7 @@ DETECTOR_STATES: frozenset[str] = frozenset(
         DETECTOR_STATE_READY,
         DETECTOR_STATE_MISSING,
         DETECTOR_STATE_ERROR,
+        DETECTOR_STATE_DISABLED,
     }
 )
 
@@ -151,7 +155,9 @@ class LiveStatusResponse(BaseModel):
             "loaded; 'missing' = no model is deployed for the tenant, so "
             "readings persist unscored (live, not analysed); 'error' = "
             "resolution is failing; 'unknown' = not yet attempted, or the "
-            "scope has no scorer."
+            "scope has no scorer. 'disabled' = the LSTM-VAE is switched off "
+            "(LSTM_VAE_ENABLED=false), no model is looked up and the rules "
+            "still run on every tick."
         ),
     )
     sources: List[LiveSourceStatus] = Field(

@@ -133,8 +133,11 @@ Two findings decide the shape of the change:
   True; no stream profile uses it, `config.py:2741-2744`) returns the event unscored as it does today with no
   model; that is stated, not changed.
 - **D-B5, online learning.** Not fed from feedback; its three write/predict routes answer 409; the worker acks a
-  queued portion and writes a job result "skipped: lstm_disabled" without loading the base model. Read-only learner
-  routes (`/statistics`, `/history`, `/drift`, `/models/.../active-version`) are left as they are.
+  queued portion and sets the job to `status="failed"` with `error=LSTM_DISABLED_DETAIL` ("LSTM-VAE is disabled
+  (LSTM_VAE_ENABLED=false)") without loading the base model; a portion already recorded (a redelivery) is ignored
+  first, so a finished job is never rewritten (ADR-059 D2). Read-only learner routes (`/statistics`, `/history`,
+  `/drift`, `/models/.../active-version`) are left as they are. *(Corrected 2026-12-11, ADR-059: this line said
+  "writes a job result 'skipped: lstm_disabled'"; the code and the LV-3 spec write `failed` with the detail.)*
 - **D-B6, LSTM-only routes answer 409** with one shared detail text, before any registry lookup.
 - **D-B7, the `disabled` state reaches the UI.** `schemas/live.py` adds `disabled` to `DetectorState` and
   `DETECTOR_STATES` (LV-3); the web enum and badge follow after `gen:api:refresh` (LV-5). Without LV-5 the web's
@@ -163,9 +166,18 @@ Two findings decide the shape of the change:
 
 Set `LSTM_VAE_ENABLED=false` on **both** the api and the worker service (uploads run in both, as for
 `SITE_DETECTOR_ALERTING_FORCE_OFF`) and restart; unset it to return. Stored models, registry rows and online-learner
-artifacts are not touched, so turning it back on resumes with the deployed model. Not traced and not changed: the
-retrain and shadow-retrain workers (`src/workers/retrain_consumer.py`, `src/models/shadow_retrain.py`); they are not
-on the upload or live path. If Eugene wants them off too, that is one more backend task.
+artifacts are not touched, so turning it back on resumes with the deployed model.
+
+**Let in-flight jobs finish before flipping the switch** (added 2026-12-11, ADR-059 D5, review note N4). The switch
+is read at import, so it changes only at a restart. Before setting or unsetting `LSTM_VAE_ENABLED`, wait until no
+async upload job is `pending` or `running` (Operations page). An upload job that spans the restart mixes portions
+scored with the LSTM and portions scored without it, and `finalize_scores` then calibrates the threshold over a
+partial score set; the job does not fail and rule alerts are unaffected. Online-learning and full-retrain jobs that
+are still queued at a switch-off restart end `failed` with the shared detail.
+
+Full retrain (`POST /api/models/{tenant_id}/train`, `src/workers/retrain_consumer.py`) obeys the switch since
+ADR-059 D1: the route answers 409 and the worker fails a queued job with the shared detail. Shadow retrain
+(`src/models/shadow_retrain.py`) is called only from operator scripts under `scripts/` and is not gated.
 
 ## 4. Part C: a heating pipe at rest while heating is not demanded (tasks HR-0, HR-1, HR-2)
 
@@ -302,6 +314,8 @@ Single replica (`CLAUDE.md`): nothing here caches between calls or adds per-repl
    "LSTM-VAE off" there is one more small task, if wanted.
 3. Part C, §4.3: the heating-rest rule acts from the inventory, without a stored config. Keep that, or require an
    opt-in in the stored config?
-4. Part B, §3.4: also stop the retrain / shadow-retrain workers while the switch is off?
+4. Part B, §3.4: also stop the retrain / shadow-retrain workers while the switch is off? *(Answered for the
+   retrain route and worker by ADR-059 D1 after the LV-5 review: yes. Shadow retrain is operator-script only and
+   stays ungated unless Eugene asks.)*
 </content>
 </invoke>

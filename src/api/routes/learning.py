@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auth import enforce_tenant_access, require_api_key
+from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL, lstm_enabled
 from src.config import MAX_HISTORY_LIMIT
 from src.api.schemas.learning import (
     ActiveModelVersionResponse,
@@ -84,6 +85,19 @@ def _get_manager() -> OnlineLearningManager:
     return _manager
 
 
+def _reject_if_lstm_disabled() -> None:
+    """HTTP 409 when ``LSTM_VAE_ENABLED=false`` (ADR-055 D-B5).
+
+    Called by the observe / jobs-observe / predict routes after the auth and
+    tenant checks and before any manager, model, artifact or queue access.
+    """
+    if not lstm_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=LSTM_DISABLED_DETAIL,
+        )
+
+
 def _get_drift_detector(tenant_id: str) -> DriftDetector:
     """Return the tenant's drift detector, creating it on first use."""
     if tenant_id not in _drift_detectors:
@@ -99,6 +113,7 @@ async def observe_sequences(
 ) -> ObserveResponse:
     """Feed a batch of sequences to the tenant's online learner."""
     enforce_tenant_access(auth_tenant, request.tenant_id)
+    _reject_if_lstm_disabled()
     manager = _get_manager()
     detector = _get_drift_detector(request.tenant_id)
 
@@ -162,6 +177,7 @@ async def observe_sequences_async(
     batches and tests. Poll /api/jobs/{job_id} for progress.
     """
     enforce_tenant_access(auth_tenant, request.tenant_id)
+    _reject_if_lstm_disabled()
     from src.api.schemas.jobs import JobAcceptedResponse
     from src.config import ONLINE_PORTION_SEQUENCES
     from src.db.jobs import create_job
@@ -205,6 +221,7 @@ async def predict_sequence(
 ) -> PredictResponse:
     """Score one sequence with the tenant's adapted model (or the base model)."""
     enforce_tenant_access(auth_tenant, request.tenant_id)
+    _reject_if_lstm_disabled()
     manager = _get_manager()
     result = manager.predict(
         request.tenant_id, np.asarray(request.sequence, dtype=np.float32)

@@ -115,7 +115,7 @@ async def live_source_status(
 
         {
           "greenhouse_status": "not_registered" | "no_source" | "live" | "paused",
-          "detector_state": "unknown" | "ready" | "missing" | "error",
+          "detector_state": "unknown" | "ready" | "missing" | "error" | "disabled",
           "sources": [...],
           "freshness": {
             "state": "live" | "paused" | "not_configured",

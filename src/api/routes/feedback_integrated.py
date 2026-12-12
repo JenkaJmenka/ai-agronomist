@@ -18,6 +18,7 @@ from src.api.schemas.feedback_integrated import (
     MarkAnomalyIntegratedRequest,
     MarkAnomalyIntegratedResponse,
 )
+from src.api.services.lstm_switch import lstm_enabled
 from src.api.services.orchestrator_registry import (
     get_orchestrator,
     save_orchestrator,
@@ -142,14 +143,22 @@ async def mark_anomaly_integrated(
 
     # Feed the human-confirmed label to the online learner so it adapts to
     # confirmed anomalies and confirmed normal sequences independently.
-    try:
-        _observe_online_learner_from_feedback(
-            customer_id=request.customer_id,
-            incident=incident,
-            is_anomaly=request.is_true_anomaly,
+    # LSTM_VAE_ENABLED=false: the online learner is an LSTM and is not fed
+    # (ADR-055 D-B5); the rest of the feedback flow is unchanged.
+    if not lstm_enabled():
+        logger.debug(
+            "LSTM-VAE disabled: online learner not fed for incident %s",
+            request.incident_id,
         )
-    except Exception:
-        logger.exception("Online learner feedback observe failed (non-critical)")
+    else:
+        try:
+            _observe_online_learner_from_feedback(
+                customer_id=request.customer_id,
+                incident=incident,
+                is_anomaly=request.is_true_anomaly,
+            )
+        except Exception:
+            logger.exception("Online learner feedback observe failed (non-critical)")
 
     # Phase C: make confirmed anomaly resolution observable in logs so
     # operators can correlate with suggest_fixes queries.

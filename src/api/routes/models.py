@@ -7,6 +7,7 @@ import logging
 
 from src.api.auth import enforce_tenant_access, require_api_key
 from src.api.services.detector_cache import clear_detector_cache
+from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL, lstm_enabled
 from src.db.session import get_db
 from src.models.model_registry import ModelRegistry
 
@@ -53,9 +54,12 @@ async def train_customer_model(
 
     Replaces the in-process BackgroundTasks runner: the job record is durable
     across API restarts and the heavy torch training runs on the worker
-    service, streaming data from the DB in portions.
+    service, streaming data from the DB in portions. Answers 409 while
+    LSTM_VAE_ENABLED=false: no job is created and nothing is queued (ADR-059 D1).
     """
     enforce_tenant_access(auth_tenant, tenant_id)
+    if not lstm_enabled():
+        raise HTTPException(status_code=409, detail=LSTM_DISABLED_DETAIL)
     from src.db.jobs import create_job
     from src.mq.publisher import publish_json
     from src.mq.schemas import RetrainJobMessage

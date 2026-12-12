@@ -12,6 +12,7 @@ from src.api.services.cold_start_training import (
     should_train_cold_start,
     train_cold_start_from_csv,
 )
+from src.api.services.lstm_switch import LSTM_DISABLED_REASON, lstm_enabled
 from src.models.bootstrap import ExcessivePass1DiscardError, InsufficientDataError
 from src.models.model_registry import ModelRegistry
 
@@ -55,7 +56,19 @@ async def resolve_upload_checkpoint(
 
     The ``training_skipped_reason`` slot therefore only ever reports a *benign*
     skip ("active_model_exists"), not a failure.
+
+    With ``LSTM_VAE_ENABLED=false`` (ADR-055 D-B2) it returns
+    ``(None, False, None, "lstm_disabled")`` at once: no registry lookup and no
+    training, also when *train_model* is True. Callers then score with no
+    detector.
     """
+    if not lstm_enabled():
+        logger.info(
+            "LSTM-VAE disabled: upload for tenant %s skips model lookup and training",
+            tenant_id,
+        )
+        return None, False, None, LSTM_DISABLED_REASON
+
     registry = ModelRegistry(db)
     active = await registry.get_active_model(tenant_id)
     has_active = active is not None

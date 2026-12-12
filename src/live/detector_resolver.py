@@ -31,6 +31,14 @@ injectable so unit tests can exercise resolution logic without a real database
 or checkpoint file. Production defaults are imported lazily inside
 :meth:`resolve` — the live package must not pull in the API/DB layers at import
 time.
+
+``LSTM_VAE_ENABLED=false`` (ADR-055 D-B4) short-circuits :meth:`resolve`: it
+returns ``None`` before any session, checkpoint lookup or ``torch.load``, and
+the state becomes ``disabled``, so the operator sees the LSTM is switched off
+rather than ``missing``. ``LiveScorer`` still runs the rules on every tick and
+reports ``lstm_skip_reason="lstm_disabled"``. The switch is read from the
+module attribute ``src.config.LSTM_VAE_ENABLED`` at call time (not from
+``src.api.services.lstm_switch``, which would pull the API layer in).
 """
 
 from __future__ import annotations
@@ -40,6 +48,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
+import src.config
 from src.config import (
     LIVE_DETECTOR_MISSING_RETRY_SECONDS,
     LIVE_DETECTOR_REFRESH_SECONDS,
@@ -55,6 +64,8 @@ DETECTOR_STATE_UNKNOWN = "unknown"
 DETECTOR_STATE_READY = "ready"
 DETECTOR_STATE_MISSING = "missing"
 DETECTOR_STATE_ERROR = "error"
+# LSTM_VAE_ENABLED=false: no lookup, no model; the rules still run.
+DETECTOR_STATE_DISABLED = "disabled"
 
 DetectorState = str
 
@@ -103,7 +114,7 @@ class DetectorResolver:
 
     @property
     def state(self) -> DetectorState:
-        """``unknown`` before the first attempt, then ``ready``/``missing``/``error``."""
+        """``unknown`` before the first attempt, then ``ready``/``missing``/``error``/``disabled``."""
         return self._state
 
     @property
@@ -115,7 +126,15 @@ class DetectorResolver:
 
         Never raises. ``None`` means "do not score this event"; the caller
         persists the reading unscored.
+
+        With ``LSTM_VAE_ENABLED=false`` it returns ``None`` at once, without
+        calling the session factory, the checkpoint resolver or the loader.
         """
+        if not src.config.LSTM_VAE_ENABLED:
+            self._detector = None
+            self._transition(DETECTOR_STATE_DISABLED, None)
+            return None
+
         now = time.monotonic()
 
         if (
@@ -187,6 +206,13 @@ class DetectorResolver:
         if state == DETECTOR_STATE_READY:
             logger.info(
                 "Live detector resolved for %s (was %s)", self._tenant_id, previous
+            )
+        elif state == DETECTOR_STATE_DISABLED:
+            logger.info(
+                "LSTM-VAE disabled (LSTM_VAE_ENABLED=false) for %s (was %s) — "
+                "live ticks run the rules only, no detector lookup",
+                self._tenant_id,
+                previous,
             )
         elif state == DETECTOR_STATE_MISSING:
             # Not an error: a tenant with no uploaded data legitimately has no

@@ -23,6 +23,7 @@ from src.api.services.anomaly_episode_writer import (
     persist_upload_episodes,
 )
 from src.api.services.drift_watch_service import run_drift_watch_shadow
+from src.api.services.lstm_switch import lstm_enabled
 from src.api.services.cold_run_upload import (
     build_anomaly_metadata_by_timestamp,
     build_anomaly_scores_by_timestamp,
@@ -286,25 +287,30 @@ async def handle_upload_portion(
 
     await try_transition(db, msg.job_id, "pending", "running")
 
-    # Local import keeps torch out of module import time for non-ML consumers.
-    from src.api.routes.inference import get_cached_detector
-    from src.models.artifact_store import resolve_checkpoint
+    # ADR-055 D-B2: with LSTM_VAE_ENABLED=false no checkpoint is resolved or
+    # loaded; the portion scores its rules with detector=None.
+    use_lstm = lstm_enabled()
+    checkpoint_path: str | None = None
+    if use_lstm:
+        # Local import keeps torch out of module import time for non-ML consumers.
+        from src.api.routes.inference import get_cached_detector
+        from src.models.artifact_store import resolve_checkpoint
 
-    try:
-        checkpoint_path = await resolve_checkpoint(db, msg.checkpoint_path)
-    except FileNotFoundError as exc:
-        logger.warning(
-            "Portion %s/%s: model deleted (%s). Failing immediately without retries.", 
-            msg.job_id, msg.portion_idx, exc
-        )
-        await record_portion_failure(
-            db,
-            job_id=msg.job_id,
-            portion_idx=msg.portion_idx,
-            error=f"Upload failed: {exc}",
-            attempt=attempt,
-        )
-        return
+        try:
+            checkpoint_path = await resolve_checkpoint(db, msg.checkpoint_path)
+        except FileNotFoundError as exc:
+            logger.warning(
+                "Portion %s/%s: model deleted (%s). Failing immediately without retries.",
+                msg.job_id, msg.portion_idx, exc
+            )
+            await record_portion_failure(
+                db,
+                job_id=msg.job_id,
+                portion_idx=msg.portion_idx,
+                error=f"Upload failed: {exc}",
+                attempt=attempt,
+            )
+            return
 
     # Deserialise the wall-clock stuck-fault carry state embedded by the producer.
     # The producer ran the stuck stage sequentially for each portion before publishing,
@@ -337,7 +343,7 @@ async def handle_upload_portion(
         # portions. Run OFF the event loop: a blocked loop cannot answer AMQP
         # heartbeats, and the broker then resets the connection mid-handling
         # (observed in production as 'Connection reset by peer' + requeue loop).
-        detector = get_cached_detector(checkpoint_path)
+        detector = get_cached_detector(checkpoint_path) if use_lstm else None
         normalized_df = pd.DataFrame(msg.rows) if msg.rows else None
         overlap_df = pd.DataFrame(msg.overlap_rows) if msg.overlap_rows else pd.DataFrame()
         result, _, after = score_portion(

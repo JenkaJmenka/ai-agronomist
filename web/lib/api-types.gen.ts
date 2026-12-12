@@ -341,7 +341,8 @@ export interface paths {
          *
          *     Replaces the in-process BackgroundTasks runner: the job record is durable
          *     across API restarts and the heavy torch training runs on the worker
-         *     service, streaming data from the DB in portions.
+         *     service, streaming data from the DB in portions. Answers 409 while
+         *     LSTM_VAE_ENABLED=false: no job is created and nothing is queued (ADR-059 D1).
          */
         post: operations["train_customer_model_api_models__tenant_id__train_post"];
         delete?: never;
@@ -1111,7 +1112,7 @@ export interface paths {
          *
          *         {
          *           "greenhouse_status": "not_registered" | "no_source" | "live" | "paused",
-         *           "detector_state": "unknown" | "ready" | "missing" | "error",
+         *           "detector_state": "unknown" | "ready" | "missing" | "error" | "disabled",
          *           "sources": [...],
          *           "freshness": {
          *             "state": "live" | "paused" | "not_configured",
@@ -4360,11 +4361,11 @@ export interface components {
             greenhouse_status: "not_registered" | "no_source" | "live" | "paused";
             /**
              * Detector State
-             * @description Whether this scope can score at all. 'ready' = a detector is loaded; 'missing' = no model is deployed for the tenant, so readings persist unscored (live, not analysed); 'error' = resolution is failing; 'unknown' = not yet attempted, or the scope has no scorer.
+             * @description Whether this scope can score at all. 'ready' = a detector is loaded; 'missing' = no model is deployed for the tenant, so readings persist unscored (live, not analysed); 'error' = resolution is failing; 'unknown' = not yet attempted, or the scope has no scorer. 'disabled' = the LSTM-VAE is switched off (LSTM_VAE_ENABLED=false), no model is looked up and the rules still run on every tick.
              * @default unknown
              * @enum {string}
              */
-            detector_state: "unknown" | "ready" | "missing" | "error";
+            detector_state: "unknown" | "ready" | "missing" | "error" | "disabled";
             /**
              * Sources
              * @description Always present, so consumers that only read 'sources' keep working.

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auth import enforce_tenant_access, require_api_key
 from src.api.services.detector_cache import NoActiveModelError, resolve_tenant_detector
+from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL, lstm_enabled
 from src.api.services.score_backfill import BackfillResult, backfill_scores
 from src.db.session import get_db
 
@@ -132,6 +133,8 @@ async def post_backfill_scores(
 ) -> BackfillScoresResponse:
     """Backfill anomaly scores for a tenant/greenhouse/window."""
     enforce_tenant_access(auth_tenant, request.tenant_id)
+    if not lstm_enabled():
+        raise HTTPException(status_code=409, detail=LSTM_DISABLED_DETAIL)
     try:
         resolved = await resolve_tenant_detector(
             db, request.tenant_id, request.checkpoint_path

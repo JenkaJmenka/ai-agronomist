@@ -26,6 +26,7 @@ from src.api.schemas.sensor_data import (
     UploadHighAnomalyDetail,
     UploadInferenceResponse,
 )
+from src.api.services.lstm_switch import LSTM_DISABLED_REASON, lstm_enabled
 from src.api.services.score_transform import canonical as _canonical_transform
 from src.config import (
     ANOMALY_SCALING_FACTOR,
@@ -483,11 +484,15 @@ def score_portion(
     raw_rows: list[dict[str, Any]],
     state: UploadStreamState,
     adaptive_ranges: list[tuple[float, float]],
-    detector: AnomalyDetector,
+    detector: AnomalyDetector | None,
     seq_len: int = 20,
     include_embeddings: bool = False,
 ) -> tuple[PortionScores, pd.DataFrame, UploadStreamState]:
     """Score one portion (stream stages + LSTM).
+
+    ``detector`` None (LSTM_VAE_ENABLED=false, ADR-055 D-B3) runs every rule
+    stage, skips the LSTM forward pass and still sets
+    ``sequence_timestamps``; scores, embeddings and uncertainties stay empty.
 
     Returns ``(result, next_overlap_df, state_after)``. ``state`` is not
     modified. The OOB / duration-stuck / rolling-z / look-ahead spike
@@ -540,6 +545,17 @@ def score_portion(
         next_overlap = combined_df.copy()
 
     if len(combined_df) < seq_len:
+        return result, next_overlap, state_after
+
+    if detector is None:
+        # ADR-055 D-B3 (LSTM_VAE_ENABLED=false): no forward pass, but keep the
+        # timestamps of the windows the LSTM would have scored --
+        # preprocess_sequences builds len - seq_len + 1 of them -- so drift
+        # watch, the inventory refresh and the site detectors still run
+        # (cold_run_upload gates them on these timestamps).
+        result.sequence_timestamps = _sequence_timestamps_for(
+            combined_df, len(combined_df) - seq_len + 1, seq_len
+        )
         return result, next_overlap, state_after
 
     raw_data = combined_df[SENSOR_COLS].to_numpy(dtype=np.float32)
@@ -638,8 +654,12 @@ def finalize_scores(
         stuck_details.extend(_stuck_dict_to_high_detail(a.as_dict()) for a in flush_alerts)
         state = dataclasses.replace(state, stuck=flushed)
 
-    scores_arr = np.asarray(anomaly_scores, dtype=np.float64)
-    threshold_used, threshold_method = _calibrate_upload_threshold(scores_arr)
+    if not lstm_enabled() and not anomaly_scores:
+        # ADR-055 D-B3: no LSTM score to calibrate over.
+        threshold_used, threshold_method = 0.0, LSTM_DISABLED_REASON
+    else:
+        scores_arr = np.asarray(anomaly_scores, dtype=np.float64)
+        threshold_used, threshold_method = _calibrate_upload_threshold(scores_arr)
 
     # ADR-014 B9 (OQ2, "score only everywhere"): the LSTM never raises an
     # alert by itself. With BATCH_PROFILE.legacy_lstm_alerts False no LSTM
