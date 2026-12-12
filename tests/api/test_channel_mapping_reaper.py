@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import Update, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -138,6 +138,41 @@ async def test_mapping_runs_of_several_tenants_are_reaped(sm):
     assert (runs["b_young"].status, runs["b_young"].error) == ("pending", None)
 
 
+async def test_failing_tenant_does_not_stop_other_tenants(sm, caplog):
+    tenants = {"a1": TENANT, "b1": OTHER, "c1": "tenant_c"}
+    for rid, tenant in tenants.items():
+        await _add_run(sm, rid, tenant=tenant)
+    failed: list[str] = []
+
+    def failing_factory():
+        session = sm()
+        real_execute = session.execute
+
+        async def execute(stmt, *args, **kwargs):
+            # The first tenant UPDATE fails, so two tenants always come after it.
+            if isinstance(stmt, Update) and not failed:
+                failed.extend(v for v in stmt.compile().params.values() if v in tenants.values())
+                raise RuntimeError("tenant update failed")
+            return await real_execute(stmt, *args, **kwargs)
+
+        session.execute = execute
+        return session
+
+    with patch("src.db.session.AsyncSessionLocal", failing_factory), \
+            caplog.at_level(logging.ERROR, logger=pending_reaper.logger.name):
+        assert await reap_stale_mapping_runs() == 2
+
+    assert len(failed) == 1
+    runs = await _runs(sm)
+    for rid, tenant in tenants.items():
+        expected = ("pending", None) if tenant == failed[0] else ("failed", STALE_PENDING_ERROR)
+        assert (runs[rid].status, runs[rid].error) == expected, rid
+    errors = [r for r in caplog.records if "mapping run reap failed for tenant" in r.getMessage()]
+    assert len(errors) == 1
+    assert failed[0] in errors[0].getMessage()
+    assert errors[0].exc_info and "tenant update failed" in str(errors[0].exc_info[1])
+
+
 async def test_mapping_reap_leaves_explanations_alone(sm):
     async with sm() as s:
         s.add(AnomalyEpisodeRecord(
@@ -202,6 +237,44 @@ async def test_loop_reaps_mapping_runs_when_f1_reap_fails(monkeypatch, caplog):
     f1_errors = [r for r in caplog.records if "explanation reap run failed" in r.getMessage()]
     assert f1_errors, "the F1 failure was not logged"
     assert f1_errors[0].exc_info and "f1 db down" in str(f1_errors[0].exc_info[1])
+
+
+async def test_loop_continues_after_mapping_reap_fails(monkeypatch, caplog):
+    monkeypatch.setenv("LLM_PENDING_REAP_INTERVAL_SECONDS", "0")
+    f1_calls = 0
+    mapping_calls = 0
+    second_tick = asyncio.Event()
+
+    async def f1(now=None):
+        nonlocal f1_calls
+        f1_calls += 1
+        if f1_calls >= 2:
+            second_tick.set()
+        return 0
+
+    async def failing_mapping(now=None):
+        nonlocal mapping_calls
+        mapping_calls += 1
+        if mapping_calls == 1:
+            raise RuntimeError("mapping db down")
+        return 0
+
+    monkeypatch.setattr(pending_reaper, "reap_stale_pending", f1)
+    monkeypatch.setattr(pending_reaper, "reap_stale_mapping_runs", failing_mapping)
+    with caplog.at_level(logging.ERROR, logger=pending_reaper.logger.name):
+        task = asyncio.create_task(pending_reaper_loop())
+        try:
+            await asyncio.wait_for(second_tick.wait(), timeout=5)
+            assert not task.done(), "the loop exited after a failing mapping reap"
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    # Tick 1 ran the failing mapping reap before tick 2's F1 reap.
+    assert mapping_calls >= 1 and f1_calls >= 2
+    errors = [r for r in caplog.records if r.getMessage() == "Stale pending mapping run reap failed."]
+    assert errors, "the mapping reap failure was not logged"
+    assert errors[0].exc_info and "mapping db down" in str(errors[0].exc_info[1])
 
 
 async def test_late_message_for_reaped_run_makes_no_call(sm, monkeypatch):

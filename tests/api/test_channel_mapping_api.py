@@ -614,6 +614,15 @@ async def test_get_runs_returns_pack_item_cap(session, client, llm_on, monkeypat
 
 
 @pytest.mark.asyncio
+async def test_get_runs_pack_item_cap_is_clamped_at_zero(session, client, llm_on, monkeypatch) -> None:
+    # create_run slices targets with max(max_series_len, 0); the cap shown matches it.
+    monkeypatch.setenv("LLM_MAX_SERIES_LEN", "-1")
+    r = client.get(_runs_url(), params={"tenant_id": TENANT}, headers=KEY)
+    assert r.status_code == 200, r.text
+    assert r.json()["pack_item_cap"] == 0
+
+
+@pytest.mark.asyncio
 async def test_post_run_returns_null_evidence_ref_keys(session, client, llm_on, published) -> None:
     session.add(_channel("hum_probe"))
     await session.commit()
