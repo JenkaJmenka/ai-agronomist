@@ -6,6 +6,23 @@ import { ReviewQueue } from "@/features/feedback/components/ReviewQueue";
 
 afterEach(cleanup);
 
+vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
+  MonitoringJumpLink: (props: {
+    channels?: readonly string[] | null;
+    episode?: { start_ts: string; end_ts: string } | null;
+  }) => (
+    <a
+      href="/monitoring"
+      data-testid="jump-link"
+      data-channels={(props.channels ?? []).join(",")}
+      data-start={props.episode?.start_ts}
+      data-end={props.episode?.end_ts}
+    >
+      Monitoring
+    </a>
+  ),
+}));
+
 function episode(overrides: Partial<ReviewQueueItem> = {}): ReviewQueueItem {
   return {
     kind: "episode",
@@ -46,6 +63,24 @@ describe("ReviewQueue", () => {
     expect(screen.queryByTestId("score-ep-1")).toBeNull();
     // Control: a scored episode does get its chip, so the query above can see one.
     expect(screen.getByTestId("score-ep-2").textContent).toBe("0.500");
+  });
+
+  it("links an episode to Monitoring on its span with its sensors", () => {
+    renderQueue([
+      episode({
+        detector: "pair_air_canopy",
+        root_cause_details: { affected_sensors: ["air_temperature", "canopy_temperature"] },
+      }),
+    ]);
+    const link = screen.getByTestId("jump-link");
+    expect(link.getAttribute("data-channels")).toBe("air_temperature,canopy_temperature");
+    expect(link.getAttribute("data-start")).toBe("2026-12-01T08:00:00Z");
+    expect(link.getAttribute("data-end")).toBe("2026-12-01T09:30:00Z");
+  });
+
+  it("falls back to the episode channel for the Monitoring link", () => {
+    renderQueue([episode()]);
+    expect(screen.getByTestId("jump-link").getAttribute("data-channels")).toBe("air_temperature");
   });
 
   it("shows the explanation line only when the episode has an explanation status", () => {
