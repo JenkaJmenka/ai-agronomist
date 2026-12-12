@@ -1,124 +1,56 @@
 import { describe, expect, it } from "vitest";
 
-import type { SiteChannel } from "@/features/coverage/api/coverage";
-import type { MappingProposal, MappingRun } from "@/features/coverage/api/mapping";
+import type { MappingRun } from "@/features/coverage/api/mapping";
 import { mappingRefetchInterval } from "@/features/coverage/hooks/useMappingRuns";
 import { plainMappingError } from "@/features/coverage/lib/mapping-errors";
-import { packKeys, resolveEvidenceRefs } from "@/features/coverage/lib/mapping-refs";
+import { resolveEvidenceRefs } from "@/features/coverage/lib/mapping-refs";
 
-function channel(key: string, role: string, status: string): SiteChannel {
-  return { channel_key: key, role, status, declared_by: "adapter" };
-}
+type RunRefs = Pick<MappingRun, "evidence_ref_keys">;
 
-function proposal(id: number, key: string): MappingProposal {
-  return { id, channel_key: key, status: "proposed" };
-}
-
-type RunRefs = Pick<MappingRun, "channel_keys" | "proposals">;
-
-const CHANNELS: SiteChannel[] = [
-  channel("b_unknown", "unclassified", "unclassified"),
-  channel("a_unknown", "unclassified", "unclassified"),
-  channel("Kas_1_Temp", "indoor_sensor", "measured"),
-  channel("Kas_2_RH", "indoor_sensor", "suspect"),
-  channel("Weather_Wind", "exogenous_weather", "measured"),
-  channel("Gas_C2H4", "gas", "measured"),
-  // Not context: wrong status.
-  channel("Old_CO2", "indoor_sensor", "absent"),
-];
+const MAPPED: RunRefs = {
+  evidence_ref_keys: { ev1: "a_unknown", ev2: "b_unknown", ev3: "Weather_Wind" },
+};
 
 describe("resolveEvidenceRefs", () => {
-  it("numbers targets by key first, then context weather → indoor → other", () => {
-    const run: RunRefs = {
-      channel_keys: ["b_unknown", "a_unknown"],
-      proposals: [proposal(1, "b_unknown"), proposal(2, "a_unknown")],
-    };
-    expect(packKeys(run, CHANNELS)).toEqual([
-      "a_unknown",
-      "b_unknown",
-      "Weather_Wind",
-      "Kas_1_Temp",
-      "Kas_2_RH",
-      "Gas_C2H4",
-    ]);
-    expect(resolveEvidenceRefs(["ev2", "ev3", "ev4", "ev6"], run, CHANNELS)).toEqual([
-      { ref: "ev2", channelKey: "b_unknown" },
+  it("resolves refs from the run evidence_ref_keys", () => {
+    expect(resolveEvidenceRefs(["ev3", "ev1", "ev3", "ev2"], MAPPED)).toEqual([
       { ref: "ev3", channelKey: "Weather_Wind" },
-      { ref: "ev4", channelKey: "Kas_1_Temp" },
-      { ref: "ev6", channelKey: "Gas_C2H4" },
-    ]);
-  });
-
-  it("sorts by code point like the worker (upper case before lower case)", () => {
-    const run: RunRefs = { channel_keys: ["b", "B", "a"], proposals: [] };
-    expect(packKeys(run, []).slice(0, 3)).toEqual(["B", "a", "b"]);
-  });
-
-  it("keeps a target confirmed since out of the context it never was in", () => {
-    // a_unknown was confirmed after the run: it is now a measured indoor sensor.
-    const after = CHANNELS.map((c) =>
-      c.channel_key === "a_unknown" ? channel("a_unknown", "indoor_sensor", "measured") : c,
-    );
-    const run: RunRefs = { channel_keys: ["a_unknown"], proposals: [proposal(1, "a_unknown")] };
-    expect(resolveEvidenceRefs(["ev1", "ev3"], run, after)).toEqual([
       { ref: "ev1", channelKey: "a_unknown" },
-      { ref: "ev3", channelKey: "Kas_1_Temp" },
+      { ref: "ev2", channelKey: "b_unknown" },
     ]);
+    expect(resolveEvidenceRefs(null, MAPPED)).toEqual([]);
   });
 
-  it("takes targets from the proposals when the run listed more keys than were packed", () => {
-    // m_gone was unclassified at POST time but not when the pack was built.
-    const run: RunRefs = {
-      channel_keys: ["a_unknown", "m_gone"],
-      proposals: [proposal(1, "a_unknown")],
-    };
-    expect(resolveEvidenceRefs(["ev2"], run, CHANNELS)).toEqual([
-      { ref: "ev2", channelKey: "Weather_Wind" },
-    ]);
-  });
-
-  it("keeps a run key without a proposal at its context position (declared before the pack)", () => {
-    // m_gone was declared a measured weather channel between the request and the pack,
-    // so the worker packed it as context: ev2 m_gone, ev3 Weather_Wind.
-    const withGone = [...CHANNELS, channel("m_gone", "exogenous_weather", "measured")];
-    const run: RunRefs = {
-      channel_keys: ["a_unknown", "m_gone"],
-      proposals: [proposal(1, "a_unknown")],
-    };
-    expect(packKeys(run, withGone)).toEqual([
-      "a_unknown",
-      "Weather_Wind",
-      "m_gone",
-      "Kas_1_Temp",
-      "Kas_2_RH",
-      "Gas_C2H4",
-    ]);
-    expect(resolveEvidenceRefs(["ev3", "ev4"], run, withGone)).toEqual([
-      { ref: "ev3", channelKey: "m_gone" },
-      { ref: "ev4", channelKey: "Kas_1_Temp" },
-    ]);
-  });
-
-  it("caps targets and context at 8 items each", () => {
-    const keys = Array.from({ length: 10 }, (_, i) => `t${i}`);
-    const run: RunRefs = { channel_keys: keys, proposals: [] };
-    const context = Array.from({ length: 10 }, (_, i) =>
-      channel(`c${i}`, "indoor_sensor", "measured"),
-    );
-    const resolved = resolveEvidenceRefs(["ev8", "ev9", "ev16", "ev17"], run, context);
-    expect(resolved.map((r) => r.channelKey)).toEqual(["t7", "c0", "c7", null]);
-  });
-
-  it("resolves unknown, malformed and non-string refs to null, once each", () => {
-    const run: RunRefs = { channel_keys: ["a_unknown"], proposals: [] };
-    expect(resolveEvidenceRefs(["ev99", "ev0", "x1", 3, "ev1", "ev1"], run, undefined)).toEqual([
-      { ref: "ev99", channelKey: null },
+  it("a ref missing from the map is other channel", () => {
+    expect(resolveEvidenceRefs(["ev4", "ev0", "x1", 3, "ev1"], MAPPED)).toEqual([
+      { ref: "ev4", channelKey: null },
       { ref: "ev0", channelKey: null },
       { ref: "x1", channelKey: null },
       { ref: "3", channelKey: null },
       { ref: "ev1", channelKey: "a_unknown" },
     ]);
-    expect(resolveEvidenceRefs(null, run, CHANNELS)).toEqual([]);
+  });
+
+  it("a run without evidence_ref_keys shows every ref as other channel", () => {
+    const expected = [
+      { ref: "ev1", channelKey: null },
+      { ref: "ev2", channelKey: null },
+    ];
+    expect(resolveEvidenceRefs(["ev1", "ev2"], { evidence_ref_keys: null })).toEqual(expected);
+    expect(resolveEvidenceRefs(["ev1", "ev2"], {})).toEqual(expected);
+  });
+
+  it("an inherited key such as constructor is other channel", () => {
+    // Bare indexing would return Object.prototype members for these refs.
+    const run: RunRefs = { evidence_ref_keys: { ev1: "a_unknown" } };
+    const refs = ["constructor", "toString", "__proto__", "hasOwnProperty", "ev1"];
+    expect(resolveEvidenceRefs(refs, run)).toEqual([
+      { ref: "constructor", channelKey: null },
+      { ref: "toString", channelKey: null },
+      { ref: "__proto__", channelKey: null },
+      { ref: "hasOwnProperty", channelKey: null },
+      { ref: "ev1", channelKey: "a_unknown" },
+    ]);
   });
 });
 

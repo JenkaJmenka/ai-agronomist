@@ -15,6 +15,8 @@ interface MappingRunControlProps {
   readonly onOperatorChange: (value: string) => void;
   /** The newest run is pending: no second run. */
   readonly isPending: boolean;
+  /** Unclassified channels one run covers (ADR-057 D3); no text when null. */
+  readonly packItemCap?: number | null;
 }
 
 /** Operator id (shared with the proposal actions) and the two-step "Suggest roles (AI)" start. */
@@ -24,6 +26,7 @@ export function MappingRunControl({
   operatorId,
   onOperatorChange,
   isPending,
+  packItemCap,
 }: MappingRunControlProps) {
   const mutation = useStartMappingRun(tenant, gh);
   const hasOperator = operatorId.trim().length > 0;
@@ -51,6 +54,11 @@ export function MappingRunControl({
       <p className="text-sm text-text-muted" data-testid="mapping-egress">
         {EGRESS_TEXT}
       </p>
+      {typeof packItemCap === "number" ? (
+        <p className="text-sm text-text-muted" data-testid="mapping-run-cap">
+          Each run covers up to {packItemCap} unclassified channels.
+        </p>
+      ) : null}
       <TwoStepConfirm
         testId="mapping-start"
         triggerLabel="Suggest roles (AI)"

@@ -10467,6 +10467,20 @@
             "format": "date-time",
             "title": "Updated At"
           },
+          "evidence_ref_keys": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref Keys"
+          },
           "proposals": {
             "items": {
               "$ref": "#/components/schemas/ChannelMappingProposalItem"
@@ -10485,7 +10499,7 @@
           "updated_at"
         ],
         "title": "ChannelMappingRunItem",
-        "description": "One run, with its proposals (empty while pending)."
+        "description": "One run, with its proposals (empty while pending).\n\n``evidence_ref_keys`` maps each ``evN`` ref of the stored pack to its\nchannel key (ADR-057 D2); the pack itself is never returned."
       },
       "ChannelMappingRunRequest": {
         "properties": {
@@ -10532,6 +10546,17 @@
             "type": "boolean",
             "title": "Enabled"
           },
+          "pack_item_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Item Cap"
+          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/ChannelMappingRunItem"
@@ -10546,7 +10571,7 @@
           "runs"
         ],
         "title": "ChannelMappingRunsResponse",
-        "description": "GET \u2026/channel-mapping/runs: ``{enabled, runs}``, newest run first (ADR-041 \u00a75.6)."
+        "description": "GET \u2026/channel-mapping/runs: ``{enabled, pack_item_cap, runs}``, newest run first.\n\nADR-041 \u00a75.6 as amended by ADR-057 D3: ``pack_item_cap`` is the current\n``LLM_MAX_SERIES_LEN``, None when the LLM settings are malformed."
       },
       "ChannelVocabularyQuantity": {
         "properties": {

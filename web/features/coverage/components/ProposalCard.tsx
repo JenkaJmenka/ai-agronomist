@@ -2,7 +2,6 @@
 
 import { Button } from "@/components/ui/Button";
 import { TwoStepConfirm } from "@/components/ui/TwoStepConfirm";
-import type { SiteChannel } from "@/features/coverage/api/coverage";
 import type { MappingProposal, MappingRun } from "@/features/coverage/api/mapping";
 import { ConfidenceChip } from "@/features/coverage/components/ConfidenceChip";
 import { useDecideProposal } from "@/features/coverage/hooks/useMappingRuns";
@@ -23,7 +22,6 @@ const UNGROUNDED = "ungrounded_output:";
 interface ProposalCardProps {
   readonly proposal: MappingProposal;
   readonly run: MappingRun;
-  readonly channels: readonly SiteChannel[] | undefined;
   readonly operatorId: string;
   readonly tenant: string;
   readonly gh: string;
@@ -49,21 +47,13 @@ function Field({ label, value }: { readonly label: string; readonly value: strin
 }
 
 /** One proposal of the newest run with its evidence and decision actions. */
-export function ProposalCard({
-  proposal,
-  run,
-  channels,
-  operatorId,
-  tenant,
-  gh,
-  onEdit,
-}: ProposalCardProps) {
+export function ProposalCard({ proposal, run, operatorId, tenant, gh, onEdit }: ProposalCardProps) {
   const mutation = useDecideProposal(tenant, gh);
   const id = proposal.id;
   const unknown = proposal.status === "unknown";
   const open = proposal.status === "proposed" || unknown;
   const hasOperator = operatorId.trim().length > 0;
-  const refs = resolveEvidenceRefs(proposal.evidence_refs, run, channels);
+  const refs = resolveEvidenceRefs(proposal.evidence_refs, run);
 
   function decide(decision: "confirm" | "reject") {
     if (!hasOperator) return;

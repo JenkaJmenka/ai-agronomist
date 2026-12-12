@@ -2799,6 +2799,9 @@ export interface components {
         /**
          * ChannelMappingRunItem
          * @description One run, with its proposals (empty while pending).
+         *
+         *     ``evidence_ref_keys`` maps each ``evN`` ref of the stored pack to its
+         *     channel key (ADR-057 D2); the pack itself is never returned.
          */
         ChannelMappingRunItem: {
             /** Id */
@@ -2835,6 +2838,10 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Evidence Ref Keys */
+            evidence_ref_keys?: {
+                [key: string]: string;
+            } | null;
             /** Proposals */
             proposals?: components["schemas"]["ChannelMappingProposalItem"][];
         };
@@ -2852,11 +2859,16 @@ export interface components {
         };
         /**
          * ChannelMappingRunsResponse
-         * @description GET …/channel-mapping/runs: ``{enabled, runs}``, newest run first (ADR-041 §5.6).
+         * @description GET …/channel-mapping/runs: ``{enabled, pack_item_cap, runs}``, newest run first.
+         *
+         *     ADR-041 §5.6 as amended by ADR-057 D3: ``pack_item_cap`` is the current
+         *     ``LLM_MAX_SERIES_LEN``, None when the LLM settings are malformed.
          */
         ChannelMappingRunsResponse: {
             /** Enabled */
             enabled: boolean;
+            /** Pack Item Cap */
+            pack_item_cap?: number | null;
             /** Runs */
             runs: components["schemas"]["ChannelMappingRunItem"][];
         };
