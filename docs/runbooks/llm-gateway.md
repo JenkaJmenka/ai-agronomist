@@ -367,17 +367,25 @@ also brakes F1).
 | `failed` | `egress_violation` | worker | The egress guard rejected the mapping pack; no call, slot given back. The gateway also logs `outcome=EgressViolation:<rule>`. | A bug in the evidence builder or a header holding an id or email: follow §6.2 (report rule and `evidence_hash`; a `real_id` or `email` is a data-policy incident). |
 | `failed` | `llm_disabled` | worker | A switch was off when the worker took the message (run queued before F2 was turned off), or the gateway raised `LlmDisabled` (slot given back). No call. | Expected after turning F2 off. If F2 should be on: set both switches on the **worker** (§10.1). |
 | `failed` | `publish_failed` | API `publish_run` | The message could not be published to `llm.map` within `LLM_PUBLISH_TIMEOUT_SECONDS`; `POST` answered 503. Log: `channel mapping publish failed for run <id>`. | Check the broker (RabbitMQ) and the API's connection to it; the operator retries afterwards. |
-| `failed` | `stale_pending` | API `create_run` | A pending run older than `LLM_PENDING_MAX_AGE_SECONDS`, found by the next `POST …/runs` of the greenhouse. Log: `channel mapping: <n> stale pending run(s) failed for <tenant>/<greenhouse>`. | One-off: none. Repeated: the worker is not consuming `llm.map` or dies mid-run; check worker logs. |
+| `failed` | `stale_pending` | API reaper loop `api.llm_pending_reaper`, and API `create_run` | A pending run older than `LLM_PENDING_MAX_AGE_SECONDS`, found either by the API reaper loop (every `LLM_PENDING_REAP_INTERVAL_SECONDS`; log: `Reaped <n> stale pending mapping run(s) older than <s>s across <t> tenant(s)`) or by the next `POST …/runs` of the greenhouse (log: `channel mapping: <n> stale pending run(s) failed for <tenant>/<greenhouse>`). | One-off: none. Repeated: the worker is not consuming `llm.map` or dies mid-run; check worker logs. |
 | `failed` | `retries_exhausted` | worker terminal hook | Every attempt raised (provider timeout, connection or HTTP error after the gateway's retries, or a database error); message in `llm.map.dlq`. The raw error is only in the log: `llm_map run=<id> retries exhausted (attempt <n>): <error>`. | Read that log line. A provider outage: §7. A database error: report to backend-engineer. |
 | `failed` | `retries_exhausted:handler_timeout` | worker terminal hook | Every attempt hit the handler deadline. | As above; usually a provider outage (§7). |
 
-The F1 pending reaper (`api.llm_pending_reaper`) does **not** touch
-`channel_mapping_runs`; a stuck F2 run is cleared only by the next `POST`.
-That sweep runs only while **both switches are on at the API**: with F2 off
-there, `create_run` answers `f2_disabled` before it looks at pending runs, so
-a `pending` run the worker never took stays `pending` (and `GET …/runs` keeps
-showing it) until F2 is on again at the API and someone posts a run for that
-greenhouse.
+The API's pending reaper loop (`api.llm_pending_reaper`, ADR-057) fails stale
+pending F2 runs as well as F1 explanation rows, on every tick, each in its own
+step (a failure of one never skips the other; log on failure:
+`Stale pending mapping run reap failed.`). A stuck run is therefore set
+`failed` / `stale_pending` within `LLM_PENDING_MAX_AGE_SECONDS` +
+`LLM_PENDING_REAP_INTERVAL_SECONDS` of its creation, with no `POST` needed,
+while `LLM_ENABLED` is on at the API (the loop starts only then; with it off,
+the next start-up with it on reaps the backlog). A message that arrives late for
+a reaped run is ignored by the worker (the run is no longer `pending`): no
+provider call.
+
+`GET …/runs` also returns, per run, `evidence_ref_keys` (`{ref: channel_key}`
+of the pack sent, `null` while no pack exists) and, at the top level,
+`pack_item_cap` (the current `LLM_MAX_SERIES_LEN`, `null` when an `LLM_*` value
+is malformed); never the pack itself.
 
 API refusals that create **no** run (the page shows the code):
 

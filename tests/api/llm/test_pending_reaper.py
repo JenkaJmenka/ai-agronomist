@@ -176,7 +176,12 @@ async def test_loop_survives_a_failing_run(monkeypatch, caplog):
         second.set()
         return 0
 
+    async def no_mapping_reap(now=None):
+        return 0
+
     monkeypatch.setattr(pending_reaper, "reap_stale_pending", flaky)
+    # ADR-057: the loop also reaps mapping runs; keep it off the real database.
+    monkeypatch.setattr(pending_reaper, "reap_stale_mapping_runs", no_mapping_reap)
     with caplog.at_level(logging.ERROR, logger=pending_reaper.logger.name):
         task = asyncio.create_task(pending_reaper_loop())
         try:

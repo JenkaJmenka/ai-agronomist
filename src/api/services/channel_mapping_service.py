@@ -278,8 +278,33 @@ async def publish_run(db: AsyncSession, run: ChannelMappingRun, *, settings: Llm
         raise PublishFailed()
 
 
+def evidence_ref_keys(evidence: Any) -> dict[str, str] | None:
+    """``{ref: channel_key}`` of a stored pack, targets then context (ADR-057 D2).
+
+    None when ``evidence`` is not a dict (pending run, no pack). Only items that
+    are dicts with a string ``ref`` and a string ``channel_key`` count; the first
+    occurrence of a ref wins. Nothing else of the pack is returned.
+    """
+    if not isinstance(evidence, dict):
+        return None
+    out: dict[str, str] = {}
+    for section in ("targets", "context"):
+        items = evidence.get(section)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            ref = item.get("ref")
+            key = item.get("channel_key")
+            if isinstance(ref, str) and isinstance(key, str) and ref not in out:
+                out[ref] = key
+    return out
+
+
 def _run_dict(run: ChannelMappingRun, proposals: list[ChannelMappingProposal]) -> dict[str, Any]:
-    # Explicit fields: evidence, evidence_hash and raw_output never leave here.
+    # Explicit fields: evidence, evidence_hash and raw_output never leave here;
+    # only the ref -> channel_key map of the evidence does (ADR-057 D2).
     return {
         "id": run.id,
         "status": run.status,
@@ -295,6 +320,7 @@ def _run_dict(run: ChannelMappingRun, proposals: list[ChannelMappingProposal]) -
         "latency_ms": run.latency_ms,
         "created_at": run.created_at,
         "updated_at": run.updated_at,
+        "evidence_ref_keys": evidence_ref_keys(run.evidence),
         "proposals": proposals,
     }
 
@@ -307,12 +333,16 @@ def run_view(run: ChannelMappingRun) -> dict[str, Any]:
 async def list_runs(
     db: AsyncSession, *, tenant_id: str, greenhouse_id: str, limit: int
 ) -> list[dict[str, Any]]:
-    """Newest runs first, each with its proposals: one statement for the runs, one for the proposals."""
+    """Newest runs first, each with its proposals: one statement for the runs, one for the proposals.
+
+    ``evidence`` is loaded in the runs statement to build ``evidence_ref_keys``
+    (ADR-057 D2); ``raw_output`` stays deferred.
+    """
     runs = list(
         (
             await db.execute(
                 select(ChannelMappingRun)
-                .options(defer(ChannelMappingRun.evidence), defer(ChannelMappingRun.raw_output))
+                .options(defer(ChannelMappingRun.raw_output))
                 .where(
                     ChannelMappingRun.tenant_id == tenant_id,
                     ChannelMappingRun.greenhouse_id == greenhouse_id,
