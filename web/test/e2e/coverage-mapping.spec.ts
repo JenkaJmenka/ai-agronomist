@@ -56,9 +56,28 @@ const VOCABULARY = {
   location_pattern: "(?:compartment|circuit):[A-Za-z0-9_-]{1,32}|meteo",
 };
 
+/** Not context for the old client rebuild: its status is absent (ADR-057 test only). */
+const ABSENT_CHANNEL = {
+  channel_key: "Old_CO2",
+  role: "indoor_sensor",
+  quantity: null,
+  unit: null,
+  location: "compartment:1",
+  declared_by: "operator",
+  status: "absent",
+  last_seen: "2026-12-01T08:00:00Z",
+};
+
 type Json = Record<string, unknown>;
 
-/** Pack order of the done run: ev1 Box_7, ev2 Zone_extra (targets), ev3 Weather_Wind, ev4 Kas_1_Temp. */
+/** The API's ref map of the done run (ADR-057 D2): targets Box_7, Zone_extra, then context. */
+const REF_KEYS: Record<string, string> = {
+  ev1: "Box_7",
+  ev2: "Zone_extra",
+  ev3: "Weather_Wind",
+  ev4: "Kas_1_Temp",
+};
+
 function proposals(): Json[] {
   return [
     {
@@ -90,7 +109,12 @@ function proposals(): Json[] {
   ];
 }
 
-function run(id: string, status: string, props: Json[] = []): Json {
+function run(
+  id: string,
+  status: string,
+  props: Json[] = [],
+  refKeys: Record<string, string> | null = REF_KEYS,
+): Json {
   return {
     id,
     status,
@@ -100,12 +124,15 @@ function run(id: string, status: string, props: Json[] = []): Json {
     channel_keys: ["Box_7", "Zone_extra"],
     unknown_reason: null,
     error: null,
+    evidence_ref_keys: refKeys,
     proposals: props,
   };
 }
 
 interface State {
   enabled: boolean;
+  packItemCap: number | null;
+  channels: Json[];
   runs: Json[];
   runGets: number;
   channelGets: number;
@@ -120,6 +147,8 @@ interface State {
 async function mockBff(page: Page, initial: Partial<State> = {}): Promise<State> {
   const state: State = {
     enabled: true,
+    packItemCap: 8,
+    channels: CHANNELS,
     runs: [],
     runGets: 0,
     channelGets: 0,
@@ -134,7 +163,7 @@ async function mockBff(page: Page, initial: Partial<State> = {}): Promise<State>
   );
   await page.route("**/api/bff/greenhouses/*/channels?**", (route) => {
     state.channelGets += 1;
-    return route.fulfill({ json: { channels: CHANNELS } });
+    return route.fulfill({ json: { channels: state.channels } });
   });
   await page.route("**/api/bff/greenhouses/*/detectors?**", (route) =>
     route.fulfill({ json: { detectors: [] } }),
@@ -151,13 +180,15 @@ async function mockBff(page: Page, initial: Partial<State> = {}): Promise<State>
     if (req.method() === "POST") {
       state.posts.push(req.postDataJSON() as Json);
       if (state.postReply) return route.fulfill(state.postReply);
-      const created = run("run-3", "pending");
+      const created = run("run-3", "pending", [], null);
       state.runs = [created, ...state.runs];
       return route.fulfill({ status: 202, json: created });
     }
     state.runGets += 1;
     if (state.getReply) return route.fulfill(state.getReply);
-    return route.fulfill({ json: { enabled: state.enabled, runs: state.runs } });
+    return route.fulfill({
+      json: { enabled: state.enabled, pack_item_cap: state.packItemCap, runs: state.runs },
+    });
   });
   await page.route("**/api/bff/greenhouses/*/channel-mapping/proposals/*", (route) => {
     const req = route.request();
@@ -266,7 +297,7 @@ test("proposals render with confidence chip and not-applied label", async ({ pag
   await expect(descriptor).toContainText("air temperature");
   await expect(descriptor).toContainText("°C");
   await expect(descriptor).toContainText("compartment:2");
-  // ev2 → the target itself, ev3 → first context channel (weather first), ev20 → not in the pack.
+  // ev2 → the target itself, ev3 → Weather_Wind (from the API's map), ev20 → not in the map.
   await expect(card.getByTestId("proposal-evidence-ref")).toHaveText([
     "Zone extra",
     ", Weather Wind",
@@ -502,4 +533,46 @@ test("a decided suggestion in the URL shows a notice, not the declaration form",
   );
   await expect(sheet.getByTestId("proposal-edit-form")).toHaveCount(0);
   await expect(sheet.getByTestId("edit-role")).toHaveCount(0);
+});
+
+test("evidence shows the channel the API mapped, not a rebuilt one", async ({ page }) => {
+  // The map sends ev2 to an absent channel: a rebuild from the channel list would
+  // put the target Zone_extra there instead, and never select an absent channel.
+  await mockBff(page, {
+    channels: [...CHANNELS, ABSENT_CHANNEL],
+    runs: [run("run-2", "done", proposals(), { ...REF_KEYS, ev2: "Old_CO2" })],
+  });
+  await page.goto("/coverage");
+
+  await expect(page.getByTestId("channel-row-Old_CO2")).toBeVisible();
+  await expect(page.getByTestId("proposal-11").getByTestId("proposal-evidence-ref")).toHaveText([
+    "Old CO2",
+    ", Weather Wind",
+    ", other channel",
+  ]);
+});
+
+test("a run without a ref map shows its evidence as other channel", async ({ page }) => {
+  await mockBff(page, { runs: [run("run-2", "done", proposals(), null)] });
+  await page.goto("/coverage");
+
+  await expect(page.getByTestId("proposal-12").getByTestId("proposal-evidence-ref")).toHaveText([
+    "other channel",
+  ]);
+});
+
+test("shows the run cap from the API", async ({ page }) => {
+  const state = await mockBff(page, { packItemCap: 5 });
+  await page.goto("/coverage");
+  await expect(page.getByTestId("mapping-run-cap")).toHaveText(
+    "Each run covers up to 5 unclassified channels.",
+  );
+
+  // No cap from the API: no cap text, while the section itself still renders.
+  state.packItemCap = null;
+  await page.reload();
+  await expect(page.getByTestId("mapping-empty")).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("mapping-run-cap")).toHaveCount(0);
+  await expect(page.getByText(/up to \d+ unclassified/)).toHaveCount(0);
 });
