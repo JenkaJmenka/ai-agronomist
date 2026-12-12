@@ -64,7 +64,7 @@ export function MappingSection({
   const runs = useMappingRuns(tenant, gh);
 
   if (!runs.data) return null;
-  const { enabled, runs: list } = runs.data;
+  const { enabled, runs: list, pack_item_cap: packItemCap } = runs.data;
   if (!enabled || (list.length === 0 && !hasUnclassified(channels))) return null;
 
   const newest = list[0];
@@ -86,6 +86,7 @@ export function MappingSection({
             operatorId={operatorId}
             onOperatorChange={onOperatorChange}
             isPending={pending}
+            packItemCap={packItemCap}
           />
           {!newest ? (
             <p className="text-sm text-text-muted" data-testid="mapping-empty">
@@ -105,7 +106,6 @@ export function MappingSection({
                   key={p.id}
                   proposal={p}
                   run={newest}
-                  channels={channels}
                   operatorId={operatorId}
                   tenant={tenant}
                   gh={gh}

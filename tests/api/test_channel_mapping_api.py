@@ -27,6 +27,7 @@ from src.db.models import (
 )
 from src.api.services import channel_mapping_service as service
 from src.api.services.llm.settings import LlmSettings
+from src.api.services.llm.types import ChannelStats, MappingChannel, MappingEvidencePack
 from src.db.session import get_db
 from src.mq.schemas import LlmMapMessage
 from src.mq.topology import LLM_MAP_QUEUE
@@ -544,7 +545,7 @@ async def test_get_runs_hides_evidence_and_raw_output(session, client, llm_on) -
     r = client.get(_runs_url(), params={"tenant_id": TENANT}, headers=KEY)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"enabled", "runs"}  # the ADR-041 §5.6 shape
+    assert set(body) == {"enabled", "pack_item_cap", "runs"}  # ADR-041 §5.6 as amended by ADR-057
     assert body["enabled"] is True
     assert [x["id"] for x in body["runs"]] == ["r3", "r2", "r1"]  # newest first, scoped
     assert [p["channel_key"] for p in body["runs"][1]["proposals"]] == ["hum_probe"]
@@ -553,10 +554,83 @@ async def test_get_runs_hides_evidence_and_raw_output(session, client, llm_on) -
     for mark in ("EVIDENCE_MARK", "RAW_MARK", "HASH_MARK"):
         assert mark not in r.text
     assert body["runs"][2]["unknown_reason"] == "ungrounded_output:schema"
+    # ADR-057 D2: malformed evidence (no item dicts) yields an empty map, no evidence a null one.
+    assert body["runs"][2]["evidence_ref_keys"] == {}
+    assert body["runs"][0]["evidence_ref_keys"] is None
 
     limited = client.get(_runs_url(), params={"tenant_id": TENANT, "limit": 2}, headers=KEY).json()
     assert [x["id"] for x in limited["runs"]] == ["r3", "r2"]
     assert client.get(_runs_url(), params={"tenant_id": TENANT, "limit": 51}, headers=KEY).status_code == 422
+
+
+def _pack_channel(ref: str, key: str, *, vendor_field: str | None = None, mean: float = 50.0) -> MappingChannel:
+    return MappingChannel(
+        ref=ref, channel_key=key, vendor_field=vendor_field, status="unclassified", declared_by="adapter",
+        stats=ChannelStats(span_hours=48.0, min=1.0, max=99.0, mean=mean),
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_runs_returns_evidence_ref_keys(session, client, llm_on) -> None:
+    pack = MappingEvidencePack(
+        targets=[
+            _pack_channel("ev1", "t1_probe", vendor_field="VENDOR_MARK", mean=98765.4321),
+            _pack_channel("ev2", "t2_probe"),
+        ],
+        context=[_pack_channel("ev3", "c1_temp"), _pack_channel("ev4", "c2_light")],
+    ).model_dump(mode="json")
+    # Precondition: the marks are in the stored pack, so their absence below means something.
+    assert pack["targets"][0]["vendor_field"] == "VENDOR_MARK"
+    assert pack["targets"][0]["stats"]["mean"] == 98765.4321
+    session.add(_run("r1", evidence=pack, channel_keys=["t1_probe", "t2_probe"]))
+    await session.commit()
+
+    r = client.get(_runs_url(), params={"tenant_id": TENANT}, headers=KEY)
+    assert r.status_code == 200, r.text
+    keys = r.json()["runs"][0]["evidence_ref_keys"]
+    expected = {"ev1": "t1_probe", "ev2": "t2_probe", "ev3": "c1_temp", "ev4": "c2_light"}
+    assert keys == expected
+    # Targets first, then context, as the pack was built.
+    assert list(keys.items()) == list(expected.items())
+    for mark in ("VENDOR_MARK", "98765.4321", "stats"):
+        assert mark not in r.text, mark
+
+
+@pytest.mark.asyncio
+async def test_get_runs_returns_pack_item_cap(session, client, llm_on, monkeypatch) -> None:
+    monkeypatch.setenv("LLM_MAX_SERIES_LEN", "5")
+    r = client.get(_runs_url(), params={"tenant_id": TENANT}, headers=KEY)
+    assert r.status_code == 200, r.text
+    assert r.json()["pack_item_cap"] == 5
+    assert r.json()["enabled"] is True
+
+    monkeypatch.setenv("LLM_MAX_SERIES_LEN", "not_an_int")
+    monkeypatch.setattr(f"{ROUTES}._last_poll_warning", None)
+    r = client.get(_runs_url(), params={"tenant_id": TENANT}, headers=KEY)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "pack_item_cap" in body and body["pack_item_cap"] is None
+    assert body["enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_runs_pack_item_cap_is_clamped_at_zero(session, client, llm_on, monkeypatch) -> None:
+    # create_run slices targets with max(max_series_len, 0); the cap shown matches it.
+    monkeypatch.setenv("LLM_MAX_SERIES_LEN", "-1")
+    r = client.get(_runs_url(), params={"tenant_id": TENANT}, headers=KEY)
+    assert r.status_code == 200, r.text
+    assert r.json()["pack_item_cap"] == 0
+
+
+@pytest.mark.asyncio
+async def test_post_run_returns_null_evidence_ref_keys(session, client, llm_on, published) -> None:
+    session.add(_channel("hum_probe"))
+    await session.commit()
+    r = _post(client)
+    assert r.status_code == 202, r.text
+    body = r.json()
+    assert "evidence_ref_keys" in body
+    assert body["evidence_ref_keys"] is None
 
 
 # --------------------------------------------------------------------------- #

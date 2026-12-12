@@ -521,6 +521,28 @@ async def test_unclassified_channel_gets_proposal_and_confirm_declares_it(
 
 
 @pytest.mark.asyncio
+async def test_get_runs_ref_keys_match_the_pack_sent(
+    uploaded: SessionFactory,
+    client: TestClient,
+    published: Published,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-057 D2: GET /runs maps each ref of the pack the provider received to its channel."""
+    run, provider = await _proposal_flow(client, uploaded, published, monkeypatch, _proposing)
+    assert run["status"] == "done"
+    payload = json.loads(provider.payloads[0])
+    # Premise: the pack has targets and context, so the order below is tested.
+    assert payload["targets"] and payload["context"]
+    expected = {item["ref"]: item["channel_key"] for item in payload["targets"] + payload["context"]}
+
+    keys = _get_runs(client)["runs"][0]["evidence_ref_keys"]
+    assert keys == expected
+    assert list(keys.items()) == list(expected.items())  # targets first, then context
+    assert KEY_7 in keys.values()
+    assert keys[_target_ref(payload)] == KEY_7
+
+
+@pytest.mark.asyncio
 async def test_confirm_reruns_site_detectors_with_new_binding(
     uploaded: SessionFactory,
     client: TestClient,

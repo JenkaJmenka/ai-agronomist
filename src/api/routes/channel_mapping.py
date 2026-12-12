@@ -132,6 +132,8 @@ async def get_channel_mapping_runs(
     runs = await list_runs(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, limit=limit)
     return {
         "enabled": settings is not None and f2_enabled(settings),
+        # Clamped as create_run clamps it, so the cap shown is what a run covers.
+        "pack_item_cap": max(settings.max_series_len, 0) if settings is not None else None,
         "runs": runs,
     }
 

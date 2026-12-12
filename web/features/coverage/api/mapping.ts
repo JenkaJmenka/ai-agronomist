@@ -34,6 +34,8 @@ export const mappingRunSchema = z
     channel_keys: z.array(z.string()),
     unknown_reason: z.string().nullable().optional(),
     error: z.string().nullable().optional(),
+    /** `evN` ref → channel key of the stored pack (ADR-057 D2); null when the run has no pack. */
+    evidence_ref_keys: z.record(z.string(), z.string()).nullable().optional(),
     proposals: z.array(mappingProposalSchema).default([]),
   })
   .loose();
@@ -41,7 +43,12 @@ export const mappingRunSchema = z
 export type MappingRun = z.infer<typeof mappingRunSchema>;
 
 const mappingRunsResponseSchema = z
-  .object({ enabled: z.boolean(), runs: z.array(mappingRunSchema) })
+  .object({
+    enabled: z.boolean(),
+    /** Current `LLM_MAX_SERIES_LEN`: unclassified channels one run covers (ADR-057 D3). */
+    pack_item_cap: z.number().int().nullable().optional(),
+    runs: z.array(mappingRunSchema),
+  })
   .loose();
 
 export type MappingRunsResponse = z.infer<typeof mappingRunsResponseSchema>;

@@ -48,7 +48,11 @@ class ChannelMappingProposalItem(BaseModel):
 
 
 class ChannelMappingRunItem(BaseModel):
-    """One run, with its proposals (empty while pending)."""
+    """One run, with its proposals (empty while pending).
+
+    ``evidence_ref_keys`` maps each ``evN`` ref of the stored pack to its
+    channel key (ADR-057 D2); the pack itself is never returned.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -66,13 +70,20 @@ class ChannelMappingRunItem(BaseModel):
     latency_ms: Optional[int] = None
     created_at: datetime.datetime
     updated_at: datetime.datetime
+    # ADR-057 D2: {ref: channel_key} of the pack sent; None while no pack exists.
+    evidence_ref_keys: Optional[dict[str, str]] = None
     proposals: list[ChannelMappingProposalItem] = Field(default_factory=list)
 
 
 class ChannelMappingRunsResponse(BaseModel):
-    """GET …/channel-mapping/runs: ``{enabled, runs}``, newest run first (ADR-041 §5.6)."""
+    """GET …/channel-mapping/runs: ``{enabled, pack_item_cap, runs}``, newest run first.
+
+    ADR-041 §5.6 as amended by ADR-057 D3: ``pack_item_cap`` is the current
+    ``LLM_MAX_SERIES_LEN``, None when the LLM settings are malformed.
+    """
 
     enabled: bool
+    pack_item_cap: Optional[int] = None
     runs: list[ChannelMappingRunItem]
 
 
