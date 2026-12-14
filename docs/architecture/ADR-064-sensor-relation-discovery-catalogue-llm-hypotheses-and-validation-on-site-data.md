@@ -20,6 +20,14 @@
   check** are in §16. `RG-2` is reopened for a second pass in the same pull request; `RG-6` and `RG-7` got one
   clarifying sentence each (§16.6). Eugene asked the architect to decide these points (he cannot judge the
   agronomy details).
+- **Amended 2026-12-14 (fifth pass, same day), after the code review of `RG-3`**
+  (`docs/review/agent-RG-3.md`, findings F1 to F9). Four points of §6 are decided, **before any run on real
+  data**: the number of powered links at k is reported beside k, and a k at which no link is powered is not a
+  usable k (F1); a gain scale needs 24 hours of testable windows (F2); an unpowered link is silent, also in the
+  not-testable reason (F3); the cadence of the tenant file is checked by a frame check of the harness, run first
+  in `RG-8` (F4). §6.4 to §6.7 and row M3 of §7 were edited in place; the decisions and their trade-offs are in
+  §17. `RG-3` is reopened for a second pass in the same pull request; `RG-7` and `RG-8` were amended (§17.7).
+  `RG-4` is running and is not changed. Eugene asked the architect to decide these points.
 - Deciders: Eugene (the approach in three steps, the answers of §13, every merge, gate `RG-G1`); architect
   (design, the fixed rules of §5–§7, tasks); an agronomist, not yet named (the content of the catalogue, §3.1)
 - Related: ADR-029 (relation spike; §2.4 response test, §9A.5 forward check, §10 outcome), ADR-033 (relation
@@ -86,6 +94,8 @@ that package that reads a binding's role or quantity (by Grep); `src/config.py:2
 Not run: any command; no branch `agent/RG-*` exists in this checkout.
 
 Read for the fourth pass of 2026-12-14 (the amendment after the code review of `RG-2`): listed in §16.0.
+
+Read for the fifth pass of 2026-12-14 (the amendment after the code review of `RG-3`): listed in §17.0.
 
 ## 1. Where we are
 
@@ -389,17 +399,29 @@ For a confirmed link that is not `identity`:
    `not_testable` (`driver_still` or `coverage`). **A window that is not testable is never an anomaly.**
 4. **Gain ratio** g = (slope of the response on the driver inside the window) / b. 1 means "as learned", 0 means
    "no response". z = (g − median) / spread, both from leave-one-week-out testable windows of the calibration
-   weeks. The link is **broken** in a window when |z| ≥ k.
+   weeks. The link is **broken** in a window when |z| ≥ k. **A gain scale needs at least 24 hours of testable
+   windows** (`RELATION_GRAPH_MIN_SCALE_HOURS`, counted as window ends at the frame's cadence: 288 at 5
+   minutes). With fewer, the link has no median and no spread and is `unpowered` at every k. *(Amended
+   2026-12-14, fifth pass, §17.2. The first wording gave no minimum; the first code took 2 windows.)*
 5. **Powered.** A link whose clean band at k contains g = 0 cannot show a response that stopped. It is marked
-   `unpowered` and takes no part in any channel status.
+   `unpowered` and takes no part in any channel status **and in no not-testable reason: it is silent** (§17.3).
+   A link without a gain scale (item 4) or without a fit is unpowered at every k. Each unpowered link carries
+   its reason: `not_fitted`, `too_few_windows` or `band_holds_zero`.
 6. **One k for the whole graph**, from clean data only: the smallest value of the grid 2.0 … 12.0 (step 0.5) at
    which the episodes of §6.7 meet the budget (`SITE_DETECTOR_BUDGET_MEDIAN`, `SITE_DETECTOR_BUDGET_P90`,
    `src/config.py:3011-3012`) on both checks ADR-029 §9A.5 introduced: all calibration weeks out of fold, and
    forward (fit on the earlier half, score the later half). No k: the graph is `unusable` and says so.
+   **A k at which no link is powered is not a k:** the graph is then `unusable` with the reason
+   `no_powered_link_at_k`, because a graph in which nothing can vote meets every budget with zero episodes.
+   **Wherever k is reported, the number of powered links at k is reported beside it**, with the number of voting
+   links, the count per grid value and the channels that have no powered link (§17.1, amended 2026-12-14, fifth
+   pass).
 7. **Channel status in a window**: over the channel's confirmed, powered, testable links (as driver or as
    response), `broken` when at least half of them, and at least one, are broken; `holds` when at least one is
-   testable and fewer than half are broken; else `not_testable`. An alert sample is a `broken` window; episodes
-   are formed with the existing 60-minute gap.
+   testable and fewer than half are broken; else `not_testable`. The reason of a `not_testable` window is
+   `no_powered_link` exactly when the channel has no powered link at k; otherwise it is the more frequent of
+   `driver_still` and `coverage` among the channel's powered links, and a tie reads `driver_still` (§17.3). An
+   alert sample is a `broken` window; episodes are formed with the existing 60-minute gap.
 8. **Episode status** (for an episode of another detector on channel c): over the 120-minute windows that lie
    inside the episode (for a shorter episode: the one window that ends at its end), `broken` if any window of
    c is `broken`; else `holds` if any is `holds`; else `not_testable`.
@@ -425,7 +447,7 @@ Reported, as measured:
 |---|---|
 | M1 | The graph: per source (`catalogue`, `control`, later `llm`) the hypotheses, and per hypothesis the status, reason, ℓ*, r(ℓ*), weekly sign share, the margin over the null, `powered`. Counts per catalogue entry and group. The control per stratum (`control_reverse`, `control_other`). The catalogue version, the count of entries per review status, and the review status beside each catalogue hypothesis (§3.1) |
 | M2 | Stability: confirmed links that pass the same checks on the test weeks |
-| M3 | Testability and budget: per link and per channel the share of `not_testable` windows on clean weeks (**first table of the report**, §1 item 2); k; episodes per clean test week |
+| M3 | Testability and budget: per link and per channel the share of `not_testable` windows on clean weeks (**first table of the report**, §1 item 2); k and, beside it, the number of powered links at k out of the voting links, the count per grid value and the channels without a powered link (§17.1); per link its power reason and the number of testable windows its gain scale rests on (§17.2); episodes per clean test week |
 | M4 | Injected faults (the RR-1 harness, `humidity_stuck`, `humidity_offset`, `decouple_temp_up`, `decouple_light_down`): recall next to clean coincidence with Wilson intervals, next to the rules' figures (`baseline_rules.json`) and RR-8's (`relation_spike_v2.json`) |
 | M5 | The humidity episodes of BACKLOG-36: for every `stuck_tolerant` episode on a `relative_humidity` channel in arm `full` of the committed recheck named above, the episode status of §6.8, as a table verdict (true, false, unclear) × status (broken, holds, not testable with its reason) |
 
@@ -580,7 +602,7 @@ needed between them, and one task beside it (`RG-0`).
 | `RG-0` | backend-engineer | `origin/main`, no dependency | The interim role map gives the key `wind_speed` the quantity `wind_speed` (§15.3.1). Added 2026-12-14, third pass |
 | `RG-1` | ml-engineer | `origin/main` | The catalogue and `expand_catalogue` (§3) |
 | `RG-2` | ml-engineer | `agent/RG-1` | Validation: anomalies, lagged correlation, null, the confirmation rule (§5). Reopened 2026-12-14 for a second pass on the same branch (§16.6): the shared dark-level helper, the light-channel rule, the applied lag, review notes N4 to N6 |
-| `RG-3` | ml-engineer | `agent/RG-2` | Broken links: model, testability, gain ratio, k, channel and episode status (§6) |
+| `RG-3` | ml-engineer | `agent/RG-2` | Broken links: model, testability, gain ratio, k, channel and episode status (§6). Reopened 2026-12-14 for a second pass on the same branch (§17.7): the minimum for a gain scale, silent unpowered links, the powered count beside k, fail-loud masks, tests of the gap path |
 | `RG-4` | backend-engineer | `agent/RG-3` | The LLM proposer: pack, guard registry, switch, prompt, schema, validator (§4.2, §4.3) |
 | `RG-5` | qa-engineer | `agent/RG-4` | Harness part 1: inventory by the production path, the three sources, the live mode behind an environment switch |
 | `RG-6` | qa-engineer | `agent/RG-5` | Harness part 2: the graph run and report (M1, M2, line 1) |
@@ -677,6 +699,17 @@ control generator still returns every other ordered pair, and lines 2 to 4 are a
 - **`RG-2`'s second pass edits `stuck_tolerant.py`**, a detector that runs in shadow today: its dark-level
   arithmetic moves into a shared helper, unchanged. A slip there would change that detector's calibrated params.
   The task's acceptance compares the params before and after (§16.1).
+- **k does two jobs** (§17.1, fifth pass). It is the level of |z| and the width of the band that decides whether
+  a link is powered, so each step up the grid also switches links off. The budget can be met partly by removing
+  votes. On the simulated site of `RG-3` one link with the most testable windows was unpowered at the chosen k,
+  and its channel could never read `broken`. The report shows the powered count beside k; it does not prevent
+  the effect. A channel without a powered link reads `not_testable` for every episode of M5.
+- **A stopped response can still read `holds`** (worker's observation on the simulated site of `RG-3`). The
+  anomaly of a frozen channel is "held value minus trailing profile", and the noise of that profile is correlated
+  with the driver's. It is a property of the anomaly of §5.1 and is not changed. M4 measures how often it happens.
+- **Memory grows with the cadence** (§17.4). The break code holds dense arrays of rows × samples per window. A
+  year at 5 minutes is small; a year at 1 minute needs several gigabytes per link. The harness checks this before
+  the run and stops; nothing is resampled.
 - **The LLM may add nothing at tenant_1**, where every channel already has a role and the catalogue covers the
   common pairs. Its worth would show on a custom house; this plan has no second site to show it on.
 - **A vendor header reaches the provider** in `RG-9`, as in F2 (ADR-041 §8). A header holding the site's own id
@@ -1095,3 +1128,212 @@ from the amended library. The verifier reads the whole diff against `agent/RG-1`
 Alternative rejected: a new task `RG-2b` on a branch of its own. It would be cleaner for the task state, but
 the review's notes belong to the same three files and Eugene asked for the same pull request; a second branch
 between `RG-2` and `RG-3` would also move the base of `RG-3`.
+
+## 17. Amendment after the code review of `RG-3` (fifth pass, 2026-12-14)
+
+The code review of `RG-3` (`docs/review/agent-RG-3.md`, PASS WITH NOTES) found no defect against the task's
+spec. It asked the architect to decide three points that §6 left open (F1, F2, F3) and to say where the cadence
+of the tenant file is checked (F4). It also listed two small robustness points (F5, F6) and optional notes (F7
+to F9). Eugene asked the architect to decide, because he cannot judge these details.
+
+**These changes are not tuning on real data.** `RG-8` is `todo`; no run on the tenant file has been made. The
+figures the decisions rest on come from the simulated site of `RG-3`'s test file (worker's report and verifier's
+verdict). §6 is therefore still fixed before the measurement. After `RG-8` has run, a change of the same kind
+would be an in-sample decision (§12).
+
+### 17.0 What was read, what was not run
+
+Read on 2026-12-14 in the main checkout: `docs/review/agent-RG-3.md`; `tasks/done/worker-RG-3.json`,
+`verifier-RG-3.json`; in the worktree `.claude/worktrees/RG-3` (branch `agent/RG-3`, worker commit `c190310`):
+`src/models/site_detection/relation_breaks.py` (all, 1032 lines),
+`tests/models/test_site_detection_relation_breaks.py` (all), `src/config.py:3195-3240`,
+`relation_validation.py` (its `ValueError` branches and `sample_interval`, by Grep);
+`tests/research/results/real_data_check.json:1-30`; `scripts/agents/dispatch.sh:80-300`;
+`scripts/agents/tasktool.py` (state rules, by Grep); the task records `RG-0` to `RG-G1`.
+
+Not run: any command (the architect has no shell). Not read: the tenant file. The arithmetic below is by hand.
+
+### 17.1 F1: k does two jobs. The powered count is reported beside k, and a k without a powered link is not a k
+
+**What the review found.** k is the level of |z| (`relation_breaks.py:665`) and the width of the band that
+decides power (`:661`, `power_ratio > k`). So every step up the grid raises the bar and also switches links off.
+On the simulated site k was 6.0 and the link with the most testable windows (ratio 5.65) was unpowered; its
+channel had no voting link and could never read `broken`. The only test of this asked that at least one link
+stays powered (`test:292`).
+
+**Why the two jobs stay together.** The coupling is logic, not a choice. A stopped response has g = 0, so its
+|z| is |median| / spread. It reaches k exactly when the band at k does not hold 0. A link that is unpowered at k
+can therefore never report a stopped response at k. If it voted anyway it would vote `holds` while the response
+is stopped, and it could outvote a powered link that reads `broken`.
+
+**Decision.**
+
+1. §6.5 and "one k" of §6.6 stay as written.
+2. **The powered count is a first-class figure.** Wherever k is reported, these are reported beside it: the
+   number of voting links (confirmed, not identity), the number of them that are powered at k, the number of
+   channels of the graph, the number with at least one powered link, and the keys of the channels without one
+   ("can never read broken"). `summary_json` carries them in a block `power`.
+3. **The count per grid value is reported** (`powered_links_by_k`: for every k of the grid, the number of links
+   powered at it when fitted on all calibration weeks). It shows whether the budget was met by a higher level or
+   by fewer voters.
+4. **A k at which no link is powered is not a usable k.** `calibrate_k` returns `usable: False`, `k: None` and
+   the reason `no_powered_link_at_k`, and it keeps the k that the budget alone would have given
+   (`first_k_both_checks`). The number of powered links cannot rise with k, so no larger k helps. This covers a
+   graph with no voting link at all. The rule has no level: "at least one" is the same wording as §6.7.
+5. Line 4 (`budget`) is unchanged. It already reads `not met` for an unusable graph, so a graph that cannot
+   alert no longer meets the alert budget by saying nothing. `RG-7` writes the powered counts beside the line.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Keep one k; report the powered count, the count per grid value and the channels without a powered link; no powered link at k means unusable (chosen) | No new level. The reader sees how the budget was met. The empty case stops being "usable" | It shows the effect and does not prevent it: a graph with one powered link out of ten is still usable | **yes** |
+| Judge power at a fixed level (for example the smallest k of the grid) | Links stay "powered" while k rises | Such a link cannot see a stopped response at k and votes `holds` during one; it would dilute the vote of the links that can | no |
+| Require a minimum share of powered links at k | Prevents meeting the budget by switching most links off | A new typed level, chosen after seeing the simulated site; no source for a value | no |
+| One k per link | Each link keeps its own power | Each further k is one more way to fit 13 weeks (ADR-029 §9A.5); rejected in the first plan for that reason | no |
+| Only report, keep "usable" for a graph without a powered link | Smallest change | Line 4 would read `met` for a graph that can never alert | no |
+
+### 17.2 F2: a gain scale needs 24 hours of testable windows
+
+**What the review found.** The only gate was a module-level 2 (`relation_breaks.py:100`, `:472`), a level that
+§6 did not hold. On the simulated site the `day` link had about four testable windows out of about 28800, a
+spread of 0.029 from them, and read `confirmed_powered` (verifier's measurement). A spread from a handful of
+windows can by chance be small, and then the link decides breaks.
+
+**Decision.** A gain scale exists only when its leave-one-week-out testable windows number at least
+`RELATION_GRAPH_MIN_SCALE_HOURS` (24.0) hours, counted as window ends at the frame's cadence (288 at 5 minutes,
+96 at 15 minutes). With fewer, the scale keeps its window count and has no median and no spread; the link is
+`unpowered` at every k with the reason `too_few_windows`. The same rule holds in every fold of §6.6, because the
+folds use the same function. The constant is a twelfth `RELATION_GRAPH_` constant in `src/config.py`. The 2 is
+removed.
+
+The value is the length §5.3 already asks of a counting week, on purpose: one length for "enough data to
+estimate from" in both sections. It is a typed level like the others of §12, with no source in the repository.
+
+Reading arithmetic, **not a target**: consecutive windows share all but one sample, so 288 window ends at 5
+minutes are about 12 windows that do not overlap. That is a floor against chance, not a guarantee of a good
+spread. A link below it is testable in less than about 1.5 % of thirteen weeks and would rarely vote anyway.
+
+**Also shown** (the review's second option, kept as well because it is free): `summary_json` already holds
+`gain_windows` per link; `RG-7` prints it for every link beside the minimum and the power reason.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| A minimum in hours of testable windows, as a config constant with the value of §5.3 (chosen) | Independent of the cadence; no second meaning of "enough"; the guardrail on hard-coded levels is met | One more typed level; overlapping windows make 24 hours a weak floor | **yes** |
+| Reuse `RELATION_GRAPH_MIN_WEEK_HOURS` itself | No new constant | One constant with two meanings; changing one would silently change the other | no |
+| A share of the calibration windows | Scales with the amount of data | A site with more weeks would need more windows for the same estimate | no |
+| Testable windows in at least `SITE_DETECTOR_MIN_CLEAN_WEEKS` different weeks | Guards against a scale from one week | A second condition to explain and test; the per-link table of `RG-7` shows the count | no |
+| Keep 2 and only show `gain_windows` | No change to §6 | The reader has to notice the case; the link still votes | no |
+
+### 17.3 F3: an unpowered link is silent, also in the reason
+
+**What the review found.** §6.5 says an unpowered link "takes no part in any channel status". The first code
+kept it out of the status and let it add one `no_powered_link` vote to the reason at both of its ends
+(`relation_breaks.py:669-677`). A channel with one powered link that is `driver_still` and two unpowered links
+then read `no_powered_link`. The share "no_powered_link 0.500" of the worker's report depends on that choice,
+and no test compared the reason.
+
+**Decision.** An unpowered link takes part in nothing. The reason of a `not_testable` window is:
+
+- `no_powered_link` exactly when the channel has no powered link at k (also every channel of an unusable graph);
+- otherwise the more frequent of `driver_still` and `coverage` among the channel's powered links; a tie reads
+  `driver_still` (the order the first code already had).
+
+So `no_powered_link` is a property of a channel at k and does not change from window to window. The channels
+that carry it are exactly the "channels without a powered link" of §17.1. For every other channel the reason
+answers the question §1 item 2 asks: why could this channel not be tested now.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Unpowered links are silent; `no_powered_link` only for a channel without a powered link (chosen) | One meaning per reason; the shares of M3 add up per channel; agrees with the powered count of §17.1 | The share `no_powered_link` no longer says how many links are unpowered; the per-link table says it | **yes** |
+| Unpowered links vote in the reason (the first code) | Counts every link | A channel that was only waiting for its driver to move reads "no powered link" | no |
+| A two-part reason (the powered links' reason and the unpowered count) | Loses nothing | A second field in every table for information the per-link table already holds | no |
+
+### 17.4 F4: where the cadence of the tenant file is checked
+
+**What the review found.** The break code builds dense arrays of rows × samples per window
+(`relation_breaks.py:364-380`: two sorted copies, two centred copies and two products; the two window views are
+not copies). A year at 5 minutes is small. A year at 1 minute is about 0.5 GB per array and several GB per link.
+A timestamp off the regular grid raises `ValueError` (`:293-295`).
+
+**What is known without the file.** `tests/research/results/real_data_check.json:9` records 105121 data lines
+for the tenant file (run of 2026-12-11). 365 days at 5 minutes are 105120 samples. So the file is consistent
+with one year at 5 minutes: about 20 MB per dense array and about 120 MB at once per link, by hand. This is the
+architect's reading, **not a measurement and not a criterion**.
+
+**Decision: checked in two places, by code and not by eye.**
+
+1. **In the harness, `RG-7`.** `tests/research/relation_graph/breaks.py` gets `frame_check(frame)`: the sample
+   interval, the rows, the missing samples, the timestamps off the regular grid, the samples per window and the
+   size of one dense window array. `run_breaks` runs it before any model is built, writes it into `meta.frame`
+   and exits 3 with `blocked:` when a timestamp is off the grid (the library would raise later) or when one
+   dense array is above `MAX_DENSE_WINDOW_ARRAY_MB` (256, a constant of the harness). `run_breaks --preflight`
+   runs only this check and needs only the tenant file.
+2. **In `RG-8`, as the first command on the Mac**, before the hypothesis runs. A `blocked:` line stops the task.
+   Nobody resamples, trims or edits the file to get past it.
+
+256 MB is an operational limit, not a detection level: about six such arrays exist at once per link, so one link
+stays under about 1.5 GB. A year at 5 minutes is about 20 MB; a year at 1 minute is about 505 MB and is blocked.
+
+**If it blocks:** the architect plans one ml-engineer task on `relation_breaks.py` (windows in row chunks; same
+numbers, pinned by a test against the dense path) before `RG-8` is tried again. It is not planned now, because
+the committed line count says it is not needed. `RG-3`'s second pass may, as an option, let `build_graph` reuse
+the per-link data that `calibrate_k` built (one build instead of two); that changes no number.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| A frame check in the harness, run first in `RG-8`, that blocks (chosen) | Measured on the file itself; fails before a long run; the figures land in the committed meta | A new limit in the harness | **yes** |
+| Trust the line count of `real_data_check.json` | No code | An inference: it gives a count, not the interval or the off-grid stamps | no |
+| Chunk the windows in the library now | Any cadence works | Rewrites vectorised code that passed review, for a case the line count says does not exist | no |
+| Resample to 5 minutes in the harness | Always fits | Changes the data the measurement is about; §5.3 rounds lags to the file's own cadence | no |
+| A manual check by the person in `RG-8` | No code | A person cannot see off-grid timestamps in a file of 100000 lines | no |
+
+### 17.5 F5 and F6: applied in `RG-3`'s second pass
+
+- **F5.** Behaviour unchanged, now tested: a frame with missing samples scores like the same frame with NaN
+  rows; a timestamp off the grid raises. `RG-7` meets both on tenant frames.
+- **F6.** A day or night link is never scored or calibrated on all samples silently. Every function of
+  `relation_breaks` that takes masks raises `ValueError` when a confirmed, non-identity link has the condition
+  `day` or `night`, its condition is available, and the masks are missing or lack that condition. A graph of
+  `always` links still needs no masks. Alternative rejected: making `masks` a required argument (it would break
+  the callers and tests of always-only graphs for no gain).
+
+### 17.6 F7 to F9, and the module-level shares
+
+Optional in the second pass; the worker's report says which were applied: the test notes of F7, the annotations
+of F8, the small points of F9. Two limits:
+
+- The third copy of `_utc` stays. The other two are in `budget.py` and `site_context.py`, outside the task's
+  `files_scope`; a shared helper is a refactor for the tech-lead's list, not for this task.
+- The four module-level shares (0.9 and 0.1 of the excitation, 0.5 of the vote, 0.99 of the shift) stay in the
+  module. They are typed in §6.3, §6.7 and the shift paragraph as part of the definitions, and the guardrail
+  warning is recorded in the review. Only the level that §6 did not hold (the 2 of F2) moves to `src/config.py`.
+
+### 17.7 Tasks changed by the fifth pass
+
+| Task | Change |
+|---|---|
+| `RG-3` | **Reopened**: `status` `todo`, `passes` false (it passed the verifier once on commit `c190310`; `attempts` stays 0, because no verdict failed). The spec describes the final state and lists the second pass as its own step on top of `c190310`: F2, F3, F1, F5, F6 required; F4's reuse and F7 to F9 optional. The acceptance gains the new tests and mutation checks; the count of `RELATION_GRAPH_` constants is 12; the criterion on the worker's report, which the verifier cannot read, becomes a measurement the verifier makes itself. Same `files_scope`, same branch, same pull request |
+| `RG-7` | M3 reports the powered counts beside k, the count per grid value, the channels without a powered link, and per link the power reason and `gain_windows` beside the minimum. `frame_check` and `--preflight` (§17.4). Every call of the library passes masks. One STEP 0 check that `RG-3`'s second pass is on the base. Five more tests, two more mutation checks. No `files_scope`, owner or dependency changed |
+| `RG-8` | One STEP 0 check (the second pass is on `agent/RG-7`); the frame check is the first command; the powered counts and the frame line are reported; one acceptance criterion (the committed meta holds the frame check, the report states the powered counts as the file holds them). No value is judged |
+| `RG-4` | **Not changed** (it is running). It reads one constant of `RG-2` and no file of `RG-3` |
+| `RG-5`, `RG-6`, `RG-9`, `RG-G1` | Not changed. `RG-G1` copies "k and whether the graph is usable" from the committed JSON; the powered counts stand beside k in that file and on the decision card through `RG-8`'s report |
+
+**How `RG-3` runs again, and what the orchestrator must watch.** The mechanics are those of §16.6: the record
+went back to `passes: false` so that `dispatch.sh worker` can start (`tasktool.py:128-129`); the worktree and the
+branch are reused; with `attempts` 0 the brief carries no evidence, so the spec names the review file. Three
+consequences for the line, because `agent/RG-3` now moves while later tasks sit on it:
+
+1. **`RG-4` (running, base `agent/RG-3`).** Its acceptance compares with a two-dot `git diff agent/RG-3`. Once
+   `agent/RG-3` holds second-pass commits that `agent/RG-4` does not hold, that diff also lists `RG-3`'s files.
+   So: either `RG-4`'s verifier runs before the `RG-3` worker commits, or `agent/RG-3` is merged into
+   `agent/RG-4` after `RG-3`'s verifier PASS and before `RG-4`'s verifier runs. The two tasks share no file, so
+   the merge is clean. Merging a base into a task branch is not the case of the lesson of 2026-12 (a task branch
+   merged into its base before its verifier ran).
+2. **A re-dispatch of the `RG-4` worker** (after a verifier FAIL) is refused while `RG-3` has `passes: false`
+   (`dispatch.sh:136-140`). `RG-3`'s second pass must pass first; then point 1 applies.
+3. **`RG-7` depends on `RG-3`**, and `dispatch.sh` asks that `agent/RG-3` is an ancestor of `RG-7`'s base
+   (`dispatch.sh:142-146`). The second pass must therefore be merged into the line (simplest: into `agent/RG-4`
+   before `RG-5` is dispatched). `RG-7` and `RG-8` each check by content that it is there and stop otherwise.
+
+Alternative rejected: a new task `RG-3b` after `RG-4`. It would not move a base under a running task, but the
+review's notes belong to the same three files, Eugene asked for the same pull request, and `RG-7` would need a
+new dependency.
