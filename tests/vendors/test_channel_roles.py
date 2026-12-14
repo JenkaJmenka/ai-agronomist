@@ -243,14 +243,18 @@ def test_wind_quantity_changes_no_site_detector_plan():
 
     detectors = registered_detectors()
     assert detectors
-    bound_count = 0
+    seen = set()
     for det in detectors:
+        seen.add(det.detector_id)
         with_plan = det.plan(bindings)
         assert with_plan == det.plan(without), det.detector_id
         for entry in with_plan:
             if isinstance(entry, Bound):
-                bound_count += 1
                 assert "wind_speed" not in entry.channels, det.detector_id
                 assert "wind_speed" not in entry.context_channels, det.detector_id
-    # Not vacuous: the tenant_1 keys bind at least one detector.
-    assert bound_count > 0
+        if det.detector_id == "pair_air_canopy":
+            bound = [e for e in with_plan if isinstance(e, Bound)]
+            assert len(bound) == 1
+            assert sorted(bound[0].channels) == ["measured_plant_temp", "temperature"]
+    # Not vacuous: the registry holds pair_air_canopy, so its plan was checked.
+    assert "pair_air_canopy" in seen
