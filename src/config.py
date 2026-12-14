@@ -3238,3 +3238,11 @@ RELATION_GRAPH_MIN_WINDOW_FILL: float = 0.5
 RELATION_GRAPH_EXCITATION_MIN: float = 2.0
 # Levels k tried for the one k of the graph, ascending: 2.0 to 12.0 in steps of 0.5.
 RELATION_GRAPH_K_GRID: Tuple[float, ...] = tuple(2.0 + 0.5 * i for i in range(21))
+# A gain scale (median and spread of g) exists only with at least this many
+# hours of testable leave-one-week-out windows, counted as window ends at the
+# frame's cadence (288 at 5 minutes); with fewer, the link is unpowered at every
+# k (ADR-064 sections 6.4 and 17.2). The value is the length of a counting week
+# of ADR-064 section 5.3 (RELATION_GRAPH_MIN_WEEK_HOURS) on purpose, kept as its
+# own constant so that the two meanings cannot change together. PRE-REGISTERED,
+# NOT tuned, NO environment override.
+RELATION_GRAPH_MIN_SCALE_HOURS: float = 24.0
