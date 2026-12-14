@@ -7,7 +7,9 @@ comes from ``declare_interim`` alone.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -17,13 +19,13 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from src.api.services import upload_producer
+from src.api.services import cold_run_upload, upload_producer
 from src.api.services.cold_run_upload import read_header_columns, run_cold_run_upload
 from src.api.services.site_inventory import refresh_site_inventory
 from src.db.models import Base, RawReading, SiteChannel
 from src.vendors.channel_roles import declare_interim
 from src.vendors.connext_headers import connext_vendor_fields
-from src.vendors.csv_adapter import CSVAdapter
+from src.vendors.csv_adapter import CSVAdapter, detect_csv_properties_from_bytes
 from tests.api.test_anomaly_episode_persistence import (
     GH_ID,
     TENANT,
@@ -88,9 +90,9 @@ async def _rows(db: AsyncSession, greenhouse_id: str = GH_ID) -> dict[str, SiteC
 
 
 def _header_map(fixture: Path = FIXTURE) -> dict[str, str]:
-    adapter = CSVAdapter({"filepath": str(fixture)})
-    adapter.connect()
-    return connext_vendor_fields(read_header_columns(str(fixture), adapter._csv_props))
+    # Public detector (review N7): no read of the adapter's private _csv_props.
+    props = detect_csv_properties_from_bytes(fixture.read_bytes())
+    return connext_vendor_fields(read_header_columns(str(fixture), props))
 
 
 def _untagged_file(tmp_path: Path) -> Path:
@@ -280,3 +282,58 @@ async def test_job_payload_without_header_columns_still_finalizes() -> None:
     assert rows
     assert rows["temperature"].status == "measured"
     assert all(r.vendor_field is None for r in rows.values())
+
+
+# --- review N2: a failed header read is visible -----------------------------
+
+
+def test_header_read_failure_returns_empty_and_logs_warning(tmp_path: Path, caplog) -> None:
+    missing = tmp_path / "does_not_exist.csv"
+    with caplog.at_level(logging.DEBUG, logger=cold_run_upload.logger.name):
+        assert read_header_columns(str(missing), {"sep": ";"}) == []
+    records = [r for r in caplog.records if "read_header_columns failed" in r.getMessage()]
+    assert records, caplog.text
+    assert all(r.levelno == logging.WARNING for r in records)
+
+
+# --- review N6: the header is read off the event loop, and only when used ---
+
+
+def _thread_recording_reader(seen: list[threading.Thread]):
+    def _reader(tmp_path: str, csv_props: dict[str, Any]) -> list[str]:
+        seen.append(threading.current_thread())
+        return read_header_columns(tmp_path, csv_props)
+
+    return _reader
+
+
+async def test_sync_upload_reads_header_off_the_event_loop() -> None:
+    seen: list[threading.Thread] = []
+    async with _Db() as db:
+        with patch.object(cold_run_upload, "read_header_columns", _thread_recording_reader(seen)):
+            await _sync_upload(db)
+        rows = await _rows(db)
+    assert len(seen) == 1
+    assert seen[0] is not threading.main_thread()
+    assert rows["light"].vendor_field == _header_map()["light"]
+
+
+async def test_async_producer_reads_header_off_the_event_loop() -> None:
+    seen: list[threading.Thread] = []
+    async with _Db() as db:
+        with patch.object(upload_producer, "read_header_columns", _thread_recording_reader(seen)):
+            await _run_async_upload(db, FIXTURE, persist=True)
+        rows = await _rows(db)
+    assert len(seen) == 1
+    assert seen[0] is not threading.main_thread()
+    assert rows["light"].vendor_field == _header_map()["light"]
+
+
+async def test_sync_upload_skips_header_read_when_inventory_disabled(monkeypatch) -> None:
+    monkeypatch.setenv("SITE_INVENTORY_ENABLED", "false")
+    seen: list[threading.Thread] = []
+    async with _Db() as db:
+        with patch.object(cold_run_upload, "read_header_columns", _thread_recording_reader(seen)):
+            await _sync_upload(db)
+        assert (await db.execute(select(func.count()).select_from(SiteChannel))).scalar() == 0
+    assert seen == []

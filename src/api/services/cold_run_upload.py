@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from typing import Any
@@ -186,7 +187,9 @@ def read_header_columns(tmp_path: str, csv_props: dict[str, Any]) -> list[str]:
     """Column names of the file as ``_read_chunks`` sees them (ADR-062 §4).
 
     Same reader kwargs, no data row read. Returns [] on any error, so it can
-    never fail an upload. The strings are column names, never readings.
+    never fail an upload; a failure is logged at WARNING (review N2), so it
+    is not mistaken for an untagged file. The strings are column names, never
+    readings.
     """
     try:
         from src.vendors.csv_adapter import pandas_csv_reader_kwargs
@@ -194,7 +197,11 @@ def read_header_columns(tmp_path: str, csv_props: dict[str, Any]) -> list[str]:
         frame = pd.read_csv(tmp_path, nrows=0, **pandas_csv_reader_kwargs(csv_props))
         return [str(c) for c in frame.columns]
     except Exception:
-        logger.debug("read_header_columns failed for %s", tmp_path, exc_info=True)
+        logger.warning(
+            "read_header_columns failed for %s; vendor_field is not updated by this upload",
+            tmp_path,
+            exc_info=True,
+        )
         return []
 
 
@@ -431,6 +438,15 @@ async def run_cold_run_upload(
                 _inv_end = normalize_persist_timestamp(raw_ts_max)
             else:
                 _inv_start, _inv_end = _dw_start, _dw_end
+            from src.api.services.site_inventory_settings import SiteInventorySettings
+
+            # ADR-062 §4 (review N6): the header is read off the event loop, and
+            # only when the inventory that keeps it is enabled.
+            _header_columns: list[str] = (
+                await asyncio.to_thread(read_header_columns, tmp_path, csv_props)
+                if SiteInventorySettings.from_env().enabled
+                else []
+            )
             await refresh_site_inventory(
                 persist_db,
                 tenant_id=tenant_id,
@@ -439,7 +455,7 @@ async def run_cold_run_upload(
                 span_end=_inv_end,
                 trigger="upload",
                 imputed_channels=imputed_channels,
-                header_columns=read_header_columns(tmp_path, csv_props),
+                header_columns=_header_columns,
             )
             # ADR-030 §3.1: the site detectors run on the stored rows of this
             # upload, after the inventory refresh so they see its channels,
