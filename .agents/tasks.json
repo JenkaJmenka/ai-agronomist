@@ -4999,7 +4999,7 @@
       "notes": "Effort: M. PLAN ONLY until Eugene has reviewed ADR-064. The levels 0.3, 0.8, 7 days, 24 h and the 14 day shifts are typed in ADR-064 section 5 without the data and are fixed so that nobody can tune them after a run (section 12); a change is Eugene's decision and a new run. Alternatives rejected: ADR-064 section 5 table (raw lagged correlation, Granger or transfer entropy, importances of the ADR-029 model). Calibration and test weeks are passed in by the caller; the library knows no tenant week list. The dark level mirrors the definition the site context uses for light (SITE_CONTEXT_DARK_QUANTILE); the architect did not read stuck_tolerant.py's use of it, so if the existing helper differs in a way that matters, report it and keep the definition of the spec. Single replica: pure functions, no state.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
