@@ -3882,7 +3882,7 @@
       "notes": "Effort: M. Owner: qa-engineer (tests/). Dispatch after SDX-1 and SDX-2 are both merged into origin/main. Overlaps PR-18 on two tests, which ADR-056 §7 removes from PR-18.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
