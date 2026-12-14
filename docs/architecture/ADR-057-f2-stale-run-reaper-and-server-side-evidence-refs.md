@@ -1,6 +1,7 @@
 # ADR-057: F2 follow-up — stale mapping runs are reaped, and the API returns the evidence ref map
 
 - Status: Proposed (architect, 2026-12-11). Amends ADR-041 §5.6 (the `GET /runs` response gains two fields).
+  Amended by ADR-060 (2026-12-14): the race bullet of D1 is corrected, and the reaper gets a partial index.
 - Date: 2026-12-11
 - Source: code review of F2-9 (`docs/review/agent-F2-9.md`, notes N1 and N2), worker report
   `tasks/done/worker-F2-9.json` (both notes left for the architect: they need backend changes).
@@ -53,9 +54,14 @@ both reapers on every tick, each in its own `try`, so a failure of one never ski
 - Cost: the reaper runs only while `LLM_ENABLED` is on at the API. With it off, F2 is off too
   (`f2_enabled`, `channel_mapping_service.py:109-111`), the section is hidden (`enabled: false`), and the next
   start-up with it on reaps the backlog. Accepted.
-- Race, unchanged from today's POST sweep: a worker that loaded the run before the reap may still write its outcome
-  afterwards (the consumer checks `status == 'pending'` only at load). A message that arrives after the reap is
-  ignored (non-pending run), so a reaped run never calls the provider.
+- Race, the same as with today's POST sweep (*corrected 2026-12-14, ADR-060 D4; the first version said the worker
+  "may still write its outcome afterwards", which the code does not allow*): a worker that loaded the run before
+  the reap may still be waiting for the provider when the run is reaped. Its outcome is then **not** written: every
+  consumer write is conditional on `status == 'pending'` (`src/workers/llm_map_consumer.py:67-79`, `:200-213`,
+  `:251-260`), so the late outcome is dropped with the log line `llm_map outcome dropped run=… : run no longer
+  pending`, no proposals are stored, and the run stays `failed` / `stale_pending`. The cost of the race is one
+  provider call whose answer is discarded; the operator starts a new run. A message that arrives after the reap is
+  ignored at load (non-pending run), so a reaped run never calls the provider.
 
 **D2. `GET /runs` returns, per run, `evidence_ref_keys: {ref: channel_key} | null`, built from the stored pack.**
 `list_runs` stops deferring `evidence` (same single statement, so the statement count is unchanged) and builds the
