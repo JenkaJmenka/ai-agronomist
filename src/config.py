@@ -3225,3 +3225,16 @@ RELATION_GRAPH_NULL_SHIFT_DAYS: Tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)
 RELATION_GRAPH_MIN_ABS_CORRELATION: float = 0.3
 # Smallest share of counting weeks whose correlation has the sign of r(lag*).
 RELATION_GRAPH_SIGN_CONSISTENCY: float = 0.8
+
+# Broken relation (ADR-064 section 6). Read by
+# src/models/site_detection/relation_breaks.py. PRE-REGISTERED values of
+# ADR-064 section 6, fixed in the ADR before any measurement on real data; NOT
+# tuned and with NO environment override.
+# Window that ends at each sample: the true humidity episodes last 2.0-3.9 h (ADR-061 section 1).
+RELATION_GRAPH_WINDOW_MINUTES: int = 120
+# Smallest share of the window's expected samples that must be valid pairs.
+RELATION_GRAPH_MIN_WINDOW_FILL: float = 0.5
+# Testable only when |b| x (p90 - p10 of the driver anomaly in the window) >= this many s.
+RELATION_GRAPH_EXCITATION_MIN: float = 2.0
+# Levels k tried for the one k of the graph, ascending: 2.0 to 12.0 in steps of 0.5.
+RELATION_GRAPH_K_GRID: Tuple[float, ...] = tuple(2.0 + 0.5 * i for i in range(21))
