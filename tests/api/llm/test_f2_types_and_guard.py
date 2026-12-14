@@ -17,6 +17,7 @@ from src.api.services.llm.types import (
     LlmResponse,
     MappingChannel,
     MappingEvidencePack,
+    RelationEvidencePack,
     SiteEvidence,
 )
 from tests.api.llm.conftest import GREENHOUSE, TENANT, FakeProvider
@@ -135,7 +136,7 @@ def test_mapping_pack_with_email_in_vendor_field_rejected():
 
 
 def test_pack_registry_is_closed():
-    assert PACK_TYPES == frozenset({EvidencePack, MappingEvidencePack})
+    assert PACK_TYPES == frozenset({EvidencePack, MappingEvidencePack, RelationEvidencePack})
 
 
 class _WiderPack(EvidencePack):

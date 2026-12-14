@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from src.api.services.llm.errors import EgressViolation
 from src.api.services.llm.settings import LlmSettings
-from src.api.services.llm.types import EvidencePack, MappingEvidencePack
+from src.api.services.llm.types import EvidencePack, MappingEvidencePack, RelationEvidencePack
 
 # Ids of at least this length match inside a string when no letter/digit touches them;
 # shorter ids match only a whole key or value.
@@ -22,7 +22,7 @@ GENERIC_IDS = frozenset({"default"})
 
 # The closed registry of packs the guard knows (ADR-041 §5.2). Adding a pack is a reviewed
 # edit here; any other class, a subclass included, is refused with rule ``unknown_pack``.
-PACK_TYPES: frozenset[type[BaseModel]] = frozenset({EvidencePack, MappingEvidencePack})
+PACK_TYPES: frozenset[type[BaseModel]] = frozenset({EvidencePack, MappingEvidencePack, RelationEvidencePack})
 
 _EMAIL = re.compile(r"[\w.%+\-]+@[\w\-]+(?:\.[\w\-]+)+")
 
