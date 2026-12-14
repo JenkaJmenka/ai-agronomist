@@ -3166,6 +3166,21 @@ SITE_SATURATION_MIN_LIGHT_COVERAGE: float = 0.5
 # saturation on purpose (relative humidity 100 %, a physical fact).
 SITE_SATURATION_SETPOINT_KEY: str = "humidity"
 SITE_SATURATION_SETPOINT_LEVEL: float = 100.0
+# Inventory quantities of SITE_SATURATION_REST_LEVELS whose physical limit is a
+# rest level by itself: a flat window at the limit is left alone by day and by
+# night, with no light channel and no stored band (ADR-061 D1). A definition,
+# not a value tuned on data. An empty tuple gives ADR-048 D5 exactly.
+SITE_LIMIT_REST_WITHOUT_EXPLANATION: Tuple[str, ...] = ("relative_humidity", "humidity_deficit")
+# Minimum duration of a stuck_tolerant episode per channel class, keyed by
+# inventory quantity; the one row is humidity deficit. Relative humidity has no
+# row since the amendment of 2026-12-14 (ADR-061 section 11): its true episodes
+# on the tenant file last under 4 h and no minimum keeps them. A flagged run is
+# reported only once it has lasted this long from its onset (ADR-061 D2). THIS
+# IS A TUNED VALUE, chosen on 2026-12-14 from the episode durations of one
+# tenant file, unlike the definitions around it. Every value must be at most the
+# largest value of STUCK_TOLERANT_MIN_HOURS_GRID (the detector's lookback). An
+# empty dict gives today's behaviour.
+SITE_STUCK_MIN_DURATION_HOURS: Dict[str, float] = {"humidity_deficit": 4.0}
 # stuck_tolerant heating rest (ADR-055 section 4): a heating pipe resting while
 # heating is not demanded is not a fault. Inventory (role, quantity) pairs of the
 # heating pipes the rule applies to (a definition: the vocabulary of

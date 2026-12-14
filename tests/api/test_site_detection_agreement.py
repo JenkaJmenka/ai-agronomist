@@ -393,7 +393,7 @@ def assert_no_overlapping_episodes(rows: Sequence[EpisodeRow]) -> None:
 # claim about one detection path over equal state; the test asserts the params
 # are equal before it compares episodes.
 TIMER_CUTS = (
-    FAULT_WEEK_START + DAY + 5 * HOUR,  # inside the humidity freeze
+    FAULT_WEEK_START + DAY + 7 * HOUR,  # 5 h into the 8 h humidity freeze: an air-moisture episode is reported after 4 h (ADR-061 D2)
     FAULT_WEEK_START + 2 * DAY + 4 * HOUR,  # inside the canopy offset
     FAULT_WEEK_START + 3 * DAY,
     FAULT_WEEK_START + 4 * DAY + 13 * HOUR,

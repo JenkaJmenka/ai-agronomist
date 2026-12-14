@@ -431,7 +431,7 @@ def test_committed_heating_rest_recheck_has_baseline_reasons() -> None:
     for arm in rr.ARMS:
         bindings = rep["arms"][arm]["bindings"]
         assert bindings, arm
-        assert all(list(b) == list(rr.BINDING_KEYS) for b in bindings), arm
+        assert all(list(b) == list(rr.HEATING_REST_BINDING_KEYS) for b in bindings), arm
     heating_rest = {b["binding_key"]: b["params_has_heating_rest"]
                     for b in rep["arms"]["no_config"]["bindings"] if b["detector_id"] == rr.STUCK_ID}
     ctx7_bases = {}

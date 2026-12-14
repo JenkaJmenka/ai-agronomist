@@ -1,0 +1,1996 @@
+{
+ "meta": {
+  "paths": {
+   "before": "tests/research/results/real_data_check.json",
+   "ctx7": "tests/research/results/real_data_recheck_ctx7.json",
+   "heating_rest": "tests/research/results/real_data_recheck_heating_rest.json",
+   "current": "tests/research/results/real_data_recheck_limit_rest.json"
+  },
+  "commits": {
+   "before": "7925d76c44c704116c05167fb096c09384eb0211",
+   "ctx7": "fefe7b1c5ffa2fa36435331d2242960510d51ea4",
+   "heating_rest": "c0290d927cca60aa956de2702c02a078502dabf2",
+   "current": "12b005ffa57cbc60df776e0d79d75b4285333d85"
+  },
+  "config_source": {
+   "before": null,
+   "ctx7": "code default",
+   "heating_rest": "code default",
+   "current": "code default"
+  },
+  "references": [
+   "ctx7",
+   "heating_rest"
+  ],
+  "min_duration_by_key": {
+   "humidity": 4.0,
+   "measured_hd": 4.0,
+   "measured_pipe_1_temp": null,
+   "measured_pipe_2_temp": null,
+   "temperature": null
+  },
+  "limits": [
+   "the code default document is not the greenhouse's saved config",
+   "the REAL-1 rules compare an episode with neighbouring days that hold no other episode of the binding, so the verdict of an unchanged episode can change when other episodes disappear",
+   "true kept counts overlap by a current episode of the same binding, whatever that episode's verdict",
+   "the minimum duration of ADR-061 D2 was chosen on this tenant file, so this measurement is in-sample for it",
+   "a moisture probe stuck at exactly its physical limit is not flagged by stuck_tolerant since ADR-061 D1",
+   "the figures are reported; whether the trade is acceptable is Eugene's judgement"
+  ]
+ },
+ "summary": {
+  "no_config": {
+   "before": {
+    "true": 41,
+    "false": 364,
+    "unclear": 13,
+    "total": 418,
+    "covered": 32
+   },
+   "ctx7": {
+    "true": 33,
+    "false": 357,
+    "unclear": 21,
+    "total": 411,
+    "covered": 24
+   },
+   "heating_rest": {
+    "true": 35,
+    "false": 283,
+    "unclear": 21,
+    "total": 339,
+    "covered": 35
+   },
+   "current": {
+    "true": 35,
+    "false": 258,
+    "unclear": 22,
+    "total": 315
+   },
+   "alert_mode_episodes": 0
+  },
+  "day_window_only": {
+   "before": {
+    "true": 41,
+    "false": 364,
+    "unclear": 13,
+    "total": 418,
+    "covered": 32
+   },
+   "ctx7": {
+    "true": 33,
+    "false": 357,
+    "unclear": 21,
+    "total": 411,
+    "covered": 24
+   },
+   "heating_rest": {
+    "true": 35,
+    "false": 283,
+    "unclear": 21,
+    "total": 339,
+    "covered": 35
+   },
+   "current": {
+    "true": 35,
+    "false": 258,
+    "unclear": 22,
+    "total": 315
+   },
+   "alert_mode_episodes": 0
+  },
+  "season_map_only": {
+   "before": {
+    "true": 41,
+    "false": 364,
+    "unclear": 13,
+    "total": 418,
+    "covered": 32
+   },
+   "ctx7": {
+    "true": 33,
+    "false": 357,
+    "unclear": 21,
+    "total": 411,
+    "covered": 24
+   },
+   "heating_rest": {
+    "true": 35,
+    "false": 283,
+    "unclear": 21,
+    "total": 339,
+    "covered": 35
+   },
+   "current": {
+    "true": 35,
+    "false": 258,
+    "unclear": 22,
+    "total": 315
+   },
+   "alert_mode_episodes": 0
+  },
+  "full": {
+   "before": {
+    "true": 41,
+    "false": 364,
+    "unclear": 13,
+    "total": 418,
+    "covered": 32
+   },
+   "ctx7": {
+    "true": 33,
+    "false": 357,
+    "unclear": 21,
+    "total": 411,
+    "covered": 24
+   },
+   "heating_rest": {
+    "true": 35,
+    "false": 283,
+    "unclear": 21,
+    "total": 339,
+    "covered": 35
+   },
+   "current": {
+    "true": 35,
+    "false": 258,
+    "unclear": 22,
+    "total": 315
+   },
+   "alert_mode_episodes": 0
+  }
+ },
+ "channel_table": [
+  {
+   "binding_key": "humidity",
+   "before": {
+    "true": 13,
+    "false": 152,
+    "unclear": 5,
+    "total": 170
+   },
+   "arms": {
+    "no_config": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 150,
+       "unclear": 10,
+       "total": 168
+      },
+      "heating_rest": {
+       "true": 8,
+       "false": 150,
+       "unclear": 10,
+       "total": 168
+      }
+     },
+     "current": {
+      "true": 8,
+      "false": 136,
+      "unclear": 11,
+      "total": 155
+     }
+    },
+    "day_window_only": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 150,
+       "unclear": 10,
+       "total": 168
+      },
+      "heating_rest": {
+       "true": 8,
+       "false": 150,
+       "unclear": 10,
+       "total": 168
+      }
+     },
+     "current": {
+      "true": 8,
+      "false": 136,
+      "unclear": 11,
+      "total": 155
+     }
+    },
+    "season_map_only": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 150,
+       "unclear": 10,
+       "total": 168
+      },
+      "heating_rest": {
+       "true": 8,
+       "false": 150,
+       "unclear": 10,
+       "total": 168
+      }
+     },
+     "current": {
+      "true": 8,
+      "false": 136,
+      "unclear": 11,
+      "total": 155
+     }
+    },
+    "full": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 150,
+       "unclear": 10,
+       "total": 168
+      },
+      "heating_rest": {
+       "true": 8,
+       "false": 150,
+       "unclear": 10,
+       "total": 168
+      }
+     },
+     "current": {
+      "true": 8,
+      "false": 136,
+      "unclear": 11,
+      "total": 155
+     }
+    }
+   }
+  },
+  {
+   "binding_key": "measured_hd",
+   "before": {
+    "true": 3,
+    "false": 113,
+    "unclear": 8,
+    "total": 124
+   },
+   "arms": {
+    "no_config": {
+     "references": {
+      "ctx7": {
+       "true": 0,
+       "false": 108,
+       "unclear": 11,
+       "total": 119
+      },
+      "heating_rest": {
+       "true": 0,
+       "false": 108,
+       "unclear": 11,
+       "total": 119
+      }
+     },
+     "current": {
+      "true": 0,
+      "false": 97,
+      "unclear": 11,
+      "total": 108
+     }
+    },
+    "day_window_only": {
+     "references": {
+      "ctx7": {
+       "true": 0,
+       "false": 108,
+       "unclear": 11,
+       "total": 119
+      },
+      "heating_rest": {
+       "true": 0,
+       "false": 108,
+       "unclear": 11,
+       "total": 119
+      }
+     },
+     "current": {
+      "true": 0,
+      "false": 97,
+      "unclear": 11,
+      "total": 108
+     }
+    },
+    "season_map_only": {
+     "references": {
+      "ctx7": {
+       "true": 0,
+       "false": 108,
+       "unclear": 11,
+       "total": 119
+      },
+      "heating_rest": {
+       "true": 0,
+       "false": 108,
+       "unclear": 11,
+       "total": 119
+      }
+     },
+     "current": {
+      "true": 0,
+      "false": 97,
+      "unclear": 11,
+      "total": 108
+     }
+    },
+    "full": {
+     "references": {
+      "ctx7": {
+       "true": 0,
+       "false": 108,
+       "unclear": 11,
+       "total": 119
+      },
+      "heating_rest": {
+       "true": 0,
+       "false": 108,
+       "unclear": 11,
+       "total": 119
+      }
+     },
+     "current": {
+      "true": 0,
+      "false": 97,
+      "unclear": 11,
+      "total": 108
+     }
+    }
+   }
+  },
+  {
+   "binding_key": "measured_pipe_1_temp",
+   "before": {
+    "true": 8,
+    "false": 32,
+    "unclear": 0,
+    "total": 40
+   },
+   "arms": {
+    "no_config": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 32,
+       "unclear": 0,
+       "total": 40
+      },
+      "heating_rest": {
+       "true": 7,
+       "false": 4,
+       "unclear": 0,
+       "total": 11
+      }
+     },
+     "current": {
+      "true": 7,
+      "false": 4,
+      "unclear": 0,
+      "total": 11
+     }
+    },
+    "day_window_only": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 32,
+       "unclear": 0,
+       "total": 40
+      },
+      "heating_rest": {
+       "true": 7,
+       "false": 4,
+       "unclear": 0,
+       "total": 11
+      }
+     },
+     "current": {
+      "true": 7,
+      "false": 4,
+      "unclear": 0,
+      "total": 11
+     }
+    },
+    "season_map_only": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 32,
+       "unclear": 0,
+       "total": 40
+      },
+      "heating_rest": {
+       "true": 7,
+       "false": 4,
+       "unclear": 0,
+       "total": 11
+      }
+     },
+     "current": {
+      "true": 7,
+      "false": 4,
+      "unclear": 0,
+      "total": 11
+     }
+    },
+    "full": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 32,
+       "unclear": 0,
+       "total": 40
+      },
+      "heating_rest": {
+       "true": 7,
+       "false": 4,
+       "unclear": 0,
+       "total": 11
+      }
+     },
+     "current": {
+      "true": 7,
+      "false": 4,
+      "unclear": 0,
+      "total": 11
+     }
+    }
+   }
+  },
+  {
+   "binding_key": "measured_pipe_2_temp",
+   "before": {
+    "true": 8,
+    "false": 67,
+    "unclear": 0,
+    "total": 75
+   },
+   "arms": {
+    "no_config": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 67,
+       "unclear": 0,
+       "total": 75
+      },
+      "heating_rest": {
+       "true": 11,
+       "false": 21,
+       "unclear": 0,
+       "total": 32
+      }
+     },
+     "current": {
+      "true": 11,
+      "false": 21,
+      "unclear": 0,
+      "total": 32
+     }
+    },
+    "day_window_only": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 67,
+       "unclear": 0,
+       "total": 75
+      },
+      "heating_rest": {
+       "true": 11,
+       "false": 21,
+       "unclear": 0,
+       "total": 32
+      }
+     },
+     "current": {
+      "true": 11,
+      "false": 21,
+      "unclear": 0,
+      "total": 32
+     }
+    },
+    "season_map_only": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 67,
+       "unclear": 0,
+       "total": 75
+      },
+      "heating_rest": {
+       "true": 11,
+       "false": 21,
+       "unclear": 0,
+       "total": 32
+      }
+     },
+     "current": {
+      "true": 11,
+      "false": 21,
+      "unclear": 0,
+      "total": 32
+     }
+    },
+    "full": {
+     "references": {
+      "ctx7": {
+       "true": 8,
+       "false": 67,
+       "unclear": 0,
+       "total": 75
+      },
+      "heating_rest": {
+       "true": 11,
+       "false": 21,
+       "unclear": 0,
+       "total": 32
+      }
+     },
+     "current": {
+      "true": 11,
+      "false": 21,
+      "unclear": 0,
+      "total": 32
+     }
+    }
+   }
+  },
+  {
+   "binding_key": "temperature",
+   "before": {
+    "true": 9,
+    "false": 0,
+    "unclear": 0,
+    "total": 9
+   },
+   "arms": {
+    "no_config": {
+     "references": {
+      "ctx7": {
+       "true": 9,
+       "false": 0,
+       "unclear": 0,
+       "total": 9
+      },
+      "heating_rest": {
+       "true": 9,
+       "false": 0,
+       "unclear": 0,
+       "total": 9
+      }
+     },
+     "current": {
+      "true": 9,
+      "false": 0,
+      "unclear": 0,
+      "total": 9
+     }
+    },
+    "day_window_only": {
+     "references": {
+      "ctx7": {
+       "true": 9,
+       "false": 0,
+       "unclear": 0,
+       "total": 9
+      },
+      "heating_rest": {
+       "true": 9,
+       "false": 0,
+       "unclear": 0,
+       "total": 9
+      }
+     },
+     "current": {
+      "true": 9,
+      "false": 0,
+      "unclear": 0,
+      "total": 9
+     }
+    },
+    "season_map_only": {
+     "references": {
+      "ctx7": {
+       "true": 9,
+       "false": 0,
+       "unclear": 0,
+       "total": 9
+      },
+      "heating_rest": {
+       "true": 9,
+       "false": 0,
+       "unclear": 0,
+       "total": 9
+      }
+     },
+     "current": {
+      "true": 9,
+      "false": 0,
+      "unclear": 0,
+      "total": 9
+     }
+    },
+    "full": {
+     "references": {
+      "ctx7": {
+       "true": 9,
+       "false": 0,
+       "unclear": 0,
+       "total": 9
+      },
+      "heating_rest": {
+       "true": 9,
+       "false": 0,
+       "unclear": 0,
+       "total": 9
+      }
+     },
+     "current": {
+      "true": 9,
+      "false": 0,
+      "unclear": 0,
+      "total": 9
+     }
+    }
+   }
+  }
+ ],
+ "true_kept": {
+  "no_config": {
+   "before": {
+    "true": 41,
+    "covered": 32,
+    "by_channel": {
+     "humidity": {
+      "true": 13,
+      "covered": 13
+     },
+     "measured_hd": {
+      "true": 3,
+      "covered": 3
+     },
+     "measured_pipe_1_temp": {
+      "true": 8,
+      "covered": 1
+     },
+     "measured_pipe_2_temp": {
+      "true": 8,
+      "covered": 6
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": [
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     }
+    ]
+   },
+   "ctx7": {
+    "true": 33,
+    "covered": 24,
+    "by_channel": {
+     "humidity": {
+      "true": 8,
+      "covered": 8
+     },
+     "measured_hd": {
+      "true": 0,
+      "covered": 0
+     },
+     "measured_pipe_1_temp": {
+      "true": 8,
+      "covered": 1
+     },
+     "measured_pipe_2_temp": {
+      "true": 8,
+      "covered": 6
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": [
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     }
+    ]
+   },
+   "heating_rest": {
+    "true": 35,
+    "covered": 35,
+    "by_channel": {
+     "humidity": {
+      "true": 8,
+      "covered": 8
+     },
+     "measured_hd": {
+      "true": 0,
+      "covered": 0
+     },
+     "measured_pipe_1_temp": {
+      "true": 7,
+      "covered": 7
+     },
+     "measured_pipe_2_temp": {
+      "true": 11,
+      "covered": 11
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": []
+   }
+  },
+  "day_window_only": {
+   "before": {
+    "true": 41,
+    "covered": 32,
+    "by_channel": {
+     "humidity": {
+      "true": 13,
+      "covered": 13
+     },
+     "measured_hd": {
+      "true": 3,
+      "covered": 3
+     },
+     "measured_pipe_1_temp": {
+      "true": 8,
+      "covered": 1
+     },
+     "measured_pipe_2_temp": {
+      "true": 8,
+      "covered": 6
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": [
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     }
+    ]
+   },
+   "ctx7": {
+    "true": 33,
+    "covered": 24,
+    "by_channel": {
+     "humidity": {
+      "true": 8,
+      "covered": 8
+     },
+     "measured_hd": {
+      "true": 0,
+      "covered": 0
+     },
+     "measured_pipe_1_temp": {
+      "true": 8,
+      "covered": 1
+     },
+     "measured_pipe_2_temp": {
+      "true": 8,
+      "covered": 6
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": [
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     }
+    ]
+   },
+   "heating_rest": {
+    "true": 35,
+    "covered": 35,
+    "by_channel": {
+     "humidity": {
+      "true": 8,
+      "covered": 8
+     },
+     "measured_hd": {
+      "true": 0,
+      "covered": 0
+     },
+     "measured_pipe_1_temp": {
+      "true": 7,
+      "covered": 7
+     },
+     "measured_pipe_2_temp": {
+      "true": 11,
+      "covered": 11
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": []
+   }
+  },
+  "season_map_only": {
+   "before": {
+    "true": 41,
+    "covered": 32,
+    "by_channel": {
+     "humidity": {
+      "true": 13,
+      "covered": 13
+     },
+     "measured_hd": {
+      "true": 3,
+      "covered": 3
+     },
+     "measured_pipe_1_temp": {
+      "true": 8,
+      "covered": 1
+     },
+     "measured_pipe_2_temp": {
+      "true": 8,
+      "covered": 6
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": [
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     }
+    ]
+   },
+   "ctx7": {
+    "true": 33,
+    "covered": 24,
+    "by_channel": {
+     "humidity": {
+      "true": 8,
+      "covered": 8
+     },
+     "measured_hd": {
+      "true": 0,
+      "covered": 0
+     },
+     "measured_pipe_1_temp": {
+      "true": 8,
+      "covered": 1
+     },
+     "measured_pipe_2_temp": {
+      "true": 8,
+      "covered": 6
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": [
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     }
+    ]
+   },
+   "heating_rest": {
+    "true": 35,
+    "covered": 35,
+    "by_channel": {
+     "humidity": {
+      "true": 8,
+      "covered": 8
+     },
+     "measured_hd": {
+      "true": 0,
+      "covered": 0
+     },
+     "measured_pipe_1_temp": {
+      "true": 7,
+      "covered": 7
+     },
+     "measured_pipe_2_temp": {
+      "true": 11,
+      "covered": 11
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": []
+   }
+  },
+  "full": {
+   "before": {
+    "true": 41,
+    "covered": 32,
+    "by_channel": {
+     "humidity": {
+      "true": 13,
+      "covered": 13
+     },
+     "measured_hd": {
+      "true": 3,
+      "covered": 3
+     },
+     "measured_pipe_1_temp": {
+      "true": 8,
+      "covered": 1
+     },
+     "measured_pipe_2_temp": {
+      "true": 8,
+      "covered": 6
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": [
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     }
+    ]
+   },
+   "ctx7": {
+    "true": 33,
+    "covered": 24,
+    "by_channel": {
+     "humidity": {
+      "true": 8,
+      "covered": 8
+     },
+     "measured_hd": {
+      "true": 0,
+      "covered": 0
+     },
+     "measured_pipe_1_temp": {
+      "true": 8,
+      "covered": 1
+     },
+     "measured_pipe_2_temp": {
+      "true": 8,
+      "covered": 6
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": [
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-04T13:10:00+00:00",
+      "end": "2026-07-04T17:35:00+00:00",
+      "duration_hours": 4.416667,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-09T02:35:00+00:00",
+      "end": "2026-07-09T06:55:00+00:00",
+      "duration_hours": 4.333333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-07-25T03:35:00+00:00",
+      "end": "2026-07-25T08:20:00+00:00",
+      "duration_hours": 4.75,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-08-11T09:45:00+00:00",
+      "end": "2026-08-11T16:45:00+00:00",
+      "duration_hours": 7.0,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T00:45:00+00:00",
+      "end": "2026-11-06T05:35:00+00:00",
+      "duration_hours": 4.833333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T18:10:00+00:00",
+      "end": "2026-11-06T22:40:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_1_temp",
+      "onset": "2026-11-06T22:30:00+00:00",
+      "end": "2026-11-07T03:00:00+00:00",
+      "duration_hours": 4.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-08-09T04:40:00+00:00",
+      "end": "2026-08-09T07:15:00+00:00",
+      "duration_hours": 2.583333,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     },
+     {
+      "binding_key": "measured_pipe_2_temp",
+      "onset": "2026-12-31T06:40:00+00:00",
+      "end": "2026-12-31T09:10:00+00:00",
+      "duration_hours": 2.5,
+      "rule": "S6",
+      "level_position": "inside",
+      "min_duration_hours": null,
+      "shorter_than_min_duration": null
+     }
+    ]
+   },
+   "heating_rest": {
+    "true": 35,
+    "covered": 35,
+    "by_channel": {
+     "humidity": {
+      "true": 8,
+      "covered": 8
+     },
+     "measured_hd": {
+      "true": 0,
+      "covered": 0
+     },
+     "measured_pipe_1_temp": {
+      "true": 7,
+      "covered": 7
+     },
+     "measured_pipe_2_temp": {
+      "true": 11,
+      "covered": 11
+     },
+     "temperature": {
+      "true": 9,
+      "covered": 9
+     }
+    },
+    "not_covered": []
+   }
+  }
+ },
+ "binding_states": {
+  "no_config": [
+   {
+    "binding_key": "humidity",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": true,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 155
+    }
+   },
+   {
+    "binding_key": "measured_hd",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": true,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 108
+    }
+   },
+   {
+    "binding_key": "measured_pipe_1_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 11
+    }
+   },
+   {
+    "binding_key": "measured_pipe_2_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 32
+    }
+   },
+   {
+    "binding_key": "measured_plant_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 0
+    }
+   },
+   {
+    "binding_key": "temperature",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 9
+    }
+   }
+  ],
+  "day_window_only": [
+   {
+    "binding_key": "humidity",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": true,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 155
+    }
+   },
+   {
+    "binding_key": "measured_hd",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": true,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 108
+    }
+   },
+   {
+    "binding_key": "measured_pipe_1_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 11
+    }
+   },
+   {
+    "binding_key": "measured_pipe_2_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 32
+    }
+   },
+   {
+    "binding_key": "measured_plant_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 0
+    }
+   },
+   {
+    "binding_key": "temperature",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 9
+    }
+   }
+  ],
+  "season_map_only": [
+   {
+    "binding_key": "humidity",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": true,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 155
+    }
+   },
+   {
+    "binding_key": "measured_hd",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": true,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 108
+    }
+   },
+   {
+    "binding_key": "measured_pipe_1_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 11
+    }
+   },
+   {
+    "binding_key": "measured_pipe_2_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 32
+    }
+   },
+   {
+    "binding_key": "measured_plant_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 0
+    }
+   },
+   {
+    "binding_key": "temperature",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 9
+    }
+   }
+  ],
+  "full": [
+   {
+    "binding_key": "humidity",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": true,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 155
+    }
+   },
+   {
+    "binding_key": "measured_hd",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": true,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 108
+    }
+   },
+   {
+    "binding_key": "measured_pipe_1_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 11
+    }
+   },
+   {
+    "binding_key": "measured_pipe_2_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 32
+    }
+   },
+   {
+    "binding_key": "measured_plant_temp",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 0
+    }
+   },
+   {
+    "binding_key": "temperature",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met",
+    "params_has_limit_always": false,
+    "params_has_min_duration": false,
+    "episodes_per_mode": {
+     "alert": 0,
+     "shadow": 9
+    }
+   }
+  ]
+ }
+}

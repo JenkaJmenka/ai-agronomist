@@ -29,8 +29,9 @@ What the run does, and nothing else:
      ``operational_config`` row (REAL-1's tenant and greenhouse, the document)
      is added through the given session factory and committed, then the
      original upload runs;
-   - ``_read_tables``: the original runs; from its ``detector_rows`` only four
+   - ``_read_tables``: the original runs; from its ``detector_rows`` only six
      booleans (``regime``, ``seasonal``, ``limit_rest``, ``heating_rest`` in
+     params, ``limit_rest.always`` exactly True, ``min_duration_hours`` in
      params) and the usable season names are recorded per binding; its result
      is returned unchanged.
 
