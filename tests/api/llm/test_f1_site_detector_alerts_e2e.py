@@ -48,10 +48,10 @@ from src.mq.topology import LLM_EXPLAIN_QUEUE
 from src.vendors.csv_adapter import CSVAdapter
 from src.workers import llm_explain_consumer
 from src.workers.llm_explain_consumer import handle_llm_explain
-from tests.api.test_anomaly_episode_persistence import FIXTURE_A
-from tests.api.test_anomaly_episode_persistence import GH_ID as UPLOAD_GH
-from tests.api.test_anomaly_episode_persistence import TENANT as UPLOAD_TENANT
-from tests.api.test_anomaly_episode_persistence import _mock_detector
+from tests.api._site_detection_helpers import FIXTURE_A
+from tests.api._site_detection_helpers import GH_ID as UPLOAD_GH
+from tests.api._site_detection_helpers import TENANT as UPLOAD_TENANT
+from tests.api._site_detection_helpers import _mock_detector
 from tests.fixtures.llm.f1_harness import GH, TENANT, RecordingProvider, llm_env, make_factory
 
 UTC = dt.timezone.utc
@@ -272,7 +272,7 @@ async def _drain(
 ) -> None:
     """Run the consumer once for every captured ``llm.explain`` message."""
     gateway = LlmGateway(LlmSettings.from_env(), provider=provider, sleep=_nosleep)
-    for queue, msg in [p for p in published if p[0] == LLM_EXPLAIN_QUEUE]:
+    for _, msg in [p for p in published if p[0] == LLM_EXPLAIN_QUEUE]:
         async with fac() as db:
             await handle_llm_explain(msg, db, gateway=gateway)
 
@@ -417,6 +417,11 @@ async def test_payload_carries_no_tenant_or_greenhouse_id(factory, monkeypatch, 
         assert json.loads(payload)["episode"]["detector_ids"] == [PAIR_ID]
         assert TENANT not in payload
         assert GH not in payload
+    assert len(provider.requests) == provider.calls
+    for req in provider.requests:
+        assert isinstance(req.system, str) and req.system, "the request carries no system text"
+        assert TENANT not in req.system
+        assert GH not in req.system
 
 
 # --------------------------------------------------------------------------- #
@@ -473,15 +478,16 @@ async def test_upload_stuck_alert_offered_with_upload_episodes(upload_factory, m
     (alert,) = await _site_alert_rows(factory, UPLOAD_TENANT, UPLOAD_GH, STUCK_ID)
     assert alert.path == "upload" and alert.channel == channel
     # The upload's own offered episodes are the rows persist_upload_episodes
-    # returns: every upload episode except stuck_fault, which that writer skips
-    # (persist_stuck_fault_episodes owns it, anomaly_episode_writer.py) and the
-    # upload never offered before ADR-056 either.
+    # returns. That writer skips stuck_fault (persist_stuck_fault_episodes owns
+    # it) and lstm (score only since ADR-014 B9): its _UPLOAD_SKIP_DETECTORS in
+    # src/api/services/anomaly_episode_writer.py. Today _mock_detector() scores
+    # below the threshold, so the run writes no lstm row (ADR-061 D3).
     async with factory() as db:
         own_ids = set((await db.execute(
             select(AnomalyEpisodeRecord.id).where(
                 AnomalyEpisodeRecord.tenant_id == UPLOAD_TENANT,
                 AnomalyEpisodeRecord.greenhouse_id == UPLOAD_GH,
-                AnomalyEpisodeRecord.detector.not_in([STUCK_ID, "stuck_fault"]),
+                AnomalyEpisodeRecord.detector.not_in([STUCK_ID, "stuck_fault", "lstm"]),
             )
         )).scalars().all())
     assert own_ids, "FIXTURE_A must produce exact-rule episodes of its own"
