@@ -4636,8 +4636,8 @@
       "notes": "Effort: M. ADR-061 D2. OWNER: src/models/ and src/config.py are ml-engineer's; test files as in SN-2. WHY A FILTER AND NOT A FLOOR ON THE GRID (ADR-061 section 4): with a longer window the calibration search would pick the largest tolerance that meets the budget there, which can be wider than today's and add episodes (CTX-5 measured such a side effect); the filter is monotone, so every episode after the change is an episode before it. No runner change is needed: the out-of-fold week counts (src/api/services/site_detection_runner.py:298-306) call detect with params that carry the key, and a changed signature recalibrates the two moisture bindings once after deploy. WITH FEWER EPISODES ON CLEAN WEEKS THE KIND'S BUDGET MAY BE MET (runner :496-512) and a binding may read `alerting` where the kill switch is unset; in production SITE_DETECTOR_ALERTING_FORCE_OFF stays set (BACKLOG-36), and no step here touches SITE_DETECTOR_ALERTING_ENABLED. FIGURES FOR READING, NOT TARGETS (counted 2026-12-14 in tests/research/results/real_data_recheck_heating_rest.json, per arm): humidity under 4 h: 8 of 8 true, 127 of 150 false, 10 of 10 unclear; measured_hd under 4 h: 97 of 108 false, 10 of 11 unclear. No row for pipes (4 h would lose 7 of 18 true for 14 of 25 false) or air temperature (9 of 9 true, no false). The pin of tests/api/test_site_detection_agreement.py was moved by SN-1; STEP 0 checks it. Question 1 of ADR-061 section 9 (keep the air-moisture row or not) is Eugene's and is answered after SN-6's two runs. Stacked on agent/SN-3; do not move the branch after dispatch. SCOPE FIX, approved by Eugene on 2026-12-14: the first run stopped blocked (tasks/done/worker-SN-4.json) because two tests of tests/models/test_site_detection_stuck_limit_rest.py, SN-2's file, compare params and the signature with their D1-only form, and the first plan kept that file out of files_scope and required its diff to be empty. The file is now in files_scope (ml-engineer's own test file, as the other two), the first and third criteria and STEP 3 name the one allowed edit, and the spec says how a re-dispatch goes on from commit 6149d6f. The architect missed the two pins when planning: the file did not exist in the main checkout then (SN-2 creates it). No other task changes: SN-5 and SN-6 compare only against agent/SN-4 and agent/SN-5. Not run by the architect: any command or test.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "failed",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -4665,8 +4665,8 @@
       "notes": "Effort: M. ADR-061 section 6 (D4), in the shape of HR-2's heating_rest_check. OWNER: tests/ is qa-engineer's; exact new paths, new files only, so no existing pin or committed-file test can turn red through this task. It comes after SN-4 because it reads SITE_STUCK_MIN_DURATION_HOURS. SN-6 runs it on the two new rechecks; the verifier of SN-6 reproduces its outputs with `cmp`, which is why the report holds no run time, date or host. The helper names rr.ARMS, rr.MODES, rr.overlapping, rr.forbidden_keys, rr.LIMIT_NEIGHBOUR_DAYS and run_recheck_followup.tenants_differ were read by the architect on 2026-12-14; if a name differs, the module wins and the worker says so. No criterion holds a count typed by the architect. Stacked on agent/SN-4; do not move the branch after dispatch. Not run by the architect: any command or test.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
