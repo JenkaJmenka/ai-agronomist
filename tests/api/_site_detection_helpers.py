@@ -2,12 +2,13 @@
 
 Not collected by pytest (the ``tests/api/_*`` pattern). This is the only module
 that imports private names from other test modules; ``test_site_detection_enqueue``
-imports its doubles from here only.
+and ``tests/api/llm/test_f1_site_detector_alerts_e2e.py`` import these names
+from here only.
 
 Taken from the source test modules (re-exported unchanged):
 
 - ``tests/api/test_anomaly_episode_persistence.py``: ``FIXTURE_A``, ``GH_ID``,
-  ``TENANT``, ``_run_async_upload``.
+  ``TENANT``, ``_mock_detector``, ``_run_async_upload``.
 - ``tests/api/test_site_detection_runner.py``: ``GH2``, ``T_EP``,
   ``FakeDetector``, ``_seed``, ``at``, ``GH`` (as ``RUN_GH``), ``TENANT`` (as
   ``RUN_TENANT``), ``_run`` (as ``_runner_run``).
@@ -41,6 +42,7 @@ from tests.api.test_anomaly_episode_persistence import (
     FIXTURE_A,
     GH_ID,
     TENANT,
+    _mock_detector,
     _run_async_upload,
 )
 from tests.api.test_site_detection_runner import GH2, T_EP, FakeDetector, _seed, at
@@ -263,6 +265,7 @@ __all__ = [
     "_UploadSpies",
     "_alert_ids",
     "_enabled",
+    "_mock_detector",
     "_row",
     "_run_async_upload",
     "_runner_run",
