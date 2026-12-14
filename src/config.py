@@ -3166,6 +3166,11 @@ SITE_SATURATION_MIN_LIGHT_COVERAGE: float = 0.5
 # saturation on purpose (relative humidity 100 %, a physical fact).
 SITE_SATURATION_SETPOINT_KEY: str = "humidity"
 SITE_SATURATION_SETPOINT_LEVEL: float = 100.0
+# Inventory quantities of SITE_SATURATION_REST_LEVELS whose physical limit is a
+# rest level by itself: a flat window at the limit is left alone by day and by
+# night, with no light channel and no stored band (ADR-061 D1). A definition,
+# not a value tuned on data. An empty tuple gives ADR-048 D5 exactly.
+SITE_LIMIT_REST_WITHOUT_EXPLANATION: Tuple[str, ...] = ("relative_humidity", "humidity_deficit")
 # stuck_tolerant heating rest (ADR-055 section 4): a heating pipe resting while
 # heating is not demanded is not a fault. Inventory (role, quantity) pairs of the
 # heating pipes the rule applies to (a definition: the vocabulary of

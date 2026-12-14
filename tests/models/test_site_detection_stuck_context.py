@@ -19,9 +19,11 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from src.config import DEFAULT_SEASON_MAP
 from src.models.site_detection import Bound, ChannelBinding, assert_json_value
+from src.models.site_detection import stuck_tolerant
 from src.models.site_detection.contracts import SiteContext
 from src.models.site_detection.stuck_tolerant import StuckTolerantDetector
 
@@ -33,6 +35,14 @@ TEST_DAY = pd.Timestamp("2026-07-20", tz="UTC")  # held-out July day (other nois
 DECEMBER_DAY = pd.Timestamp("2026-12-14", tz="UTC")
 STEP = 0.1
 DET = StuckTolerantDetector()
+
+
+@pytest.fixture(autouse=True)
+def _explained_limit_rule(monkeypatch):
+    """This file tests the explained path of ADR-048 D5 (dark, or a stored band that
+    reaches 100), which a quantity outside SITE_LIMIT_REST_WITHOUT_EXPLANATION still
+    takes; the tuple is emptied here so the path is reached (ADR-061 D1)."""
+    monkeypatch.setattr(stuck_tolerant, "SITE_LIMIT_REST_WITHOUT_EXPLANATION", ())
 
 
 # ---------------------------------------------------------------------------

@@ -34,6 +34,10 @@ force (it reaches saturation). Everything needed is frozen into
 ``params["limit_rest"]`` at calibration. Calibration is one pool over all the
 clean weeks given; the season map of the site context is not read (ADR-048
 section 9.2). Without a site context params and episodes are today's.
+For a quantity listed in ``SITE_LIMIT_REST_WITHOUT_EXPLANATION`` the physical
+limit is a rest level by itself (ADR-061 D1): ``params["limit_rest"]`` gains
+``"always": True`` and such a window is cleared by day and by night, without a
+light channel or a stored band. An empty tuple gives ADR-048 D5 exactly.
 
 A heating pipe at rest while heating is not demanded (ADR-055 section 4). When
 the bound channel's inventory (role, quantity) is in
@@ -76,6 +80,7 @@ from src.config import (
     SITE_HEATING_REST_CHANNELS,
     SITE_HEATING_REST_MIN_COVERAGE,
     SITE_HEATING_REST_SHARE,
+    SITE_LIMIT_REST_WITHOUT_EXPLANATION,
     SITE_SATURATION_DARK_SHARE,
     SITE_SATURATION_MIN_LIGHT_COVERAGE,
     SITE_SATURATION_REST_LEVELS,
@@ -493,10 +498,15 @@ def _explained_rest(
     finite light samples are at or below ``dark_level``. Setpoint: the stored
     flag of t's regime, whatever t's own value (the caller already requires
     the window median at the level). Causal: only samples up to t are used.
+
+    With ``limit_rest["always"] is True`` (ADR-061 D1) every sample is
+    explained: the physical limit is a rest level by itself.
     """
     n = len(s)
     if n == 0:
         return np.zeros(0, dtype=bool)
+    if limit_rest.get("always") is True:
+        return np.ones(n, dtype=bool)
     at_level = _at_limit(s.to_numpy(), float(limit_rest["level"]), width)
     explained = np.zeros(n, dtype=bool)
 
@@ -604,13 +614,18 @@ def _limit_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[D
     """The ``limit_rest`` block computable from ``bound`` and ``context`` alone (light without ``dark_level``).
 
     None without context, without a saturation level for the bound channel's
-    quantity and unit, or without any explanation.
+    quantity and unit, or without any explanation. A quantity listed in
+    ``SITE_LIMIT_REST_WITHOUT_EXPLANATION`` (read at call time) needs none: its
+    block gains ``"always": True`` and is returned without light or setpoint
+    (ADR-061 D1).
     """
     if context is None or not bound.channels:
         return None
     level = _saturation_level(context, bound.channels[0])
     if level is None:
         return None
+    binding = _binding_of(context, bound.channels[0])
+    always = binding is not None and binding.quantity in SITE_LIMIT_REST_WITHOUT_EXPLANATION
     block: Dict[str, Any] = {"level": level[0], "side": level[1]}
     light_key = next(
         (
@@ -625,6 +640,9 @@ def _limit_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[D
     setpoint = _setpoint_explanation(context)
     if setpoint is not None:
         block["setpoint"] = setpoint
+    if always:
+        block["always"] = True
+        return block
     if "light" not in block and "setpoint" not in block:
         return None
     return block
@@ -647,7 +665,7 @@ def _limit_rest(
             robust_std, step = _noise_floor(frames, key)
             dark_level = float(np.quantile(np.concatenate(samples), SITE_CONTEXT_DARK_QUANTILE)) + max(robust_std, step)
             block["light"] = {"channel": key, "dark_level": float(dark_level)}
-    if "light" not in block and "setpoint" not in block:
+    if block.get("always") is not True and "light" not in block and "setpoint" not in block:
         return None
     return block
 
