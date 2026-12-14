@@ -41,8 +41,10 @@ DET = StuckTolerantDetector()
 def _explained_limit_rule(monkeypatch):
     """This file tests the explained path of ADR-048 D5 (dark, or a stored band that
     reaches 100), which a quantity outside SITE_LIMIT_REST_WITHOUT_EXPLANATION still
-    takes; the tuple is emptied here so the path is reached (ADR-061 D1)."""
+    takes; the tuple is emptied here so the path is reached (ADR-061 D1). The
+    minimum duration table is emptied too, so episodes are reported as by ADR-048 D5 (ADR-061 D2)."""
     monkeypatch.setattr(stuck_tolerant, "SITE_LIMIT_REST_WITHOUT_EXPLANATION", ())
+    monkeypatch.setattr(stuck_tolerant, "SITE_STUCK_MIN_DURATION_HOURS", {})
 
 
 # ---------------------------------------------------------------------------
