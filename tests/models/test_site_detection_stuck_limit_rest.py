@@ -210,6 +210,7 @@ def test_unit_or_quantity_outside_the_table_gets_no_always_rule():
 
 
 def test_empty_tuple_restores_the_explained_rule(monkeypatch):
+    monkeypatch.setattr(stuck_tolerant, "SITE_STUCK_MIN_DURATION_HOURS", {})  # pins ADR-061 D1 alone; D2 has its own file
     monkeypatch.setattr(stuck_tolerant, "SITE_LIMIT_REST_WITHOUT_EXPLANATION", ())
     rh_only = [RH_BINDING]
     bound = _bound(rh_only, RH)
@@ -227,6 +228,7 @@ def test_empty_tuple_restores_the_explained_rule(monkeypatch):
 
 
 def test_signature_changes_with_the_always_flag(monkeypatch):
+    monkeypatch.setattr(stuck_tolerant, "SITE_STUCK_MIN_DURATION_HOURS", {})  # pins ADR-061 D1 alone; D2 has its own file
     rh_only = [RH_BINDING]
     bound = _bound(rh_only, RH)
     expected = site_context.context_signature({"limit_rest": {"level": 100.0, "side": "upper", "always": True}})
