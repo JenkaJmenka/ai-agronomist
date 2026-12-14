@@ -5,7 +5,8 @@
 - Amends: `ADR-057-f2-stale-run-reaper-and-server-side-evidence-refs.md` D1 (the "Race" bullet; edited in place, §2 D4).
   "ADR-057" below always means that file, not `ADR-057-lv-2-step-0-config-check-anchors-on-the-switch.md`, which
   has the same number.
-- Tasks: `F2-15` (backend-engineer), `F2-16` (qa-engineer, stacked on `agent/F2-15`). One PR: `agent/F2-16` into `main`.
+- Tasks: `F2-15` (backend-engineer), `F2-16` (qa-engineer, stacked on `agent/F2-15`), `F2-17` (qa-engineer, stacked
+  on `agent/F2-16`, added 2026-12-14 after the code review, §5). One PR: `agent/F2-17` into `main`.
 
 ## 0. What was read, and what was not found
 
@@ -136,3 +137,64 @@ works with or without the index.
 2. `origin/main`'s migration head and whether F2-13's code is on it were not checked; F2-15 STEP 0 checks both.
 3. F2-13 and F2-14 are still `todo` in `tasks.json` (§0).
 4. D3 is an addition to the approved scope; Eugene may drop it.
+
+## 5. Code-review notes on the stack (added 2026-12-14)
+
+Source: `docs/review/agent-F2-16.md` (code-reviewer, PASS WITH NOTES, four notes). Eugene's rule: every review
+comment is applied in the same PR. This is the review of the F2-15/F2-16 stack; the F2-13 review that §0 could not
+find is a different file and §0 stands as written.
+
+Read for this section, on 2026-12-14: the review file; in the worktree `.claude/worktrees/F2-16` (branch
+`agent/F2-16`): `alembic/versions/041_channel_mapping_runs_pending_index.py`,
+`tests/db/test_channel_mapping_pending_index.py`; in the main checkout: `alembic/env.py`, `src/db/session.py:1-95`,
+`tests/api/_alembic_chain.py`, `tests/conftest.py:37`, `tests/db/test_alembic_auth_schema_guard.py:34-52`,
+`requirements.txt`. Not run: any command or test (the architect has no shell).
+
+| Note | What it says | Disposition |
+|---|---|---|
+| N1 | ADR-060, the ADR-057 edit and the task entries are not on the branch | Orchestrator's `agent-role: architect` commit (§3.3). No task. It now also carries this section and F2-17 |
+| N2 | The migration's PostgreSQL form is never exercised | **D6**, task `F2-17` |
+| N3 | Plain `CREATE INDEX` at start-up | Informational; D2 already decides it. No change |
+| N4 | `AsyncIterator[...]` on two async-generator fixtures; `AsyncGenerator[..., None]` is more precise | **No change** (D7) |
+
+**D6. One offline-mode test pins the PostgreSQL DDL that migration `041` emits (N2).**
+`command.upgrade(config, "040:041", sql=True)` with a `postgresql://` URL makes alembic render the migration's SQL
+for the PostgreSQL dialect without opening a connection (`alembic/env.py:51-64`, `:109-110`). The test takes the
+one `CREATE INDEX` statement for `ix_channel_mapping_runs_pending_tenant_created` out of that script and asserts
+it ends with `WHERE status = 'pending'`. It goes into the existing `tests/db/test_channel_mapping_pending_index.py`.
+
+- Why: today the only PostgreSQL check compiles the **ORM** index. Removing `postgresql_where` from the migration
+  leaves every test green (review N2), and production would get a full index while `create_all` builds a partial
+  one. The new test is the only one that reads the migration's own PostgreSQL output.
+- Why offline mode and not a database: it needs no PostgreSQL, so it runs in the main CI suite on every PR. The
+  `postgres`-marked job is not needed and the test must not carry that marker.
+- What it does not prove: that PostgreSQL accepts the statement or that the planner uses the index (D3, "Not
+  claimed"). It pins the rendered text only.
+- Why extend the file, not a new one: the file already has the index name, the `_WHERE` constant and the alembic
+  helper import; a second file would copy them.
+- The assertion is on the single statement, not on the whole script: after the `CREATE INDEX` the script goes on
+  with `UPDATE alembic_version …` and `COMMIT`, so the script as a whole never ends with the predicate.
+- Two hazards the task names, both read from the code and **not verified by a run**:
+  1. `alembic/env.py:17` imports `src.db.session`, which builds the process-wide engine from `DATABASE_URL` at
+     import (`session.py:44-46`, `:82-87`), and the helper `alembic_config` sets `DATABASE_URL` to the test's URL
+     (`_alembic_chain.py:43`). If this test were the first importer, the rest of that pytest process would hold a
+     PostgreSQL engine. The test module therefore imports `src.db.session` at module top, while `tests/conftest.py:37`'s
+     SQLite URL is in effect, and the test asserts the engine is still SQLite afterwards.
+  2. A plain `postgresql://` URL names the psycopg2 dialect, and psycopg2 is not installed in CI
+     (`tests/db/test_alembic_auth_schema_guard.py:42-44`). Offline rendering should not import the driver. If it
+     does, the task allows `postgresql+asyncpg://` (the driver production uses, `requirements.txt:21`) and the
+     worker reports the measured error. A skip is not allowed.
+- Owner: `tests/` is qa-engineer's. The file was created by F2-15 as the tests of its own change; this edit has no
+  code change behind it, so it is a qa task, as D5 reasoned for F2-16.
+
+**D7. N4 is not applied: the fixtures keep `AsyncIterator[...]`.**
+The review says "No change needed": mypy accepts both forms and `AsyncIterator` is what D5's brief asked for
+(F2-16 spec, item 4). "Apply every review comment" is met by doing what the comment says, which is nothing.
+F2-17 must not change these annotations (`tests/api/test_channel_mapping_reaper.py`, fixture `sm`;
+`tests/db/test_channel_mapping_pending_index.py`, fixture `reaper_engine`).
+
+**Order, replacing §3 item 2's "last task":** F2-15 → F2-16 → F2-17 (`base_ref` `agent/F2-16`). F2-17 touches one
+file, which F2-16 does not touch. The pull request is `agent/F2-17` into `main`, after F2-17's verifier PASS and a
+green CI full suite. Whether the one added test needs a second code-review pass is the orchestrator's and Eugene's
+call; this ADR does not decide it. F2-16's task entry still says "the pull request is agent/F2-16 into main"; the
+entry is left as written (the goal: do not touch other tasks) and this paragraph supersedes that sentence.
