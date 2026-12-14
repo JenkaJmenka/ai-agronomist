@@ -193,8 +193,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             site_detection_timer_loop(), name="site_detection_timer"
         )
 
-    # Stale pending explanation reaper (ADR-031 §9): a background task of this
-    # single-replica API process. An invalid LLM_* value must not stop boot.
+    # Stale pending reaper (ADR-031 §9, ADR-057 D1): explanation rows and F2 mapping
+    # runs; a background task of this single-replica API process. An invalid LLM_*
+    # value must not stop boot.
     app.state.llm_reaper_task = None
     try:
         from src.api.services.llm.settings import LlmSettings
@@ -202,7 +203,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         llm_enabled = LlmSettings.from_env().enabled
     except Exception as exc:
         logger.error(
-            "Invalid LLM settings — stale pending explanation reaper not started: %s", exc
+            "Invalid LLM settings — stale pending reaper (explanations and mapping runs)"
+            " not started: %s",
+            exc,
         )
         llm_enabled = False
     if llm_enabled:

@@ -4,7 +4,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -22,10 +25,12 @@ from src.api.services.llm.pending_reaper import (
     reap_stale_pending,
 )
 from src.api.services.llm.settings import LlmSettings
-from src.api.services.llm.types import LlmResponse
+from src.api.services.llm.types import LlmRequest, LlmResponse
 from src.db.models import AnomalyEpisodeRecord, Base, ChannelMappingRun, EpisodeExplanation, SiteChannel
 from src.mq.schemas import LlmMapMessage
 from src.workers.llm_map_consumer import handle_llm_map
+
+SessionFactory = async_sessionmaker[AsyncSession]
 
 TENANT = "tenant_a"
 OTHER = "tenant_b"
@@ -46,7 +51,7 @@ class CountingProvider:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def complete(self, req):
+    async def complete(self, req: LlmRequest) -> LlmResponse:
         self.calls += 1
         return LlmResponse(
             parsed=None, raw_text=VALID, provider="anthropic", model="fake-model",
@@ -54,12 +59,12 @@ class CountingProvider:
         )
 
 
-async def _nosleep(_):
+async def _nosleep(_: float) -> None:
     return None
 
 
 @pytest_asyncio.fixture
-async def sm(tmp_path, monkeypatch):
+async def sm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[SessionFactory]:
     monkeypatch.setenv("LLM_PENDING_MAX_AGE_SECONDS", str(MAX_AGE))
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'reap_map.db'}", poolclass=NullPool)
     async with engine.begin() as conn:
@@ -78,8 +83,9 @@ def _naive(ts: datetime) -> datetime:
     return ts.replace(tzinfo=None) if ts.tzinfo else ts
 
 
-async def _add_run(sm, run_id, *, status="pending", age_s=MAX_AGE * 2, tenant=TENANT, error=None,
-                   unknown_reason=None, keys=("hum_probe",)):
+async def _add_run(sm: SessionFactory, run_id: str, *, status: str = "pending", age_s: float = MAX_AGE * 2,
+                   tenant: str = TENANT, error: str | None = None, unknown_reason: str | None = None,
+                   keys: tuple[str, ...] = ("hum_probe",)) -> None:
     async with sm() as s:
         s.add(ChannelMappingRun(
             id=run_id, tenant_id=tenant, greenhouse_id=GH, status=status, requested_by="op-1",
@@ -89,12 +95,12 @@ async def _add_run(sm, run_id, *, status="pending", age_s=MAX_AGE * 2, tenant=TE
         await s.commit()
 
 
-async def _runs(sm) -> dict[str, ChannelMappingRun]:
+async def _runs(sm: SessionFactory) -> dict[str, ChannelMappingRun]:
     async with sm() as s:
         return {r.id: r for r in (await s.execute(select(ChannelMappingRun))).scalars()}
 
 
-async def test_stale_pending_mapping_run_is_failed(sm):
+async def test_stale_pending_mapping_run_is_failed(sm: SessionFactory) -> None:
     await _add_run(sm, "old")
     assert await reap_stale_mapping_runs() == 1
     run = (await _runs(sm))["old"]
@@ -103,7 +109,7 @@ async def test_stale_pending_mapping_run_is_failed(sm):
     assert await reap_stale_mapping_runs() == 0
 
 
-async def test_fresh_pending_and_terminal_mapping_runs_untouched(sm):
+async def test_fresh_pending_and_terminal_mapping_runs_untouched(sm: SessionFactory) -> None:
     await _add_run(sm, "young", age_s=10)
     await _add_run(sm, "done", status="done")
     await _add_run(sm, "unknown", status="unknown", unknown_reason="no_targets")
@@ -126,7 +132,7 @@ async def test_fresh_pending_and_terminal_mapping_runs_untouched(sm):
     assert after["unknown"].unknown_reason == "no_targets"
 
 
-async def test_mapping_runs_of_several_tenants_are_reaped(sm):
+async def test_mapping_runs_of_several_tenants_are_reaped(sm: SessionFactory) -> None:
     await _add_run(sm, "a1")
     await _add_run(sm, "a2")
     await _add_run(sm, "b1", tenant=OTHER)
@@ -138,17 +144,19 @@ async def test_mapping_runs_of_several_tenants_are_reaped(sm):
     assert (runs["b_young"].status, runs["b_young"].error) == ("pending", None)
 
 
-async def test_failing_tenant_does_not_stop_other_tenants(sm, caplog):
+async def test_failing_tenant_does_not_stop_other_tenants(
+    sm: SessionFactory, caplog: pytest.LogCaptureFixture,
+) -> None:
     tenants = {"a1": TENANT, "b1": OTHER, "c1": "tenant_c"}
     for rid, tenant in tenants.items():
         await _add_run(sm, rid, tenant=tenant)
     failed: list[str] = []
 
-    def failing_factory():
+    def failing_factory() -> AsyncSession:
         session = sm()
         real_execute = session.execute
 
-        async def execute(stmt, *args, **kwargs):
+        async def execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
             # The first tenant UPDATE fails, so two tenants always come after it.
             if isinstance(stmt, Update) and not failed:
                 failed.extend(v for v in stmt.compile().params.values() if v in tenants.values())
@@ -173,7 +181,7 @@ async def test_failing_tenant_does_not_stop_other_tenants(sm, caplog):
     assert errors[0].exc_info and "tenant update failed" in str(errors[0].exc_info[1])
 
 
-async def test_mapping_reap_leaves_explanations_alone(sm):
+async def test_mapping_reap_leaves_explanations_alone(sm: SessionFactory) -> None:
     async with sm() as s:
         s.add(AnomalyEpisodeRecord(
             id="ep-1", tenant_id=TENANT, greenhouse_id=GH, channel="air_temp", detector="statistical",
@@ -205,18 +213,20 @@ async def test_mapping_reap_leaves_explanations_alone(sm):
     assert (run.status, run.error) == ("pending", None)
 
 
-async def test_loop_reaps_mapping_runs_when_f1_reap_fails(monkeypatch, caplog):
+async def test_loop_reaps_mapping_runs_when_f1_reap_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
     monkeypatch.setenv("LLM_PENDING_REAP_INTERVAL_SECONDS", "0")
     f1_calls = 0
     f1_calls_at_first_spy: list[int] = []
     spied = asyncio.Event()
 
-    async def failing_f1(now=None):
+    async def failing_f1(now: datetime | None = None) -> int:
         nonlocal f1_calls
         f1_calls += 1
         raise RuntimeError("f1 db down")
 
-    async def spy(now=None):
+    async def spy(now: datetime | None = None) -> int:
         f1_calls_at_first_spy.append(f1_calls)
         spied.set()
         return 0
@@ -239,20 +249,22 @@ async def test_loop_reaps_mapping_runs_when_f1_reap_fails(monkeypatch, caplog):
     assert f1_errors[0].exc_info and "f1 db down" in str(f1_errors[0].exc_info[1])
 
 
-async def test_loop_continues_after_mapping_reap_fails(monkeypatch, caplog):
+async def test_loop_continues_after_mapping_reap_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
     monkeypatch.setenv("LLM_PENDING_REAP_INTERVAL_SECONDS", "0")
     f1_calls = 0
     mapping_calls = 0
     second_tick = asyncio.Event()
 
-    async def f1(now=None):
+    async def f1(now: datetime | None = None) -> int:
         nonlocal f1_calls
         f1_calls += 1
         if f1_calls >= 2:
             second_tick.set()
         return 0
 
-    async def failing_mapping(now=None):
+    async def failing_mapping(now: datetime | None = None) -> int:
         nonlocal mapping_calls
         mapping_calls += 1
         if mapping_calls == 1:
@@ -277,7 +289,9 @@ async def test_loop_continues_after_mapping_reap_fails(monkeypatch, caplog):
     assert errors[0].exc_info and "mapping db down" in str(errors[0].exc_info[1])
 
 
-async def test_late_message_for_reaped_run_makes_no_call(sm, monkeypatch):
+async def test_late_message_for_reaped_run_makes_no_call(
+    sm: SessionFactory, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     for name in ("LLM_TIMEOUT_SECONDS", "LLM_MAX_RETRIES", "LLM_MAX_OUTPUT_TOKENS", "LLM_MAX_SERIES_LEN",
                  "LLM_DAILY_CALLS_PER_TENANT", "LLM_PROVIDER"):
         monkeypatch.delenv(name, raising=False)

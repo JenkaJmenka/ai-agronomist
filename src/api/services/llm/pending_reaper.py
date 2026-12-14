@@ -15,7 +15,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import literal_column, select, update
 
 from src.api.services.llm.settings import LlmSettings
 from src.db.models import ChannelMappingRun, EpisodeExplanation
@@ -23,6 +23,9 @@ from src.db.models import ChannelMappingRun, EpisodeExplanation
 logger = logging.getLogger("api.llm_pending_reaper")
 
 STALE_PENDING_ERROR = "stale_pending"
+
+# Inlined, not bound: SQL reads status = 'pending', so the partial index applies (ADR-060 D3).
+_PENDING_LITERAL = literal_column("'pending'")
 
 
 async def reap_stale_pending(now: datetime | None = None) -> int:
@@ -98,7 +101,7 @@ async def reap_stale_mapping_runs(now: datetime | None = None) -> int:
         result = await session.execute(
             select(ChannelMappingRun.tenant_id)
             .where(
-                ChannelMappingRun.status == "pending",
+                ChannelMappingRun.status == _PENDING_LITERAL,
                 ChannelMappingRun.created_at < cutoff,
             )
             .distinct()
@@ -113,7 +116,7 @@ async def reap_stale_mapping_runs(now: datetime | None = None) -> int:
                     update(ChannelMappingRun)
                     .where(
                         ChannelMappingRun.tenant_id == tenant_id,
-                        ChannelMappingRun.status == "pending",
+                        ChannelMappingRun.status == _PENDING_LITERAL,
                         ChannelMappingRun.created_at < cutoff,
                     )
                     .values(status="failed", error=STALE_PENDING_ERROR)
