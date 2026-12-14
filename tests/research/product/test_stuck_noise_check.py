@@ -169,13 +169,13 @@ def fixed_table(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_min_duration_comes_from_the_quantity_and_the_config_table(monkeypatch: pytest.MonkeyPatch) -> None:
     before, _, _ = _sides()
     table = config.SITE_STUCK_MIN_DURATION_HOURS
-    assert table.get("relative_humidity") is not None, "the ADR-061 D2 table must hold relative_humidity"
+    assert table.get("humidity_deficit") is not None, "the ADR-061 D2 table must hold humidity_deficit"
     got = snc.min_duration_by_key(before)
     assert list(got) == [c["channel_key"] for c in CHANNELS]
-    # named humidity but declared air temperature: no minimum; another name declared relative_humidity: the table's
+    # named humidity but declared air temperature: no minimum; another name declared a quantity: the table's row, if any
     assert got[HUM] is None
-    assert got[RH] == table["relative_humidity"]
-    assert got[HD] == table.get("humidity_deficit")
+    assert got[RH] == table.get("relative_humidity")
+    assert got[HD] == table["humidity_deficit"]
     assert got[PIPE] is None and got["wind"] is None
 
     monkeypatch.setattr(config, "SITE_STUCK_MIN_DURATION_HOURS", {"relative_humidity": 7.5})
