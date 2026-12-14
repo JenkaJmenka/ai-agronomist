@@ -4434,8 +4434,8 @@
       "notes": "Effort: S. ADR-060 D1, D2, D3. OWNER: src/api/, src/db/ and alembic/ are backend-engineer's; the new test file is the tests of this task's own change (CLAUDE.md, File ownership). First of two tasks of ONE PR (agent/F2-16 into main); never merge agent/F2-15 into its base before its verifier PASS (lessons.md, T3). NOT VERIFIED by the architect (no shell, ADR-060 section 0): that origin/main's migration head is 040 and that F2-13's reaper is on origin/main; STEP 0 checks both and blocks otherwise. NOT FOUND by the architect: the review file the goal cites (docs/review/ is empty in the main checkout); the orchestrator compares ADR-060 section 1 with it before dispatch. D3 (STEP 4 and test (d), mutation (5)) goes beyond the four approved items; if Eugene drops it, the architect removes those parts before dispatch. No schema of the HTTP API changes, so web/openapi.json is not affected. Deploy: the migration runs at API start-up on the single replica; rollback is `alembic downgrade 040`. Not run by the architect: any command or test.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -4467,8 +4467,8 @@
       "notes": "Effort: XS. ADR-060 D5. OWNER: tests/ is qa-engineer's; the edit has no code change behind it, so it is not part of F2-15 (one task never spans two owners). Stacked on agent/F2-15 with depends_on, the LV-7/LV-8 pattern: dispatch after F2-15's verifier PASS; do not move the branch after dispatch (lessons.md, T3). Last task of the line: THE PULL REQUEST IS agent/F2-16 INTO main after this task's verifier PASS, a code review and a green CI full suite; the architect's files (ADR-060, the ADR-057 race wording, tasks.json) go into the same PR through the orchestrator's agent-role: architect commit; the merge needs Eugene. SCOPE IS A READING OF THE CODE, NOT OF THE REVIEW: the review file the goal cites was not found (ADR-060 section 0), so 'the annotations noted in review' is taken as every unannotated function of the one test file F2-13 created. If the review also names tests/api/llm/test_pending_reaper.py (the helper at :179) or another file, the architect adds the path to files_scope before dispatch. Not run by the architect: any command, including the ast check (by reading, the file has unannotated functions today, e.g. every test function has no return annotation).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -4503,8 +4503,8 @@
       "notes": "Effort: XS. ADR-060 section 5, D6 (N2) and D7 (N4 not applied: the review says 'No change needed'). OWNER: tests/ is qa-engineer's; the file was created by F2-15 as the tests of its own change, this edit has no code change behind it. Stacked on agent/F2-16 with depends_on (the F2-15/F2-16 pattern): dispatch after F2-16's verifier PASS; do not move the branch after dispatch (lessons.md, T3). Now the last task of the line: the pull request is agent/F2-17 into main after this task's verifier PASS and a green CI full suite (this supersedes the sentence in F2-16's notes, which the architect was told not to touch); the architect's files (ADR-060 with section 5, the ADR-057 wording, tasks.json) go in through the orchestrator's agent-role: architect commit (review N1). The alembic/ path in the mutation checks is edited only in the verifier's scratch copy and in the worker's uncommitted self-check; it is not in files_scope and must not appear in the diff. NOT VERIFIED by the architect (no shell): that offline mode renders with a postgresql:// URL without psycopg2 installed; that config.output_buffer receives the script; the exact rendered text of the CREATE INDEX statement (the spec's prefix is what SQLAlchemy's PostgreSQL compiler is expected to emit); that agent/F2-16 is what the worktree .claude/worktrees/F2-16 showed. The spec gives a fallback or a report path for each. The review cites the file at :461-463; the worktree shows test_orm_index_is_partial_on_postgresql at :119-121; places are found by content. No test count is briefed. Not run by the architect: any command or test.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
