@@ -1473,6 +1473,8 @@ class ChannelMappingRun(Base):
     The row is committed before its ``LlmMapMessage`` is published.
 
     Migration: 040_channel_mapping.py (ADR-041 sections 5.1 and 5.7)
+    Migration: 041_channel_mapping_runs_pending_index.py (partial index for the
+    stale-run reaper, ADR-060 D2)
     """
 
     __tablename__ = "channel_mapping_runs"
@@ -1517,6 +1519,13 @@ class ChannelMappingRun(Base):
             "tenant_id",
             "greenhouse_id",
             "created_at",
+        ),
+        Index(
+            "ix_channel_mapping_runs_pending_tenant_created",
+            "tenant_id",
+            "created_at",
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
         ),
     )
 
