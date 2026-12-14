@@ -477,6 +477,10 @@ properties (no tenant or greenhouse id, no numeric list longer than the cap, tar
   hand.
 - Ground truth: `declare_interim` for each key (ADR-034/035/038). This is the "channel_roles map". The truth
   `quantity` of `wind_speed` is null, so it counts for role only.
+  *Note, 2026-12-14 (ADR-064 §15.3.1, task `RG-0`):* the rule "truth is `declare_interim`" stands. Once `RG-0`
+  is merged, `declare_interim` gives `wind_speed` the quantity `wind_speed`, so the sentence before this note
+  describes the map as it was: a later eval run scores the wind channel for quantity too, and its quantity
+  counts are not comparable with an earlier run. The F2 prompt and vocabulary are not changed by `RG-0`.
 - Hold-out, leave-one-out: for each known-role channel, one run where that channel is the only target (its
   descriptor nulled) and the other measured channels are context. Two variants:
   - **named**: the true key, and `vendor_field` as the inventory holds it;
