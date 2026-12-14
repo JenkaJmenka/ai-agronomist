@@ -7,6 +7,9 @@ both tables with vendor role maps that return the same ``ChannelDescriptor``.
 No other module may import the two tables.
 Per ADR-038 §2 the key ``light`` is the meteo light sensor (``exogenous_weather`` /
 ``global_radiation``) with no unit, since the cleaned key may come from a lux source.
+Per ADR-064 §15.3 the exact key ``wind_speed`` is ``exogenous_weather`` / ``wind_speed``
+at ``meteo`` with no unit; every other wind-named key keeps the weather branch with
+no quantity, and ``measured_windward_vent_<N>`` stays an actuator through its pattern.
 
 ``INTERIM_ALIAS_ROLES`` (ADR-035 §2) declares a key whose lower-cased form
 equals an entry of one of five ``src.config`` alias tuples (plant temperature,
@@ -68,6 +71,7 @@ INTERIM_ROLE_MAP: dict[str, tuple[str, str | None, str | None, str | None]] = {
     "co2": ("indoor_sensor", "co2", "ppm", None),
     "vpd": ("derived", "vapour_pressure_deficit", "kPa", None),
     "light": ("exogenous_weather", "global_radiation", None, "meteo"),
+    "wind_speed": ("exogenous_weather", "wind_speed", None, "meteo"),
     "measured_hd": ("indoor_sensor", "humidity_deficit", "g/m³", None),
     "measured_plant_temp": ("indoor_sensor", "canopy_temperature", "°C", None),
     "calculated_heating_temp": ("setpoint", "heating_temperature_setpoint", "°C", None),

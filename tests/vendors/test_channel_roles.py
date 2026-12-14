@@ -175,6 +175,68 @@ def test_solar_aliases_get_no_role():
         assert _one(key).role == "unclassified", key
 
 
-def test_wind_speed_keeps_quantity_none():
+def test_wind_speed_has_its_quantity():
+    # ADR-064 §15.3.1: the exact key wind_speed gets the quantity; role, unit and location unchanged.
     d = _one("wind_speed")
-    assert (d.role, d.location, d.quantity) == ("exogenous_weather", "meteo", None)
+    assert d == ChannelDescriptor(
+        channel_key="wind_speed",
+        role="exogenous_weather",
+        quantity="wind_speed",
+        unit=None,
+        location="meteo",
+        vendor_field=None,
+        declared_by="adapter",
+    )
+
+
+def test_other_wind_named_keys_keep_no_quantity():
+    # ADR-064 §15.3.1: an exact key, no substring rule.
+    for key in ("wind", "wind_direction", "wind_speed_2", "outdoor_wind_speed"):
+        d = _one(key)
+        assert (d.role, d.quantity, d.unit, d.location) == (
+            "exogenous_weather", None, None, "meteo",
+        ), key
+
+
+def test_wind_quantity_changes_no_site_detector_plan():
+    # ADR-064 §15.3.1 item 2-3: no registered detector plans differently with the wind quantity.
+    from src.models.site_detection.contracts import Bound, ChannelBinding
+    from src.models.site_detection.registry import registered_detectors
+    from tests.vendors.test_channel_vocabulary import TENANT_1_KEYS
+
+    # Built the way bindings_from_inventory does (site_detection_runner.py:176-192).
+    bindings = [
+        ChannelBinding(
+            channel_key=d.channel_key,
+            role=str(d.role or "unclassified"),
+            quantity=str(d.quantity or ""),
+            unit=str(d.unit or ""),
+            location=str(d.location or ""),
+            status="measured",
+        )
+        for d in declare_interim(TENANT_1_KEYS)
+    ]
+    wind = [b for b in bindings if b.channel_key == "wind_speed"]
+    assert len(wind) == 1 and wind[0].quantity == "wind_speed"
+    without = [
+        dataclasses.replace(b, quantity="") if b.channel_key == "wind_speed" else b
+        for b in bindings
+    ]
+
+    detectors = registered_detectors()
+    assert detectors
+    seen = set()
+    for det in detectors:
+        seen.add(det.detector_id)
+        with_plan = det.plan(bindings)
+        assert with_plan == det.plan(without), det.detector_id
+        for entry in with_plan:
+            if isinstance(entry, Bound):
+                assert "wind_speed" not in entry.channels, det.detector_id
+                assert "wind_speed" not in entry.context_channels, det.detector_id
+        if det.detector_id == "pair_air_canopy":
+            bound = [e for e in with_plan if isinstance(e, Bound)]
+            assert len(bound) == 1
+            assert set(bound[0].channels) == {"temperature", "measured_plant_temp"}
+            assert len(bound[0].channels) == 2
+    assert "pair_air_canopy" in seen
