@@ -8,6 +8,7 @@ transaction to its caller; ``declare_live_channels`` owns its own session.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime as dt
 import logging
 import math
@@ -23,6 +24,7 @@ from src.config import OOB_LIMITS, SITE_INVENTORY_MIN_DECISION_SPAN_HOURS
 from src.db.models import RawReading, SiteChannel, SiteChannelEvent
 from src.db.provenance import non_synthetic_source
 from src.vendors.channel_roles import ChannelDescriptor, declare_interim
+from src.vendors.connext_headers import connext_vendor_fields
 
 logger = logging.getLogger(__name__)
 
@@ -439,6 +441,7 @@ async def refresh_site_inventory(
     span_end: dt.datetime,
     trigger: str,
     imputed_channels: Iterable[str] = (),
+    header_columns: Iterable[str] = (),
     raise_on_error: bool = False,
 ) -> list[tuple[str, str | None, str]]:
     """Declare, measure and classify the channels of a greenhouse over a span.
@@ -450,6 +453,11 @@ async def refresh_site_inventory(
     on this). With ``raise_on_error=True`` the exception is re-raised after the
     WARNING and the rollback, so the caller can count the failure; the daily
     run sets the flag (ADR-028 §3, review N5).
+
+    ``header_columns`` (ADR-062 §4) are the upload's original column names; it
+    is read only when ``trigger`` is 'upload'. A Connext header is kept as the
+    ``vendor_field`` of its channel; a refresh without one keeps the stored
+    ``vendor_field``.
     """
     try:
         if not SiteInventorySettings.from_env().enabled:
@@ -457,6 +465,9 @@ async def refresh_site_inventory(
         # ADR-028 §4 (review N7): read the iterable once, so a generator is not
         # used up before the second use.
         imputed_touch = tuple(imputed_channels) if trigger == "upload" else ()
+        vendor_fields = (
+            connext_vendor_fields(tuple(header_columns)) if trigger == "upload" else {}
+        )
         async with db.begin_nested():
             return await _refresh(
                 db,
@@ -467,6 +478,7 @@ async def refresh_site_inventory(
                 trigger=trigger,
                 imputed=frozenset(imputed_touch),
                 imputed_touch=imputed_touch,
+                vendor_fields=vendor_fields,
             )
     except Exception:
         logger.warning(
@@ -491,7 +503,9 @@ async def _refresh(
     trigger: str,
     imputed: frozenset[str],
     imputed_touch: tuple[str, ...],
+    vendor_fields: Mapping[str, str] | None = None,
 ) -> list[tuple[str, str | None, str]]:
+    vendor_fields = vendor_fields or {}
     stmt = (
         select(RawReading.timestamp, RawReading.data)
         .where(
@@ -554,6 +568,15 @@ async def _refresh(
                 key, row.role, row.quantity, row.unit, row.location,
                 row.vendor_field, "operator",
             )  # an operator's role decides the status too
+        else:
+            # ADR-062 §4: the interim descriptor keeps its role, quantity, unit
+            # and location; vendor_field is this upload's Connext header, else
+            # the stored one, so a refresh without headers never clears it.
+            d = dataclasses.replace(
+                d,
+                vendor_field=vendor_fields.get(key)
+                or (row.vendor_field if row is not None else None),
+            )
         computed = classify(
             d,
             metrics,

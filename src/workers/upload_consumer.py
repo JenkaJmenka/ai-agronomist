@@ -701,6 +701,7 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
                 span_end=_inv_end,
                 trigger="upload",
                 imputed_channels=payload.get("imputed_channels", []),
+                header_columns=payload.get("header_columns", []),
             )
             # ADR-030 §3.1: the site detectors run on the stored rows of this
             # upload, after the inventory refresh so they see its channels,
