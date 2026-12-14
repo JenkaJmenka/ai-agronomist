@@ -6,6 +6,7 @@ the ORM index against the postgresql dialect. Revisions are named explicitly
 """
 from __future__ import annotations
 
+import io
 import re
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
 from sqlalchemy.schema import CreateIndex
 
+# Imported at collection, while tests/conftest.py's SQLite DATABASE_URL is set, so
+# alembic/env.py's import of src.db.session cannot build a PostgreSQL engine later.
+import src.db.session as db_session
 from src.api.services.llm.pending_reaper import reap_stale_mapping_runs
 from src.db.models import Base, ChannelMappingRun
 from tests.api._alembic_chain import alembic_config, stamped_revision
@@ -119,6 +123,41 @@ def test_orm_index_matches_migration(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_orm_index_is_partial_on_postgresql() -> None:
     ddl = str(CreateIndex(_orm_index()).compile(dialect=postgresql.dialect()))
     assert _WHERE in " ".join(ddl.split()), ddl
+
+
+def test_migration_041_offline_postgresql_ddl_is_partial(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Migration 041's own PostgreSQL DDL is the partial index (review N2).
+
+    Guards the migration, not the ORM: every other test here runs the migration
+    on SQLite (sqlite_where) or compiles the ORM index, so dropping
+    postgresql_where from op.create_index would leave them green while
+    production got a full index. Offline mode renders the SQL without a
+    connection.
+    """
+    url = "postgresql://localhost/offline_ddl"
+    config = alembic_config(url, monkeypatch)
+    buffer = io.StringIO()
+    config.output_buffer = buffer
+
+    command.upgrade(config, "040:041", sql=True)
+
+    assert db_session.engine.dialect.name == "sqlite"
+    script = buffer.getvalue()
+    # Alembic prefixes each step with a "-- Running upgrade ..." comment line; drop
+    # comment lines so a statement starts at its own SQL.
+    statements = [
+        " ".join(
+            " ".join(ln for ln in s.splitlines() if not ln.lstrip().startswith("--")).split()
+        )
+        for s in script.split(";")
+    ]
+    creates = [s for s in statements if "CREATE INDEX" in s and _INDEX in s]
+    assert len(creates) == 1, script
+    statement = creates[0]
+    assert statement.startswith(
+        f"CREATE INDEX {_INDEX} ON {_RUNS} (tenant_id, created_at)"
+    ), statement
+    assert statement.endswith(_WHERE), statement
 
 
 @pytest_asyncio.fixture
