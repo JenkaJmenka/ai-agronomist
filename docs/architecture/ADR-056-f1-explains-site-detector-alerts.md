@@ -15,6 +15,7 @@
   (enqueue in its own savepoints after the caller's commit), ADR-035..ADR-037 (enqueue filters and summary log).
 - Tasks: `SDX-1`, `SDX-2`, `SDX-4` (backend-engineer), `SDX-3`, `SDX-5` (qa-engineer). `PR-17` is cancelled (replaced by these);
   `PR-18` now depends on `SDX-1` and `SDX-2` and drops the two tests `SDX-3` writes (§7).
+  The code-review notes on `SDX-3` (2026-12-14) are in ADR-061, task `SDX-6`; no decision here changes.
 - **Number.** 055 is held for the draft ADR-048 (`ADR-NUMBERING-2026-12-11.md` D4), so this is 056. If `origin/main`
   already holds a 056, the orchestrator renumbers this file before the PR (the architect cannot run git).
   - *Checked 2026-12-11, review pass 2 (P2-3), without git, from the files in `.git/`.* The last fetch set
