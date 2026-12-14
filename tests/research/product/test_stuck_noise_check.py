@@ -258,7 +258,9 @@ def test_true_kept_counts_overlap_by_binding_and_span_for_every_side(fixed_table
     assert full["by_channel"][PIPE] == {"true": 1, "covered": 1}
 
 
-def test_not_covered_says_whether_the_episode_is_shorter_than_its_minimum(fixed_table: None) -> None:
+def test_not_covered_says_whether_the_episode_is_shorter_than_its_minimum(
+    fixed_table: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     before, refs, current = _sides()
     entries = {e["binding_key"]: e for e in snc.true_kept(before, refs, current)["full"]["before"]["not_covered"]}
     assert entries[HD] == {
@@ -278,7 +280,7 @@ def test_not_covered_says_whether_the_episode_is_shorter_than_its_minimum(fixed_
     exact = real1([ep(RH, 20, "06:00", "10:00")])
     e = snc.true_kept(exact, {}, recheck({arm: [] for arm in rr.ARMS}, commit="c"))["full"]["before"]
     assert e["not_covered"][0]["shorter_than_min_duration"] is False
-    config.SITE_STUCK_MIN_DURATION_HOURS["relative_humidity"] = 4.5
+    monkeypatch.setitem(config.SITE_STUCK_MIN_DURATION_HOURS, "relative_humidity", 4.5)
     e = snc.true_kept(exact, {}, recheck({arm: [] for arm in rr.ARMS}, commit="c"))["full"]["before"]
     assert e["not_covered"][0]["min_duration_hours"] == 4.5
     assert e["not_covered"][0]["shorter_than_min_duration"] is True
