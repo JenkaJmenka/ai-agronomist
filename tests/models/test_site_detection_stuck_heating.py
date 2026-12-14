@@ -310,8 +310,8 @@ def test_low_demand_coverage_explains_nothing():
 
 
 def test_signature_unchanged_for_other_bindings_and_set_for_pipes():
-    light_only = {"level": 100.0, "side": "upper", "light": {"channel": SUN}}
-    expected = site_context.context_signature({"limit_rest": light_only})
+    light_only = {"level": 100.0, "side": "upper", "light": {"channel": SUN}, "always": True}
+    expected = site_context.context_signature({"limit_rest": light_only, "min_duration": {"hours": 4.0}})
     assert expected is not None
     for bindings in ([RH_B, SUN_B], [RH_B, SUN_B, PIPE_B, AIR_B, SP_B, OUT_B]):
         bound = _bound(bindings, RH)

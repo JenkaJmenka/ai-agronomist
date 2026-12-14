@@ -34,6 +34,10 @@ force (it reaches saturation). Everything needed is frozen into
 ``params["limit_rest"]`` at calibration. Calibration is one pool over all the
 clean weeks given; the season map of the site context is not read (ADR-048
 section 9.2). Without a site context params and episodes are today's.
+For a quantity listed in ``SITE_LIMIT_REST_WITHOUT_EXPLANATION`` the physical
+limit is a rest level by itself (ADR-061 D1): ``params["limit_rest"]`` gains
+``"always": True`` and such a window is cleared by day and by night, without a
+light channel or a stored band. An empty tuple gives ADR-048 D5 exactly.
 
 A heating pipe at rest while heating is not demanded (ADR-055 section 4). When
 the bound channel's inventory (role, quantity) is in
@@ -48,6 +52,16 @@ demanded. The air, setpoint and outdoor channels are found by inventory role
 and quantity and frozen into ``params["heating_rest"]`` at calibration. Without
 a site context, or without an air channel and at least one of setpoint and
 outdoor, params and episodes are today's.
+
+A minimum duration per channel class (ADR-061 D2). When the bound channel's
+inventory quantity is a key of ``SITE_STUCK_MIN_DURATION_HOURS`` (read at call
+time), calibration is unchanged but for ``params["min_duration_hours"]``, and a
+flagged run is reported only once it has lasted that long from its onset: the
+episode's ``detected`` is the first flagged sample at which it has, its onset,
+end and evidence are the run's own, and a run that ends earlier is dropped.
+Unlike the definitions above, this minimum is a TUNED VALUE (chosen on
+2026-12-14 from the episode durations of one tenant file). Without a context,
+or for a quantity outside the table, params and episodes are today's.
 
 Nothing here names a channel, a quantity, a unit or a vendor: the channel is
 whatever ``selection.scorable`` returns, and every number the test compares
@@ -76,11 +90,13 @@ from src.config import (
     SITE_HEATING_REST_CHANNELS,
     SITE_HEATING_REST_MIN_COVERAGE,
     SITE_HEATING_REST_SHARE,
+    SITE_LIMIT_REST_WITHOUT_EXPLANATION,
     SITE_SATURATION_DARK_SHARE,
     SITE_SATURATION_MIN_LIGHT_COVERAGE,
     SITE_SATURATION_REST_LEVELS,
     SITE_SATURATION_SETPOINT_KEY,
     SITE_SATURATION_SETPOINT_LEVEL,
+    SITE_STUCK_MIN_DURATION_HOURS,
     STUCK_TOLERANT_MIN_HOURS_GRID,
     STUCK_TOLERANT_TOLERANCE_FACTORS,
 )
@@ -493,10 +509,15 @@ def _explained_rest(
     finite light samples are at or below ``dark_level``. Setpoint: the stored
     flag of t's regime, whatever t's own value (the caller already requires
     the window median at the level). Causal: only samples up to t are used.
+
+    With ``limit_rest["always"] is True`` (ADR-061 D1) every sample is
+    explained: the physical limit is a rest level by itself.
     """
     n = len(s)
     if n == 0:
         return np.zeros(0, dtype=bool)
+    if limit_rest.get("always") is True:
+        return np.ones(n, dtype=bool)
     at_level = _at_limit(s.to_numpy(), float(limit_rest["level"]), width)
     explained = np.zeros(n, dtype=bool)
 
@@ -604,13 +625,18 @@ def _limit_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[D
     """The ``limit_rest`` block computable from ``bound`` and ``context`` alone (light without ``dark_level``).
 
     None without context, without a saturation level for the bound channel's
-    quantity and unit, or without any explanation.
+    quantity and unit, or without any explanation. A quantity listed in
+    ``SITE_LIMIT_REST_WITHOUT_EXPLANATION`` (read at call time) needs none: its
+    block gains ``"always": True`` and is returned without light or setpoint
+    (ADR-061 D1).
     """
     if context is None or not bound.channels:
         return None
     level = _saturation_level(context, bound.channels[0])
     if level is None:
         return None
+    binding = _binding_of(context, bound.channels[0])
+    always = binding is not None and binding.quantity in SITE_LIMIT_REST_WITHOUT_EXPLANATION
     block: Dict[str, Any] = {"level": level[0], "side": level[1]}
     light_key = next(
         (
@@ -625,6 +651,9 @@ def _limit_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[D
     setpoint = _setpoint_explanation(context)
     if setpoint is not None:
         block["setpoint"] = setpoint
+    if always:
+        block["always"] = True
+        return block
     if "light" not in block and "setpoint" not in block:
         return None
     return block
@@ -647,7 +676,7 @@ def _limit_rest(
             robust_std, step = _noise_floor(frames, key)
             dark_level = float(np.quantile(np.concatenate(samples), SITE_CONTEXT_DARK_QUANTILE)) + max(robust_std, step)
             block["light"] = {"channel": key, "dark_level": float(dark_level)}
-    if "light" not in block and "setpoint" not in block:
+    if block.get("always") is not True and "light" not in block and "setpoint" not in block:
         return None
     return block
 
@@ -712,6 +741,69 @@ def _heating_rest(
     if not margin > 0.0:
         return None
     return {**spec, "margin": float(margin)}
+
+
+# ---------------------------------------------------------------------------
+# minimum duration per channel class (ADR-061 D2)
+# ---------------------------------------------------------------------------
+
+
+def _min_duration_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[Dict[str, Any]]:
+    """``{'hours'}`` when the bound channel's inventory quantity is a key of ``SITE_STUCK_MIN_DURATION_HOURS``.
+
+    The table is read at call time. None without context, without a bound
+    channel, when the bound channel has no binding in ``context.bindings`` or
+    its quantity is not in the table.
+    """
+    if context is None or not bound.channels:
+        return None
+    binding = _binding_of(context, bound.channels[0])
+    if binding is None or binding.quantity not in SITE_STUCK_MIN_DURATION_HOURS:
+        return None
+    return {"hours": float(SITE_STUCK_MIN_DURATION_HOURS[binding.quantity])}
+
+
+def _min_duration(params: Mapping[str, Any]) -> Optional[float]:
+    """``params["min_duration_hours"]`` when it is a finite number above 0, else None."""
+    value = _number(params.get("min_duration_hours"))
+    return value if value is not None and value > 0.0 else None
+
+
+def _flagged(
+    s: pd.Series,
+    frame: pd.DataFrame,
+    rolled: Tuple[np.ndarray, ...],
+    min_hours: float,
+    min_samples: int,
+    tolerance: float,
+    dwell_values: Sequence[float],
+    dwell_width: float,
+    limit_rest: Optional[Mapping[str, Any]],
+    heating_rest: Optional[Mapping[str, Any]],
+) -> np.ndarray:
+    """Per finite sample: flagged, with the same decisions ``_core`` makes on the same inputs."""
+    limit_level: Optional[float] = None
+    explained: Optional[np.ndarray] = None
+    if limit_rest is not None:
+        limit_level = float(limit_rest["level"])
+        explained = _explained_rest(s, frame, limit_rest, dwell_width)
+    heating_explained: Optional[np.ndarray] = None
+    if heating_rest is not None:
+        heating_explained = _heating_explained(s, frame, heating_rest, rolled[3])
+    dec = _decisions(
+        s,
+        _frame_start(frame),
+        rolled,
+        min_hours,
+        min_samples,
+        tolerance,
+        dwell_values,
+        dwell_width,
+        limit_level,
+        explained,
+        heating_explained,
+    )
+    return dec == _FLAG
 
 
 def _heating_explained(
@@ -824,6 +916,7 @@ class StuckTolerantDetector:
             {
                 "limit_rest": _limit_rest_spec(bound, context),
                 "heating_rest": _heating_rest_spec(bound, context),
+                "min_duration": _min_duration_spec(bound, context),
             }
         )
 
@@ -842,6 +935,9 @@ class StuckTolerantDetector:
         ``heating_rest`` is added for a heating pipe with an indoor air channel
         of positive clean noise floor and a setpoint or outdoor channel
         (ADR-055 section 4), whether or not the params are usable.
+        ``min_duration_hours`` is added for a quantity in
+        ``SITE_STUCK_MIN_DURATION_HOURS`` (ADR-061 D2), whether or not the
+        params are usable; the search itself is unchanged.
         """
         params = self._calibrate_weeks(bound, clean_frames_by_week)
         limit_rest = _limit_rest(bound, clean_frames_by_week, context)
@@ -853,6 +949,9 @@ class StuckTolerantDetector:
         heating_rest = _heating_rest(bound, clean_frames_by_week, context)
         if heating_rest is not None:
             params["heating_rest"] = copy.deepcopy(heating_rest)
+        min_duration = _min_duration_spec(bound, context)
+        if min_duration is not None:
+            params["min_duration_hours"] = min_duration["hours"]
         return params
 
     def _calibrate_weeks(self, bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame]) -> Dict[str, Any]:
@@ -933,7 +1032,7 @@ class StuckTolerantDetector:
         dwell_width = float(params.get("dwell_width", tolerance))
         limit_rest = params.get("limit_rest")
         heating_rest = params.get("heating_rest")
-        s, _, runs = _core(
+        s, rolled, runs = _core(
             frame,
             key,
             min_hours,
@@ -946,8 +1045,32 @@ class StuckTolerantDetector:
         )
         vals = s.to_numpy()
         ts = s.index
+        min_duration = _min_duration(params)
+        flagged: Optional[np.ndarray] = None
+        if min_duration is not None and runs:
+            flagged = _flagged(
+                s,
+                frame,
+                rolled,
+                min_hours,
+                int(params["min_samples"]),
+                tolerance,
+                dwell,
+                dwell_width,
+                limit_rest if isinstance(limit_rest, Mapping) else None,
+                heating_rest if isinstance(heating_rest, Mapping) else None,
+            )
         episodes = []
         for onset_p, det_p, end_p, ongoing in runs:
+            if flagged is not None and min_duration is not None:
+                # ADR-061 D2: reported at the first flagged sample at which the
+                # run has lasted the minimum from its onset; dropped otherwise.
+                need = pd.Timedelta(hours=min_duration)
+                pos = np.arange(det_p, end_p + 1)
+                ok = flagged[det_p : end_p + 1] & ((ts[det_p : end_p + 1] - ts[onset_p]) >= need)
+                if not ok.any():
+                    continue
+                det_p = int(pos[np.argmax(ok)])
             seg = vals[onset_p : end_p + 1]
             evidence = {
                 "frozen_level": float(np.median(seg)),
