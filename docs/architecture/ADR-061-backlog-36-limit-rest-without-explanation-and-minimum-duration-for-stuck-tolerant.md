@@ -9,6 +9,8 @@
 - Tasks: `SN-1` .. `SN-6` in `.agents/tasks.json`. All new; no existing task is changed. `SN-7` and `SN-8` were
   added on 2026-12-14 for the code review notes (§10).
 - **Alerting stays off.** No task changes `SITE_DETECTOR_ALERTING_ENABLED` or the kill switch (§7).
+- **Amended 2026-12-14 (§11):** after `SN-6`, Eugene kept D1 and narrowed D2 to `humidity_deficit` alone. §11 wins
+  over §4, §5 and §8 where they differ. Tasks `SN-9` and `SN-11`.
 
 **Number.** `docs/architecture/` of this checkout holds ADR-001 to ADR-060 (two files carry 057) and no ADR-061.
 The architect has no shell and did not list `origin/main`; the orchestrator checks before committing and renumbers
@@ -115,6 +117,8 @@ by day in a wet winter house is the air, not the sensor.
 | The channel's own highest clean value as the limit (a sensor ceiling below 100) | Fits a probe that never reads 100 | Not a physical limit; a learned level is what dwell values already are | no |
 
 ## 4. D2 (option 2): a minimum duration per channel class
+
+> Narrowed on 2026-12-14: the table holds `humidity_deficit` only (§11). The text below is the first decision.
 
 New constant `SITE_STUCK_MIN_DURATION_HOURS = {"relative_humidity": 4.0, "humidity_deficit": 4.0}`, keyed by
 inventory quantity. The class is "air moisture". No other class gets a row (§5 says what a row would cost there).
@@ -302,3 +306,99 @@ on `agent/SN-8` first, and the architect re-plans its commit check in one step.
 **Not planned.** The review suggests a check that fails on a line `</content>` or `</invoke>` under `docs/`
 (second occurrence, the ratchet bar of `.agents/lessons.md`). That is a hook or CI script of devops-lead and a
 lessons line of the orchestrator; the goal did not ask for it. Say so and it becomes one small task.
+
+## 11. Amendment 2026-12-14: SN-6 result and D2 narrowed to humidity_deficit
+
+Eugene decided on 2026-12-14, after `SN-6` was measured: **D1 stays as it is. D2 keeps its 4 h minimum for
+`humidity_deficit` and loses its row for `relative_humidity`.** This answers §9 Q1 (the air-moisture row is not
+kept for humidity), Q2 (D1 accepted) and Q4 (4.0 h accepted as a first value, for the deficit only).
+
+### 11.1 What SN-6 measured
+
+Source: `tests/research/results/real_data_recheck_limit_rest.json` (run A, D1 alone) and
+`real_data_recheck_min_duration.json` (run B, D1 and the two-row D2) on `origin/agent/SN-6`. **The architect did not
+read these files**: they are not in the checkout this section was written in (branch `claude/project-thread-xdhvp4`),
+and the architect has no shell. Every figure below is as given in the goal of 2026-12-14. `SN-11`'s verifier reads
+the committed files.
+
+| `stuck_tolerant` | true | false | unclear |
+|---|---|---|---|
+| pull request 296 (§1) | 35 | 283 | 21 |
+| run A: D1 alone | 35 | 258 | 22 |
+| run B: D1 and D2 with both rows | 30 | 34 | 5 |
+
+- Run B keeps **0 of the 8** true humidity episodes. They last 2.0 to 3.92 h.
+- No lower minimum fits humidity: 2.5 h would lose 5 of the 8 true episodes, 3 h would lose 7 of 8.
+- In run A `humidity` has 136 false episodes.
+- In run A `measured_hd` has 0 true and 97 false episodes. A 4 h minimum there leaves 3 false and loses no true
+  one.
+
+Run A's fall from 283 to 258 false is the 25 edge episodes §5 gave as D1's upper bound, with no true episode lost.
+
+### 11.2 The decision
+
+`SITE_STUCK_MIN_DURATION_HOURS = {"humidity_deficit": 4.0}`. The mechanism of §4 is unchanged: a filter on the
+run's duration after an unchanged calibration, keyed by the inventory quantity alone, written to
+`params["min_duration_hours"]` and digested by the context signature. Only the table changes, so no line of
+`src/models/site_detection/stuck_tolerant.py` changes.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Row for `humidity_deficit` only (chosen) | Removes 94 of the 97 false `measured_hd` episodes of run A; keeps all 8 true humidity episodes; one table row removed | The 136 false humidity episodes stay | **yes** |
+| Both rows (§4 as first written) | 34 false left in total | Loses every true humidity episode; 30 true left of 35 | no |
+| A shorter humidity minimum (2.5 h or 3 h) | Removes part of the humidity noise | Loses 5 or 7 of the 8 true episodes; a second number tuned on the same file | no |
+| No row at all (D1 alone) | Nothing tuned | 97 false `measured_hd` episodes stay for no true one kept | no |
+
+What the narrowed rule still loses: on a `humidity_deficit` channel a freeze shorter than 4 h is never reported by
+`stuck_tolerant`, and a longer one is reported 4 h after onset. "Loses no true one" rests on a file in which this
+channel has no true episode of any length, so it says nothing about how long a real deficit fault lasts.
+
+What changes for a deployed site: a `relative_humidity` binding's context signature loses its `min_duration` part,
+so the binding recalibrates once on its next qualifying run (`site_detection_runner.py:433-445`), as in §3.
+
+### 11.3 Open work and limits
+
+- **The 136 false humidity episodes remain open work.** Neither D1 nor a minimum duration reaches them (§2 finding
+  2, §11.1). They belong to another BACKLOG-36 option; §9 Q3 (where the `inside` episodes rest) is still
+  unanswered. No task is planned here.
+- **The estimate is in-sample.** 4.0 h and the choice of which quantity gets a row were both made on the one
+  tenant file that `SN-11` then measures. `SN-11` cannot confirm the choice; it can only show whether the code does
+  what the arithmetic says.
+- Read from run A as arithmetic, **not a target**: 35 true, about 164 false (136 humidity, 3 `measured_hd`, 25 on
+  the pipes). Verdicts can move when neighbouring episodes disappear (§5).
+- **Alerting stays off** (§7). Nothing here changes it.
+
+### 11.4 Tasks
+
+| Task | Owner | Base | What |
+|---|---|---|---|
+| `SN-9` | ml-engineer | `claude/project-thread-xdhvp4` | remove the `relative_humidity` row; move the D2 tests to the deficit channel; pin that humidity has no minimum |
+| `SN-11` | qa-engineer's files, **run by a person on the Mac** | `agent/SN-9` | one run of the unchanged runner on `agent/SN-9`'s code; six result files named `*_deficit_min_duration` |
+
+**`SN-10` is not used.** The goal allowed one task when the qa-engineer part is empty. The only pin of the humidity
+row under `tests/research/product/` is in one test of `test_stuck_noise_check.py` (`:172`, `:177`): it asserts that
+the real table holds `relative_humidity`, so it fails in the commit that removes the row. A separate task after
+`SN-9` would leave `agent/SN-9` red; one before it would reverse the order Eugene gave. `SN-9` therefore lists
+that file in its `files_scope` as the test of its own change (`CLAUDE.md`, "File ownership"), and nothing is left
+for a second task.
+
+Pins found by reading on 2026-12-14 (Grep for the table's name and the two quantities over `tests/`):
+
+| File | Finding | Answer |
+|---|---|---|
+| `tests/models/test_site_detection_stuck_min_duration.py` | eight of eleven tests exercise the minimum on the humidity channel; `:194` pins both rows | `SN-9` moves them to the deficit channel and adds the humidity pin |
+| `tests/research/product/test_stuck_noise_check.py:172-178` | asserts the real table holds `relative_humidity` | `SN-9` |
+| `tests/models/test_site_detection_stuck_heating.py:318-319` | builds the expected signature from the table | not a pin: it follows the table (`SN-7`, F6) |
+| `tests/models/test_site_detection_stuck_context.py:47`, `test_site_detection_stuck_limit_rest.py:213`, `:231` | empty the table | not a pin |
+| `test_stuck_noise_check.py:30`, `:181`, `:283` | the test's own tables | not a pin |
+
+Left as they are, stale in wording only: the comment at `tests/api/test_site_detection_agreement.py:396` ("an
+air-moisture episode is reported after 4 h"; the 5 h cut is green with or without a humidity minimum, which is
+what `SN-1` built it for) and change (B) in `docs/coverage/adr-061-stuck-tolerant-pins.md`. Both are
+qa-engineer's; the goal said "nothing else". Run B's five files stay committed as the record of the rejected
+variant.
+
+**Order and pull request.** `SN-9`, then `SN-11` on `agent/SN-9`. `SN-11` measures the merged detector code (it
+includes `SN-7`'s refactor), which closes the limit stated at the end of §10. One pull request for the whole line
+after `SN-11`'s verifier PASS, the code review, a green CI full suite and Eugene's yes; this replaces the cut of
+§8.
