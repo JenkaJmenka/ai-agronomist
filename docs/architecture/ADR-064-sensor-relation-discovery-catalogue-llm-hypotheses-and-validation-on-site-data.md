@@ -1,14 +1,22 @@
 # ADR-064: Sensor relation discovery — a relation catalogue, an LLM hypothesis graph per greenhouse, validation on the site's own data, and "broken relation" as the anomaly
 
-- Status: Proposed (architect, 2026-12-14). **Plan only.** Eugene reviews this plan before any task is dispatched.
-- Deciders: Eugene (the approach in three steps, the open questions of §13, every merge, gate `RG-G1`); architect
-  (design, the fixed rules of §5–§7, tasks)
+- Status: Proposed (architect, 2026-12-14). **Plan only.** No task is dispatched before Eugene's go.
+- **Amended 2026-12-14 (second pass, same day):** Eugene answered §13 (recorded there as decided). The catalogue
+  of §3 is **UNVERIFIED**: no agronomist has read it. It gets a review status per entry, a review sheet and a
+  return path (§3.1). The four lines of §7 and the 26 entries were checked against the repository's documents
+  (§15); line 1 and the kind of one entry changed, with the source. A stage-2 option for editing relations per
+  greenhouse in the product is evaluated in §9.1, without tasks. Where §15 and an earlier section differ, the
+  earlier section was edited in place and §15 says what changed.
+- Deciders: Eugene (the approach in three steps, the answers of §13, every merge, gate `RG-G1`); architect
+  (design, the fixed rules of §5–§7, tasks); an agronomist, not yet named (the content of the catalogue, §3.1)
 - Related: ADR-029 (relation spike; §2.4 response test, §9A.5 forward check, §10 outcome), ADR-033 (relation
   detector: humidity only, shadow), ADR-041 (F2 sensor mapping, `LLM_F2_ENABLED`), ADR-062 §4 (`PR-23`:
   `vendor_field` is kept), ADR-061 §11 (the 136 false humidity episodes are open work), ADR-016 (§2 inventory,
   decision 3, §4.4 budget), ADR-018 (LLM layer, egress guard), ADR-047 D5 (what a committed result may hold),
   `docs/BACKLOG.md` BACKLOG-36
-- Tasks: `RG-1` … `RG-9` and gate `RG-G1` in `.agents/tasks.json`. All new. No existing task is changed.
+- Tasks: `RG-1` … `RG-9` and gate `RG-G1` in `.agents/tasks.json`. All new. No existing task is changed. The
+  amendment changed the text of `RG-1`, `RG-6`, `RG-9` and `RG-G1` (§11); no task was added.
+- Companion file: `docs/architecture/relation-catalogue-review.md` (the review sheet in plain words, §3.1).
 - **Nothing in this plan changes an alert, a detector that runs today, a switch or a stored row.** Stage 1 (this
   plan) adds library code that nothing in the product calls, and an offline measurement. Stage 2 (a shadow
   detector in the product) is outlined in §9 and is not planned as tasks until gate `RG-G1`.
@@ -33,6 +41,18 @@ only on Eugene's Mac); `origin/main` itself; the inside of `stuck_tolerant.py`, 
 `site_detection_runner.py` and `real_data_check.py` beyond function names. Every task starts with a STEP 0 that
 checks its edit points by content. ADR number: `docs/architecture/` of this checkout ends at ADR-063; the
 orchestrator checks `origin/main` before the commit and renumbers if 064 is taken.
+
+Read for the amendment of 2026-12-14 (main checkout, same day): ADR-016 §4 and §5; ADR-029 §0–§3, §9A, §10;
+ADR-033 (all); ADR-041 (all); ADR-047 D4, D5; ADR-061 on BACKLOG-36 (all); ADR-048 D3, D5 and ADR-055 §4 (by
+Grep); `docs/ANOMALY_CATALOG.md` §7, §8, Part 3 and the upload section; `src/vendors/channel_vocabulary.py` and
+`channel_roles.py` (all); `src/vendors/csv_adapter.py:358`; `src/config.py:3011-3022`, `:3149-3176`;
+`tests/fixtures/native_july_clearsky.csv:1`; `tests/research/relation/tables/tenant_1_s_roles.json`;
+`web/features/coverage/CoverageView.tsx`; under `/mnt/project-files`: `relations/relation-catalogue-plain.md`,
+`knowledge/AI_Models_for_Greenhouse_Detection.md` (headings), `knowledge/claude/*.md` (by Grep),
+`agro-roadmap/03-agronomist-alert-review-form.md`, `agro-roadmap/08-pitch-stories-not-stuck-sensor.md`.
+Not read: the PDF files and `uploads/` under `/mnt/project-files`; `docs/anomaly_framework_spec.md` and
+`anomaly_math_definitions.md`; the relstudy and trh reports that ADR-016 cites (`/home/claude/agent-progress/`,
+not in the repository). Still not run: any command.
 
 ## 1. Where we are
 
@@ -68,6 +88,8 @@ orchestrator checks `origin/main` before the commit and renumbers if 064 is take
 | D6 | **One measurement on the real file, on Eugene's Mac**, with four fixed lines. No target number. §7 |
 | D7 | **Shadow only.** Stage 1 is offline. Nothing is registered as a detector, no switch is flipped. §8 |
 | D8 | **Stage 2 is not planned until gate `RG-G1`.** §9 |
+| D9 | **The catalogue is unverified until an agronomist has reviewed it.** Every entry carries a review status; every report says how many entries are unreviewed; the reviewer's answers come back through this ADR and one catalogue task. §3.1 (added 2026-12-14) |
+| D10 | **Editing relations per greenhouse in the product is a stage-2 option, recommended in two steps, not planned.** An operator's edit changes a hypothesis or switches a link off; it never replaces the data check of §5. §9.1 (added 2026-12-14) |
 
 Why not go straight to a product detector: three earlier attempts on this site were decided by a measurement that
 contradicted the expectation (RR-4, the response test, the duration rule of ADR-061). The storage, the queue and
@@ -82,9 +104,11 @@ make a cycle).
 
 An entry: `id`, `group`, `driver` and `response` (each a role set and a quantity set), `sign` (`positive`,
 `negative`, `either`), `lag_min_minutes`, `lag_max_minutes`, `condition` (`always`, `day`, `night`), `kind`
-(`physical`, `control`, `identity`), `bindable`, one sentence of explanation.
+(`physical`, `control`, `identity`), `bindable`, one sentence of explanation, and `review_status`
+(`unreviewed`, `confirmed`, `changed`, `struck`; §3.1). **In version 1 every entry is `unreviewed`.**
 
-Version 1 (the worker types exactly these; a test pins the ids):
+Version 1, `adr-064.1` (the worker types exactly these; a test pins the ids). The numbers 1 to 26 of the review
+sheet follow the order of this table:
 
 | id | group | driver → response | sign | lag (min) | when | kind |
 |---|---|---|---|---|---|---|
@@ -96,7 +120,7 @@ Version 1 (the worker types exactly these; a test pins the ids):
 | `heating_setpoint_drives_pipe` | temperature | setpoint `heating_temperature_setpoint` → heating `pipe_temperature` | + | 0–120 | always | control |
 | `heating_setpoint_lifts_air` | temperature | setpoint `heating_temperature_setpoint` → indoor `air_temperature` | + | 0–180 | night | control |
 | `air_temperature_lowers_rh` | humidity | indoor `air_temperature` → indoor `relative_humidity` | − | 0–30 | always | physical |
-| `air_temperature_raises_deficit` | humidity | indoor `air_temperature` → indoor or derived `humidity_deficit`/`vapour_pressure_deficit` | + | 0–30 | always | physical |
+| `air_temperature_raises_deficit` | humidity | indoor `air_temperature` → indoor or derived `humidity_deficit`/`vapour_pressure_deficit` | + | 0–30 | always | identity (was `physical`; changed 2026-12-14, §15.2) |
 | `rh_defines_deficit` | humidity | indoor `relative_humidity` → indoor or derived `humidity_deficit`/`vapour_pressure_deficit` | − | 0–15 | always | identity |
 | `pipe_dries_air` | humidity | heating `pipe_temperature` → indoor `relative_humidity` | − | 15–180 | night | physical |
 | `outdoor_rh_drives_indoor_rh` | humidity | weather `relative_humidity` → indoor `relative_humidity` | + | 0–180 | always | physical |
@@ -131,12 +155,15 @@ Rules:
 - **`identity` links are never used as evidence of a fault** (§6): a deficit that the climate computer calculates
   from the same humidity probe follows it also when the probe is stuck (ADR-029 §2.1, ADR-033 §1). Their
   validation result is still reported, because it measures whether the deficit is a calculated channel, which
-  ADR-033 assumed.
+  ADR-033 assumed. Since 2026-12-14 both deficit entries are `identity` (`rh_defines_deficit` and
+  `air_temperature_raises_deficit`): a calculated deficit follows a stuck temperature probe as faithfully as a
+  stuck humidity probe (§15.2).
 - **Location.** A pair is expanded unless both channels carry a `compartment:<id>` location and the ids differ.
   NULL matches everything; a `circuit:<n>` is not tied to a compartment by any stored fact, so it matches every
   compartment (the LLM may narrow this from the vendor header, §4.2).
-- `expand_catalogue(channels)` returns one hypothesis per bindable entry and matching ordered pair of usable
-  channels (status in `SITE_DETECTOR_USABLE_STATUSES`, role not `unclassified`), sorted, deterministic.
+- `expand_catalogue(channels)` returns one hypothesis per bindable entry that is not `struck` and matching ordered
+  pair of usable channels (status in `SITE_DETECTOR_USABLE_STATUSES`, role not `unclassified`), sorted,
+  deterministic.
 
 | Option | For | Against | Choice |
 |---|---|---|---|
@@ -144,6 +171,68 @@ Rules:
 | A Markdown document | Easy to read | The prompt and the validator would need a second, typed copy | no |
 | In `tests/research/` only | Nothing in `src/` | `src/api/services/llm/` may not import research code (`CLAUDE.md`); the prompt needs it | no |
 | In `src/vendors/` beside the vocabulary | Next to `QUANTITIES` | It is detection knowledge (signs, lags), which the ownership table gives to ml-engineer | no |
+
+### 3.1 D9: the catalogue is unverified; review status, review sheet, return path (added 2026-12-14)
+
+Eugene, 2026-12-14: he cannot judge the catalogue (no agronomy background). So nobody with domain knowledge has
+read it. The document check of §15.2 does not replace that: the repository supports the direction of 12 of the 26
+entries and the lag of none.
+
+**What "unverified" means in practice.**
+
+- Every entry has `review_status`. Version 1 holds `unreviewed` 26 times (and for the four reserved entries).
+  The module also holds `CATALOGUE_REVIEWED_ON` (`None` in version 1).
+- Every graph report states, directly under its first line, the catalogue version and the count of entries per
+  review status, and shows the status beside each catalogue hypothesis (`RG-6`). Gate `RG-G1` copies that line
+  into §14.
+- Stage 1 and any shadow use may rest on unreviewed entries, because §5 tests each one on the site's data and
+  nothing reaches an operator. **An alert that an operator sees must not rest on a link whose catalogue entry is
+  `unreviewed`.** This is the architect's rule for the later alerting gate; Eugene can change it there, on a
+  decision card that names the unreviewed entries.
+
+| Status | Meaning | Effect in code |
+|---|---|---|
+| `unreviewed` | Nobody with domain knowledge has read the entry | Expanded and tested as written |
+| `confirmed` | The reviewer agrees with it as written | Same entry |
+| `changed` | The reviewer changed the sign, the lag range or the condition; the entry holds the new values | Expanded with the new values; the catalogue version goes up |
+| `struck` | The reviewer says it is wrong or not direct | Stays in the module for the record, never expanded, not rendered into the LLM prompt |
+
+**The review sheet** is `docs/architecture/relation-catalogue-review.md`: the 26 lines in plain words (from
+Eugene's list `relation-catalogue-plain.md`), a five-question checklist per line (direction; when it holds; lag;
+direct or through a third thing; dependence on equipment), the notes of §15.2 as questions, the reserved
+irrigation lines, the links the documents name and the catalogue lacks, room for additions, and a record block.
+It is written for a person who does not read code. It carries the catalogue version it was made from.
+
+**Return path.**
+
+1. Eugene gives the sheet to an agronomist or grower, **without the measurement results**. A review made after
+   the reviewer saw M1 or M5 is still used, and is recorded as such: it is then partly in-sample.
+2. The filled sheet comes back to Eugene (paper, photo or text) and from him to the architect as a goal.
+3. The architect, in one pass: writes each answer into the table of §3 (a `review` column, new rows for added
+   links); fills the review record below; updates the sheet file to the new version; plans **one** ml-engineer
+   task `RG-R<n>` on `relation_catalogue.py` and its test: the changed values, `review_status` per entry,
+   `CATALOGUE_REVIEWED_ON`, `CATALOGUE_VERSION` `adr-064.<n+1>`, the literal id list of the test.
+4. An added link gets an id and the status `confirmed` (it is the reviewer's own). If it needs a quantity the
+   vocabulary lacks, it is added as reserved (`bindable: False`) and the vocabulary change is a separate
+   backend-engineer task that Eugene decides.
+5. If `RG-8` has already run: its four commands are run again on the Mac with the new version, into result files
+   whose names carry the version. The fixed rules of §5–§7 do not change, and the first files stay committed.
+   A changed lag or sign is the reviewer's decision, not a tuned value; a change the architect or a worker
+   makes after seeing a result would be tuning and is not allowed (§12).
+6. Per-greenhouse changes do not go this way: they are the stage-2 option of §9.1.
+
+**Review record** (empty until a review exists):
+
+| Date | Reviewer (role) | Seen results before? | Catalogue version after | Confirmed / changed / struck / added |
+|---|---|---|---|---|
+| — | — | — | `adr-064.1` (unreviewed) | 0 / 0 / 0 / 0 |
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Status per entry in the module, a plain sheet in `docs/architecture/`, changes through the ADR and one task (chosen) | One machine-read source of the status; the sheet needs no code skills; every change of shared detection knowledge is reviewed and versioned | Slow: a review takes an architect pass and a task | **yes** |
+| The sheet as the source, parsed by a test | The reviewer's file is the truth | A test bound to the layout of a Markdown table; a plan commit that edits the sheet would be red until the module follows | no |
+| Wait for a review before `RG-1` | Nothing unverified is built | No reviewer is named; the measurement itself shows which entries the data rejects, which helps the review | no |
+| Let the reviewer edit the catalogue in the product | No engineer needed | The catalogue is shared by every tenant; the API has no user identity (ADR-041 §3.2). Per-greenhouse edits are §9.1 | no |
 
 ## 4. D2, D3: the hypothesis graph
 
@@ -158,6 +247,10 @@ A hypothesis: `driver` key, `response` key, `relation_id` (or none for a novel e
 | `catalogue` | `expand_catalogue` over the inventory. No LLM | The baseline. On a site whose roles are known it may already be the whole graph |
 | `llm` | The LLM's edges (§4.2), validated | Whether the LLM adds or removes anything the expansion does not |
 | `control` | Every other ordered pair of nodes, sign `either`, full lag grid | How often an arbitrary pair "confirms". If this rate equals the catalogue's, the validation of §5 does not separate physics from shared daily rhythm, and the graph means nothing |
+
+Since 2026-12-14 the report splits the control into two strata (§15.1 line 1): `control_reverse`, an ordered pair
+whose reverse is a catalogue pair, and `control_other`, every remaining pair. The generator is unchanged; the
+split is made by the report (`RG-6`). Only `control_other` is read by line 1.
 
 ### 4.2 What the LLM is asked
 
@@ -288,7 +381,7 @@ Reported, as measured:
 
 | | Content |
 |---|---|
-| M1 | The graph: per source (`catalogue`, `control`, later `llm`) the hypotheses, and per hypothesis the status, reason, ℓ*, r(ℓ*), weekly sign share, the margin over the null, `powered`. Counts per catalogue entry and group |
+| M1 | The graph: per source (`catalogue`, `control`, later `llm`) the hypotheses, and per hypothesis the status, reason, ℓ*, r(ℓ*), weekly sign share, the margin over the null, `powered`. Counts per catalogue entry and group. The control per stratum (`control_reverse`, `control_other`). The catalogue version, the count of entries per review status, and the review status beside each catalogue hypothesis (§3.1) |
 | M2 | Stability: confirmed links that pass the same checks on the test weeks |
 | M3 | Testability and budget: per link and per channel the share of `not_testable` windows on clean weeks (**first table of the report**, §1 item 2); k; episodes per clean test week |
 | M4 | Injected faults (the RR-1 harness, `humidity_stuck`, `humidity_offset`, `decouple_temp_up`, `decouple_light_down`): recall next to clean coincidence with Wilson intervals, next to the rules' figures (`baseline_rules.json`) and RR-8's (`relation_spike_v2.json`) |
@@ -298,8 +391,10 @@ Four lines, each `met` or `not met`, computed by the tool from the committed fig
 recomputes them from a committed file without the tenant file). They compare measurements with each other or
 with the existing budget; none is a target number:
 
-1. `prior_informative`: the lower Wilson 95 % bound of the confirmed share among `catalogue` hypotheses is above
-   the upper bound of the confirmed share among `control` pairs.
+1. `prior_informative`: the lower Wilson 95 % bound of the confirmed share among the `catalogue` hypotheses that
+   are not `identity` is above the upper bound of the confirmed share among the `control_other` pairs. The
+   `identity` hypotheses and the `control_reverse` pairs are shown with their counts and are not read (changed
+   2026-12-14, §15.1).
 2. `humidity_link_stable`: at least one confirmed, powered, non-identity link touches a `relative_humidity`
    channel and passes M2.
 3. `separates_humidity_episodes`: in M5, the lower Wilson bound of the share `broken` among the true episodes is
@@ -314,7 +409,8 @@ The committed files hold counts, shares, correlations, lags, channel keys, roles
 episode times (ADR-047 D5). No level of a channel, no slope in channel units (it is stored as the ratio g only),
 no row of the file, no vendor header, no LLM rationale text.
 
-**The LLM run (`RG-9`)** needs Eugene's yes to §13 question 1 and an API key on the Mac. Four calls: the real
+**The LLM run (`RG-9`)** has Eugene's yes (§13 answer 1, 2026-12-14) and uses `claude-opus-5-5` (answer 2); it
+needs an API key on the Mac. Four calls: the real
 keys and headers three times (the three answers are compared edge by edge, because a graph that changes from call
 to call is not a graph), and once with opaque keys and no headers (what the model can do from roles and
 statistics alone). The first answer with real keys is "the" LLM graph; the other two are read for agreement
@@ -350,6 +446,64 @@ Written so that stage 1 measures the right thing; the architect plans it after t
 - **Single replica** (`CLAUDE.md`): a per-site graph is rows or params in the database, read by the one API
   process or the worker. Nothing is kept per process.
 
+Order decided by Eugene on 2026-12-14 (§13 answer 6): the label on `stuck_tolerant` episodes comes first. It is
+asked again at the gate with the figures.
+
+### 9.1 D10: an agronomist adjusts the relations of one greenhouse in the product (evaluated 2026-12-14; no tasks)
+
+Eugene's question: could the product let an agronomist enable or disable a link, change its sign or lag range,
+add a link and mark a link as reviewed, per greenhouse, and change it again later?
+
+**What exists to build on.** The coverage page `/coverage` (`web/features/coverage/CoverageView.tsx:68-129`) has
+three sections (channels, AI role suggestions, detectors) and an edit sheet per channel with an operator id and
+two-step confirm (ADR-041 §3.3). The F2 pattern is: a proposal is never applied by itself; an operator confirms,
+edits and confirms, or rejects; the applied value is stored with who, when and the previous value
+(`operator_override`, ADR-041 §3.2, §5.6); a confirmed role reaches detection at the next run (ADR-041 §6). The
+API has no user identity: the operator id is free text (ADR-041 §3.2).
+
+**What is missing.** A stored per-site graph (stage 2 of §9 adds it), any relation endpoint, any relation UI.
+
+| Option | What the agronomist can do | For | Against |
+|---|---|---|---|
+| A. Nothing in the product: the shared catalogue changes through §3.1 only | Fill in the review sheet | No build; every change is reviewed | No per-greenhouse change at all. A house with a shade screen and a house with an energy screen share one sign (§15.2, entry 21) |
+| B1. Read-only "Relations" section on `/coverage` | See this greenhouse's links: driver, response, expected sign and lag, source (catalogue, AI, operator), what the data said (confirmed, rejected with reason, not testable), found lag, catalogue review status | Shows what the detector rests on; needed by §9 anyway ("a graph view on the coverage page"); no write path, so no new risk | Changes nothing |
+| B2. B1 plus per-greenhouse overrides (recommended after B1) | Switch a link off or on again; change sign, lag range, day/night; add a link between two channels of the site; mark a link reviewed (`confirmed`, `changed`, `struck`), with operator id and two-step confirm; "Return to catalogue" undoes it | The F2 pattern as it is; the knowledge of the person who knows the house reaches the detector; every edit is stored with its previous value | A migration, an endpoint, a sheet, the apply step and its tests: about the size of ADR-041's P3 part plus the store. An edit recalibrates the site's graph |
+| C. Edit the shared catalogue in the product | Change the catalogue for everyone | One place | One customer's agronomist would change every tenant's detection; no user identity or role to restrict it. Rejected |
+| D. AI proposals in a confirm queue (the F2 flow for links) | Confirm or reject each link the LLM proposes | Familiar flow | The data check of §5 already filters proposals; a manual confirm of each link first is work without a measured gain. Revisit after `RG-9` shows what the LLM adds |
+
+**Recommendation: B1 with the first stage-2 plan, B2 as the step after it. Not before gate `RG-G1`, and B2 not
+before a per-site graph is stored.** No task is planned now.
+
+Design rules for B2, recorded so the stage-2 plan starts from them:
+
+1. **An edit changes the hypothesis, never the verdict of the data.** A link the agronomist adds or changes
+   still has to be confirmed on the site's clean weeks by §5 before it is used; the page shows "set by operator,
+   the data does not show it" when it is rejected. Reason: §6 needs a fitted slope, which only the data gives,
+   and precision comes first (ADR-016). The one edit that acts by itself is **switch off**: a disabled link is
+   never used, whatever the data says.
+2. **Stored like a role declaration.** One new table of overrides per (tenant, greenhouse, driver key, response
+   key, relation id or none): action (`disable`, `edit`, `add`, `reset`), sign, lag range, condition, review
+   status, operator id, time, previous values. Additive migration. No state in a process (single replica,
+   `CLAUDE.md`).
+3. **Bound by role and quantity at use.** An override names channel keys, because it is about one house. When a
+   channel's role or quantity changes later, an override whose pair no longer fits is shown as stale and is not
+   applied; nothing guesses.
+4. **Inside the fixed vocabulary.** Signs and conditions are the catalogue's; a lag range lies on the lag grid
+   of §5. No threshold, no k, no window length is editable: those are calibrated from clean data (§6).
+5. **An edit recalibrates.** The overrides enter the site's context signature (the mechanism of ADR-061 §3), so
+   the graph is validated and calibrated again on the next run, and the budget check of §6 applies again.
+6. **"Reviewed" in the product is a per-greenhouse mark by a free-text operator id.** It is not a verified
+   identity and does not change the shared catalogue's review status. Overrides that repeat across greenhouses
+   are reported to the architect as candidates for a catalogue change through §3.1.
+7. **Shadow first.** Overrides act on a shadow detector or label only, until the alerting gate.
+
+Owners, when planned: backend-engineer (table, migration, routes, OpenAPI), ml-engineer (a pure
+`apply_overrides(hypotheses, overrides)` in `src/models/site_detection/`), frontend-engineer (`web/features/coverage/`),
+qa-engineer (end-to-end through the upload path), devops-lead (runbook). Risks to state on that plan: an
+agronomist can switch off the one link that would have caught a fault (the page must show what is no longer
+watched, ADR-016 decision 3); free-text operator ids; an edit made after an alert was seen is tuning by hand,
+which is acceptable for a person responsible for the house and must be visible in the history.
+
 ## 10. Ownership
 
 | Path | Owner (table of `CLAUDE.md`) |
@@ -357,7 +511,7 @@ Written so that stage 1 measures the right thing; the architect plans it after t
 | `src/models/site_detection/relation_*.py`, `src/config.py`, their tests under `tests/models/` | ml-engineer |
 | `src/api/services/llm/` and its tests under `tests/api/llm/` | backend-engineer |
 | `tests/research/relation_graph/` (new), `tests/research/results/relation_graph*`, `relation_hypotheses*` | qa-engineer (row `tests/`) |
-| this ADR, `.agents/tasks.json` | architect |
+| this ADR, `docs/architecture/relation-catalogue-review.md`, `.agents/tasks.json` | architect |
 
 The research row of ml-engineer names `tests/research/relation/` for the ADR-029 spikes only, so the new harness
 is a new directory under qa-engineer's `tests/`. It imports the library from `src/`; nothing under `src/` imports
@@ -388,6 +542,18 @@ one step.
 One pull request for `RG-1` … `RG-8` after the code review, a green CI full suite and Eugene's yes. `RG-9` adds
 result files only.
 
+Task text changed by the amendment of 2026-12-14 (no task added, no `files_scope`, owner or dependency changed):
+
+| Task | Change |
+|---|---|
+| `RG-1` | `review_status` per entry, all `unreviewed`; `CATALOGUE_REVIEWED_ON`; a `struck` entry never expands and is not rendered; `air_temperature_raises_deficit` is `identity`; three more tests |
+| `RG-6` | The control is reported in two strata; line 1 reads non-identity catalogue hypotheses against `control_other`; the report states the catalogue version and review counts under its first line; four more tests |
+| `RG-9` | Notes record Eugene's yes and the model `claude-opus-5-5` (§13 answers 1 and 2). The task still needs the `--decision` text in its brief |
+| `RG-G1` | §14 also gets the catalogue review line of the report |
+
+`RG-2`, `RG-3`, `RG-4`, `RG-5`, `RG-7` and `RG-8` are unchanged: the fixed rules of §5 and §6 did not change, the
+control generator still returns every other ordered pair, and lines 2 to 4 are as first written.
+
 ## 12. Risks and limits
 
 - **"Not testable" may be most of the time**, as in ADR-029 §10.5. Then lines 2 to 4 fail and the report says
@@ -401,14 +567,46 @@ result files only.
 - **One site, one vendor, one year.** The calibration and test weeks are the ones every earlier study used; the
   test weeks are no longer unseen in general (ADR-029 §9A.9), though this method has not read them.
 - **REAL-1's verdicts are rules, not truth**, and 8 true episodes is a small number (§7).
-- **Multiplicity.** About 25 catalogue hypotheses and over 100 control pairs are tested; the null gives each
-  about a 1 in 15 chance of passing its null check by accident, before the other checks. Line 1 exists for this.
+- **Multiplicity.** About 20 catalogue hypotheses and about 110 control pairs are tested at tenant_1 (counted by
+  reading the role map on 2026-12-14, §15.3; not run, not a target); the null gives each about a 1 in 15 chance
+  of passing its null check by accident, before the other checks. Line 1 exists for this.
+- **The catalogue is unverified** (§3.1). The repository's documents support the direction of 12 of 26 entries
+  and the lag of none (§15.2). A lag range that is too narrow rejects a true link as `weak` or `below_null`.
+- **The control searches more lags than a catalogue entry.** A control pair takes the best of the ten grid lags,
+  a catalogue hypothesis only those inside its range. This works against line 1, never for it.
+- **Nine of the 26 entries cannot be tested at tenant_1** (§15.3): no channel of the needed role and quantity.
+  The measurement says nothing about them.
+- **Saturation.** A humidity probe at 100 % does not follow the temperature, so a temperature-to-humidity link
+  reads "no response" there. ADR-061 D1 (Eugene, 2026-12-14) treats a rest at that limit as normal. The episodes
+  of M5 are already past that rule (`stuck_tolerant` no longer reports them), so lines 2 and 3 are not
+  affected. The graph's own alerts (M3, M4, line 4) are: if line 4 is not met, the per-link table shows whether
+  the humidity links carry it. A "response at its limit: not testable" rule would need the channel's level
+  inside §6 and is left to the stage-2 plan of a detector kind; the label route (§13 answer 6) does not need it.
+- **Control loops can reverse a physical sign.** The climate computer heats the pipe more when the air is cold,
+  so entries 5 and 11 may read `wrong_sign` for the same reason entries 14 and 15 contradict each other. The
+  reverse pairs are reported in `control_reverse`, so the report shows it.
 - **The LLM may add nothing at tenant_1**, where every channel already has a role and the catalogue covers the
   common pairs. Its worth would show on a custom house; this plan has no second site to show it on.
 - **A vendor header reaches the provider** in `RG-9`, as in F2 (ADR-041 §8). A header holding the site's own id
   fails the egress check and stops the run before any call.
 
-## 13. Questions for Eugene
+## 13. Questions for Eugene, and his answers of 2026-12-14
+
+**Decided by Eugene on 2026-12-14** (as given in the architect's goal of that day; the questions are kept below
+as they were asked):
+
+| # | Question | Answer (Eugene, 2026-12-14) | Effect |
+|---|---|---|---|
+| 1 | May `RG-9` send the tenant_1 inventory summary to Anthropic? | **Yes.** He states that tenant_1 holds no sensitive data | `RG-9` may run after `RG-8`. The egress check and the rule "no series, no id" stay (§4.3, §12) |
+| 2 | Which model for the hypothesis call? | **`claude-opus-5-5`** for this run | `LLM_ANTHROPIC_MODEL=claude-opus-5-5` in the shell of `RG-9` only; the gateway default is not changed |
+| 3 | Irrigation quantities now? | **Leave irrigation reserved** | No vocabulary task. The four reserved entries stay `bindable: False` |
+| 4 | Is the catalogue right? | **Not answered: Eugene cannot judge it** (no agronomy background). An agronomist reviews it later | The catalogue is recorded as UNVERIFIED (§3.1, D9). Document check: §15.2 |
+| 5 | The four lines of §7 and the levels of §12? | **Not answered: Eugene cannot judge them.** He asked the architect to check them against the repository's research | Check: §15.1. Line 1 changed; lines 2 to 4 stand. The typed levels of §12 have no source in the repository and stay as fixed, typed values |
+| 6 | Stage 2 order | **Label on `stuck_tolerant` episodes first** | §9. Asked again at the gate with the figures |
+| 7 | `PR-19` | **Do not start it before `RG-8`** | `PR-19` is not edited by this plan; the orchestrator holds it |
+| 8 | A second greenhouse file? | **None exists** | "Vendor-agnostic" stays unproven on data (§12). Nine catalogue entries stay untested (§15.3) |
+
+Open after these answers: who reviews the catalogue and when (§3.1); Eugene's go for dispatch.
 
 1. **May the LLM run (`RG-9`) send the tenant_1 inventory summary to Anthropic?** The same fields as the F2 eval
    you approved once (ADR-041 §10 item 3): keys, vendor headers, roles, units, summary statistics; four calls.
@@ -432,3 +630,104 @@ result files only.
 ## 14. Outcome
 
 Empty until gate `RG-G1`.
+
+## 15. Check against the repository's research and documents (2026-12-14)
+
+What was read is listed in §0. Two things limit this check and are stated first:
+
+- **The repository holds no agronomy source.** `knowledge/AI_Models_for_Greenhouse_Detection.md` is about image
+  models for pests and diseases and says nothing on sensor relations. The relstudy and trh reports that ADR-016
+  rests on are not in the repository. What the documents do hold: which relations earlier work found usable at
+  tenant_1 (ADR-016 §4.2), the physics the existing rules encode (`docs/ANOMALY_CATALOG.md`), and the measured
+  outcome of the first relation layer (ADR-029 §10, ADR-033).
+- **"Supported" below means: a project document states or encodes the same direction.** It does not mean an
+  agronomist agreed. §3.1 stands whatever this section says.
+
+### 15.1 The four lines of §7
+
+| Line | Verdict | Why it is a sensible read, with the source |
+|---|---|---|
+| 1 `prior_informative` | **Changed** | The form is the project's own: "a recall near its coincidence is not a detection", both shown with a Wilson 95 % interval (ADR-029 §3.2, from ADR-016 A.1), and the stop rule compares a lower bound with an upper bound (ADR-029 §10.1 line 2). The shared daily cycle as the thing to rule out is ADR-041 §4's finding. Two faults in the first wording: (a) the control held the reverse of every catalogue pair, and a rank correlation at lag 0 is the same in both directions, so true links would have been counted on the control's side; (b) `identity` hypotheses confirm by calculation and say nothing about the prior (§3; ADR-033 §1). Now: non-identity catalogue hypotheses against `control_other`; the rest is shown, not read |
+| 2 `humidity_link_stable` | Stands | Humidity is the one target where the relation layer passed (ADR-029 §10.3, ADR-033 §0). The test weeks are a later season on purpose: "a relation that only holds in the season it was learned in is not usable" (ADR-029 §2.5), and the alert rate did rise with the season (ADR-029 §9A.2). Excluding identity links follows ADR-029 §2.1 and ADR-033 §1: a calculated deficit carries the humidity probe inside it |
+| 3 `separates_humidity_episodes` | Stands | It reads the open problem itself: 8 true, 136 false, 11 unclear `stuck_tolerant` humidity episodes that neither rule of ADR-061 reaches (ADR-061 §11.1, §11.3). REAL-1's "true" means "flat against the same hours on other days" (ADR-047 D4, S6), which is what "the driver moved and the response did not" should agree with. A lower bound against an upper bound is the ADR-029 form. Two things to keep in mind when reading it: a "true" episode can be a whole-site outage (ADR-047 D4, S6 note), in which the drivers are flat too and the status is `not_testable`; and 180 of 258 false moisture episodes were "a controlled rest" (ADR-061 §1, rule S3), which reads `broken` when the temperature moved (§12) |
+| 4 `budget` | Stands | Word for word ADR-016 §4.4: "per detector and per site: median ≤ 1 and p90 ≤ 3 episodes per clean week", the same constants the site detectors use (`src/config.py:3011-3012`). Counting in total over all channels is how ADR-029 §9A.5 counted, and reading the later test weeks is ADR-016 §5.2 item 3. It is stricter here than for ADR-029, because weather and actuator channels are nodes too (ADR-029 §2.1 never targeted them) |
+
+The arithmetic under the lines in §7 was recomputed by hand and is right (8 of 8: 0.68; 6 of 8: 0.41). For line 1
+with about 18 non-identity hypotheses, as reading arithmetic and **not a target**: 18 of 18 confirmed gives a
+lower bound of about 0.82, 11 of 18 about 0.39.
+
+Not changed, and why: the typed levels of §5 and §6 (0.3, 80 %, factor 2, 120 minutes, 7 days). No document in
+the repository gives a value for any of them; the only related numbers are ADR-029's input lags (5 to 60 min,
+§2.2) and its windows (1 h to 12 h, §9A.5), which were chosen for another method. They stay typed and fixed (§12).
+
+### 15.2 The 26 catalogue entries
+
+Numbers are the review sheet's. "Sign" names the document that states or encodes the direction. **No document
+gives a lag for any entry**, and none gives the day or night condition except where noted; these columns are
+therefore not repeated per row.
+
+| # | Entry | Sign supported by | Finding |
+|---|---|---|---|
+| 1 | `radiation_heats_air` | `ANOMALY_CATALOG.md` over-heating: solar radiation explains an excess temperature; ADR-029 §0 example 1 | Supported |
+| 2 | `radiation_heats_canopy` | none | **No support** |
+| 3 | `outdoor_drives_indoor_temperature` | `ANOMALY_CATALOG.md` over-heating: outdoor temperature explains an excess; ADR-055 §4 | Supported |
+| 4 | `canopy_follows_air` | ADR-016 §4.2: "the only relationship tight enough"; the `pair_air_canopy` detector (ADR-048 D3) | Supported. ADR-048 D3: the gap has a sun-driven shape by day |
+| 5 | `pipe_heats_air` | ADR-016 §4.2 heating circuit; `ANOMALY_CATALOG.md` under-heating | Supported. ADR-055 §4 says a pipe rests "when heating is not demanded", which is not the same as "by day": the condition `night` is a stand-in. Control can reverse the observed sign (§12) |
+| 6 | `heating_setpoint_drives_pipe` | ADR-016 §4.2 ("+ setpoint") | Supported in existence; the setpoint is an air-temperature setpoint, so the pipe follows its distance from the air, not the setpoint alone |
+| 7 | `heating_setpoint_lifts_air` | `ANOMALY_CATALOG.md` under-heating (air below the setpoint is the fault) | Supported. Acts through the pipe (entries 6 and 5): against the catalogue's own "direct links only" rule; kept as a control link, flagged for the reviewer. `night`: no source |
+| 8 | `air_temperature_lowers_rh` | `ANOMALY_CATALOG.md` upload section: "air temperature drops and RH rises together in a way the Tetens equation predicts"; §7 | Supported. Does not hold at saturation (ADR-048 D5, ADR-061 D1; §12) |
+| 9 | `air_temperature_raises_deficit` | `ANOMALY_CATALOG.md` §8 (Tetens formula) | Supported, **and its kind is changed to `identity`**. The deficit is "a function of T and RH" (ADR-033 §1); at tenant_1 it "is derived from temperature and RH" (`knowledge/claude/anomaly-refactor-handover-2026-11-15.md:53`). As `physical` this link would have vouched for a stuck temperature probe, the mistake ADR-029 §2.1 describes for humidity |
+| 10 | `rh_defines_deficit` | same | Supported, identity |
+| 11 | `pipe_dries_air` | `ANOMALY_CATALOG.md` dehumidification failure: "check minimum-pipe temperature" | Supported weakly. Acts mostly through air temperature (entries 5 and 8): against "direct links only"; flagged. `night`: no source |
+| 12 | `outdoor_rh_drives_indoor_rh` | none | **No support.** ADR-016 measures unexplained moisture change in g/m³ (§4.2), not in relative humidity |
+| 13 | `vent_lowers_rh` | ADR-016 §4.2 "T/RH vs vent"; `ANOMALY_CATALOG.md` ("vent position") | Supported in existence. ADR-016 §4.2: the vent "adds only a few picks": expect a weak link |
+| 14 | `vent_cools_air` | `ANOMALY_CATALOG.md` over-heating: "vents stuck closed" | Supported |
+| 15 | `air_temperature_opens_vent` | only loosely (`ANOMALY_CATALOG.md` noise rule: vents are open in strong daylight) | **No direct support** |
+| 16 | `ventilation_setpoint_closes_vent` | none for the direction | **No support** |
+| 17 | `rain_closes_vent` | none | **No support** |
+| 18 | `wind_cools_air` | none | **No support** |
+| 19 | `vent_lowers_co2` | `ANOMALY_CATALOG.md` band rules: high CO2 means "ventilation failure" | **Tension.** The same document (`:633-643`): outdoor CO2 is about 420 ppm and a house without enrichment stays at or below it. The architect's inference, not the document's: where the crop has drawn CO2 below the outdoor level, venting raises it. The sign depends on enrichment; `either` is the candidate change for the reviewer |
+| 20 | `screen_keeps_heat_at_night` | none | **No support** |
+| 21 | `screen_shades_canopy` | none | **Tension.** `ANOMALY_CATALOG.md` over-heating names "screens stuck shut" as a cause of too-warm air: a closed screen by day can warm as well as shade, depending on the screen |
+| 22 | `radiation_moves_screen` | none; sign `either` | No support needed for a sign; existence unsupported |
+| 23 | `outdoor_light_drives_indoor_light` | none | **No support** (plain optics) |
+| 24 | `screen_dims_indoor_light` | none | **No support** (plain optics) |
+| 25 | `radiation_lowers_co2` | none | **No support.** With dosing by day the sign can turn |
+| 26 | `co2_setpoint_lifts_co2` | ADR-016 §4.2 names "CO2 vs dosing state", not the setpoint | Partial |
+
+Summary: direction supported for 12 entries (1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14); tension with a document
+for 2 (19, 21); no support for 12 (2, 12, 15, 16, 17, 18, 20, 22, 23, 24, 25, 26). **No entry is contradicted
+outright.** One entry was changed (9, its kind). The others are built as written and carry their finding as a
+question on the review sheet: changing a sign or a lag is the reviewer's decision (§3.1), not the architect's.
+
+Links the documents name and the catalogue does not have (candidates on the review sheet, **not added**):
+
+- redundancy, which ADR-016 §4.2 calls the thing tier 2 earns its place by: two probes of one quantity in one
+  compartment (two air temperatures, two humidities);
+- CO2 against dosing state, and humidity against a humidifier or fogging (ADR-016 §4.2). The vocabulary has no
+  such quantity, so they would be reserved like irrigation;
+- `relative_humidity_setpoint` is in the vocabulary (`channel_vocabulary.py:37`) and in no entry;
+- the control direction "colder air, hotter pipe" (the counterpart of entry 5, as 15 is of 14).
+
+### 15.3 What tenant_1 can test (by reading, not run)
+
+From the interim role map (`channel_roles.py:65-128`) and the Connext header
+(`tests/fixtures/native_july_clearsky.csv:1`), twelve channels become nodes. `RG-1`'s report measures the real
+counts; the figures here are the architect's reading of 2026-12-14 and **not a target**.
+
+- **17 entries bind, giving 20 hypotheses** (the two pipes double entries 5, 6 and 11): 1, 2, 3, 4, 5, 6, 7, 8,
+  9, 10, 11, 13, 14, 15, 20, 21, 22. Two of the 20 are identity, so line 1 reads 18.
+- **9 entries cannot bind:** 12 (no outdoor humidity), 16 (no ventilation setpoint), 19, 25, 26 (no CO2:
+  ADR-016 §5.1, "there is no real file with CO2"), 23, 24 (no indoor light), 17 and 18.
+- **Entries 17 and 18 fail to bind because of the inventory, not the greenhouse.** The file has a rain and a
+  wind column. Rain is dropped at parse (`src/vendors/csv_adapter.py:358`, `_NON_DATA_PATTERNS` holds `rain`).
+  Wind gets the role `exogenous_weather` and **no quantity** (`channel_roles.py:170-171`; ADR-041 §7: "the
+  truth quantity of `wind_speed` is null"), and an entry binds by role and quantity. The spike's own role table
+  did hold both (`tenant_1_s_roles.json:17`, `:19`). Giving wind its quantity is one row of the interim map
+  (backend-engineer, `src/vendors/channel_roles.py`); keeping rain is a parse change. Neither is planned: the
+  goal did not ask for it, and both entries are among the unsupported ones. Say so and it is one small backend
+  task before `RG-8`.
+- Of 132 ordered pairs of twelve nodes, 20 are catalogue pairs, 18 are their reverses (`control_reverse`; the
+  vent and air temperature pair is a catalogue pair in both directions) and 94 are `control_other`.
+- Of the 12 unsupported entries, 8 are among those that cannot be tested here. The measurement can speak on the
+  unsupported entries 2, 15, 20 and 22 only.
