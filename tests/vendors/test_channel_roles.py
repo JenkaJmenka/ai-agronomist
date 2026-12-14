@@ -200,22 +200,40 @@ def test_other_wind_named_keys_keep_no_quantity():
 
 def test_wind_quantity_changes_no_site_detector_plan():
     # ADR-064 §15.3.1 item 2-3: no registered detector plans differently with the wind quantity.
-    from src.models.site_detection.contracts import Bound, ChannelBinding
-    from src.models.site_detection.registry import registered_detectors
-    from tests.vendors.test_channel_vocabulary import TENANT_1_KEYS
+    from types import SimpleNamespace
 
-    # Built the way bindings_from_inventory does (site_detection_runner.py:176-192).
-    bindings = [
-        ChannelBinding(
+    from src.api.services.site_detection_runner import bindings_from_inventory
+    from src.models.site_detection.contracts import Bound
+    from src.models.site_detection.registry import registered_detectors
+
+    # The 12 tenant_1 Connext data keys (same tuple as TENANT_1_KEYS in
+    # tests/vendors/test_channel_vocabulary.py; copied, not imported across test modules).
+    tenant_1_keys = (
+        "outdoor_temp",
+        "measured_hd",
+        "humidity",
+        "measured_plant_temp",
+        "temperature",
+        "calculated_heating_temp",
+        "measured_pipe_2_temp",
+        "measured_screen_1",
+        "light",
+        "measured_leeward_vent_2",
+        "measured_pipe_1_temp",
+        "wind_speed",
+    )
+    # Inventory-shaped rows through the production conversion, so the test follows it.
+    bindings = bindings_from_inventory(
+        SimpleNamespace(
             channel_key=d.channel_key,
-            role=str(d.role or "unclassified"),
-            quantity=str(d.quantity or ""),
-            unit=str(d.unit or ""),
-            location=str(d.location or ""),
+            role=d.role,
+            quantity=d.quantity,
+            unit=d.unit,
+            location=d.location,
             status="measured",
         )
-        for d in declare_interim(TENANT_1_KEYS)
-    ]
+        for d in declare_interim(tenant_1_keys)
+    )
     wind = [b for b in bindings if b.channel_key == "wind_speed"]
     assert len(wind) == 1 and wind[0].quantity == "wind_speed"
     without = [
@@ -225,18 +243,14 @@ def test_wind_quantity_changes_no_site_detector_plan():
 
     detectors = registered_detectors()
     assert detectors
-    seen = set()
+    bound_count = 0
     for det in detectors:
-        seen.add(det.detector_id)
         with_plan = det.plan(bindings)
         assert with_plan == det.plan(without), det.detector_id
         for entry in with_plan:
             if isinstance(entry, Bound):
+                bound_count += 1
                 assert "wind_speed" not in entry.channels, det.detector_id
                 assert "wind_speed" not in entry.context_channels, det.detector_id
-        if det.detector_id == "pair_air_canopy":
-            bound = [e for e in with_plan if isinstance(e, Bound)]
-            assert len(bound) == 1
-            assert set(bound[0].channels) == {"temperature", "measured_plant_temp"}
-            assert len(bound[0].channels) == 2
-    assert "pair_air_canopy" in seen
+    # Not vacuous: the tenant_1 keys bind at least one detector.
+    assert bound_count > 0

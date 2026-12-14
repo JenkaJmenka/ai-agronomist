@@ -15,8 +15,8 @@ no quantity, and ``measured_windward_vent_<N>`` stays an actuator through its pa
 equals an entry of one of five ``src.config`` alias tuples (plant temperature,
 measured HD, heating setpoint, ventilation setpoint, outdoor temperature). The
 tuples are imported, never copied; it is read after the two tables above.
-``SOLAR_COLUMN_ALIASES`` is deliberately absent ("light" stays unclassified,
-ADR-026 §3; the other solar names are ambiguous).
+``SOLAR_COLUMN_ALIASES`` is deliberately absent ("light" is declared by
+``INTERIM_ROLE_MAP``, ADR-038 §2; the other solar names are ambiguous).
 
 ``is_gas_column`` and ``is_exogenous_weather_column`` are substring helpers;
 they are used here for declaration only (ADR-016 §1.4).
