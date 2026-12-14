@@ -222,9 +222,8 @@ def test_expansion_binds_by_role_and_quantity_never_by_key():
 def test_unclassified_and_unusable_channels_are_never_nodes():
     base = [_ch("c01", "indoor_sensor", "air_temperature"), _ch("c02", "indoor_sensor", "relative_humidity")]
     assert _ids(expand_catalogue(base)) == {"air_temperature_lowers_rh"}
-    for status in ("suspect",):
-        site = [dataclasses.replace(base[0], status=status), base[1]]
-        assert _ids(expand_catalogue(site)) == {"air_temperature_lowers_rh"}
+    suspect = [dataclasses.replace(base[0], status="suspect"), base[1]]
+    assert _ids(expand_catalogue(suspect)) == {"air_temperature_lowers_rh"}
     for status in ("missing", "derived", "flat", "unknown", ""):
         site = [dataclasses.replace(base[0], status=status), base[1]]
         assert expand_catalogue(site) == (), status
@@ -235,6 +234,19 @@ def test_unclassified_and_unusable_channels_are_never_nodes():
         _ch("c02", "indoor_sensor", "relative_humidity"),
     ]
     assert expand_catalogue(unclassified) == ()
+    # No catalogue selector names 'unclassified', so the check above cannot
+    # fail by itself. An entry whose selectors do name it must still give
+    # nothing: the exclusion is in the expansion, not only in the data.
+    template = entry_by_id("air_temperature_lowers_rh")
+    open_entry = dataclasses.replace(
+        template,
+        driver=rc.ChannelSelector(("unclassified", "indoor_sensor"), ("air_temperature",)),
+        response=rc.ChannelSelector(("unclassified", "indoor_sensor"), ("relative_humidity",)),
+    )
+    assert _ids(expand_catalogue(base, catalogue=(open_entry,))) == {"air_temperature_lowers_rh"}
+    assert expand_catalogue(unclassified, catalogue=(open_entry,)) == ()
+    unclassified_rh = [base[0], _ch("c02", "unclassified", "relative_humidity")]
+    assert expand_catalogue(unclassified_rh, catalogue=(open_entry,)) == ()
     # No node in the rich site's expansion is an unusable or unclassified channel.
     site = _rich_site() + [
         _ch("c90", "unclassified", ""),
@@ -343,6 +355,24 @@ def test_expansion_is_sorted_and_deterministic():
     assert len(set(first)) == len(first)
     assert all(h.driver != h.response for h in first)
     assert all(h.source == "catalogue" for h in first)
+    # Two distinct bindings that share one key are one channel: no self-loop.
+    same_key = [
+        _ch("c01", "indoor_sensor", "air_temperature"),
+        _ch("c01", "indoor_sensor", "relative_humidity"),
+    ]
+    assert expand_catalogue(same_key) == ()
+    assert _ids(expand_catalogue([same_key[0], dataclasses.replace(same_key[1], channel_key="c02")])) == {
+        "air_temperature_lowers_rh"
+    }
+    # A catalogue whose ids repeat with different lags still sorts totally:
+    # the order does not depend on set iteration.
+    # Seven twins make a match by chance of the hash order unlikely (1 in 5040).
+    entry = entry_by_id("air_temperature_lowers_rh")
+    twins = tuple(dataclasses.replace(entry, lag_min_minutes=m, lag_max_minutes=60) for m in range(7))
+    pair = [_ch("c01", "indoor_sensor", "air_temperature"), _ch("c02", "indoor_sensor", "relative_humidity")]
+    got = expand_catalogue(pair, catalogue=tuple(reversed(twins)))
+    assert [h.lag_min_minutes for h in got] == list(range(7))
+    assert expand_catalogue(pair, catalogue=twins) == got
 
 
 def _july_channels():
@@ -381,10 +411,18 @@ def test_render_text_names_every_entry_and_marks_reserved():
     for e, line in zip(CATALOGUE, lines):
         assert line.startswith(e.id), e.id
         assert e.group in line
-        assert e.sign in line
-        assert e.condition in line
-        assert e.kind in line
-        assert f"{e.lag_min_minutes}-{e.lag_max_minutes}" in line
+        assert f"kind {e.kind}" in line
+        if e.bindable:
+            assert f"sign {e.sign}" in line
+            assert f"condition {e.condition}" in line
+            assert f"lag {e.lag_min_minutes}-{e.lag_max_minutes} min" in line
+        else:
+            # ADR-064 gives no sign, lag or condition for a reserved entry:
+            # its placeholder values never reach the prompt (review N3).
+            assert "sign " not in line, e.id
+            assert "lag " not in line, e.id
+            assert "condition " not in line, e.id
+            assert f"{e.lag_min_minutes}-{e.lag_max_minutes}" not in line, e.id
         for sel in (e.driver, e.response):
             for role in sel.roles:
                 assert role in line, (e.id, role)

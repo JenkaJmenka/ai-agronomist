@@ -19,7 +19,7 @@ the roles and quantities here with the channel vocabulary instead.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Iterable, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from src.config import SITE_DETECTOR_USABLE_STATUSES
 from src.models.site_detection.contracts import ChannelBinding
@@ -101,11 +101,13 @@ def _sel(roles: Iterable[str], quantities: Iterable[str]) -> ChannelSelector:
 
 
 _RADIATION = ("global_radiation", "par")
+# The ADR writes the indoor light response as `par`/`global_radiation`.
+_INDOOR_LIGHT = ("par", "global_radiation")
 _DEFICIT = ("humidity_deficit", "vapour_pressure_deficit")
 
 
 def _entry(
-    id: str,
+    entry_id: str,
     group: str,
     driver: ChannelSelector,
     response: ChannelSelector,
@@ -117,7 +119,7 @@ def _entry(
     bindable: bool = True,
 ) -> RelationEntry:
     return RelationEntry(
-        id=id,
+        id=entry_id,
         group=group,
         driver=driver,
         response=response,
@@ -270,13 +272,13 @@ CATALOGUE: Tuple[RelationEntry, ...] = (
     ),
     _entry(
         "outdoor_light_drives_indoor_light", "light",
-        _sel([_WEATHER], _RADIATION), _sel([_INDOOR], _RADIATION),
+        _sel([_WEATHER], _RADIATION), _sel([_INDOOR], _INDOOR_LIGHT),
         "positive", (0, 15), "day", "physical",
         "More sunlight outside means more light inside.",
     ),
     _entry(
         "screen_dims_indoor_light", "light",
-        _sel([_ACTUATOR], ["screen_position"]), _sel([_INDOOR], _RADIATION),
+        _sel([_ACTUATOR], ["screen_position"]), _sel([_INDOOR], _INDOOR_LIGHT),
         "negative", (0, 15), "day", "physical",
         "Closing the screen lets less light reach the inside.",
     ),
@@ -295,7 +297,8 @@ CATALOGUE: Tuple[RelationEntry, ...] = (
     # Reserved (ADR-064 §3, §13 question 3): each names a quantity the channel
     # vocabulary does not have, so these never produce a hypothesis. ADR-064
     # gives no sign, lag or condition for them; the values below are
-    # placeholders for the prompt and the review sheet, unreviewed like the rest.
+    # placeholders that fill the fields only. render_catalogue_text leaves
+    # them out, so they never reach a prompt (review RG-1 N3, option a).
     _entry(
         "irrigation_wets_substrate", "irrigation",
         _sel([_ACTUATOR], ["irrigation_event"]), _sel([_INDOOR], ["substrate_water_content"]),
@@ -363,8 +366,19 @@ def _locations_match(a: Optional[str], b: Optional[str]) -> bool:
     return ca is None or cb is None or ca == cb
 
 
-def _hypothesis_sort_key(h: Hypothesis) -> Tuple[str, str, str, str]:
-    return (h.driver, h.response, h.relation_id or "", h.sign)
+def _hypothesis_sort_key(h: Hypothesis) -> Tuple[str, str, str, str, int, int, str, str, str]:
+    # Every field: the order stays total even for a catalogue whose ids repeat.
+    return (
+        h.driver,
+        h.response,
+        h.relation_id or "",
+        h.sign,
+        h.lag_min_minutes,
+        h.lag_max_minutes,
+        h.condition,
+        h.kind,
+        h.source,
+    )
 
 
 def expand_catalogue(
@@ -379,7 +393,7 @@ def expand_catalogue(
     AND quantity), unless the location rule drops the pair.
     """
     nodes = [c for c in channels if _usable(c)]
-    out = set()
+    out: Set[Hypothesis] = set()
     for entry in catalogue:
         if not entry.bindable or entry.review_status == "struck":
             continue
@@ -412,8 +426,12 @@ def _render_selector(selector: ChannelSelector) -> str:
 
 
 def render_catalogue_text(catalogue: Sequence[RelationEntry] = CATALOGUE) -> str:
-    """The catalogue as prompt text: one line per entry, struck entries left out."""
-    lines = []
+    """The catalogue as prompt text: one line per entry, struck entries left out.
+
+    A reserved entry is rendered without sign, lag and condition: ADR-064 gives
+    none for it, and its placeholder values must not reach a prompt.
+    """
+    lines: List[str] = []
     for entry in catalogue:
         if entry.review_status == "struck":
             continue
@@ -421,10 +439,13 @@ def render_catalogue_text(catalogue: Sequence[RelationEntry] = CATALOGUE) -> str
             f"{entry.id}: group {entry.group}; "
             f"driver {_render_selector(entry.driver)} -> "
             f"response {_render_selector(entry.response)}; "
-            f"sign {entry.sign}; lag {entry.lag_min_minutes}-{entry.lag_max_minutes} min; "
-            f"condition {entry.condition}; kind {entry.kind}"
         )
-        if not entry.bindable:
-            line += "; reserved, not available"
+        if entry.bindable:
+            line += (
+                f"sign {entry.sign}; lag {entry.lag_min_minutes}-{entry.lag_max_minutes} min; "
+                f"condition {entry.condition}; kind {entry.kind}"
+            )
+        else:
+            line += f"kind {entry.kind}; reserved, not available"
         lines.append(line)
     return "\n".join(lines)
