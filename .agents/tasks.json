@@ -4947,9 +4947,9 @@
       "notes": "Effort: S. Added 2026-12-14 by the third pass of ADR-064 (Eugene's yes of that day to one extra backend task). PLAN ONLY until Eugene's go for dispatch, like the rest of the RG plan. No dependency; base origin/main. RG-8 depends on it. HOW IT REACHES THE RG LINE (ADR-064 section 11): RG-1 starts from origin/main, so the simplest order is RG-0 first, merged into main before RG-1 is dispatched; if the stack is already running, the orchestrator merges agent/RG-0 into agent/RG-7 after BOTH have a verifier PASS and before RG-8 is dispatched (the two touch no common file). OWNER: src/vendors/ is backend-engineer's; the four test files are qa-engineer's row and are in this task's files_scope because they pin the changed value (CLAUDE.md: a worker may include the tests for its own change). THIS IS THE ONE PRODUCT CHANGE OF THE RG PLAN: after the merge, the wind row of site_channels gets quantity wind_speed at the next inventory refresh of each site (upload or daily run); no detector plan, no context signature, no alert and no switch changes (ADR-064 section 15.3.1 gives the reading; the new test pins it). What does change outside detection, stated so that it is no surprise: the F1 inventory item and the F2 context item of the wind channel carry quantity wind_speed instead of null (data in the user message, not the prompt), the coverage page shows the quantity, and a later re-run of the F2 accuracy eval scores the wind channel for quantity as well as role (ADR-041 section 7 said role only). ADR-041: no decision of it is contradicted; one descriptive sentence of its section 7 is superseded and carries a dated note. Alternatives rejected: ADR-064 section 15.3.1 table (unit m/s; a substring rule for every wind key; an alias tuple in src/config.py; binding the catalogue by role alone; doing nothing). Single replica: data only, no state. The architect ran no command; every edit point is checked by content in STEP 0.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
-      "attempts": 0
+      "status": "done",
+      "passes": true,
+      "attempts": 1
     },
     {
       "id": "RG-1",
@@ -4971,8 +4971,8 @@
       "notes": "Effort: S. PLAN ONLY until Eugene has reviewed ADR-064: do not dispatch before his go. First task of the RG stack; base origin/main (if the SN line of ADR-061 is not in main yet, nothing here depends on it). Shadow only: the module has no caller in src/. Alternatives rejected: ADR-064 section 3 table (a Markdown catalogue, research-only code, src/vendors/). The irrigation entries are reserved because the vocabulary has no irrigation quantity (ADR-064 section 1 item 5, section 13 question 3); adding quantities is a backend task that is NOT planned (Eugene, 2026-12-14: leave irrigation reserved). AMENDED 2026-12-14: review_status per entry (all unreviewed), CATALOGUE_REVIEWED_ON, struck entries never expand, air_temperature_raises_deficit is identity (ADR-064 sections 3.1 and 15.2). Alternatives rejected for the review status: ADR-064 section 3.1 table (the Markdown sheet as the parsed source; waiting for a review before building). The architect ran no command.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -4999,7 +4999,7 @@
       "notes": "Effort: M. PLAN ONLY until Eugene has reviewed ADR-064. The levels 0.3, 0.8, 7 days, 24 h and the 14 day shifts are typed in ADR-064 section 5 without the data and are fixed so that nobody can tune them after a run (section 12); a change is Eugene's decision and a new run. Alternatives rejected: ADR-064 section 5 table (raw lagged correlation, Granger or transfer entropy, importances of the ADR-029 model). Calibration and test weeks are passed in by the caller; the library knows no tenant week list. The dark level mirrors the definition the site context uses for light (SITE_CONTEXT_DARK_QUANTILE); the architect did not read stuck_tolerant.py's use of it, so if the existing helper differs in a way that matters, report it and keep the definition of the spec. Single replica: pure functions, no state.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
