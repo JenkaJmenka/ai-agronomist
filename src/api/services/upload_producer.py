@@ -18,6 +18,7 @@ from src.api.services.cold_run_upload import (
     _calibrate_ranges_from_head,
     _read_chunks,
     _strip_raw_records,
+    read_header_columns,
 )
 from src.config import (
     COLD_RUN_STAT_MIN_CONSECUTIVE,
@@ -92,6 +93,8 @@ async def produce_upload_portions(
         "persist_data": persist_data,
         "checkpoint_path": checkpoint_path,
         "imputed_channels": imputed_channels,
+        # ADR-062 §4: original column names (never readings) for vendor_field.
+        "header_columns": read_header_columns(tmp_path, csv_props),
         "adaptive_ranges": [list(r) for r in adaptive_ranges],
         "model_trained": model_trained,
         "model_id": model_id,

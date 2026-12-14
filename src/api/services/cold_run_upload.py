@@ -182,6 +182,22 @@ def _read_chunks(tmp_path: str, chunk_size: int, csv_props: dict[str, Any]):
     )
 
 
+def read_header_columns(tmp_path: str, csv_props: dict[str, Any]) -> list[str]:
+    """Column names of the file as ``_read_chunks`` sees them (ADR-062 §4).
+
+    Same reader kwargs, no data row read. Returns [] on any error, so it can
+    never fail an upload. The strings are column names, never readings.
+    """
+    try:
+        from src.vendors.csv_adapter import pandas_csv_reader_kwargs
+
+        frame = pd.read_csv(tmp_path, nrows=0, **pandas_csv_reader_kwargs(csv_props))
+        return [str(c) for c in frame.columns]
+    except Exception:
+        logger.debug("read_header_columns failed for %s", tmp_path, exc_info=True)
+        return []
+
+
 def _strip_raw_records(raw_df: pd.DataFrame) -> list[dict[str, Any]]:
     """Record-oriented NaN stripping with ISO timestamps (statistical detector input)."""
     ts_iso = raw_df["timestamp"].map(
@@ -423,6 +439,7 @@ async def run_cold_run_upload(
                 span_end=_inv_end,
                 trigger="upload",
                 imputed_channels=imputed_channels,
+                header_columns=read_header_columns(tmp_path, csv_props),
             )
             # ADR-030 §3.1: the site detectors run on the stored rows of this
             # upload, after the inventory refresh so they see its channels,
