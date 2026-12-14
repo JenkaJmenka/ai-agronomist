@@ -5,10 +5,16 @@ channel's finite clean samples plus the channel's noise floor (the larger of
 the robust standard deviation of its first differences and its smallest
 non-zero step; the differences are taken inside each clean week and pooled).
 
-``stuck_tolerant`` and ``relation_validation`` both call this module, so a site
-has one meaning of "dark"; neither of them imports the other. Pure functions on
-arrays: the input is one 1-D float array per clean week, holding the channel's
-finite samples in time order.
+``stuck_tolerant`` and ``relation_validation`` both call this module, so there
+is one definition of "dark" for a given light channel; neither of them imports
+the other. The two callers may still read different light channels of one site:
+``stuck_tolerant`` takes the first usable light in inventory order, while
+``relation_validation.light_binding_of`` prefers the outdoor sensor (ADR-064
+§16.2). Pure functions on arrays: the input is one 1-D float array per clean
+week, holding the channel's finite samples in time order.
+
+``noise_floor`` is not specific to light: ``stuck_tolerant`` also uses it for
+its indoor air channel and for the bound channel.
 """
 
 from __future__ import annotations

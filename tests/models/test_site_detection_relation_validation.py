@@ -765,3 +765,64 @@ def test_no_computable_null_is_rejected_as_below_null():
     assert verdict["status"] == "rejected" and verdict["reason"] == "below_null"
     assert verdict["null_max_abs"] is None and verdict["margin_over_null"] is None
     assert _judge(weekly, [], "positive")["reason"] == "below_null"
+
+
+# -- code review round 2 (N1, N4, N5) ------------------------------------------
+
+
+def test_dark_level_of_rejects_a_week_with_a_duplicated_or_unsorted_timestamp(noisy):
+    weekly = _weekly_frames(noisy, CAL_WEEKS)
+    level = dark_level_of(weekly, "k14")  # positive control: clean weeks pass
+    assert np.isfinite(level)
+    duplicated = pd.concat([weekly[0].iloc[:100], weekly[0].iloc[99:]])
+    assert duplicated.index.has_duplicates
+    with pytest.raises(ValueError, match="sorted and unique"):
+        dark_level_of([duplicated, *weekly[1:]], "k14")
+    with pytest.raises(ValueError, match="sorted and unique"):
+        dark_level_of([weekly[0].iloc[::-1], *weekly[1:]], "k14")
+    with pytest.raises(ValueError, match="tz-aware"):
+        dark_level_of([weekly[0].tz_localize(None), *weekly[1:]], "k14")
+    # An empty week (a gap in the clean data) adds nothing and does not raise.
+    assert dark_level_of([weekly[0].iloc[:0], *weekly], "k14") == level
+
+
+def test_cached_pair_matches_a_fresh_computation(anom):
+    h = hyp("k06", "k12", lag=(0, 180))
+    res = validate_hypothesis(anom, h, CAL_WEEKS, None, test_weeks=TEST_WEEKS)
+    assert res.status == "confirmed" and res.lag_star_minutes == 90, res
+
+    def median_r(frame: pd.DataFrame, weeks) -> float:
+        values = [v for v in weekly_correlations(frame, "k06", "k12", res.lag_star_minutes, weeks).values() if v is not None]
+        return float(np.median(values))
+
+    def null_max_abs(weeks) -> float:
+        shifted = []
+        for days in RELATION_GRAPH_NULL_SHIFT_DAYS:
+            for s in (days, -days):
+                moved = anom.assign(k06=anom["k06"].shift(s * SPD))
+                shifted.append(abs(median_r(moved, weeks)))
+        return max(shifted)
+
+    assert res.r == median_r(anom, CAL_WEEKS)
+    assert res.null_max_abs == null_max_abs(CAL_WEEKS)
+    assert res.stability["r"] == median_r(anom, TEST_WEEKS)
+    assert res.stability["null_max_abs"] == null_max_abs(TEST_WEEKS)
+
+
+def test_anomalies_log_samples_sharing_a_time_of_day_bin(site, caplog):
+    small = site.iloc[: 4 * SPD][["k01", "k02"]]
+    logger = "src.models.site_detection.relation_validation"
+    with caplog.at_level("DEBUG", logger=logger):
+        anomalies(small)
+    assert not [r for r in caplog.records if r.name == logger]  # a regular cadence logs nothing
+
+    extra_index = small.index[10:13] + pd.Timedelta(minutes=1)  # 3 samples inside occupied 5-minute bins
+    extra = pd.DataFrame({"k01": [1.0, 2.0, 3.0], "k02": [np.nan, 2.0, 3.0]}, index=extra_index)
+    irregular = pd.concat([small, extra]).sort_index()
+    assert sample_interval(irregular.index) == CADENCE
+    caplog.clear()
+    with caplog.at_level("DEBUG", logger=logger):
+        anomalies(irregular)
+    messages = [r.getMessage() for r in caplog.records if r.name == logger]
+    assert any("k01 has 3 samples" in m for m in messages), messages
+    assert any("k02 has 2 samples" in m for m in messages), messages  # a NaN sample does not collide

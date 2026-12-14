@@ -20,6 +20,7 @@ data from clean data: it sees frames and weeks only.
 
 from __future__ import annotations
 
+import logging
 import math
 import types
 import warnings
@@ -61,15 +62,22 @@ NO_LAG_REASON: str = "no_lag_star"
 
 _DAY = pd.Timedelta(days=1)
 
+_LOG = logging.getLogger(__name__)
+
 
 # -- frame helpers -------------------------------------------------------------
 
 
-def _check_index(index: pd.Index) -> pd.DatetimeIndex:
+def _check_order(index: pd.Index) -> None:
+    """A tz-aware DatetimeIndex, sorted and unique (any length); ValueError otherwise."""
     if not isinstance(index, pd.DatetimeIndex) or index.tz is None:
         raise ValueError("frame index must be a tz-aware DatetimeIndex")
     if not index.is_monotonic_increasing or not index.is_unique:
         raise ValueError("frame index must be sorted and unique")
+
+
+def _check_index(index: pd.Index) -> pd.DatetimeIndex:
+    _check_order(index)
     if len(index) < 2:
         raise ValueError("frame needs at least two samples")
     return index.tz_convert("UTC")
@@ -130,10 +138,17 @@ def anomalies(frame: pd.DataFrame) -> pd.DataFrame:
     n_days = int(day_pos.max()) + 1
     n_bins = int(bin_pos.max()) + 1
 
+    cell = day_pos * n_bins + bin_pos
     out: Dict[str, np.ndarray] = {}
     for col in frame.columns:
         values = frame[col].to_numpy(dtype=float)
         finite = np.isfinite(values)
+        # Two samples in one (day, bin) cell: only the last enters the profile.
+        # Expected never on a regular cadence; logged so an irregular frame is
+        # visible (code review round 2, N5).
+        collisions = int(finite.sum()) - int(np.unique(cell[finite]).size)
+        if collisions:
+            _LOG.debug("anomalies: column %s has %d samples sharing a (day, bin) cell", col, collisions)
         grid = np.full((n_days, n_bins), np.nan)
         grid[day_pos[finite], bin_pos[finite]] = values[finite]
         history = np.full((RELATION_GRAPH_PROFILE_DAYS, n_days, n_bins), np.nan)
@@ -183,13 +198,18 @@ def dark_level_of(frames: Union[pd.DataFrame, Sequence[pd.DataFrame]], light_key
     one frame). Each frame's finite light samples, in time order, go to the
     shared ``light_level.dark_level`` (the quantile plus the noise floor, first
     differences taken inside each week), the same helper ``stuck_tolerant``
-    uses. Raises ValueError when no frame holds a finite light sample.
+    uses. Each frame's index must be tz-aware, sorted and unique (ValueError
+    otherwise; a frame may be empty): a duplicated timestamp would put a zero
+    difference into the noise floor, which ``stuck_tolerant`` drops, and the
+    two modules would no longer agree (code review round 2, N1). Raises
+    ValueError when no frame holds a finite light sample.
     """
     if isinstance(frames, pd.DataFrame):
         frames = [frames]
     samples = []
     for frame in frames:
-        values = frame[light_key].sort_index(kind="stable").to_numpy(dtype=float)
+        _check_order(frame.index)
+        values = frame[light_key].to_numpy(dtype=float)
         samples.append(values[np.isfinite(values)])
     level = light_level.dark_level(samples)
     if level is None:
@@ -291,24 +311,43 @@ def weekly_correlations(
     of such samples or a constant side. The lag is rounded to the nearest
     multiple of the sample interval.
     """
-    return _weekly_shifted(anom, driver, response, lag_minutes, 0, weeks, mask)
+    return _Pair(anom, driver, response, mask).weekly(lag_minutes, 0, weeks)
 
 
-def _weekly_shifted(
-    anom: pd.DataFrame,
-    driver: str,
-    response: str,
-    lag_minutes: float,
-    shift_days: int,
-    weeks: Weeks,
-    mask: Optional[pd.Series],
-) -> Dict[str, Optional[float]]:
-    idx = _check_index(anom.index)
-    interval = sample_interval(idx)
-    delta = _round_to_interval(lag_minutes, interval) + _DAY * shift_days
-    x = _shifted(anom[driver], delta, interval)
-    y = anom[response].to_numpy(dtype=float)
-    return _weekly(x, y, _mask_array(mask, anom.index), _week_slices(idx, weeks), interval)
+class _Pair:
+    """One driver/response pair on one anomaly frame, prepared once.
+
+    The index check, the sample interval, the mask array and each week set's
+    slices are computed once, and the driver shifted by a given delta is kept,
+    so the lag search, the calibration null and the test-week null (the same
+    deltas) do not rebuild them per call (code review round 2, N4). The values
+    are those of a fresh computation per call.
+    """
+
+    def __init__(self, anom: pd.DataFrame, driver: str, response: str, mask: Optional[pd.Series]) -> None:
+        self.index = _check_index(anom.index)
+        self.interval = sample_interval(self.index)
+        self._driver = anom[driver]
+        self._response = anom[response].to_numpy(dtype=float)
+        self._mask = _mask_array(mask, anom.index)
+        self._moved: Dict[pd.Timedelta, np.ndarray] = {}
+        self._slices: Dict[int, Tuple[Weeks, Dict[str, slice]]] = {}
+
+    def _week_slices(self, weeks: Weeks) -> Dict[str, slice]:
+        # Keyed by identity; the mapping is held so its id cannot be reused.
+        held = self._slices.get(id(weeks))
+        if held is None or held[0] is not weeks:
+            held = (weeks, _week_slices(self.index, weeks))
+            self._slices[id(weeks)] = held
+        return held[1]
+
+    def weekly(self, lag_minutes: float, shift_days: int, weeks: Weeks) -> Dict[str, Optional[float]]:
+        delta = _round_to_interval(lag_minutes, self.interval) + _DAY * shift_days
+        x = self._moved.get(delta)
+        if x is None:
+            x = _shifted(self._driver, delta, self.interval)
+            self._moved[delta] = x
+        return _weekly(x, self._response, self._mask, self._week_slices(weeks), self.interval)
 
 
 # -- (d) one hypothesis --------------------------------------------------------
@@ -430,18 +469,11 @@ def _judge(
     return out
 
 
-def _null_values(
-    anom: pd.DataFrame,
-    hypothesis: Hypothesis,
-    lag_star: float,
-    weeks: Weeks,
-    mask: Optional[pd.Series],
-) -> List[Optional[float]]:
+def _null_values(pair: _Pair, lag_star: float, weeks: Weeks) -> List[Optional[float]]:
     values: List[Optional[float]] = []
     for days in RELATION_GRAPH_NULL_SHIFT_DAYS:
         for shift in (days, -days):
-            weekly = _weekly_shifted(anom, hypothesis.driver, hypothesis.response, lag_star, shift, weeks, mask)
-            values.append(_median(weekly)[0])
+            values.append(_median(pair.weekly(lag_star, shift, weeks))[0])
     return values
 
 
@@ -480,11 +512,12 @@ def validate_hypothesis(
     only; with ``test_weeks`` the same checks at the same lag* are reported as
     a read-only ``stability`` block and never change the status.
     """
+    pair = _Pair(anom, hypothesis.driver, hypothesis.response, mask)
     best_lag: Optional[float] = None
     best_r: Optional[float] = None
     best_weekly: Dict[str, Optional[float]] = {}
-    for lag in applied_lags(hypothesis, sample_interval(anom.index)):
-        weekly = weekly_correlations(anom, hypothesis.driver, hypothesis.response, lag, calibration_weeks, mask)
+    for lag in applied_lags(hypothesis, pair.interval):
+        weekly = pair.weekly(lag, 0, calibration_weeks)
         r, _ = _median(weekly)
         if r is None:
             continue
@@ -494,7 +527,7 @@ def validate_hypothesis(
     if best_lag is None:
         verdict = _judge({}, [], hypothesis.sign)
     else:
-        nulls = _null_values(anom, hypothesis, best_lag, calibration_weeks, mask)
+        nulls = _null_values(pair, best_lag, calibration_weeks)
         verdict = _judge(best_weekly, nulls, hypothesis.sign)
 
     stability: Optional[Dict[str, Any]] = None
@@ -511,10 +544,8 @@ def validate_hypothesis(
                 "margin_over_null": None,
             }
         else:
-            weekly_test = weekly_correlations(
-                anom, hypothesis.driver, hypothesis.response, best_lag, test_weeks, mask
-            )
-            nulls_test = _null_values(anom, hypothesis, best_lag, test_weeks, mask)
+            weekly_test = pair.weekly(best_lag, 0, test_weeks)
+            nulls_test = _null_values(pair, best_lag, test_weeks)
             stability = dict(_judge(weekly_test, nulls_test, hypothesis.sign))
             stability["lag_star_minutes"] = best_lag
 
