@@ -190,6 +190,7 @@ AGREEING = (
     "measured_screen_1",
     "measured_leeward_vent_2",
     "light",
+    "wind_speed",
 )
 
 # Known differences between the product's interim declaration and the S-roles
@@ -202,8 +203,6 @@ KNOWN_DIFFERENCES: dict[str, str] = {
     "out of the humidity model by its quantity (ADR-033 §1)",
     "outdoor_temp": "table quantity outdoor_temperature; the product declares "
     "exogenous_weather / air_temperature (ADR-049 §2)",
-    "wind_speed": "table quantity wind_speed; the product declares "
-    "exogenous_weather with quantity None",
 }
 
 
@@ -231,7 +230,5 @@ def test_inventory_roles_agree_with_spike_s_roles_table() -> None:
     assert table["measured_hd"] == ("derived", "humidity_deficit")
     assert product["outdoor_temp"] == ("exogenous_weather", "air_temperature")
     assert table["outdoor_temp"] == ("exogenous_weather", "outdoor_temperature")
-    assert product["wind_speed"] == ("exogenous_weather", None)
-    assert table["wind_speed"] == ("exogenous_weather", "wind_speed")
     for key in KNOWN_DIFFERENCES:
         assert product.get(key) != table[key], key

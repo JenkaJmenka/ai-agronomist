@@ -143,7 +143,7 @@ def test_score_counts_with_scripted_answers(rows: list[SiteChannel]) -> None:
     opaque = {h.key: h for h in holdout_packs(rows, "opaque", MAX_ITEMS)}
     assert truth("temperature").role == "indoor_sensor" and truth("temperature").quantity == "air_temperature"
     assert truth("outdoor_temp").role == "exogenous_weather"
-    assert truth("wind_speed").role == "exogenous_weather" and truth("wind_speed").quantity is None
+    assert truth("wind_speed").role == "exogenous_weather" and truth("wind_speed").quantity == "wind_speed"
 
     def res(h: HoldoutPack, answer: str | dict[str, Any], tin: int = 0, tout: int = 0) -> EvalResult:
         return EvalResult(holdout=h, answer=answer, input_tokens=tin, output_tokens=tout)
@@ -153,7 +153,7 @@ def test_score_counts_with_scripted_answers(rows: list[SiteChannel]) -> None:
         res(named["temperature"], _answer("proposed", "indoor_sensor", "air_temperature", "°C", "low"), 100, 10),
         # wrong role and quantity, high confidence
         res(named["outdoor_temp"], _answer("proposed", "indoor_sensor", "relative_humidity", "%", "high"), 200, 20),
-        # wrong role, low confidence: never confident-wrong (truth quantity is null: role only)
+        # wrong role and quantity, low confidence: never confident-wrong (quantity scored, disagrees)
         res(named["wind_speed"], _answer("proposed", "actuator_state", "vent_position", "%", "low"), 300, 30),
         # the model's own unknown
         res(named["humidity"], _answer("unknown", reason="key and stats fit two roles"), 400, 40),
@@ -171,7 +171,7 @@ def test_score_counts_with_scripted_answers(rows: list[SiteChannel]) -> None:
     assert n.proposed == 3
     assert n.unknown == 2
     assert n.role_agree == 1
-    assert (n.quantity_scored, n.quantity_agree) == (2, 1)
+    assert (n.quantity_scored, n.quantity_agree) == (3, 1)
     assert (n.unit_scored, n.unit_agree) == (2, 1)
     assert n.confident_wrong == 1
     assert n.rejections_by_rule == {"vocabulary": 1}

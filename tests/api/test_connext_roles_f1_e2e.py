@@ -76,7 +76,7 @@ DESCRIPTORS = {
     "humidity": ("indoor_sensor", "relative_humidity", "%", None),
     "light": ("exogenous_weather", "global_radiation", None, "meteo"),  # ADR-038 §2
     "outdoor_temp": ("exogenous_weather", "air_temperature", "°C", "meteo"),
-    "wind_speed": ("exogenous_weather", None, None, "meteo"),
+    "wind_speed": ("exogenous_weather", "wind_speed", None, "meteo"),
     "co2": ("indoor_sensor", "co2", "ppm", None),
     "anomaly_columns": ("unclassified", None, None, None),
     "anomaly_detectors": ("unclassified", None, None, None),
