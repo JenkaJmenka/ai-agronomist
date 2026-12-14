@@ -3982,8 +3982,8 @@
       "notes": "Effort: XS. ADR-061 D2-D6. OWNER: both files are under tests/, qa-engineer's row of the CLAUDE.md table (the helper was created by SDX-4 as tests of its own change; this edit has no code change behind it). depends_on is empty on purpose: SDX-3 (passes true) is on base_ref but not merged into origin/main, and STEP 0 checks the base by content (the SDX-4/SDX-5 pattern). Lands in the same PR as SDX-3; do not merge agent/SDX-6 into claude/sdx-3-e2e before the verifier PASS (lessons.md, T3). The src/ paths in the self-check and the mutation checks are edited only uncommitted or in the verifier's scratch copy; they are not in files_scope and must not appear in the diff. N1 of the review is not part of this task: SDX-3's status is dispatch.sh's and the orchestrator's (ADR-061 D1). No test count is briefed; the eight test names are those of the SDX-3 spec. NOT VERIFIED by the architect (no shell): that origin/claude/sdx-3-e2e equals the checkout that was read (the local and remote refs both read 91d13e1; the working tree was not compared with HEAD); that the egress guard lets a system text with an id through to the provider (if it does not, mutation (a)/(b) fail at `provider.calls == 1` instead, which the acceptance allows and the verifier reports). Not run by the architect: any command or test.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
