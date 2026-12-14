@@ -243,6 +243,8 @@ def test_ongoing_freeze_is_reported_only_once_it_has_lasted_the_minimum():
     f0 = LONG[0]
     early = frame[frame.index <= f0 + pd.Timedelta(hours=3.0)]
     assert _hits(_detect(RH, early, params), *LONG) == []
+    # Not vacuous: the same early frame is flagged with the params of the empty table.
+    assert _hits(_detect(RH, early, _params(RH, table=False)), *LONG)
     later = frame[frame.index <= f0 + pd.Timedelta(hours=5.0)]
     (ep,) = _hits(_detect(RH, later, params), *LONG)
     assert ep.ongoing is True
@@ -306,3 +308,16 @@ def test_min_duration_params_and_evidence_are_json_values():
     for ep in eps:
         assert set(ep.evidence) == EVIDENCE_KEYS
         assert_json_value(ep.evidence)
+
+
+def test_minimum_duration_is_keyed_by_quantity_whatever_the_unit():
+    # ADR-061 section 4: D2 reads the quantity alone; D1's limit rule needs the unit '%'.
+    bindings = (_binding(RH, "indoor_sensor", "relative_humidity", ""), HD_B, AIR_B, PIPE_B)
+    bound = _bound(bindings, RH)
+    ctx = _context(bindings)
+    params = DET.calibrate(bound, _clean_weeks(), context=ctx)
+    assert params["min_duration_hours"] == 4.0
+    assert "limit_rest" not in params
+    assert DET.context_signature(bound, ctx) == site_context.context_signature({"min_duration": {"hours": 4.0}})
+    # Control: the same channel with unit '%' does get the limit rule.
+    assert _params(RH)["limit_rest"]["always"] is True

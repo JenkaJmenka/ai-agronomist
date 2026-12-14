@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.config import SITE_LIMIT_REST_WITHOUT_EXPLANATION, SITE_STUCK_MIN_DURATION_HOURS
 from src.models.site_detection import Bound, ChannelBinding, assert_json_value
 from src.models.site_detection import site_context
 from src.models.site_detection import stuck_tolerant
@@ -310,8 +311,13 @@ def test_low_demand_coverage_explains_nothing():
 
 
 def test_signature_unchanged_for_other_bindings_and_set_for_pipes():
-    light_only = {"level": 100.0, "side": "upper", "light": {"channel": SUN}, "always": True}
-    expected = site_context.context_signature({"limit_rest": light_only, "min_duration": {"hours": 4.0}})
+    limit_rest = {"level": 100.0, "side": "upper", "light": {"channel": SUN}}
+    if "relative_humidity" in SITE_LIMIT_REST_WITHOUT_EXPLANATION:
+        limit_rest["always"] = True
+    parts = {"limit_rest": limit_rest}
+    if "relative_humidity" in SITE_STUCK_MIN_DURATION_HOURS:
+        parts["min_duration"] = {"hours": float(SITE_STUCK_MIN_DURATION_HOURS["relative_humidity"])}
+    expected = site_context.context_signature(parts)
     assert expected is not None
     for bindings in ([RH_B, SUN_B], [RH_B, SUN_B, PIPE_B, AIR_B, SP_B, OUT_B]):
         bound = _bound(bindings, RH)
