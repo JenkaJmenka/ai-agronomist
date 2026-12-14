@@ -317,5 +317,3 @@ Single replica (`CLAUDE.md`): nothing here caches between calls or adds per-repl
 4. Part B, §3.4: also stop the retrain / shadow-retrain workers while the switch is off? *(Answered for the
    retrain route and worker by ADR-059 D1 after the LV-5 review: yes. Shadow retrain is operator-script only and
    stays ungated unless Eugene asks.)*
-</content>
-</invoke>

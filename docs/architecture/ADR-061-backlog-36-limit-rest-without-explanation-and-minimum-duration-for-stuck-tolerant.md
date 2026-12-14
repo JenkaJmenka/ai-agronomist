@@ -6,7 +6,8 @@
 - Related: `docs/BACKLOG.md` BACKLOG-36; ADR-047 (REAL-1 rules S1-S7, D5 on what a committed file may hold);
   ADR-048 D5 (rest at saturation), §9 (pooled calibration); ADR-055 §4 (heating rest); ADR-058 (reasons against a
   named baseline); ADR-045 §5 (kill switch `SITE_DETECTOR_ALERTING_FORCE_OFF`)
-- Tasks: `SN-1` .. `SN-6` in `.agents/tasks.json`. All new; no existing task is changed.
+- Tasks: `SN-1` .. `SN-6` in `.agents/tasks.json`. All new; no existing task is changed. `SN-7` and `SN-8` were
+  added on 2026-12-14 for the code review notes (§10).
 - **Alerting stays off.** No task changes `SITE_DETECTOR_ALERTING_ENABLED` or the kill switch (§7).
 
 **Number.** `docs/architecture/` of this checkout holds ADR-001 to ADR-060 (two files carry 057) and no ADR-061.
@@ -127,6 +128,9 @@ inventory quantity. The class is "air moisture". No other class gets a row (§5 
 - Every value must be at most the detector's lookback (12 h, the largest window of the grid), so a timer run sees
   enough of an ongoing rest. A test pins this.
 - Without a context, or for a quantity outside the table, params and episodes are today's, key for key.
+- D2 is keyed by the quantity alone and does not apply D1's unit rule, because a duration does not depend on the
+  unit: a `relative_humidity` binding with unit `''` gets the 4 h minimum and no limit rule (the level 100 holds
+  only in `%`). `SN-7` pins this with a test (code review note F4, §10).
 
 **This is the first tuned number in this detector.** 4.0 was chosen on 2026-12-14 from the duration table of §1,
 which comes from the one tenant file the result is then measured on. It is the next grid value above the 2 h
@@ -249,5 +253,52 @@ changed signature. No backend task is planned. Single replica (`CLAUDE.md`): not
    width, never a level. Say so and the architect plans it as its own Mac-run task.
 4. **4.0 h is tuned on this file** (§4). Accept as a first value?
 5. Both measurements use the code default document, as CTX-7 and pull request 296 did, not gh_A's saved config.
-</content>
-</invoke>
+
+## 10. Follow-ups from the code review of 2026-12-14 (`SN-7`, `SN-8`)
+
+Source: `docs/review/claude-project-thread-xdhvp4.md` (PASS WITH NOTES). Eugene wants every note applied in the
+same pull request. Read for this section on 2026-12-14 in the main checkout: the review;
+`src/models/site_detection/stuck_tolerant.py:261-392, 560-660, 746-806, 905-1090`; `src/config.py:3145-3181`;
+`src/models/site_detection/site_context.py:226-232`; `tests/models/test_site_detection_stuck_min_duration.py`
+(whole file); `tests/models/test_site_detection_stuck_heating.py:1-60, 290-340`;
+`tests/research/product/test_stuck_noise_check.py:1-70, 155-190, 255-300`. Not run: any command or test.
+
+| Note | Answer | Where |
+|---|---|---|
+| F1 stray tool markup | The two lines `</content>` and `</invoke>` at the end of this file are removed. The same two lines at the end of `ADR-055-…md` (`:320-321`) were still present and are removed too. No other file under `docs/architecture/` holds such a line (Grep, 2026-12-14) | architect, this commit |
+| F4 D2 and the unit | One sentence in §4 records the decision; a test pins it; the docstring of `_min_duration_spec` says it | architect; `SN-7` |
+| F5 two copies of the decision block | D6 below | `SN-7` |
+| F6 tuned value typed in the heating test | The expected signature is built from the two config constants | `SN-7` |
+| F7 no positive control | One assertion on the same `early` frame with the empty-table params | `SN-7` |
+| F8 in-place write to a config dict | `monkeypatch.setitem` | `SN-8` |
+| F2, F3, F9 | Merge gates and scope, not edits: `SN-6`'s two runs and Eugene's answers to §9 Q1, Q2, Q4 (F2); the kill switch check of §7 on the deploy card (F3); whether ADR-062 lands apart (F9). They stay with the orchestrator and Eugene; no task is planned for them | none |
+
+**D6: `_core` returns its decision vector; `_flagged` is deleted.** `_core` builds `dec` (`:377-389`) and returns
+`(s, rolled, out)`; `_flagged` (`:772-806`) rebuilds the same vector for the D2 filter. `SN-7` makes `_core` return
+`dec` as a fourth element, `_detect_one` reads `dec == _FLAG`, and `_flagged` goes. The return type is written
+out (the review's type-hint remark).
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| `_core` returns `dec` as a fourth element (chosen) | One copy of the decision block, so a rule added later cannot reach the runs and miss the filter; one decision pass per detect call | The two calibration callers unpack one more value they ignore | **yes** |
+| Keep `_flagged`, add a test that compares it with `_core` | No change to `_core` | The copy stays; the test must be kept in step with every new rule | no |
+| A shared helper that both call | No signature change | Still two decision passes per call | no |
+
+`_core` has three callers, all in `stuck_tolerant.py` (`:990`, `:996`, `:1035`), and no test or research module
+names `_core` or `_flagged` (Grep over `*.py`, 2026-12-14). The filter itself, the onset, the end and the evidence
+are not touched. The cover for "no behaviour change" is the existing tests of the detector, which `SN-7` may not
+edit beyond the three named changes.
+
+**Order.** `SN-7` (ml-engineer) starts at `agent/SN-5`, `SN-8` (qa-engineer) at `agent/SN-7`. They are two
+tasks because the edit points have two owners (`src/models/` with its own tests; `tests/research/`). `SN-6` also
+starts at `agent/SN-5` and writes only result files, so the two lines do not touch the same file; the
+orchestrator joins them for the one pull request of §8.
+
+**A limit to state on the decision card.** `SN-6`'s run B is made on the code of `agent/SN-5`, before D6. The
+merged detector then differs from the measured one by that refactor. Nothing measures the equality on the tenant
+file; it rests on the detector's tests. If Eugene wants run B on the merged code instead, `SN-6` must be re-based
+on `agent/SN-8` first, and the architect re-plans its commit check in one step.
+
+**Not planned.** The review suggests a check that fails on a line `</content>` or `</invoke>` under `docs/`
+(second occurrence, the ratchet bar of `.agents/lessons.md`). That is a hook or CI script of devops-lead and a
+lessons line of the orchestrator; the goal did not ask for it. Say so and it becomes one small task.
