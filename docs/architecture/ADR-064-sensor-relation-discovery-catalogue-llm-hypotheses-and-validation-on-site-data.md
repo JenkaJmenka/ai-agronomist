@@ -12,6 +12,14 @@
   tenant_1. Rain is unchanged (dropped at parse). `RG-8` now depends on `RG-0`. The decision, its trade-offs and
   the check that nothing else changes are in §15.3.1; §8, §10, §11, §12, §13 and §15.1 were edited in place for
   the new counts.
+- **Amended 2026-12-14 (fourth pass, same day), after the code review of `RG-2`**
+  (`docs/review/agent-RG-2.md`, notes N1 to N6). Three points of §5 changed, **before any run on real data**:
+  "dark" is now the ADR-048 D5 definition that `stuck_tolerant` uses (quantile plus noise floor), computed by one
+  shared helper; the light channel is the outdoor one when the site has one; ℓ* is reported as the lag that was
+  applied. §5.2 and §5.3 were edited in place; the decisions, their trade-offs and **what an agronomist should
+  check** are in §16. `RG-2` is reopened for a second pass in the same pull request; `RG-6` and `RG-7` got one
+  clarifying sentence each (§16.6). Eugene asked the architect to decide these points (he cannot judge the
+  agronomy details).
 - Deciders: Eugene (the approach in three steps, the answers of §13, every merge, gate `RG-G1`); architect
   (design, the fixed rules of §5–§7, tasks); an agronomist, not yet named (the content of the catalogue, §3.1)
 - Related: ADR-029 (relation spike; §2.4 response test, §9A.5 forward check, §10 outcome), ADR-033 (relation
@@ -27,7 +35,8 @@
   library code that nothing in the product calls, and an offline measurement. **One exception since the third
   pass, and it is a product change:** `RG-0` changes one field of one inventory row per site (the quantity of the
   wind channel, null today, `wind_speed` after the site's next inventory refresh). No detector reads it
-  (§15.3.1). Stage 2 (a shadow detector in the product) is outlined in §9 and is not planned as tasks until gate
+  (§15.3.1). **Since the fourth pass `RG-2` also edits `stuck_tolerant.py`, without changing what it computes:**
+  its dark-level arithmetic moves into a helper that the relation code shares (§16.1). Stage 2 (a shadow detector in the product) is outlined in §9 and is not planned as tasks until gate
   `RG-G1`.
 
 ## 0. What was read, what was not run
@@ -75,6 +84,8 @@ that package that reads a binding's role or quantity (by Grep); `src/config.py:2
 `tests/research/relation/tables/tenant_1_s_interim.json`, `test_channels.py:120-163`; every line under `src/` and
 `tests/` that names a wind channel or the role `exogenous_weather` (by Grep); `scripts/agents/dispatch.sh:84-150`.
 Not run: any command; no branch `agent/RG-*` exists in this checkout.
+
+Read for the fourth pass of 2026-12-14 (the amendment after the code review of `RG-2`): listed in §16.0.
 
 ## 1. Where we are
 
@@ -329,14 +340,23 @@ they are the pre-registered values of this section, not tuned values.
    trailing 7 days, the current day excluded (at least 3 days must hold a finite value, else no anomaly). The
    definition is causal, so detection later uses the same one.
 2. **Condition.** `day` and `night` come from the site's light channel (the quantities of
-   `SITE_CONTEXT_LIGHT_QUANTITIES`): day = above its dark level, the `SITE_CONTEXT_DARK_QUANTILE` quantile over the
-   calibration weeks. A site without a light channel tests such an edge as `always` and marks it
-   `condition_unavailable`.
+   `SITE_CONTEXT_LIGHT_QUANTITIES`; which channel when a site has several: §16.2, the outdoor one first).
+   Day = above its dark level, night = at or below it. **The dark level is the ADR-048 D5 definition that
+   `stuck_tolerant` uses:** the `SITE_CONTEXT_DARK_QUANTILE` quantile of the channel's finite samples over the
+   calibration weeks **plus the channel's noise floor** (the larger of the robust standard deviation of its
+   first differences and its smallest non-zero step; differences are taken inside each week). One helper computes
+   it for both (§16.1). A site without a light channel tests such an edge as `always` and marks it
+   `condition_unavailable`. *(Amended 2026-12-14, fourth pass. The first wording had the quantile alone; with a
+   light channel whose night readings are not all one value, that leaves about 10 % of the samples as night,
+   less than the 24 hours a week of item 3, and every `night` edge would have been untestable.)*
 3. **Statistic.** Per clean calibration week and lag ℓ: Spearman correlation of the driver's anomaly at t − ℓ
    with the response's anomaly at t, over samples that meet the condition. A week with less than 24 hours of
    such samples (288 at a 5-minute cadence), or a constant side, does not count. r(ℓ) = the median over the
    counting weeks. Lag grid: 0, 5, 10, 15, 30, 45, 60, 90, 120, 180 minutes, each rounded to the frame's sample
-   interval; ℓ* = the grid value inside the hypothesis's lag range with the largest |r(ℓ)|.
+   interval; ℓ* = the lag with the largest |r(ℓ)| among the grid values inside the hypothesis's lag range (ties:
+   the smaller lag). **ℓ* is stored and reported as the lag that was applied**, in minutes after rounding; grid
+   values that round to the same applied lag are tested once (§16.3, amended 2026-12-14). At a cadence that
+   divides every grid value (5 minutes, 1 minute) the applied lag is the grid value and nothing changes.
 4. **Null.** The same statistic at ℓ* with the driver shifted by ±1 … ±7 whole days (14 values). A day shift
    keeps every daily and weekly rhythm and removes the coupling of the same hours.
 5. **Confirmed** when all hold: at least `SITE_DETECTOR_MIN_CLEAN_WEEKS` counting weeks; the sign of r(ℓ*)
@@ -453,6 +473,10 @@ three answers; rejections by rule; tokens; the model the provider reports.
   map. It touches none of the paths of the first bullet, but the upload and the daily refresh then store
   `wind_speed` as the quantity of the wind channel. No detector plan, context signature, alert or switch changes;
   the reading is in §15.3.1 and `RG-0` pins it with a test.
+- **`RG-2`'s second pass touches one detector file, `stuck_tolerant.py`** (fourth pass, 2026-12-14): two
+  functions call a shared helper instead of holding the arithmetic themselves. The plan, the stored params, the
+  context signature and every episode stay the same; the existing stuck tests are not edited and must pass, and
+  the acceptance compares calibrated params on the base and on the branch (§16.1).
 
 ## 9. Stage 2, if gate `RG-G1` says go (outline only, no tasks)
 
@@ -555,7 +579,7 @@ needed between them, and one task beside it (`RG-0`).
 |---|---|---|---|
 | `RG-0` | backend-engineer | `origin/main`, no dependency | The interim role map gives the key `wind_speed` the quantity `wind_speed` (§15.3.1). Added 2026-12-14, third pass |
 | `RG-1` | ml-engineer | `origin/main` | The catalogue and `expand_catalogue` (§3) |
-| `RG-2` | ml-engineer | `agent/RG-1` | Validation: anomalies, lagged correlation, null, the confirmation rule (§5) |
+| `RG-2` | ml-engineer | `agent/RG-1` | Validation: anomalies, lagged correlation, null, the confirmation rule (§5). Reopened 2026-12-14 for a second pass on the same branch (§16.6): the shared dark-level helper, the light-channel rule, the applied lag, review notes N4 to N6 |
 | `RG-3` | ml-engineer | `agent/RG-2` | Broken links: model, testability, gain ratio, k, channel and episode status (§6) |
 | `RG-4` | backend-engineer | `agent/RG-3` | The LLM proposer: pack, guard registry, switch, prompt, schema, validator (§4.2, §4.3) |
 | `RG-5` | qa-engineer | `agent/RG-4` | Harness part 1: inventory by the production path, the three sources, the live mode behind an environment switch |
@@ -645,6 +669,14 @@ control generator still returns every other ordered pair, and lines 2 to 4 are a
 - **Control loops can reverse a physical sign.** The climate computer heats the pipe more when the air is cold,
   so entries 5 and 11 may read `wrong_sign` for the same reason entries 14 and 15 contradict each other. The
   reverse pairs are reported in `control_reverse`, so the report shows it.
+- **Day and night are read from a light sensor, not from the climate computer** (§16, fourth pass). The dark
+  level is learned from the light channel; twilight below it counts as night. On a house with assimilation lamps
+  the outdoor sensor says "night" while the crop is lit. An injected fault on the light channel (M4,
+  `decouple_light_down`) also moves the day and night masks of the frame it is in. None of this has been
+  reviewed by an agronomist (§16.5).
+- **`RG-2`'s second pass edits `stuck_tolerant.py`**, a detector that runs in shadow today: its dark-level
+  arithmetic moves into a shared helper, unchanged. A slip there would change that detector's calibrated params.
+  The task's acceptance compares the params before and after (§16.1).
 - **The LLM may add nothing at tenant_1**, where every channel already has a role and the catalogue covers the
   common pairs. Its worth would show on a custom house; this plan has no second site to show it on.
 - **A vendor header reaches the provider** in `RG-9`, as in F2 (ADR-041 §8). A header holding the site's own id
@@ -879,3 +911,187 @@ note of §12 moves by one. Entry 18 has no support in the project's documents (�
 whether it holds only with open vents or colder air outside: being testable does not make it likely, and
 whatever status `RG-8` reads is a result. The wind row's quantity is visible to operators on the coverage page
 once the site's inventory is refreshed.
+
+## 16. Amendment after the code review of `RG-2` (fourth pass, 2026-12-14)
+
+The code review of `RG-2` (`docs/review/agent-RG-2.md`, PASS WITH NOTES) found no defect against the task's
+spec and one fault in this ADR's own wording (N1), plus two smaller spec points (N2, N3) and three code notes
+(N4 to N6). Eugene asked the architect to decide them and to mark what an agronomist should check, because he
+cannot judge the agronomy details.
+
+**These changes are not tuning.** No run on real data has been made: `RG-8` is `todo`, and the review's findings
+come from reading the code and from a simulated site. §5 is therefore still fixed before the measurement. After
+`RG-8` has run, a change of the same kind would be an in-sample decision (§12).
+
+### 16.0 What was read, what was not run
+
+Read on 2026-12-14 in the main checkout (branch `claude/rg-0-rg-1`, `.git/HEAD`): `docs/review/agent-RG-2.md`;
+`tasks/done/worker-RG-2.json`, `verifier-RG-2.json`; in the worktree `.claude/worktrees/RG-2` (branch
+`agent/RG-2`): `src/models/site_detection/relation_validation.py` (all), the constants of `src/config.py:2996-3227`
+(by Grep), `tests/models/test_site_detection_relation_validation.py:60-184`, `:336-399` and its test names;
+`src/models/site_detection/stuck_tolerant.py:100-187`, `:398-426`, `:625-684`, `:830-889` (the same lines in the
+main checkout and in the worktree, checked by Grep); `selection.py`, `site_context.py:1-40`; ADR-048 D5 (`:178-216`);
+`src/api/services/site_inventory.py:723-734`, `site_detection_runner.py:176-192`;
+`tests/models/test_site_detection_stuck_limit_rest.py:30-164`; every use of `SITE_CONTEXT_DARK_QUANTILE` under
+`src/` and of `_noise_floor` and `dark_level` under `tests/` (by Grep); `scripts/agents/dispatch.sh:80-300`,
+`tasktool.py`, `record-run.py` (state changes, by Grep).
+
+Not run: any command (the architect has no shell). The arithmetic below is done by hand.
+
+### 16.1 N1: "dark" is the ADR-048 D5 definition, computed by one shared helper
+
+**The fault.** §5.2 said "the `SITE_CONTEXT_DARK_QUANTILE` quantile" and stopped there. By construction about
+10 % of the samples lie at or below a 10 % quantile, unless many are tied at one value. 10 % of a week is 16.8
+hours, below the 24 hours a week that §5.3 needs. On a light channel whose night readings are not all one value
+(a pyranometer with small positive and negative offsets, a PAR sensor with jitter) every week would have dropped
+out, every `night` hypothesis would have read `untestable / too_few_weeks` (four catalogue entries: 5, 7, 11,
+20), and most of the night would have been counted as day (the ten `day` entries of the table in §3; the
+review counted nine). The simulated site of `RG-2` could not
+show it: its night light is exactly 0, so half of the samples tie at the quantile.
+
+**Decision.** "Dark" is what the constant's own comment says (`src/config.py:3155-3156`) and what
+`stuck_tolerant` computes (`stuck_tolerant.py:676-680`, ADR-048 D5):
+
+    dark level = quantile(finite samples of the clean weeks, SITE_CONTEXT_DARK_QUANTILE)
+                 + max(robust std of the first differences, smallest non-zero step)
+
+with the first differences taken inside each week and pooled (`stuck_tolerant.py:398-413`). For the relation
+graph the clean weeks are the calibration weeks. Day = above the level; night = at or below it.
+
+**One helper, not two copies.** The ownership table gives `src/models/` to ml-engineer, so `stuck_tolerant.py`
+and the relation modules have the same owner and one task may edit both. The helper is a new small module,
+`src/models/site_detection/light_level.py`, with two pure functions on arrays (one array per week, finite
+samples in time order): `noise_floor(samples)` and `dark_level(samples)`. `stuck_tolerant._noise_floor` keeps
+its name and signature and calls the first; `stuck_tolerant._limit_rest` calls the second;
+`relation_validation.dark_level_of` calls the second. After the change `SITE_CONTEXT_DARK_QUANTILE` is read in
+exactly one place.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| A new module that both `stuck_tolerant` and `relation_validation` import (chosen) | One definition of "dark" per site by construction; neither module imports the other, so stage 2 (a relation label inside `stuck_tolerant`, §9) cannot create an import cycle | Edits a detector file that runs in shadow today (two call sites). Guarded by: the stuck tests unedited and green, a params comparison base against branch, a test that calibrates `stuck_tolerant` and compares its stored dark level with the relation code's | **yes** |
+| `relation_validation` imports the function from `stuck_tolerant.py` | Smaller diff in the detector | The validation library would depend on a detector module; a cycle as soon as `stuck_tolerant` reads a relation status | no |
+| A copy in `relation_validation.py`, pinned by a test against `stuck_tolerant` | No edit of the detector file | Two definitions that a test must keep equal; the review counts this as the duplication it warns about. It was the fallback if the owners had differed; they do not | no |
+| Keep the quantile alone and record the limit (the review's option b) | No code change | The measurement could report four entries as untestable and dilute nine for a reason that has nothing to do with the greenhouse; two meanings of "dark" for one site | no |
+| Lower the 24 hours of §5.3 | Night weeks would count | Changes a pre-registered level to hide a definition fault; ten per cent of a week is still the wrong night | no |
+
+**Why the noise floor is enough**, as arithmetic by hand and **not a target**: if the night readings are white
+noise with standard deviation σ around zero and the night is half of the samples, the 10 % quantile sits near
+−0.84 σ; the robust standard deviation of the first differences is at least about 1.4 σ (more when the daytime
+differences enter the median); the dark level is then at least about +0.57 σ, and at least about 70 % of the
+night samples lie at or below it. That is about 59 hours of a week against the 24 that are needed. `RG-2` must
+show it with a test on a light whose night is noisy, with a positive control (the quantile alone leaves less
+than 24 hours of night in a week).
+
+**What does not change in `stuck_tolerant`.** The plan (`:836-869`), the context signature (`:873-889`, built
+without the dark level), the stored params and every episode: the same numbers by the same arithmetic. The
+existing stuck tests are not edited. No recalibration follows, because no signature changes.
+
+**Limits of the definition** (they hold for `stuck_tolerant` too):
+
+- The level is learned from the weeks it is given. The relation graph uses the calibration weeks of the study;
+  the product detector uses the site's clean weeks. Same definition, not necessarily the same number.
+- Where the daytime first differences dominate (long summer days, fast clouds), the noise floor is a daylight
+  quantity, and dusk and dawn up to that level count as night.
+- A set of weeks with less than about 10 % dark samples (far north in summer) gives a dark level inside
+  daylight. No such site exists in the project.
+
+### 16.2 N3: which light channel
+
+**Rule** (stated once, used by `relation_validation.light_key_of`):
+
+1. Candidates: the usable bindings (`SITE_DETECTOR_USABLE_STATUSES`) whose quantity is in
+   `SITE_CONTEXT_LIGHT_QUANTITIES`. A channel key is never read to decide.
+2. A candidate with role `exogenous_weather` (the outdoor sensor) goes before every other candidate.
+3. Inside each group: ascending `channel_key`. This is the order `stuck_tolerant` reads, because it takes the
+   first light binding of the inventory (`stuck_tolerant.py:846`, `:854`) and the inventory is listed by
+   `channel_key` (`site_inventory.py:732`). The relation code sorts by itself, so the result does not depend on
+   the order a caller passes.
+4. No candidate: no light channel; `day` and `night` hypotheses are tested as `always` and flagged
+   `condition_unavailable` (unchanged).
+
+So on a site with one light channel, or whose first light channel by key is the outdoor one, the relation graph
+and `stuck_tolerant` use the same channel. tenant_1 has one (`light`, outdoor `global_radiation`; no indoor
+light, §15.3). They differ only where an indoor light channel sorts before an outdoor one: the relation graph
+then takes the outdoor one, `stuck_tolerant` the indoor one.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Outdoor first, then key order; `stuck_tolerant` unchanged (chosen) | Outdoor light is the sun: assimilation lamps cannot turn the night into day, and a screen cannot turn the day into night. Same channel as `stuck_tolerant` on every site the project has | The two can differ on a site with an indoor light whose key sorts first | **yes** |
+| The same, and change `stuck_tolerant.plan` to prefer the outdoor channel too | One rule everywhere | Changes a running detector's context channels on such a site, so its signature changes and it recalibrates (ADR-048 §9.2). That is a detector change with its own measurement, not part of a validation library. Candidate for a later ADR-048 follow-up; not planned | no |
+| First by key, whatever the role (the first wording) | Identical to `stuck_tolerant` always | An indoor PAR channel with lamps on reads "day" at night | no |
+| Outdoor only; an indoor-only site has no light channel | Never fooled by lamps | A house with only an indoor PAR sensor and no lamps would lose every `day` and `night` condition | no |
+
+The fallback to an indoor light channel when there is no outdoor one is kept and is marked for the agronomist
+(§16.5). The graph report names the channel and its role in its meta (`RG-6`).
+
+### 16.3 N2: ℓ* is the lag that was applied
+
+The search is unchanged: the candidates are the grid values inside the hypothesis's lag range, each rounded to
+the frame's sample interval. What changes:
+
+- Grid values that round to the same applied lag are tested once.
+- `lag_star_minutes` holds the **applied** lag in minutes (ties in |r|: the smaller applied lag). The first
+  code kept the grid value: at a 15-minute cadence the grid values 10 and 15 both apply 15 minutes, and the
+  result said 10.
+- At a coarse cadence the applied lag can lie outside the hypothesis's range by less than one sample interval
+  (a range of 5 to 5 minutes is tested at 0 on 15-minute data). It is the nearest lag the data has, and it is
+  reported as it was applied. A range that holds no grid value is still `untestable`.
+- `RG-3` fits its slope "at ℓ*" from this field; rounding an applied lag again gives the same lag.
+
+At a 5-minute cadence (every test so far, and the cadence §5.3 counts with) nothing changes.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Report the applied lag, test duplicates once (chosen) | The number in the report is the shift that produced r; fewer correlations at a coarse cadence | The reported lag need not be a grid value | **yes** |
+| Report both the grid value and the applied lag | Nothing lost | Two lag fields that later code must choose between | no |
+| Drop candidates whose applied lag falls outside the range | The range is never left | A narrow range becomes untestable only because of the cadence | no |
+
+### 16.4 N4, N5, N6: code notes, applied in the same pull request
+
+- **N4.** `EdgeResult.stability` is stored read-only (`types.MappingProxyType`) and is left out of the hash, so
+  a result can be hashed and cannot be changed after the fact. It still takes part in equality.
+- **N5.** Each fail-loud branch gets a test (a tz-naive, unsorted, duplicated or one-sample index; a light
+  column without a finite sample; an unknown condition; a `day` or `night` mask without a dark level; a light
+  key without the frame of levels; a null that cannot be computed reads `below_null`). The variable `day_plus`
+  is renamed.
+- **N6.** `validate_graph` raises when the frame of levels and the anomaly frame do not have the same index. A
+  silent `too_few_weeks` would otherwise hide a caller's mistake; `RG-6` is the first caller.
+- The keyword `frame` of `validate_graph` (the worker's disclosed deviation, accepted by the verifier and the
+  reviewer) is now part of the spec: the day and night masks read the light channel's level, never its anomaly.
+
+### 16.5 What an agronomist should check
+
+None of these blocks the measurement: §5 tests each hypothesis on the house's own data. They decide whether the
+`day` and `night` conditions mean what a grower means. They are on the review sheet
+(`docs/architecture/relation-catalogue-review.md`, "Day and night").
+
+| # | Question | Why it matters here | What the architect chose meanwhile |
+|---|---|---|---|
+| A1 | Is "the outdoor light sensor reads dark" the right meaning of **night** for entries 5, 7, 11 (pipe heats and dries the air, heating setpoint lifts the air) and 20 (screen keeps heat)? Or is the real condition "heating is on", "the screen is closed"? | §15.2 already notes that `night` is a stand-in for these entries. A wrong condition tests the link in hours where it does not act and rejects a true link as `weak` | Dark by the outdoor sensor |
+| A2 | Should **dusk and dawn** count as night? Up to what light level is a greenhouse "dark" for these links? | The dark level is learned from the sensor (quantile plus noise floor); no radiation value is typed. With fast clouds the level can reach low daylight | The learned level, as in `stuck_tolerant` (ADR-048 D5) |
+| A3 | In a house with **assimilation lamps**, is "day" for the crop links (entries 2, 19, 21, 25, 26) the sun or the lamps? | With the outdoor sensor, lamp hours count as night; with an indoor PAR sensor they would count as day | The sun (outdoor sensor first) |
+| A4 | A house with **only an indoor light sensor**: may that sensor define day and night? Screens and lamps both change what it reads | The fallback of §16.2 uses it | Yes, as a fallback; the report names the channel and its role |
+| A5 | Are the **lag ranges** still meaningful on data recorded every 15 minutes or slower? | A range of 0 to 15 minutes then has two possible lags | Nothing changed; noted for the lag question the sheet already asks |
+
+### 16.6 Tasks changed by the fourth pass, and the check of `RG-3` to `RG-7`
+
+| Task | Change |
+|---|---|
+| `RG-2` | **Reopened**: `status` `todo`, `passes` false (it had passed the verifier once on commit `a06be14`; `attempts` stays 0, because no verdict failed). The spec describes the final state and lists the second pass as its own step on top of `a06be14`; the acceptance gains the new tests, mutation checks and the checks on `stuck_tolerant.py`. `files_scope` gains `src/models/site_detection/light_level.py` (new) and `src/models/site_detection/stuck_tolerant.py`, both ml-engineer's. Same branch, same pull request |
+| `RG-6` | One clarifying sentence: how `validate_graph` is called since the second pass (the frame of levels with the same index, the light channel from `light_key_of(nodes)`, the dark level computed by the library from the calibration weeks); the meta names the light channel's role beside its key. No level is written: a dark level is a channel level (ADR-047 D5) |
+| `RG-7` | One clarifying sentence: the dark level belongs to the frozen model (calibration weeks of the clean frame); the day and night masks of a scored frame are built from that frame's light channel with the frozen level |
+| `RG-3` | Not changed; one line in its notes. It takes the condition masks and ℓ* from `RG-2` as given. Its STEP 0 count of `RELATION_GRAPH_` constants (7) holds: the second pass adds no constant. Its diff check on `stuck_tolerant.py` is against `agent/RG-2`, which then already holds the edit |
+| `RG-4`, `RG-5` | Not changed. `RG-4` reads the lag grid constant only. `RG-5` returns the nodes sorted by key and chooses no light channel |
+| `RG-8`, `RG-9`, `RG-G1` | Not changed. No acceptance criterion names a lag value, a light channel or a night count |
+
+**How `RG-2` runs again.** `tasktool.py` refuses `passes: true` with a status other than `done`
+(`tasktool.py:128-129`), and `dispatch.sh worker` sets `in_progress` (`dispatch.sh:247`), so the record had to
+go back to `passes: false` before a worker can start. The worktree `.claude/worktrees/RG-2` and the branch
+`agent/RG-2` exist and are reused (`dispatch.sh:232-243`); the base stays `agent/RG-1`. With `attempts` 0 the
+brief carries no verifier evidence, so the spec itself names the review file. Until the verifier passes the
+second pass, `dispatch.sh` will not start `RG-3` (`dispatch.sh:136-140`), which is intended: `RG-3` must start
+from the amended library. The verifier reads the whole diff against `agent/RG-1`, so it judges both passes.
+
+Alternative rejected: a new task `RG-2b` on a branch of its own. It would be cleaner for the task state, but
+the review's notes belong to the same three files and Eugene asked for the same pull request; a second branch
+between `RG-2` and `RG-3` would also move the base of `RG-3`.
