@@ -359,8 +359,11 @@ def _core(
     rolled_cache: Optional[Tuple[pd.Series, Tuple]] = None,
     limit_rest: Optional[Mapping[str, Any]] = None,
     heating_rest: Optional[Mapping[str, Any]] = None,
-) -> Tuple[pd.Series, Tuple, List[Tuple[int, int, int, bool]]]:
-    """Runs as (onset pos, detected pos, end pos, ongoing) over the finite samples."""
+) -> Tuple[pd.Series, Tuple[np.ndarray, ...], List[Tuple[int, int, int, bool]], np.ndarray]:
+    """Runs as (onset pos, detected pos, end pos, ongoing) over the finite samples.
+
+    The fourth element is the decision per finite sample that the runs were built from.
+    """
     if rolled_cache is None:
         s = _finite_series(frame, key)
         rolled = _rolling(s, min_hours)
@@ -389,7 +392,7 @@ def _core(
     )
     start_idx = rolled[3]
     out = [(int(start_idx[a]), a, b, ongoing) for a, b, ongoing in _runs(s, dec)]
-    return s, rolled, out
+    return s, rolled, out, dec
 
 
 def _noise_floor(frames: Sequence[pd.DataFrame], key: str) -> Tuple[float, float]:
@@ -753,7 +756,9 @@ def _min_duration_spec(bound: Bound, context: Optional[SiteContext]) -> Optional
 
     The table is read at call time. None without context, without a bound
     channel, when the bound channel has no binding in ``context.bindings`` or
-    its quantity is not in the table.
+    its quantity is not in the table. The unit is not read, unlike
+    ``_saturation_level``, because a duration does not depend on the unit
+    (ADR-061 section 4).
     """
     if context is None or not bound.channels:
         return None
@@ -767,43 +772,6 @@ def _min_duration(params: Mapping[str, Any]) -> Optional[float]:
     """``params["min_duration_hours"]`` when it is a finite number above 0, else None."""
     value = _number(params.get("min_duration_hours"))
     return value if value is not None and value > 0.0 else None
-
-
-def _flagged(
-    s: pd.Series,
-    frame: pd.DataFrame,
-    rolled: Tuple[np.ndarray, ...],
-    min_hours: float,
-    min_samples: int,
-    tolerance: float,
-    dwell_values: Sequence[float],
-    dwell_width: float,
-    limit_rest: Optional[Mapping[str, Any]],
-    heating_rest: Optional[Mapping[str, Any]],
-) -> np.ndarray:
-    """Per finite sample: flagged, with the same decisions ``_core`` makes on the same inputs."""
-    limit_level: Optional[float] = None
-    explained: Optional[np.ndarray] = None
-    if limit_rest is not None:
-        limit_level = float(limit_rest["level"])
-        explained = _explained_rest(s, frame, limit_rest, dwell_width)
-    heating_explained: Optional[np.ndarray] = None
-    if heating_rest is not None:
-        heating_explained = _heating_explained(s, frame, heating_rest, rolled[3])
-    dec = _decisions(
-        s,
-        _frame_start(frame),
-        rolled,
-        min_hours,
-        min_samples,
-        tolerance,
-        dwell_values,
-        dwell_width,
-        limit_level,
-        explained,
-        heating_explained,
-    )
-    return dec == _FLAG
 
 
 def _heating_explained(
@@ -987,13 +955,13 @@ class StuckTolerantDetector:
                 # Rest levels per week with no dwell exclusion.
                 levels_by_week = []
                 for f, c in zip(frames, cached, strict=True):
-                    s, _, runs = _core(f, key, min_hours, min_samples, tolerance, (), dwell_width, c)
+                    s, _, runs, _ = _core(f, key, min_hours, min_samples, tolerance, (), dwell_width, c)
                     vals = s.to_numpy()
                     levels_by_week.append([float(np.median(vals[o : e + 1])) for o, _, e, _ in runs])
                 dwell = _dwell_values(levels_by_week, dwell_width)
                 counts = []
                 for f, c in zip(frames, cached, strict=True):
-                    _, _, runs = _core(f, key, min_hours, min_samples, tolerance, dwell, dwell_width, c)
+                    _, _, runs, _ = _core(f, key, min_hours, min_samples, tolerance, dwell, dwell_width, c)
                     counts.append(len(runs))
                 stats = budget_stats(counts)
                 if meets_budget(stats):
@@ -1032,7 +1000,7 @@ class StuckTolerantDetector:
         dwell_width = float(params.get("dwell_width", tolerance))
         limit_rest = params.get("limit_rest")
         heating_rest = params.get("heating_rest")
-        s, rolled, runs = _core(
+        s, _, runs, dec = _core(
             frame,
             key,
             min_hours,
@@ -1048,18 +1016,7 @@ class StuckTolerantDetector:
         min_duration = _min_duration(params)
         flagged: Optional[np.ndarray] = None
         if min_duration is not None and runs:
-            flagged = _flagged(
-                s,
-                frame,
-                rolled,
-                min_hours,
-                int(params["min_samples"]),
-                tolerance,
-                dwell,
-                dwell_width,
-                limit_rest if isinstance(limit_rest, Mapping) else None,
-                heating_rest if isinstance(heating_rest, Mapping) else None,
-            )
+            flagged = dec == _FLAG
         episodes = []
         for onset_p, det_p, end_p, ongoing in runs:
             if flagged is not None and min_duration is not None:
