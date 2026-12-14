@@ -535,7 +535,8 @@ def test_params_facts_has_heating_rest_and_margin_is_forbidden() -> None:
     assert without["params_has_heating_rest"] is False
     assert rr.params_facts({})["params_has_heating_rest"] is False
     assert set(with_rule) == {"params_has_regime", "params_has_seasonal", "params_has_limit_rest",
-                              "params_has_heating_rest", "usable_seasons"}
+                              "params_has_heating_rest", "params_has_limit_always", "params_has_min_duration",
+                              "usable_seasons"}
     assert "margin" not in json.dumps(with_rule)
     b = {"detector_id": rr.STUCK_ID, "binding_key": PIPE_B, "channels": [PIPE_B], "state": "shadow"}
     assert rr.arm_binding(b, {**with_rule, "params_has_heating_rest": 1})["params_has_heating_rest"] is True
@@ -543,7 +544,10 @@ def test_params_facts_has_heating_rest_and_margin_is_forbidden() -> None:
     assert list(rr.arm_binding(b, with_rule)) == list(rr.BINDING_KEYS)
     keys = list(rr.BINDING_KEYS)
     assert keys[keys.index("params_has_limit_rest") + 1] == "params_has_heating_rest"
-    assert [k for k in keys if k != "params_has_heating_rest"] == list(rr.LEGACY_BINDING_KEYS)
+    assert keys[keys.index("params_has_heating_rest") + 1:][:2] == ["params_has_limit_always",
+                                                                     "params_has_min_duration"]
+    assert [k for k in rr.HEATING_REST_BINDING_KEYS if k != "params_has_heating_rest"] == list(
+        rr.LEGACY_BINDING_KEYS)
     # margin is HR-1's calibrated heating_rest threshold (ADR-047 D5, ADR-058 D3)
     assert "margin" in rdc.FORBIDDEN_KEYS and "margin" in rr.FORBIDDEN_KEYS
     assert rr.forbidden_keys({"a": {"margin": 1}}) == ["$.a.margin"]
@@ -618,3 +622,190 @@ def test_run_refuses_a_baseline_without_the_same_tenant_hash(tmp_path: Path, mon
     stuck_nc = [e for e in rep["true_lost"] if e["detector"] == rr.STUCK_ID and "no_config" in e["lost_in"]]
     assert stuck_nc and all(e["reason"].startswith(rr.REASON_LIGHT + "; ") for e in stuck_nc)
     assert any(e["note"] for e in rep["true_lost"] if e["detector"] == rr.STUCK_ID)
+
+
+# ---------------------------------------------------------------------------
+# SN-3 (ADR-061 section 6): the two rules of stuck_tolerant that act without a stored config
+# ---------------------------------------------------------------------------
+
+
+def test_params_facts_report_the_two_adr_061_rules() -> None:
+    always = rr.params_facts({"limit_rest": {"level": 100.0, "always": True}})
+    assert always["params_has_limit_always"] is True
+    assert always["params_has_min_duration"] is False
+    for limit_rest in ({"level": 100.0}, {"level": 100.0, "always": False}, {"level": 100.0, "always": 1},
+                       {"always": "true"}, True):
+        facts = rr.params_facts({"limit_rest": limit_rest})
+        assert facts["params_has_limit_always"] is False, limit_rest
+        assert facts["params_has_limit_rest"] is True, limit_rest
+    duration = rr.params_facts({"min_duration_hours": 6.0})
+    assert duration["params_has_min_duration"] is True
+    assert duration["params_has_limit_always"] is False
+    empty = rr.params_facts({})
+    assert (empty["params_has_limit_always"], empty["params_has_min_duration"]) == (False, False)
+    # booleans and season names only: the calibrated value of min_duration_hours does not leave the run
+    both = rr.params_facts({"limit_rest": {"level": 100.0, "always": True}, "min_duration_hours": 7.5})
+    assert (both["params_has_limit_always"], both["params_has_min_duration"]) == (True, True)
+    assert "7.5" not in json.dumps(both) and "100.0" not in json.dumps(both)
+    # arm_binding writes both, in the order of BINDING_KEYS, and accepts a facts mapping without them
+    b = {"detector_id": rr.STUCK_ID, "binding_key": "humidity", "channels": ["humidity"], "state": "shadow"}
+    written = rr.arm_binding(b, both)
+    assert list(written) == list(rr.BINDING_KEYS)
+    assert (written["params_has_limit_always"], written["params_has_min_duration"]) == (True, True)
+    assert rr.arm_binding(b, {**both, "params_has_min_duration": 1})["params_has_min_duration"] is True
+    old_facts = {k: v for k, v in both.items() if k not in ("params_has_limit_always", "params_has_min_duration")}
+    old = rr.arm_binding(b, old_facts)
+    assert list(old) == list(rr.BINDING_KEYS)
+    assert (old["params_has_limit_always"], old["params_has_min_duration"]) == (False, False)
+    assert rr.arm_binding(b, None)["params_has_limit_always"] is False
+
+
+def test_binding_key_lists_keep_the_committed_shapes() -> None:
+    new = ("params_has_limit_always", "params_has_min_duration")
+    assert all(k in rr.BINDING_KEYS for k in new)
+    assert list(rr.HEATING_REST_BINDING_KEYS) == [k for k in rr.BINDING_KEYS if k not in new]
+    assert list(rr.LEGACY_BINDING_KEYS) == [k for k in rr.HEATING_REST_BINDING_KEYS if k != "params_has_heating_rest"]
+    keys = list(rr.BINDING_KEYS)
+    i = keys.index("params_has_heating_rest")
+    assert keys[i + 1:i + 3] == list(new)
+    assert len(rr.HEATING_REST_BINDING_KEYS) == 13 and len(rr.BINDING_KEYS) == 15
+
+
+def _new_since_baseline(**flags: bool) -> str:
+    return rr._reason_base(rr.STUCK_ID, ["no_config", "full"], baseline_base="", **flags)
+
+
+def test_reason_names_the_limit_rule_for_a_loss_new_since_the_baseline() -> None:
+    assert rr.REASON_LIMIT_ALWAYS == "limit rest without explanation of stuck_tolerant (ADR-061 D1)"
+    assert _new_since_baseline(limit_always=True) == rr.REASON_LIMIT_ALWAYS
+    assert _new_since_baseline(limit_always=True, min_duration=False) == rr.REASON_LIMIT_ALWAYS
+    lost = _pipe_lost("2026-11-06T00:00:00+00:00", binding="humidity")
+    other = _pipe_lost("2026-08-01T00:00:00+00:00", binding="humidity")
+    baseline = _baseline([_baseline_entry(other, ["no_config"], rr.REASON_LIGHT)])
+    out = rr.attribute({"no_config": [lost], "full": [lost]}, baseline=baseline,
+                       limit_always_of={(rr.STUCK_ID, "humidity"): True})
+    assert len(out) == 1
+    assert out[0]["reason"].startswith(rr.REASON_LIMIT_ALWAYS + "; REAL-1 verdict true by S6")
+    # the flag of another binding does not count
+    out = rr.attribute({"no_config": [lost]}, baseline=baseline, limit_always_of={(rr.STUCK_ID, PIPE_B): True})
+    assert out[0]["reason"].startswith(rr.REASON_UNEXPECTED_SINCE_BASELINE + "; ")
+
+
+def test_reason_names_the_minimum_duration_rule_for_a_loss_new_since_the_baseline() -> None:
+    assert rr.REASON_MIN_DURATION == "minimum-duration rule of stuck_tolerant (ADR-061 D2)"
+    assert _new_since_baseline(min_duration=True) == rr.REASON_MIN_DURATION
+    assert _new_since_baseline(min_duration=True, limit_always=False) == rr.REASON_MIN_DURATION
+    lost = _pipe_lost("2026-11-06T00:00:00+00:00", binding="humidity")
+    out = rr.attribute({"no_config": [lost], "full": [lost]}, baseline=_baseline([]),
+                       min_duration_of={(rr.STUCK_ID, "humidity"): True})
+    assert len(out) == 1
+    assert out[0]["reason"].startswith(rr.REASON_MIN_DURATION + "; REAL-1 verdict true by S6")
+    out = rr.attribute({"no_config": [lost]}, baseline=_baseline([]), min_duration_of={(rr.STUCK_ID, PIPE_B): True})
+    assert out[0]["reason"].startswith(rr.REASON_UNEXPECTED_SINCE_BASELINE + "; ")
+
+
+def test_reason_lists_every_rule_the_binding_carries() -> None:
+    two = _new_since_baseline(limit_always=True, min_duration=True)
+    assert two == f"one of: {rr.REASON_LIMIT_ALWAYS}, {rr.REASON_MIN_DURATION}"
+    three = _new_since_baseline(heating_rest=True, limit_always=True, min_duration=True)
+    assert three == f"one of: {rr.REASON_HEATING_REST}, {rr.REASON_LIMIT_ALWAYS}, {rr.REASON_MIN_DURATION}"
+    assert _new_since_baseline(heating_rest=True, min_duration=True) == (
+        f"one of: {rr.REASON_HEATING_REST}, {rr.REASON_MIN_DURATION}")
+    assert _new_since_baseline(heating_rest=True, limit_always=True) == (
+        f"one of: {rr.REASON_HEATING_REST}, {rr.REASON_LIMIT_ALWAYS}")
+    # through attribute, and baseline_bases reads the whole base back
+    lost = _pipe_lost("2026-11-06T00:00:00+00:00", binding="humidity")
+    key = (rr.STUCK_ID, "humidity")
+    out = rr.attribute({"no_config": [lost]}, baseline=_baseline([]), heating_rest_of={key: True},
+                       limit_always_of={key: True}, min_duration_of={key: True})
+    assert out[0]["reason"].startswith(three + "; REAL-1 verdict true by S6")
+    assert rr.baseline_bases(_baseline(out)) == {(rr.STUCK_ID, "humidity", lost["onset"]): three}
+    # no reason base holds "; " (baseline_bases cuts there)
+    bases = [v for k, v in vars(rr).items() if k.startswith("REASON_") and isinstance(v, str)]
+    assert len(bases) >= 10
+    for hr in (False, True):
+        for la in (False, True):
+            for md in (False, True):
+                for bb in (None, ""):
+                    bases.append(rr._reason_base(rr.STUCK_ID, ["no_config"], heating_rest=hr, baseline_base=bb,
+                                                 limit_always=la, min_duration=md))
+    assert all("; " not in b for b in bases), [b for b in bases if "; " in b]
+
+
+def test_reason_without_a_baseline_lists_the_light_rule_first() -> None:
+    nc = ["no_config"]
+    limit = rr._reason_base(rr.STUCK_ID, nc, limit_always=True)
+    assert limit == f"one of: {rr.REASON_LIGHT}, {rr.REASON_LIMIT_ALWAYS} (no baseline recheck named)"
+    assert limit.startswith("one of: " + rr.REASON_LIGHT)
+    assert limit.endswith(" (no baseline recheck named)")
+    assert rr._reason_base(rr.STUCK_ID, nc, min_duration=True) == (
+        f"one of: {rr.REASON_LIGHT}, {rr.REASON_MIN_DURATION} (no baseline recheck named)")
+    assert rr._reason_base(rr.STUCK_ID, nc, heating_rest=True, limit_always=True, min_duration=True) == (
+        f"one of: {rr.REASON_LIGHT}, {rr.REASON_HEATING_REST}, {rr.REASON_LIMIT_ALWAYS}, {rr.REASON_MIN_DURATION}"
+        " (no baseline recheck named)")
+    lost = _pipe_lost("2026-11-06T00:00:00+00:00", binding="humidity")
+    out = rr.attribute({"no_config": [lost]}, limit_always_of={(rr.STUCK_ID, "humidity"): True})
+    assert out[0]["reason"].startswith(limit + "; ")
+
+
+def test_reason_keeps_the_baseline_reason_with_the_new_flags() -> None:
+    for hr in (False, True):
+        for la in (False, True):
+            for md in (False, True):
+                got = rr._reason_base(rr.STUCK_ID, ["no_config", "full"], heating_rest=hr, baseline_base="x",
+                                      limit_always=la, min_duration=md)
+                assert got == "x", (hr, la, md)
+    lost = _pipe_lost("2026-11-06T00:00:00+00:00", binding="humidity")
+    key = (rr.STUCK_ID, "humidity")
+    baseline = _baseline([_baseline_entry(lost, ["no_config"], rr.REASON_LIGHT)])
+    out = rr.attribute({"no_config": [lost]}, baseline=baseline, limit_always_of={key: True},
+                       min_duration_of={key: True})
+    assert out[0]["reason"].startswith(rr.REASON_LIGHT + "; REAL-1 verdict true by S6")
+    # the other detectors and arms keep their logic with the new flags
+    kw = {"limit_always": True, "min_duration": True}
+    assert rr._reason_base(rr.PAIR_ID, ["no_config"], baseline_base="", **kw) == rr.REASON_PAIR_WITHOUT_CONFIG
+    assert rr._reason_base("other", ["no_config"], **kw) == "UNEXPECTED: other lost without a stored config"
+    assert rr._reason_base(rr.STUCK_ID, ["day_window_only", "full"], baseline_base="", **kw) == rr.REASON_REGIME
+    assert rr._reason_base(rr.STUCK_ID, ["season_map_only"], **kw) == rr.REASON_SEASON
+    assert rr._reason_base(rr.STUCK_ID, ["full"], baseline_base="", **kw) == rr.REASON_TOGETHER
+
+
+def test_reasons_without_the_new_flags_are_unchanged() -> None:
+    pinned = {
+        (False, None): rr.REASON_LIGHT,
+        (True, None): rr.REASON_LIGHT_OR_HEATING,
+        (False, ""): rr.REASON_UNEXPECTED_SINCE_BASELINE,
+        (True, ""): rr.REASON_HEATING_REST,
+        (False, "x"): "x",
+        (True, "x"): "x",
+    }
+    for (hr, bb), expected in pinned.items():
+        for lost_in in (["no_config"], ["no_config", "season_map_only", "full"]):
+            left_out = rr._reason_base(rr.STUCK_ID, lost_in, heating_rest=hr, baseline_base=bb)
+            both_false = rr._reason_base(rr.STUCK_ID, lost_in, heating_rest=hr, baseline_base=bb,
+                                         limit_always=False, min_duration=False)
+            assert left_out == both_false == expected, (hr, bb, lost_in)
+
+
+def test_recheck_report_passes_the_new_facts_to_the_reason() -> None:
+    before, arms, facts, docs = _synthetic_arms()
+    key = (rr.STUCK_ID, "humidity")
+    facts = {a: dict(f) for a, f in facts.items()}
+    facts["no_config"][key] = {**facts["no_config"][key], "params_has_min_duration": True}
+    report = rr.build_recheck_report(meta={"limits": []}, before_report=before, arm_reports=arms, arm_facts=facts,
+                                     arm_documents=docs, baseline=_baseline([]))
+    stuck_nc = [e for e in report["true_lost"] if e["detector"] == rr.STUCK_ID and "no_config" in e["lost_in"]]
+    assert len(stuck_nc) == 1
+    assert stuck_nc[0]["binding_key"] == "humidity"
+    assert stuck_nc[0]["reason"].startswith(rr.REASON_MIN_DURATION + "; ")
+    nc_binding = [b for b in report["arms"]["no_config"]["bindings"] if b["detector_id"] == rr.STUCK_ID][0]
+    assert (nc_binding["params_has_min_duration"], nc_binding["params_has_limit_always"]) == (True, False)
+    full_binding = [b for b in report["arms"]["full"]["bindings"] if b["detector_id"] == rr.STUCK_ID][0]
+    assert full_binding["params_has_min_duration"] is False
+    # the same fact in another arm only does not reach the reason (the reason reads arm no_config)
+    facts["no_config"][key] = {**facts["no_config"][key], "params_has_min_duration": False}
+    facts["full"][key] = {**facts["full"][key], "params_has_min_duration": True}
+    report = rr.build_recheck_report(meta={"limits": []}, before_report=before, arm_reports=arms, arm_facts=facts,
+                                     arm_documents=docs, baseline=_baseline([]))
+    stuck_nc = [e for e in report["true_lost"] if e["detector"] == rr.STUCK_ID and "no_config" in e["lost_in"]]
+    assert stuck_nc[0]["reason"].startswith(rr.REASON_UNEXPECTED_SINCE_BASELINE + "; ")
