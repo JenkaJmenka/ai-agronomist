@@ -16,11 +16,17 @@ weeks, opaque channel keys. No tenant data. The simulated channels:
   (``k11`` is the driver ``h``): a same-hour link the day-shift null beats;
 - ``k12`` follows ``g`` 90 minutes later;
 - ``k13`` follows ``g`` 15 minutes later, inverted in the last 4 weeks.
+
+Added by the second pass (ADR-064 §16): ``k14`` the light ``k01`` plus sensor
+noise on every sample (a noisy night: small positive and negative readings, no
+two tied; its own random stream, so the channels above are unchanged), and a
+frame at a 15-minute cadence for the applied lag.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 from typing import Dict, Tuple
 
@@ -38,19 +44,26 @@ from src.config import (
     RELATION_GRAPH_PROFILE_MIN_DAYS,
     RELATION_GRAPH_SIGN_CONSISTENCY,
     SITE_CONTEXT_DARK_QUANTILE,
+    SITE_DETECTOR_MIN_CLEAN_WEEKS,
 )
-from src.models.site_detection.contracts import ChannelBinding
+from src.models.site_detection import light_level
+from src.models.site_detection.contracts import Bound, ChannelBinding, SiteContext
 from src.models.site_detection.relation_catalogue import Hypothesis
 from src.models.site_detection.relation_validation import (
     EdgeResult,
+    _judge,
     anomalies,
+    applied_lags,
     condition_mask,
     dark_level_of,
+    light_binding_of,
     light_key_of,
+    sample_interval,
     validate_graph,
     validate_hypothesis,
     weekly_correlations,
 )
+from src.models.site_detection.stuck_tolerant import StuckTolerantDetector
 
 CADENCE = pd.Timedelta(minutes=5)
 SPD = 288  # samples per day at 5 minutes
@@ -364,9 +377,11 @@ def test_day_condition_uses_the_light_channel_found_by_quantity(site, anom):
     assert light_key_of(tuple(reversed(_bindings()))) == "k01"
     assert light_key_of([b for b in _bindings() if b.quantity == "air_temperature"]) is None
 
-    cal_frame = site.loc[site.index < CAL_WEEKS["w08"][1]]
-    dark = dark_level_of(cal_frame, "k01")
-    assert dark == pytest.approx(np.quantile(cal_frame["k01"].to_numpy(), SITE_CONTEXT_DARK_QUANTILE))
+    cal_weekly = _weekly_frames(site, CAL_WEEKS)
+    dark = dark_level_of(cal_weekly, "k01")
+    # The ADR-048 D5 level of the shared helper, on the calibration weeks cut one frame per week.
+    assert dark == light_level.dark_level([f["k01"].to_numpy() for f in cal_weekly])
+    assert dark > np.quantile(pd.concat(cal_weekly)["k01"].to_numpy(), SITE_CONTEXT_DARK_QUANTILE)
 
     day = condition_mask(site, "day", "k01", dark)
     night = condition_mask(site, "night", "k01", dark)
@@ -514,8 +529,239 @@ def test_weekly_correlation_needs_a_day_of_samples(anom):
         (anom.index >= start) & (anom.index < start + pd.Timedelta(hours=10)), index=anom.index
     )
     assert weekly_correlations(anom, "k06", "k12", 90, week, ten_hours)["w05"] is None
-    day_plus = pd.Series(
+    exactly_one_day = pd.Series(
         (anom.index >= start) & (anom.index < start + pd.Timedelta(hours=24)), index=anom.index
     )
-    assert weekly_correlations(anom, "k06", "k12", 90, week, day_plus)["w05"] is not None
+    assert weekly_correlations(anom, "k06", "k12", 90, week, exactly_one_day)["w05"] is not None
 
+
+# -- second pass (ADR-064 §16): dark level, light channel, applied lag, fail-loud branches
+
+
+NOISY_SD = 2.0  # sensor noise on every light sample, W/m2: night readings are small, signed, untied
+
+
+def _weekly_frames(frame: pd.DataFrame, weeks) -> list:
+    """The frame cut into the given weeks, one frame per week (start <= t < end)."""
+    return [frame.loc[(frame.index >= a) & (frame.index < b)] for a, b in weeks.values()]
+
+
+def _sun_is_zero(index: pd.DatetimeIndex) -> np.ndarray:
+    """The samples whose simulated sun is 0 (the expression of build_site)."""
+    hour = ((index - index.normalize()) / pd.Timedelta(hours=1)).to_numpy()
+    return np.clip(np.sin(np.pi * (hour - 6.0) / 12.0), 0.0, None) == 0.0
+
+
+@pytest.fixture(scope="module")
+def noisy(site: pd.DataFrame) -> pd.DataFrame:
+    """The site plus ``k14``: the light ``k01`` with sensor noise (its own stream, other columns unchanged)."""
+    rng = np.random.default_rng(SEED + 1)
+    return site.assign(k14=site["k01"].to_numpy() + rng.normal(0.0, NOISY_SD, len(site)))
+
+
+def test_dark_level_is_quantile_plus_noise_floor(noisy):
+    weekly = _weekly_frames(noisy, CAL_WEEKS)
+    arrays = [f["k14"].to_numpy() for f in weekly]
+    diffs = np.concatenate([np.diff(a) for a in arrays])  # inside each week, pooled
+    mad = np.median(np.abs(diffs - np.median(diffs)))
+    absd = np.abs(diffs)
+    smallest_step = absd[absd > 0.0].min()
+    quantile = np.quantile(np.concatenate(arrays), SITE_CONTEXT_DARK_QUANTILE)
+    expected = quantile + max(1.4826 * mad, smallest_step)
+
+    assert light_level.dark_level(arrays) == pytest.approx(expected, rel=1e-12, abs=0.0)
+    assert dark_level_of(weekly, "k14") == light_level.dark_level(arrays)
+    # The noise floor is not empty: the level lies above the quantile alone.
+    assert expected > quantile + NOISY_SD
+
+
+def test_dark_level_equals_the_stuck_tolerant_dark_level(noisy):
+    rh = ChannelBinding("k04", "indoor_sensor", "relative_humidity", "%", "", "measured")
+    light = ChannelBinding("k14", "exogenous_weather", "global_radiation", "W/m2", "", "measured")
+    bindings = [rh, light]
+    det = StuckTolerantDetector()
+    bound = next(e for e in det.plan(bindings) if isinstance(e, Bound) and e.binding_key == "k04")
+    assert bound.context_channels == ("k14",)
+    weeks = {
+        start: frame[["k04", "k14"]]
+        for (start, _), frame in zip(CAL_WEEKS.values(), _weekly_frames(noisy, CAL_WEEKS))
+    }
+    context = SiteContext(day_window=None, season_map=None, setpoints=None, bindings=tuple(bindings))
+    params = det.calibrate(bound, weeks, context=context)
+    assert params["limit_rest"]["light"]["channel"] == "k14"
+    assert params["limit_rest"]["light"]["dark_level"] == dark_level_of(list(weeks.values()), "k14")
+
+
+def test_night_mask_covers_the_night_on_a_noisy_light(noisy, anom):
+    zero = _sun_is_zero(noisy.index)
+    night_values = noisy["k14"].to_numpy()[zero]
+    # The night readings are small positive and negative values and no two are tied.
+    assert (night_values > 0.0).any() and (night_values < 0.0).any()
+    assert np.unique(night_values).size == night_values.size
+
+    weekly = _weekly_frames(noisy, CAL_WEEKS)
+    min_samples = pd.Timedelta(hours=RELATION_GRAPH_MIN_WEEK_HOURS) / CADENCE
+    h_night = hyp("k06", "k12", lag=(0, 180), condition="night")
+
+    def night_samples_per_week(mask: pd.Series) -> list:
+        return [int(mask.loc[(mask.index >= a) & (mask.index < b)].sum()) for a, b in CAL_WEEKS.values()]
+
+    # Positive control: the quantile alone leaves too little night in a week.
+    quantile_alone = float(np.quantile(pd.concat(weekly)["k14"].to_numpy(), SITE_CONTEXT_DARK_QUANTILE))
+    night_q = condition_mask(noisy, "night", "k14", quantile_alone)
+    assert min(night_samples_per_week(night_q)) < min_samples
+    res_q = validate_hypothesis(anom, h_night, CAL_WEEKS, night_q)
+    assert res_q.status == "untestable" and res_q.reason == "too_few_weeks", res_q
+
+    dark = dark_level_of(weekly, "k14")
+    night = condition_mask(noisy, "night", "k14", dark)
+    day = condition_mask(noisy, "day", "k14", dark)
+    assert night.to_numpy()[zero].mean() > 0.5
+    assert day.to_numpy()[zero].mean() < 0.5
+    assert min(night_samples_per_week(night)) >= min_samples
+    [res] = validate_graph(anom, [h_night], CAL_WEEKS, "k14", None, frame=noisy)
+    assert res.status != "untestable", res
+    assert res.weeks_counted == len(CAL_WEEKS)
+
+
+def test_light_channel_prefers_the_outdoor_sensor_then_key_order():
+    def b(key: str, role: str, quantity: str, status: str = "measured") -> ChannelBinding:
+        return ChannelBinding(key, role, quantity, "W/m2", "", status)
+
+    indoor_first = b("a1", "indoor_sensor", "par")
+    outdoor = b("z9", "exogenous_weather", "global_radiation")
+    assert light_key_of([indoor_first, outdoor]) == "z9"
+
+    outdoor_m1 = b("m1", "exogenous_weather", "par")
+    outdoor_m2 = b("m2", "exogenous_weather", "global_radiation")
+    assert light_key_of([outdoor_m2, outdoor_m1, indoor_first]) == "m1"
+
+    indoor_c2 = b("c2", "indoor_sensor", "par")
+    indoor_c3 = b("c3", "indoor_sensor", "global_radiation")
+    assert light_key_of([indoor_c3, indoor_c2]) == "c2"
+
+    unusable_outdoor = b("a0", "exogenous_weather", "global_radiation", status="missing")
+    assert light_key_of([unusable_outdoor, indoor_c3, indoor_c2]) == "c2"
+
+    outdoor_not_light = b("a00", "exogenous_weather", "air_temperature")
+    mixed = [indoor_first, unusable_outdoor, outdoor_not_light, indoor_c2, outdoor_m2, outdoor]
+    for perm in itertools.permutations(mixed):
+        assert light_key_of(perm) == "m2"
+        assert light_binding_of(perm) == outdoor_m2
+    assert light_binding_of([indoor_c3, indoor_c2]) == indoor_c2
+    assert light_binding_of([outdoor_not_light, unusable_outdoor]) is None
+    assert light_key_of([outdoor_not_light, unusable_outdoor]) is None
+
+
+def test_lag_star_is_the_applied_lag_at_a_coarser_cadence():
+    cadence = pd.Timedelta(minutes=15)
+    per_day = 96
+    n_weeks = 8
+    n = n_weeks * 7 * per_day
+    rng = np.random.default_rng(SEED + 2)
+    index = pd.date_range(START, periods=n, freq=cadence)
+    hour = ((index - index.normalize()) / pd.Timedelta(hours=1)).to_numpy()
+    cyc = np.cos(2.0 * np.pi * (hour - 14.0) / 24.0)
+    g = _ar1(rng, n, 0.9, 1.0)
+    frame = pd.DataFrame(
+        {
+            "q1": 50.0 + 10.0 * cyc + g,
+            "q2": 25.0 + 2.0 * cyc + _lagged(g, 1) + rng.normal(0.0, 0.3, n),  # 15 minutes later
+        },
+        index=index,
+    )
+    weeks = {f"v{i}": (START + pd.Timedelta(weeks=i), START + pd.Timedelta(weeks=i + 1)) for i in range(n_weeks)}
+    anom15 = anomalies(frame)
+    assert sample_interval(anom15.index) == cadence
+
+    res = validate_hypothesis(anom15, hyp("q1", "q2", lag=(0, 15)), weeks, None)
+    assert res.status == "confirmed", res
+    assert res.lag_star_minutes == 15
+    assert res.as_json()["lag_star_minutes"] == 15
+    assert isinstance(res.as_json()["lag_star_minutes"], int)
+
+    h30 = hyp("q1", "q2", lag=(0, 30))
+    assert applied_lags(h30, cadence) == (0, 15, 30)
+    assert applied_lags(h30, CADENCE) == (0, 5, 10, 15, 30)
+    # A range of 5 to 5 minutes is tested at the nearest lag the data has; no grid value: none.
+    assert applied_lags(hyp("q1", "q2", lag=(5, 5)), cadence) == (0,)
+    assert applied_lags(hyp("q1", "q2", lag=(16, 29)), cadence) == ()
+
+
+def test_edge_result_is_hashable_and_its_stability_is_read_only(anom):
+    h = hyp("k06", "k13", lag=(0, 30))
+    first = validate_hypothesis(anom, h, CAL_WEEKS, None, test_weeks=TEST_WEEKS)
+    second = validate_hypothesis(anom, h, CAL_WEEKS, None, test_weeks=TEST_WEEKS)
+    assert first.stability is not None
+    assert isinstance(hash(first), int)
+    assert hash(first) == hash(second)
+    assert first == second
+    with pytest.raises(TypeError):
+        first.stability["status"] = "confirmed"
+    assert first.stability["status"] == "rejected"
+    # The block still takes part in equality.
+    assert first != dataclasses.replace(first, stability={**first.stability, "status": "confirmed"})
+    data = first.as_json()["stability"]
+    assert type(data) is dict
+    data["status"] = "confirmed"  # a copy: the result is unchanged
+    assert first.stability["status"] == "rejected"
+
+
+def test_validate_graph_raises_when_frame_and_anomalies_do_not_line_up(site, anom, dark):
+    hyps = [hyp("k01", "k02", lag=(0, 120), condition="day")]
+    assert len(validate_graph(anom, hyps, CAL_WEEKS, "k01", dark, frame=site)) == 1  # the aligned frame works
+    with pytest.raises(ValueError, match="same index"):
+        validate_graph(anom, hyps, CAL_WEEKS, "k01", dark, frame=site.drop(site.index[1000]))
+    with pytest.raises(ValueError, match="same index"):
+        validate_graph(anom, hyps, CAL_WEEKS, "k01", dark, frame=site.resample("10min").mean())
+
+
+def test_validate_graph_raises_without_the_level_frame_when_a_light_key_is_set(anom, dark):
+    hyps = [hyp("k01", "k02", lag=(0, 120), condition="day")]
+    for level in (dark, None):
+        with pytest.raises(ValueError, match="frame"):
+            validate_graph(anom, hyps, CAL_WEEKS, "k01", level)
+
+
+def test_frame_index_must_be_tz_aware_sorted_unique_with_two_samples(site):
+    small = site.iloc[: 4 * SPD][["k01"]]
+    anomalies(small)  # a valid frame passes
+    with pytest.raises(ValueError, match="tz-aware"):
+        anomalies(small.tz_localize(None))
+    with pytest.raises(ValueError, match="sorted and unique"):
+        anomalies(small.iloc[::-1])
+    duplicated = pd.concat([small.iloc[:10], small.iloc[9:20]])
+    with pytest.raises(ValueError, match="sorted and unique"):
+        sample_interval(duplicated.index)
+    with pytest.raises(ValueError, match="two samples"):
+        sample_interval(small.index[:1])
+
+
+def test_dark_level_raises_on_a_light_without_a_finite_sample(site):
+    empty = site.iloc[:SPD][["k01"]].assign(k01=np.nan)
+    with pytest.raises(ValueError, match="no finite sample"):
+        dark_level_of(empty, "k01")
+    with pytest.raises(ValueError, match="no finite sample"):
+        dark_level_of([empty, empty.assign(k01=np.inf)], "k01")
+    assert light_level.dark_level([np.array([]), np.array([])]) is None
+    assert np.isfinite(dark_level_of([empty, site.iloc[SPD : 2 * SPD]], "k01"))
+
+
+def test_condition_mask_raises_on_an_unknown_condition_and_on_a_missing_dark_level(site):
+    for condition in ("day", "night"):
+        with pytest.raises(ValueError, match="dark_level"):
+            condition_mask(site, condition, "k01", None)
+    with pytest.raises(ValueError, match="unknown condition"):
+        condition_mask(site, "dusk", "k01", 1.0)
+
+
+def test_no_computable_null_is_rejected_as_below_null():
+    weekly = {f"w{i}": 0.6 for i in range(SITE_DETECTOR_MIN_CLEAN_WEEKS + 2)}
+    n_null = 2 * len(RELATION_GRAPH_NULL_SHIFT_DAYS)
+    control = _judge(weekly, [0.1] * n_null, "positive")
+    assert control["status"] == "confirmed"  # the same weeks with a computable null pass
+    verdict = _judge(weekly, [None] * n_null, "positive")
+    assert verdict["r"] >= RELATION_GRAPH_MIN_ABS_CORRELATION
+    assert verdict["status"] == "rejected" and verdict["reason"] == "below_null"
+    assert verdict["null_max_abs"] is None and verdict["margin_over_null"] is None
+    assert _judge(weekly, [], "positive")["reason"] == "below_null"

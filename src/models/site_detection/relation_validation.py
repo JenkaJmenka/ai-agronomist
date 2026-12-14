@@ -21,9 +21,10 @@ data from clean data: it sees frames and weeks only.
 from __future__ import annotations
 
 import math
+import types
 import warnings
-from dataclasses import dataclass, replace
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from dataclasses import dataclass, field, replace
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -37,16 +38,19 @@ from src.config import (
     RELATION_GRAPH_PROFILE_DAYS,
     RELATION_GRAPH_PROFILE_MIN_DAYS,
     RELATION_GRAPH_SIGN_CONSISTENCY,
-    SITE_CONTEXT_DARK_QUANTILE,
     SITE_CONTEXT_LIGHT_QUANTITIES,
     SITE_DETECTOR_MIN_CLEAN_WEEKS,
 )
+from src.models.site_detection import light_level
 from src.models.site_detection.contracts import ChannelBinding
 from src.models.site_detection.relation_catalogue import Hypothesis
 from src.models.site_detection.selection import usable
 
 # A week: key -> (start, end), samples with start <= t < end.
 Weeks = Mapping[str, Tuple[Any, Any]]
+
+# The outdoor light sensor goes before every other light channel (ADR-064 §16.2).
+_OUTDOOR_ROLE: str = "exogenous_weather"
 
 STATUSES: Tuple[str, ...] = ("confirmed", "rejected", "untestable")
 # Rejection reasons in the order they are checked: the first failing one is reported.
@@ -84,6 +88,16 @@ def _round_to_interval(minutes: float, interval: pd.Timedelta) -> pd.Timedelta:
     """A lag in minutes rounded to the nearest multiple of the sample interval."""
     steps = math.floor(pd.Timedelta(minutes=minutes) / interval + 0.5)
     return interval * steps
+
+
+def _whole(value: float) -> float:
+    """A number of minutes: an int when it is whole, else a float."""
+    return int(value) if float(value).is_integer() else float(value)
+
+
+def _minutes(delta: pd.Timedelta) -> float:
+    """A lag in minutes: an int when it is whole, else a float."""
+    return _whole(delta / pd.Timedelta(minutes=1))
 
 
 def _shifted(series: pd.Series, delta: pd.Timedelta, interval: pd.Timedelta) -> np.ndarray:
@@ -140,25 +154,47 @@ def anomalies(frame: pd.DataFrame) -> pd.DataFrame:
 # -- (b) condition -------------------------------------------------------------
 
 
-def light_key_of(bindings: Sequence[ChannelBinding]) -> Optional[str]:
-    """The site's light channel: the first usable binding, sorted by key, whose
-    quantity is in ``SITE_CONTEXT_LIGHT_QUANTITIES``. Found by quantity, never
-    by key; None when the site has none.
+def light_binding_of(bindings: Sequence[ChannelBinding]) -> Optional[ChannelBinding]:
+    """The site's light channel as its binding (ADR-064 §16.2); None when there is none.
+
+    Candidates: the usable bindings whose quantity is in
+    ``SITE_CONTEXT_LIGHT_QUANTITIES``. Role ``exogenous_weather`` (the outdoor
+    sensor) goes before every other candidate; inside each group ascending
+    ``channel_key`` (the inventory order ``stuck_tolerant`` reads). Chosen by
+    role, quantity and status: the key only orders, it never decides what a
+    channel measures, and the order of ``bindings`` does not change the result.
     """
     lights = [b for b in usable(bindings) if b.quantity in SITE_CONTEXT_LIGHT_QUANTITIES]
     if not lights:
         return None
-    return sorted(lights, key=lambda b: b.channel_key)[0].channel_key
+    return min(lights, key=lambda b: (b.role != _OUTDOOR_ROLE, b.channel_key))
 
 
-def dark_level_of(frame: pd.DataFrame, light_key: str) -> float:
-    """The ``SITE_CONTEXT_DARK_QUANTILE`` quantile of the light column's finite
-    samples (pass the calibration weeks' frame)."""
-    values = frame[light_key].to_numpy(dtype=float)
-    values = values[np.isfinite(values)]
-    if values.size == 0:
+def light_key_of(bindings: Sequence[ChannelBinding]) -> Optional[str]:
+    """The channel key of ``light_binding_of`` (ADR-064 §16.2); None when the site has no light channel."""
+    binding = light_binding_of(bindings)
+    return binding.channel_key if binding is not None else None
+
+
+def dark_level_of(frames: Union[pd.DataFrame, Sequence[pd.DataFrame]], light_key: str) -> float:
+    """The light channel's dark level over the calibration weeks (ADR-048 D5, ADR-064 §16.1).
+
+    ``frames``: one frame per calibration week (a single DataFrame counts as
+    one frame). Each frame's finite light samples, in time order, go to the
+    shared ``light_level.dark_level`` (the quantile plus the noise floor, first
+    differences taken inside each week), the same helper ``stuck_tolerant``
+    uses. Raises ValueError when no frame holds a finite light sample.
+    """
+    if isinstance(frames, pd.DataFrame):
+        frames = [frames]
+    samples = []
+    for frame in frames:
+        values = frame[light_key].sort_index(kind="stable").to_numpy(dtype=float)
+        samples.append(values[np.isfinite(values)])
+    level = light_level.dark_level(samples)
+    if level is None:
         raise ValueError("light channel holds no finite sample")
-    return float(np.quantile(values, SITE_CONTEXT_DARK_QUANTILE))
+    return level
 
 
 def condition_mask(
@@ -293,17 +329,25 @@ class EdgeResult:
     source: str
     status: str
     reason: Optional[str]
-    lag_star_minutes: Optional[int]
+    lag_star_minutes: Optional[float]
     r: Optional[float]
     weeks_counted: int
     sign_share: Optional[float]
     null_max_abs: Optional[float]
     margin_over_null: Optional[float]
     condition_unavailable: bool = False
-    stability: Optional[Dict[str, Any]] = None
+    # Read-only (MappingProxyType) and left out of the hash, so a result can be
+    # hashed and its stability cannot change after the fact; it still takes
+    # part in equality (ADR-064 §16.4, review note N4).
+    stability: Optional[Mapping[str, Any]] = field(default=None, hash=False)
+
+    def __post_init__(self) -> None:
+        if self.stability is not None and not isinstance(self.stability, types.MappingProxyType):
+            object.__setattr__(self, "stability", types.MappingProxyType(dict(self.stability)))
 
     def as_json(self) -> Dict[str, Any]:
-        """Counts, shares, correlations, lags and strings only."""
+        """Counts, shares, correlations, lags and strings only; ``stability`` as a plain dict copy."""
+        lag_star = self.lag_star_minutes
         return {
             "driver": self.driver,
             "response": self.response,
@@ -316,7 +360,7 @@ class EdgeResult:
             "source": self.source,
             "status": self.status,
             "reason": self.reason,
-            "lag_star_minutes": self.lag_star_minutes,
+            "lag_star_minutes": _whole(lag_star) if lag_star is not None else None,
             "r": self.r,
             "weeks_counted": int(self.weeks_counted),
             "sign_share": self.sign_share,
@@ -389,7 +433,7 @@ def _judge(
 def _null_values(
     anom: pd.DataFrame,
     hypothesis: Hypothesis,
-    lag_star: int,
+    lag_star: float,
     weeks: Weeks,
     mask: Optional[pd.Series],
 ) -> List[Optional[float]]:
@@ -401,12 +445,21 @@ def _null_values(
     return values
 
 
-def _lags_in_range(hypothesis: Hypothesis) -> List[int]:
-    return [
-        lag
+def applied_lags(hypothesis: Hypothesis, interval: pd.Timedelta) -> Tuple[float, ...]:
+    """The distinct applied lags of a hypothesis in minutes, ascending (ADR-064 §5.3, §16.3).
+
+    The grid values inside ``[lag_min_minutes, lag_max_minutes]``, each rounded
+    to the nearest multiple of the sample interval; grid values that round to
+    the same applied lag appear once. At a coarse cadence an applied lag may lie
+    outside the range by less than one interval. Empty when the range holds no
+    grid value.
+    """
+    applied = {
+        _round_to_interval(lag, interval)
         for lag in RELATION_GRAPH_LAG_GRID_MINUTES
         if hypothesis.lag_min_minutes <= lag <= hypothesis.lag_max_minutes
-    ]
+    }
+    return tuple(_minutes(delta) for delta in sorted(applied))
 
 
 def validate_hypothesis(
@@ -419,15 +472,18 @@ def validate_hypothesis(
     """Validate one hypothesis on the calibration weeks (ADR-064 §5.3-§5.6).
 
     ``anom`` is the output of ``anomalies``; ``mask`` the condition mask (None:
-    every sample). lag* is the grid lag inside the hypothesis's range with the
-    largest |r| (ties: the smaller lag). The status comes from the calibration
-    weeks only; with ``test_weeks`` the same checks at the same lag* are
-    reported as ``stability`` and never change the status.
+    every sample). The candidates are ``applied_lags`` (grid values inside the
+    hypothesis's range, rounded to the sample interval, each applied lag tested
+    once); lag* is the applied lag with the largest |r| (ties: the smaller
+    applied lag), and ``lag_star_minutes`` holds that applied lag, never the
+    grid value (ADR-064 §16.3). The status comes from the calibration weeks
+    only; with ``test_weeks`` the same checks at the same lag* are reported as
+    a read-only ``stability`` block and never change the status.
     """
-    best_lag: Optional[int] = None
+    best_lag: Optional[float] = None
     best_r: Optional[float] = None
     best_weekly: Dict[str, Optional[float]] = {}
-    for lag in _lags_in_range(hypothesis):
+    for lag in applied_lags(hypothesis, sample_interval(anom.index)):
         weekly = weekly_correlations(anom, hypothesis.driver, hypothesis.response, lag, calibration_weeks, mask)
         r, _ = _median(weekly)
         if r is None:
@@ -502,20 +558,23 @@ def validate_graph(
 
     ``frame`` is the frame of levels the anomalies were computed from: the
     ``day``/``night`` condition reads the light channel's level there, never
-    its anomaly. It is required when ``light_key`` is set. With ``light_key``
-    None a ``day`` or ``night`` hypothesis is tested as ``always`` and
-    flagged ``condition_unavailable``. With ``dark_level`` None it is
-    ``dark_level_of`` the frame cut to the calibration weeks.
+    its anomaly. With ``light_key`` set it is required and its index must equal
+    ``anom.index`` (ValueError otherwise: a frame cut or resampled differently
+    would silently drop samples; ADR-064 §16.4). With ``light_key`` None a
+    ``day`` or ``night`` hypothesis is tested as ``always`` and flagged
+    ``condition_unavailable``. With ``dark_level`` None it is ``dark_level_of``
+    the frame cut into the calibration weeks, one frame per week (ADR-064
+    §16.1).
     """
     if light_key is not None:
         if frame is None:
             raise ValueError("frame (levels) is required when light_key is set")
+        if not frame.index.equals(anom.index):
+            raise ValueError("frame (levels) and anom must have the same index")
         if dark_level is None:
             idx = _check_index(frame.index)
-            keep = np.zeros(len(idx), dtype=bool)
-            for sl in _week_slices(idx, calibration_weeks).values():
-                keep[sl] = True
-            dark_level = dark_level_of(frame.loc[keep], light_key)
+            weekly = [frame.iloc[sl] for sl in _week_slices(idx, calibration_weeks).values()]
+            dark_level = dark_level_of(weekly, light_key)
 
     masks: Dict[str, pd.Series] = {}
     results: List[EdgeResult] = []

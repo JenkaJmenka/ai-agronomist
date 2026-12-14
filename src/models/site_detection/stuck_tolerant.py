@@ -79,7 +79,6 @@ import numpy as np
 import pandas as pd
 
 from src.config import (
-    SITE_CONTEXT_DARK_QUANTILE,
     SITE_CONTEXT_LIGHT_QUANTITIES,
     SITE_DETECTOR_EPISODE_GAP_MINUTES,
     SITE_DETECTOR_EVIDENCE_MAX_LIST,
@@ -100,7 +99,7 @@ from src.config import (
     STUCK_TOLERANT_MIN_HOURS_GRID,
     STUCK_TOLERANT_TOLERANCE_FACTORS,
 )
-from src.models.site_detection import site_context
+from src.models.site_detection import light_level, site_context
 from src.models.site_detection.budget import budget_stats, meets_budget, merge_runs
 from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, PlanEntry, SiteContext
 from src.models.site_detection.selection import calibrating_reason, scorable, usable
@@ -115,10 +114,6 @@ _SPREAD_HIGH_Q = 0.95
 # reader can see how far below clean behaviour a flagged window sits. Reporting
 # levels only; nothing is compared against them.
 _CLEAN_SPREAD_REPORT_QS: Tuple[float, ...] = (0.01, 0.05, 0.5)
-
-# Normal-consistency factor: 1.4826 * MAD estimates the standard deviation of
-# Gaussian data. A mathematical constant, not a tuned value.
-_MAD_TO_STD = 1.4826
 
 # min_samples is at least this fraction of the samples the clean cadence
 # expects in min_hours (ADR-030 §6 / PR-7 brief: "at least half").
@@ -396,21 +391,11 @@ def _core(
 
 
 def _noise_floor(frames: Sequence[pd.DataFrame], key: str) -> Tuple[float, float]:
-    """(robust std of first differences, smallest non-zero step) over clean frames."""
-    diffs = []
-    for f in frames:
-        s = _finite_series(f, key)
-        if s.size > 1:
-            diffs.append(np.diff(s.to_numpy()))
-    if not diffs:
-        return 0.0, 0.0
-    d = np.concatenate(diffs)
-    mad = float(np.median(np.abs(d - np.median(d))))
-    robust_std = _MAD_TO_STD * mad
-    absd = np.abs(d)
-    nonzero = absd[absd > 0.0]
-    step = float(nonzero.min()) if nonzero.size else 0.0
-    return robust_std, step
+    """(robust std of first differences, smallest non-zero step) over clean frames.
+
+    Computed by the shared ``light_level.noise_floor`` (ADR-064 §16.1).
+    """
+    return light_level.noise_floor([_finite_series(f, key).to_numpy() for f in frames])
 
 
 def _cadence_seconds(frames: Sequence[pd.DataFrame], key: str) -> Optional[float]:
@@ -665,7 +650,10 @@ def _limit_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[D
 def _limit_rest(
     bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame], context: Optional[SiteContext]
 ) -> Optional[Dict[str, Any]]:
-    """The calibrated ``limit_rest`` block: the spec plus the light channel's ``dark_level`` from clean weeks."""
+    """The calibrated ``limit_rest`` block: the spec plus the light channel's ``dark_level`` from clean weeks.
+
+    The dark level comes from the shared ``light_level.dark_level`` (ADR-048 D5, ADR-064 §16.1).
+    """
     block = _limit_rest_spec(bound, context)
     if block is None:
         return None
@@ -674,10 +662,8 @@ def _limit_rest(
         frames = [clean_frames_by_week[k] for k in sorted(clean_frames_by_week, key=str)]
         key = str(light["channel"])
         samples = [_finite_series(f, key).to_numpy() for f in frames]
-        samples = [v for v in samples if v.size]
-        if samples:
-            robust_std, step = _noise_floor(frames, key)
-            dark_level = float(np.quantile(np.concatenate(samples), SITE_CONTEXT_DARK_QUANTILE)) + max(robust_std, step)
+        dark_level = light_level.dark_level(samples)
+        if dark_level is not None:
             block["light"] = {"channel": key, "dark_level": float(dark_level)}
     if block.get("always") is not True and "light" not in block and "setpoint" not in block:
         return None
