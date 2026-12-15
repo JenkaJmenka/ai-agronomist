@@ -8,11 +8,12 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import numpy as np
 import pandas as pd
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.api.services.llm.guard import check_egress
 from src.api.services.llm.settings import LlmSettings
@@ -117,7 +118,7 @@ def run(source: Path, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any
     scratches: list[Path] = []
     real_build, real_scratch = cards.build_f1_evidence, real1._make_scratch
 
-    async def recorder(db, **kw):
+    async def recorder(db: AsyncSession, **kw: Any) -> EvidencePack:
         pack = await real_build(db, **kw)
         calls.append({"kwargs": kw, "pack": pack})
         return pack
@@ -236,7 +237,7 @@ def test_blocked_when_the_sha_differs(
     uploads: list[Any] = []
     real_upload = real1._upload
 
-    async def upload_spy(sessions, copy):
+    async def upload_spy(sessions: async_sessionmaker[AsyncSession], copy: Path) -> Any:
         uploads.append(copy)
         return await real_upload(sessions, copy)
 
@@ -308,7 +309,7 @@ def test_scratch_directory_is_removed_and_was_outside_the_repository(
         scratches.append(path)
         return path
 
-    async def boom(db, **kw):
+    async def boom(db: AsyncSession, **kw: Any) -> NoReturn:
         assert any(scratches[0].iterdir()), "the scratch directory is in use while the packs are built"
         raise RuntimeError("builder failed")
 
@@ -322,3 +323,32 @@ def test_scratch_directory_is_removed_and_was_outside_the_repository(
     assert not inside_repository(scratches[0])
     assert not scratches[0].exists()
     assert not out.exists()
+
+
+def test_episode_ending_before_its_onset_is_blocked(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = _episode_doc(sha=real1.file_sha256(source))
+    bad = doc["episodes"][1]
+    bad["end"] = _iso(pd.Timestamp(bad["onset"]) - pd.Timedelta(hours=1))
+    assert _utc(bad["end"]) < _utc(bad["onset"])
+    episodes_path = _write(tmp_path / "episodes.json", doc)
+    out = tmp_path / "cards.json"
+    uploads: list[Any] = []
+    monkeypatch.setattr(real1, "_upload", lambda *a, **k: uploads.append(a) or _noop())
+    code = cards.main(["--episodes", str(episodes_path), "--out", str(out)], source=source)
+    err = capsys.readouterr().err
+    assert code == 3
+    assert err.startswith("blocked:")
+    assert f"episode {bad['episode_id']} ends before its onset" in err
+    assert not out.exists()
+    assert uploads == []
+
+    # An end equal to the onset stays allowed: a zero-length episode.
+    bad["end"] = bad["onset"]
+    same_path = _write(tmp_path / "same.json", doc)
+    episodes, sha = cards.load_episodes(same_path)
+    assert sha == doc["source"]["tenant_sha256"]
+    assert len(episodes) == 3
+    assert episodes[1]["end"] == episodes[1]["onset"] == _utc(bad["onset"])
+    assert cards.alert_row(episodes[1]).duration_seconds == 0

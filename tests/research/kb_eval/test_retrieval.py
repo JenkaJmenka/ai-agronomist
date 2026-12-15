@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
 
 from src.api.services.kb.egress import check_query_text
+from src.api.services.kb.embedder import Embedder
 from src.api.services.kb.ingest import load_directory
 from src.api.services.kb.retrieve import (
     PLAYBOOK_COLLECTION,
@@ -37,7 +39,7 @@ ONSETS = {
 }
 
 
-def _ep(onset: str) -> dict:
+def _ep(onset: str) -> dict[str, str]:
     return {"episode_id": f"humidity|{onset}", "onset": onset}
 
 
@@ -55,7 +57,7 @@ def _expected_playbook_chunks() -> tuple[set[str], dict[str, str | None]]:
 
 
 @pytest.fixture(scope="module")
-def episode_file(tmp_path_factory) -> tuple[Path, dict]:
+def episode_file(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Any]]:
     doc = build_episode_file(DEFAULT_RECHECK, seed=DEFAULT_SEED)
     path = tmp_path_factory.mktemp("kb9") / "episodes.json"
     path.write_text(json.dumps(doc), encoding="utf-8")
@@ -63,7 +65,7 @@ def episode_file(tmp_path_factory) -> tuple[Path, dict]:
 
 
 @pytest.fixture(scope="module")
-def real_run(episode_file, tmp_path_factory) -> dict:
+def real_run(episode_file: tuple[Path, dict[str, Any]], tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     """The tool run once on the real kb/ with the hash-test embedder."""
     path, _ = episode_file
     out = tmp_path_factory.mktemp("kb9_out") / "retrieval.json"
@@ -178,7 +180,7 @@ def test_blocked_when_the_playbook_limit_is_reached(episode_file, tmp_path, monk
 
 
 def test_voyage_needs_kb_eval_live(episode_file, tmp_path, monkeypatch, capsys):
-    def _no_embedder(name):
+    def _no_embedder(name: str) -> NoReturn:
         pytest.fail(f"get_embedder({name!r}) was called without {retrieval.LIVE_ENV}=1")
 
     monkeypatch.setattr(retrieval, "get_embedder", _no_embedder)
@@ -221,3 +223,39 @@ def test_output_says_what_was_switched_on(real_run):
     assert meta["kb"]["chunks"] == chunks == meta["ingest_report"]["chunks"]
     statuses = [i["review_status"] for q in real_run["queries"] for i in q["result"]["items"]]
     assert "unreviewed" in statuses
+
+
+def test_episode_file_without_source_path_needs_recheck(
+    episode_file: tuple[Path, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, doc = episode_file
+    assert doc["source"]["path"]
+    no_source = {k: v for k, v in doc.items() if k != "source"}
+    assert no_source["episodes"]
+    path = tmp_path / "episodes_without_source.json"
+    path.write_text(json.dumps(no_source), encoding="utf-8")
+    built: list[str] = []
+    real_get = retrieval.get_embedder
+
+    def spy(name: str) -> Embedder:
+        built.append(name)
+        return real_get(name)
+
+    monkeypatch.setattr(retrieval, "get_embedder", spy)
+    out = tmp_path / "retrieval.json"
+    capsys.readouterr()
+
+    assert retrieval.main(["--episodes", str(path), "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "--recheck" in err
+    assert len(err.strip().splitlines()) == 1 and "Traceback" not in err
+    assert not out.exists()
+    assert built == []
+
+    # The same file with --recheck naming the committed recheck file runs.
+    assert retrieval.main(["--episodes", str(path), "--out", str(out), "--recheck", str(DEFAULT_RECHECK)]) == 0
+    assert built == ["hash-test"]
+    assert set(json.loads(out.read_text(encoding="utf-8"))["episodes"]) == {e["episode_id"] for e in doc["episodes"]}

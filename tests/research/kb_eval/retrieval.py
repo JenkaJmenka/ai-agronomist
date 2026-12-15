@@ -24,7 +24,6 @@ import argparse
 import asyncio
 import json
 import os
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
@@ -51,6 +50,7 @@ from src.api.services.kb.retrieve import (
     retrieve,
 )
 from src.db.models import Base
+from tests.research.kb_eval.gitinfo import run_state
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_KB_DIR = REPO_ROOT / "kb"
@@ -104,22 +104,6 @@ def query_for(episode: Any, document: Mapping[str, Any]) -> KbQuery:
         period=period,
         season=season,
     )
-
-
-def _git(*args: str) -> str | None:
-    try:
-        done = subprocess.run(
-            ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True, timeout=30
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return done.stdout.strip()
-
-
-def _run_meta() -> tuple[str | None, bool | None]:
-    commit = _git("rev-parse", "HEAD")
-    status = _git("status", "--porcelain", "--untracked-files=no")
-    return commit, (None if status is None else bool(status))
 
 
 async def build_retrieval(
@@ -184,7 +168,7 @@ async def build_retrieval(
         await engine.dispose()
 
     index = {text: i for i, text in enumerate(texts)}
-    commit, tracked_changes = _run_meta()
+    commit, tracked_changes = run_state()
     return {
         "meta": {
             "commit": commit,
@@ -229,7 +213,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_USAGE
 
     episodes_doc = json.loads(args.episodes.read_text(encoding="utf-8"))
-    recheck_path = args.recheck if args.recheck is not None else REPO_ROOT / episodes_doc["source"]["path"]
+    if args.recheck is not None:
+        recheck_path = args.recheck
+    else:
+        source = episodes_doc.get("source") if isinstance(episodes_doc, Mapping) else None
+        source_path = source.get("path") if isinstance(source, Mapping) else None
+        if not isinstance(source_path, str) or not source_path:
+            print("error: the episode file has no source.path; pass --recheck FILE", file=sys.stderr)
+            return EXIT_USAGE
+        recheck_path = REPO_ROOT / source_path
     recheck = json.loads(Path(recheck_path).read_text(encoding="utf-8"))
     document = (recheck.get("meta") or {}).get("document") or {}
 

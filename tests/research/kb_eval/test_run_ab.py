@@ -8,18 +8,29 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import random
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
 from src.api.services.kb.embedder import HASH_TEST_MODEL_ID
 from src.api.services.kb.retrieve import RetrievalResult, RetrievedItem
-from src.api.services.llm.errors import EgressViolation, LlmTimeout
+from src.api.services.kb.citations import AlertCheck
+from src.api.services.llm import gateway as gateway_module
+from src.api.services.llm.errors import (
+    EgressViolation,
+    LlmConfigError,
+    LlmDisabled,
+    LlmHttpError,
+    LlmTimeout,
+)
 from src.api.services.llm.gateway import LlmGateway
+from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import (
     ChannelWindow,
     EpisodeEvidence,
@@ -28,7 +39,7 @@ from src.api.services.llm.types import (
     LlmResponse,
     WindowStats,
 )
-from tests.research.kb_eval import run_ab, score
+from tests.research.kb_eval import gitinfo, run_ab, score
 from tests.research.product.run_real_data_recheck import inside_repository
 
 SEED = 4242
@@ -170,7 +181,14 @@ def card_doc(packs: dict[str, EvidencePack] | None = None) -> dict[str, Any]:
 class World:
     """The input and output files of one run, all under tmp_path (outside the repository)."""
 
-    def __init__(self, tmp: Path, *, episodes=None, retrieval=None, cards=None) -> None:
+    def __init__(
+        self: World,
+        tmp: Path,
+        *,
+        episodes: dict[str, Any] | None = None,
+        retrieval: dict[str, Any] | None = None,
+        cards: dict[str, Any] | None = None,
+    ) -> None:
         self.dir = tmp
         self.episodes = tmp / "episodes.json"
         self.retrieval = tmp / "retrieval.json"
@@ -183,7 +201,7 @@ class World:
         self.retrieval.write_text(json.dumps(retrieval or retrieval_doc()), encoding="utf-8")
         self.cards.write_text(json.dumps(cards or card_doc()), encoding="utf-8")
 
-    def argv(self, *extra: str, **override: Path) -> list[str]:
+    def argv(self: World, *extra: str, **override: Path) -> list[str]:
         paths = {
             "--episodes": self.episodes, "--retrieval": self.retrieval, "--cards": self.cards,
             "--verdicts": self.verdicts, "--meta-out": self.meta, "--raw-out": self.raw,
@@ -194,19 +212,24 @@ class World:
             out += [flag, str(path)]
         return out + list(extra)
 
-    def records(self) -> list[dict[str, Any]]:
+    def records(self: World) -> list[dict[str, Any]]:
         if not self.verdicts.exists():
             return []
         return [json.loads(line) for line in self.verdicts.read_text(encoding="utf-8").splitlines() if line.strip()]
 
-    def by_key(self) -> dict[tuple[str, str, int], dict[str, Any]]:
+    def by_key(self: World) -> dict[tuple[str, str, int], dict[str, Any]]:
         return {(NAME_OF[r["episode_id"]], r["arm"], r["run"]): r for r in self.records()}
 
 
 # ---------------------------------------------------------------------------- answers and the fake
 
 
-def answer(verdict: str, claims=(), checks=(), kb_gap=None) -> str:
+def answer(
+    verdict: str,
+    claims: Sequence[tuple[str, Sequence[str], Sequence[str]]] = (),
+    checks: Sequence[tuple[str, Sequence[str]]] = (),
+    kb_gap: str | None = None,
+) -> str:
     return json.dumps(
         {
             "verdict": verdict,
@@ -231,7 +254,7 @@ class FakeProvider:
 
     name = "fake"
 
-    def __init__(self, respond: Responder | None = None, *, model: str = "fake-model-1") -> None:
+    def __init__(self: FakeProvider, respond: Responder | None = None, *, model: str = "fake-model-1") -> None:
         self.respond = respond or (lambda name, arm, req: good(name, arm))
         self.model = model
         self.requests: list[LlmRequest] = []
@@ -241,7 +264,7 @@ class FakeProvider:
     def arm_of(req: LlmRequest) -> str:
         return "kb" if run_ab.KB_TAIL in req.system else "no_kb"
 
-    async def complete(self, req: LlmRequest) -> LlmResponse:
+    async def complete(self: FakeProvider, req: LlmRequest) -> LlmResponse:
         name = NAME_OF[f"humidity|{req.evidence.episode.onset.isoformat()}"]
         arm = self.arm_of(req)
         self.requests.append(req)
@@ -268,8 +291,29 @@ def world(tmp_path: Path) -> World:
     return World(tmp_path)
 
 
-def run(world: World, provider: FakeProvider | None, *extra: str, **override: Path) -> int:
-    return run_ab.main(world.argv(*extra, **override), provider=provider)
+class Pauses:
+    """A gateway ``sleep`` that records each pause and does not wait."""
+
+    def __init__(self: Pauses) -> None:
+        self.seen: list[float] = []
+
+    async def __call__(self: Pauses, seconds: float) -> None:
+        self.seen.append(seconds)
+
+
+def run(
+    world: World,
+    provider: FakeProvider | None,
+    *extra: str,
+    pauses: Pauses | None = None,
+    gateway_sleep: bool = True,
+    **override: Path,
+) -> int:
+    """``run_ab.main`` on the world's files. The gateway gets a Pauses (no wait) unless gateway_sleep is False."""
+    argv = world.argv(*extra, **override)
+    if not gateway_sleep:
+        return run_ab.main(argv, provider=provider)
+    return run_ab.main(argv, provider=provider, sleep=pauses if pauses is not None else Pauses())
 
 
 EXPECTED_PLAN = [
@@ -362,7 +406,7 @@ def test_dry_run_calls_nothing_and_needs_no_key(world: World, monkeypatch, capsy
     for name in LIVE_VARS:
         monkeypatch.delenv(name, raising=False)
 
-    def no_gateway(*a, **k):
+    def no_gateway(*a: Any, **k: Any) -> NoReturn:
         raise AssertionError("a dry run built a gateway")
 
     monkeypatch.setattr(run_ab, "LlmGateway", no_gateway)
@@ -466,7 +510,9 @@ def test_model_is_read_from_the_agent_file(world: World, live: None, monkeypatch
     seen: list[tuple[Any, Any]] = []
 
     class Recording(LlmGateway):
-        def __init__(self, settings=None, *, provider=None, **kw):
+        def __init__(
+            self: Recording, settings: LlmSettings | None = None, *, provider: Any = None, **kw: Any
+        ) -> None:
             seen.append((settings, provider))
             super().__init__(settings, provider=provider, **kw)
 
@@ -833,3 +879,405 @@ def test_m5_sheet_is_not_written_when_calls_failed(world: World, live: None) -> 
     assert run(world, FakeProvider(), "--m5-sheet", str(world.sheet), "--resume") == 0
     assert world.sheet.read_text(encoding="utf-8").startswith("4 valid claims")
 
+
+
+# ---------------------------------------------------------------------------- KB-11r (ADR-073 C1 to C7)
+
+
+def _files(world: World) -> dict[str, bytes | None]:
+    """The bytes of the verdict, raw and meta files (None for a missing file)."""
+    return {p.name: (p.read_bytes() if p.exists() else None) for p in (world.verdicts, world.raw, world.meta)}
+
+
+def _first_run_with_one_failed_call(world: World) -> FakeProvider:
+    """A run in which ("T2", "kb") always times out: exit 1, 11 records and a meta."""
+    first = FakeProvider(lambda n, arm, req: LlmTimeout("slow") if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, first) == 1
+    assert len(world.records()) == 11 and world.meta.exists()
+    return first
+
+
+def _plan_and_estimate(world: World, *extra: str) -> tuple[list[run_ab.Call], dict[str, dict[str, int]]]:
+    args = run_ab._parser().parse_args(world.argv(*extra))
+    inputs, plan = run_ab.load_inputs(args, pilot=args.pilot)
+    return plan, run_ab.estimate(plan, inputs)
+
+
+def _per_call_overhead() -> int:
+    """ADR-073 C4 computed here: the schema at 4 characters a token plus 600."""
+    return math.ceil(len(json.dumps(AlertCheck.model_json_schema())) / 4) + 600
+
+
+@pytest.mark.parametrize(
+    "key", ["cards_sha256", "retrieval_sha256", "model", "prompt_version", "commit", "pilot"]
+)
+def test_resume_refuses_another_experiment(
+    world: World, live: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    assert key in run_ab.IDENTITY_KEYS
+    _first_run_with_one_failed_call(world)
+    capsys.readouterr()
+    before = _files(world)
+    assert all(before.values())
+    cards_text, retrieval_text = world.cards.read_text(), world.retrieval.read_text()
+    real_agent, real_version, real_state = run_ab.AGENT_FILE, run_ab.PROMPT_VERSION, gitinfo.run_state
+    extra: tuple[str, ...] = ()
+    if key == "cards_sha256":
+        cards = json.loads(cards_text)
+        cards["cards"][eid("T1")]["channel_windows"][0]["episode"]["mean"] = 74.5
+        world.cards.write_text(json.dumps(cards), encoding="utf-8")
+    elif key == "retrieval_sha256":
+        changed = json.loads(retrieval_text)
+        changed["queries"][0]["query_text"] = "q0, made again after kb/ changed"
+        assert changed["meta"] == json.loads(retrieval_text)["meta"]  # same embedder and limits
+        world.retrieval.write_text(json.dumps(changed), encoding="utf-8")
+    elif key == "model":
+        agent = tmp_path / "other_agent.md"
+        agent.write_text("---\nname: agronomist\nmodel: another-model-z7\n---\n", encoding="utf-8")
+        monkeypatch.setattr(run_ab, "AGENT_FILE", agent)
+    elif key == "prompt_version":
+        monkeypatch.setattr(run_ab, "PROMPT_VERSION", "kb-eval-2099-01-01.9")
+    elif key == "commit":
+        monkeypatch.setattr(gitinfo, "run_state", lambda: ("f" * 40, False))
+    else:
+        extra = ("--pilot",)
+
+    second = FakeProvider()
+    assert run(world, second, "--resume", *extra) == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1
+    assert err[0].startswith("refused: --resume:")
+    assert f"differs in {key};" in err[0]  # this key and no other
+    assert second.calls == []
+    assert _files(world) == before
+
+    # The same resume without the change continues: only the failed call is made.
+    world.cards.write_text(cards_text, encoding="utf-8")
+    world.retrieval.write_text(retrieval_text, encoding="utf-8")
+    monkeypatch.setattr(run_ab, "AGENT_FILE", real_agent)
+    monkeypatch.setattr(run_ab, "PROMPT_VERSION", real_version)
+    monkeypatch.setattr(gitinfo, "run_state", real_state)
+    third = FakeProvider()
+    assert run(world, third, "--resume") == 0
+    assert third.calls == [("T2", "kb")]
+
+
+@pytest.mark.parametrize("fault", ["not json", "a list", "no cards_sha256", "deleted"])
+def test_resume_refuses_an_unreadable_or_missing_meta(
+    world: World, live: None, tmp_path: Path, capsys: pytest.CaptureFixture[str], fault: str
+) -> None:
+    _first_run_with_one_failed_call(world)
+    capsys.readouterr()
+    good_meta = world.meta.read_bytes()
+    if fault == "not json":
+        world.meta.write_text("not json", encoding="utf-8")
+    elif fault == "a list":
+        world.meta.write_text("[]", encoding="utf-8")
+    elif fault == "no cards_sha256":
+        meta = json.loads(good_meta)
+        del meta["cards_sha256"]
+        world.meta.write_text(json.dumps(meta), encoding="utf-8")
+    else:
+        world.meta.unlink()
+    before = _files(world)
+    assert before["verdicts.jsonl"] and before["raw.jsonl"]
+
+    second = FakeProvider()
+    assert run(world, second, "--resume") == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and err[0].startswith("refused: --resume:")
+    if fault == "no cards_sha256":
+        assert "lacks cards_sha256" in err[0]
+    assert second.calls == []
+    assert _files(world) == before
+
+    # With the earlier meta back, the same resume runs the one missing call.
+    world.meta.write_bytes(good_meta)
+    third = FakeProvider()
+    assert run(world, third, "--resume") == 0
+    assert third.calls == [("T2", "kb")]
+
+    # --resume with no verdict, raw and meta file is a normal start of the whole plan.
+    fresh_dir = tmp_path / "fresh"
+    fresh_dir.mkdir()
+    fresh = World(fresh_dir)
+    fourth = FakeProvider()
+    assert run(fresh, fourth, "--resume") == 0
+    assert fourth.calls == [(n, a) for n, a, _ in EXPECTED_PLAN]
+
+
+def test_meta_is_written_before_the_first_call(world: World, live: None) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def respond(name: str, arm: str, req: LlmRequest) -> str:
+        if not seen:
+            seen.append(json.loads(world.meta.read_text(encoding="utf-8")))
+        return good(name, arm)
+
+    assert not world.meta.exists()
+    assert run(world, FakeProvider(respond)) == 0
+    assert len(seen) == 1
+    early = seen[0]
+    assert set(run_ab.IDENTITY_KEYS) <= set(early)
+    assert early["calls"] == {arm: {"planned": 6, "recorded": 0, "failed": 0} for arm in run_ab.ARMS}
+    assert early["stopped"] is None and early["ended_utc"] is None
+    final = json.loads(world.meta.read_text(encoding="utf-8"))
+    assert {k: early[k] for k in run_ab.IDENTITY_KEYS} == {k: final[k] for k in run_ab.IDENTITY_KEYS}
+    assert final["retrieval_sha256"] == hashlib.sha256(world.retrieval.read_bytes()).hexdigest()
+    assert final["episodes_sha256"] == hashlib.sha256(world.episodes.read_bytes()).hexdigest()
+    assert final["calls"]["kb"]["recorded"] == 6
+
+
+def test_resume_keeps_the_first_start(world: World, live: None) -> None:
+    _first_run_with_one_failed_call(world)
+    first = json.loads(world.meta.read_text(encoding="utf-8"))
+    assert first["segments_started_utc"] == [first["started_utc"]]
+    assert run(world, FakeProvider(), "--resume") == 0
+    meta = json.loads(world.meta.read_text(encoding="utf-8"))
+    assert meta["started_utc"] == first["started_utc"]
+    segments = meta["segments_started_utc"]
+    assert len(segments) == 2
+    assert segments[0] == meta["started_utc"]
+    assert segments[0] <= segments[1] <= meta["ended_utc"]
+    assert segments[1] >= first["ended_utc"]
+
+
+FATAL = {
+    "http401": (lambda: LlmHttpError(401, "SECRET-TEXT"), "HTTP 401"),
+    "http403": (lambda: LlmHttpError(403, "SECRET-TEXT"), "HTTP 403"),
+    "config": (lambda: LlmConfigError("SECRET-TEXT"), "LlmConfigError"),
+    "disabled": (lambda: LlmDisabled("SECRET-TEXT"), "LlmDisabled"),
+    "attribute": (lambda: AttributeError("SECRET-TEXT"), "unexpected AttributeError at test_run_ab.py:"),
+    "module": (lambda: ModuleNotFoundError("SECRET-TEXT"), "unexpected ModuleNotFoundError at test_run_ab.py:"),
+}
+
+
+@pytest.mark.parametrize("kind", list(FATAL))
+def test_fatal_errors_stop_the_run_at_once(world: World, live: None, capsys: pytest.CaptureFixture[str], kind: str) -> None:
+    make, cause = FATAL[kind]
+    calls: list[int] = []
+
+    def respond(name: str, arm: str, req: LlmRequest) -> str | BaseException:
+        calls.append(1)
+        return make() if len(calls) >= 3 else good(name, arm)
+
+    fake = FakeProvider(respond)
+    assert run(world, fake, "--m5-sheet", str(world.sheet)) == run_ab.EXIT_STOPPED == 3
+    out, err = capsys.readouterr()
+    assert len(fake.calls) == 3
+    assert [(NAME_OF[r["episode_id"]], r["arm"], r["run"]) for r in world.records()] == EXPECTED_PLAN[:2]
+    stopped = [line for line in err.splitlines() if line.startswith("stopped:")]
+    assert len(stopped) == 1
+    assert stopped[0].startswith(f"stopped: {cause}")
+    assert "2 of 12 planned calls have a record" in stopped[0] and "--resume" in stopped[0]
+    meta_text = world.meta.read_text(encoding="utf-8")
+    for text in (out, err, meta_text):
+        assert "SECRET-TEXT" not in text
+    meta = json.loads(meta_text)
+    assert meta["stopped"] is not None and stopped[0].startswith(f"stopped: {meta['stopped']};")
+    assert sum(meta["calls"][arm]["recorded"] for arm in run_ab.ARMS) == 2
+    assert not world.sheet.exists()
+    assert "calls failed; run again" not in out
+    if cause.startswith("unexpected"):
+        assert re.search(r"at test_run_ab\.py:\d+;", stopped[0])
+        assert "call failed:" not in err  # not an LlmError: not a failed call
+    else:
+        assert "call failed:" in err
+
+    second = FakeProvider()
+    assert run(world, second, "--resume", "--m5-sheet", str(world.sheet)) == 0
+    assert second.calls == [(n, a) for n, a, _ in EXPECTED_PLAN[2:]]
+    assert world.sheet.read_text(encoding="utf-8").startswith("4 valid claims")
+    assert json.loads(world.meta.read_text(encoding="utf-8"))["stopped"] is None
+
+
+@pytest.mark.parametrize(
+    ("make", "attempts", "last"),
+    [
+        (lambda: LlmHttpError(400, "bad"), 1, "LlmHttpError HTTP 400"),
+        (lambda: LlmHttpError(500, "busy"), run_ab.MAX_RETRIES + 1, "LlmHttpError HTTP 500"),
+        (lambda: LlmTimeout("slow"), run_ab.MAX_RETRIES + 1, "LlmTimeout"),
+    ],
+    ids=["http400", "http500", "timeout"],
+)
+def test_three_failed_calls_in_a_row_stop_the_run(
+    world: World, live: None, capsys: pytest.CaptureFixture[str], make: Callable[[], BaseException], attempts: int, last: str
+) -> None:
+    fake = FakeProvider(lambda n, arm, req: make())
+    assert run(world, fake) == 3
+    n = run_ab.MAX_CONSECUTIVE_FAILED
+    assert n == 3
+    first_calls = [(name, arm) for name, arm, _ in EXPECTED_PLAN[:n]]
+    assert fake.calls == [c for c in first_calls for _ in range(attempts)]
+    assert world.records() == []
+    err = capsys.readouterr().err
+    stopped = [line for line in err.splitlines() if line.startswith("stopped:")]
+    assert len(stopped) == 1
+    assert stopped[0].startswith(f"stopped: {n} calls failed in a row (last: {last}); 0 of 12 planned calls")
+    assert sum(1 for line in err.splitlines() if line.startswith("call failed:")) == n
+    assert json.loads(world.meta.read_text(encoding="utf-8"))["stopped"] == f"{n} calls failed in a row (last: {last})"
+
+
+@pytest.mark.parametrize("record", ["valid", "not json"])
+def test_a_record_resets_the_failure_count(world: World, live: None, capsys: pytest.CaptureFixture[str], record: str) -> None:
+    calls: list[int] = []
+
+    def respond(name: str, arm: str, req: LlmRequest) -> str | BaseException:
+        calls.append(1)
+        if len(calls) % 3 != 0:  # failed, failed, record, ...; HTTP 400 is not retried
+            return LlmHttpError(400, "bad")
+        return good(name, arm) if record == "valid" else "not json"
+
+    fake = FakeProvider(respond)
+    assert run(world, fake) == 1
+    assert fake.calls == [(n, a) for n, a, _ in EXPECTED_PLAN]
+    assert len(world.records()) == 4
+    assert {r["reason"] for r in world.records()} == ({None} if record == "valid" else {"schema"})
+    out, err = capsys.readouterr()
+    assert "8 calls failed; run again with --resume" in out.splitlines()
+    assert "stopped:" not in err
+    assert json.loads(world.meta.read_text(encoding="utf-8"))["stopped"] is None
+
+
+def test_estimate_counts_the_tool_schema_overhead(world: World, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    per_call = _per_call_overhead()
+    assert (run_ab.TOOL_OVERHEAD_TOKENS, run_ab.CHARS_PER_TOKEN) == (600, 4)
+    assert run_ab.tool_overhead_tokens_per_call() == per_call > 600
+    _, est = _plan_and_estimate(world)
+    for name, calls in (("no_kb", 6), ("kb", 6), ("total", 12)):
+        e = est[name]
+        planned = [(n, a) for n, a, _ in EXPECTED_PLAN if name in ("total", a)]
+        sizes = [len(run_ab.system_prompt(a, retrieved_of(n))) + len(pack(n).to_json()) for n, a in planned]
+        assert e["calls"] == calls
+        assert e["est_input_tokens"] == math.ceil(sum(sizes) / 4)
+        assert e["tool_overhead_tokens"] == calls * per_call
+        assert e["est_billed_input_tokens"] == e["est_input_tokens"] + e["tool_overhead_tokens"]
+
+    fake = FakeProvider()
+    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS", est["total"]["est_input_tokens"])
+    assert run(world, fake) == 2
+    assert "MAX_EST_INPUT_TOKENS=" in capsys.readouterr().err
+    assert fake.calls == [] and not world.verdicts.exists()
+    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS", est["total"]["est_billed_input_tokens"])
+    assert run(world, fake) == 0
+    assert len(fake.calls) == 12
+
+
+def test_dry_run_prints_the_billed_estimate(world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    for name in LIVE_VARS:
+        monkeypatch.delenv(name, raising=False)
+    assert run(world, FakeProvider(), "--dry-run") == 0
+    per_call = _per_call_overhead()
+    expected_old, expected_new = [], []
+    billed = {}
+    for arm in ("no_kb", "kb", "total"):
+        planned = [(n, a) for n, a, _ in EXPECTED_PLAN if arm in ("total", a)]
+        sizes = [len(run_ab.system_prompt(a, retrieved_of(n))) + len(pack(n).to_json()) for n, a in planned]
+        tokens = math.ceil(sum(sizes) / 4)
+        overhead = len(planned) * per_call
+        billed[arm] = tokens + overhead
+        expected_old.append(
+            f"{arm}: calls {len(planned)}, characters sum {sum(sizes)}, largest {max(sizes)}, estimated input tokens {tokens}"
+        )
+        expected_new.append(f"{arm}: tool overhead {overhead} tokens, estimated billed input tokens {billed[arm]}")
+    caps = f"caps: calls 12 of at most 210; estimated billed input tokens {billed['total']} of at most 2000000"
+    assert capsys.readouterr().out.splitlines() == expected_old + expected_new + [caps]
+
+
+def test_meta_holds_the_estimate_and_the_run_prints_measured_against_estimated(
+    world: World, live: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan, est = _plan_and_estimate(world)
+    assert run(world, FakeProvider()) == 0
+    assert json.loads(world.meta.read_text(encoding="utf-8"))["estimate"] == est
+    err = capsys.readouterr().err.splitlines()
+    for arm in run_ab.ARMS:
+        measured = sum(r["input_tokens"] for r in world.records() if r["arm"] == arm)
+        assert measured > 6000
+        line = f"input tokens arm {arm}: measured {measured}, estimated {est[arm]['est_billed_input_tokens']} for 6 recorded calls"
+        assert line in err
+
+    # With a failed call the estimate is of exactly the recorded calls.
+    sub = tmp_path / "failed"
+    sub.mkdir()
+    w = World(sub)
+    _first_run_with_one_failed_call(w)
+    sub_plan, _ = _plan_and_estimate(w)
+    args = run_ab._parser().parse_args(w.argv())
+    inputs, _ = run_ab.load_inputs(args, pilot=False)
+    recorded = [c for c in sub_plan if c.key != (eid("T2"), "kb", 1)]
+    sub_est = run_ab.estimate(recorded, inputs)
+    assert sub_est["kb"]["calls"] == 5
+    measured_kb = sum(r["input_tokens"] for r in w.records() if r["arm"] == "kb")
+    err = capsys.readouterr().err.splitlines()
+    assert (
+        f"input tokens arm kb: measured {measured_kb}, estimated {sub_est['kb']['est_billed_input_tokens']} "
+        "for 5 recorded calls"
+    ) in err
+    assert json.loads(w.meta.read_text(encoding="utf-8"))["estimate"] == est
+
+
+@pytest.mark.parametrize("seed", ["missing", "abc", 1.5, True, None], ids=["missing", "str", "float", "bool", "null"])
+def test_m5_sheet_needs_an_integer_seed_before_any_call(
+    tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str], seed: Any
+) -> None:
+    doc = episode_doc()
+    if seed == "missing":
+        del doc["seed"]
+    else:
+        doc["seed"] = seed
+    w = World(tmp_path, episodes=doc)
+    fake = FakeProvider()
+    assert run(w, fake, "--m5-sheet", str(w.sheet)) == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and "seed" in err[0] and err[0].startswith("refused:")
+    assert fake.calls == []
+    assert not w.verdicts.exists() and not w.meta.exists()
+    # The same episode file without --m5-sheet runs.
+    assert run(w, fake) == 0
+    assert len(fake.calls) == 12
+
+
+def test_bad_llm_environment_is_a_one_line_refusal(
+    world: World, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeProvider()
+    for name, value in (("LLM_MAX_SERIES_LEN", "abc-SECRET"), ("LLM_PROVIDER", "other-SECRET")):
+        monkeypatch.setenv(name, value)
+        assert run(world, fake) == 2
+        out, err = capsys.readouterr()
+        lines = err.strip().splitlines()
+        assert len(lines) == 1 and lines[0].startswith("refused:")
+        assert ("LLM_" if name == "LLM_MAX_SERIES_LEN" else "LLM_PROVIDER") in lines[0]
+        assert value not in err and value not in out and "SECRET" not in err
+        assert "Traceback" not in err
+        assert fake.calls == []
+        assert not world.verdicts.exists() and not world.meta.exists()
+        monkeypatch.delenv(name)
+    assert run(world, fake) == 0
+    assert len(fake.calls) == 12
+
+
+def test_gateway_gets_the_injected_sleep(world: World, live: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    seen: list[dict[str, Any]] = []
+
+    class Recording(LlmGateway):
+        def __init__(self: Recording, settings: LlmSettings | None = None, **kw: Any) -> None:
+            seen.append(dict(kw))
+            super().__init__(settings, **kw)
+
+    monkeypatch.setattr(run_ab, "LlmGateway", Recording)
+    pauses = Pauses()
+    fake = FakeProvider(lambda n, arm, req: LlmTimeout("slow") if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, fake, pauses=pauses) == 1
+    base = gateway_module.DEFAULT_BACKOFF_BASE_S
+    assert base > 0
+    assert pauses.seen == [base, 2 * base]
+    assert seen[-1]["sleep"] is pauses
+
+    # Without a sleep, main builds the gateway without that keyword (it keeps its own pause).
+    other = tmp_path / "plain"
+    other.mkdir()
+    assert run(World(other), FakeProvider(), gateway_sleep=False) == 0
+    assert len(seen) == 2
+    assert "sleep" not in seen[-1] and "provider" in seen[-1]

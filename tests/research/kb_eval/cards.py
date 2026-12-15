@@ -21,8 +21,9 @@ file. It calls no service.
 
 Exit 3 with a ``blocked:`` line and nothing written when: ``PASS1_TENANT_CSV`` is unset or names no
 file, or the file's SHA-256 differs from the episode file's ``source.tenant_sha256`` (both only without
-a ``source`` a test passes); ``--out`` lies inside the repository; an episode has a null ``end``; the
-scratch site has no measured ``humidity`` channel after the upload.
+a ``source`` a test passes); ``--out`` lies inside the repository; an episode has a null ``end``; an
+episode ends before its onset (an end equal to the onset is allowed); the scratch site has no measured
+``humidity`` channel after the upload.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ from src.api.services.llm.settings import LlmSettings
 from src.api.services.site_detection_alerts import fault_type_for
 from src.api.services.site_inventory import list_site_channels
 from src.db.models import AnomalyEpisodeRecord, Base
+from tests.research.kb_eval.gitinfo import run_state
 from tests.research.product import run_real_data_check as real1
 from tests.research.product.run_real_data_recheck import inside_repository
 from tests.research.product.site_run_detector import _env, _quiet
@@ -87,6 +89,8 @@ def load_episodes(path: Path) -> tuple[list[dict[str, Any]], str | None]:
         if ep.get("end") is None:
             raise Blocked(f"episode {episode_id} has a null end")
         onset, end = _utc(ep["onset"]), _utc(ep["end"])
+        if end < onset:
+            raise Blocked(f"episode {episode_id} ends before its onset")
         out.append({"episode_id": episode_id, "channel": ep["channel"], "onset": onset, "end": end})
     return out, sha
 
@@ -99,7 +103,7 @@ def alert_row(episode: Mapping[str, Any]) -> AnomalyEpisodeRecord:
     ``detected_ts``: the episode file holds no detection time; ``_span`` reads a missing one as the onset.
     ``source``: None (a real detection; the brief fixes it).
     """
-    onset, end = episode["onset"], max(episode["end"], episode["onset"])
+    onset, end = episode["onset"], episode["end"]
     channel = str(episode["channel"])
     return AnomalyEpisodeRecord(
         tenant_id=TENANT_ID,
@@ -122,14 +126,16 @@ def alert_row(episode: Mapping[str, Any]) -> AnomalyEpisodeRecord:
     )
 
 
-async def _has_measured(sessions: async_sessionmaker, channel: str) -> tuple[bool, list[tuple[str, str]]]:
+async def _has_measured(sessions: async_sessionmaker[AsyncSession], channel: str) -> tuple[bool, list[tuple[str, str]]]:
     async with sessions() as db:
         rows = await list_site_channels(db, tenant_id=TENANT_ID, greenhouse_id=GREENHOUSE_ID)
     seen = [(str(c.channel_key), str(c.status)) for c in rows]
     return any(k == channel and s == "measured" for k, s in seen), seen
 
 
-async def _build_cards(sessions: async_sessionmaker, episodes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+async def _build_cards(
+    sessions: async_sessionmaker[AsyncSession], episodes: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
     ids: list[tuple[str, str]] = []
     async with sessions() as db:
         for ep in episodes:
@@ -201,9 +207,10 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
         sha = real1.file_sha256(source)
         if check_sha and sha != episode_sha:
             raise Blocked(f"the tenant file's sha256 {sha} differs from the episode file's {episode_sha}")
+        commit, tracked_changes = run_state()
         meta = {
-            "commit": real1._git("rev-parse", "HEAD"),
-            "tracked_changes_at_run": bool(real1._git("status", "--porcelain", "--untracked-files=no")),
+            "commit": commit,
+            "tracked_changes_at_run": tracked_changes,
             "tenant_sha256": sha,
             "builder": BUILDER,
         }
