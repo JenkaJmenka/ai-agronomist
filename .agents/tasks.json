@@ -5573,7 +5573,7 @@
       "notes": "Effort: L. Stacked on agent/KB-6a; one pull request for KB-6a and KB-6. MERGE ORDER: that pull request merges only after the pull request with KB-1 to KB-3, KB-5 and KB-5a is on main and deployed (the RQ-3 order); merged first, the page shows its error state. KB-5 is NOT in depends_on although the page needs its API in production: dispatch.sh accepts a dependency only when its branch is an ancestor of this task's base, and the two stacks have different bases; the page is developed against the contract of ADR-066 section 15.3 with the BFF mocked. If KB-5's verifier or review changes the contract, the architect updates this spec before the merge. The body is rendered as plain text on purpose: chunk files are Markdown, but the text comes from files and, later, from sources nobody at Grovsen wrote, and a reviewer should see exactly the characters that are signed. No sidebar entry in version 1 (ADR-066 section 15.5). Until Eugene has done the deploy steps of ADR-066 section 17 item 3 the deployed page shows the 503 or the 403 state for everybody; that is the intended safe state. Not measured or read by the architect (no shell): the contents of web/features/feedback/ and of web/test/e2e/feedback.spec.ts (named as models from their file names and from the specs of RQ-3); how e2e signs a session in (web/test/e2e/global-setup.ts and authSecret.ts exist; not read); the props of TwoStepConfirm; whether the perf budgets of perf.spec.ts cover a new page; the line counts after the change.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
+      "status": "in_review",
       "passes": false,
       "attempts": 0
     },
