@@ -85,6 +85,7 @@ Commit an architect plan with the trailer `agent-role: architect` — CI's
 | ml-engineer | claude-opus-5-5 | PyTorch, detectors |
 | qa-engineer | claude-opus-5-5 | Never Sonnet (Eugene) |
 | code-reviewer | claude-opus-5-5 | Security / correctness |
+| agronomist | claude-opus-5-5 | AI greenhouse expert: reviews episodes, relations and catalogue lines; read-only; never a human agronomist's opinion (Eugene, 2026-12-15) |
 | backend-engineer | claude-opus-5-5 | Opus since 2026-12-09 (extended plan) |
 | devops-lead | claude-opus-5-5 | Opus since 2026-12-09 (extended plan) |
 | frontend-engineer | claude-opus-5-5 | Follows `web/AGENTS.md`. Opus since 2026-12-09 (extended plan) |
@@ -114,6 +115,7 @@ Why each row exists: `docs/agents/history.md`.
 | qa-engineer | `tests/`, `docs/coverage/` (incl. the shared harness `tests/research/injection/` and `tests/research/baseline/`, ADR-029 RR-1/RR-2) |
 | ml-engineer (research) | `tests/research/relation/`, `tests/research/foundation/`, `tests/research/lstm/` — offline research spikes only (ADR-029 RR-3..RR-8), and the result files of those tasks named in their `files_scope` under `tests/research/results/` (force-added: `.gitignore` has `results/`); never imported by `src/` (Eugene, 2026-12-09) |
 | code-reviewer | `docs/review/` |
+| agronomist | `docs/agronomy/` (AI expert reviews only; one report per brief) |
 | devops-lead | `docker/`, `.github/`, `.husky/`, `.claude/hooks/`, `scripts/agents/`, `docs/deployment/`, `docs/runbooks/` |
 | tech-lead | `docs/refactor/` |
 | frontend-engineer | `web/`, `assets/brand/` |
