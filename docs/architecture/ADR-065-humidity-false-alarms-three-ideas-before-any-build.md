@@ -1,7 +1,9 @@
 # ADR-065: Humidity false alarms of `stuck_tolerant`: three ideas, compared before any build
 
-- Status: Proposed (architect, 2026-12-15). A brainstorm. **No task, no code, no run.** `.agents/tasks.json` is not
-  changed.
+- Status: **Accepted for step 1** (Eugene, 2026-12-15: "Measure first, then build A"). Step 1 of §5 is planned as
+  the tasks `HI-1`, `HI-2` and the gate `HI-G1` (§9 to §11). **The build of idea A is not planned.** It needs the
+  number of step 1 and Eugene's answer at gate `HI-G1` (§12). Ideas B and C stay proposed. §1 to §8 are the
+  brainstorm of 2026-12-15 and are unchanged.
 - Deciders: Eugene (which idea, if any, becomes a plan); an agronomist (the questions of §8).
 - Related: `docs/BACKLOG.md` BACKLOG-36; ADR-061 §1, §2, §11; ADR-047 D4, D5; ADR-048 D4, D5, §9; ADR-064 §14.
 - **Alerting stays off.** Nothing here changes `SITE_DETECTOR_ALERTING_FORCE_OFF`.
@@ -205,3 +207,200 @@ The architect is not an agronomist. These decide A, B and C more than any run.
 5. Is "October to April" one season for humidity, or are January and April too different?
 6. How does a humidity probe usually fail: at one value again and again, at a new value each time, or at 100 %?
 7. Look at the 8 true episodes on the Mac (dates in the recheck file). Are they faults?
+
+## 9. Amendment 2026-12-15: Eugene's choice, and the report of step 1 fixed before any run
+
+**Decision (Eugene, 2026-12-15): "Measure first, then build A".** The architect has these words from the goal of
+that day. Step 1 of §5 is planned now. Nothing else is.
+
+Read for this section on 2026-12-15 (Read and Grep only, branch `claude/humidity-ideas`; no command was run and
+`origin/main` was not listed): `tests/research/product/run_real_data_recheck.py`, `run_real_data_check.py`,
+`real_data_check.py:94-164, 411-512, 828-1073`, `real_data_recheck.py:49-212`, `recheck_followup.py`,
+`src/models/site_detection/stuck_tolerant.py:249-309, 346-444, 553-609, 879-1024`, `site_context.py`,
+`src/models/operational_config_store.py`, `src/api/routes/operational_config.py`,
+`src/api/services/site_detection_data.py:277-339`, `src/config.py:2236-2294, 3015-3030, 3139-3183`,
+`tests/research/injection/metrics.py:138-149`, and the head of the committed recheck JSON.
+
+### 9.1 How the report gets a level without committing one
+
+No committed file holds a level (ADR-047 D5), so the report must run on the tenant file. Chosen: **repeat the one
+upload of arm `full` through the production path** (the pattern of `run_real_data_recheck.run_arm`, `:108-141`),
+keep the channel frame, the detector's stored params and the clean weeks **in memory**, and stop with exit 3
+unless the run reproduces the committed recheck:
+
+- the `stuck_tolerant` episodes of the relative-humidity channel equal those of arm `full` of
+  `real_data_recheck_deficit_min_duration.json` by binding, onset, end and verdict;
+- for every episode, the number of other episodes at the same level, counted by the report, equals the committed
+  `same_level_episodes`.
+
+The verdicts are read from the committed file. The report judges no episode again.
+
+| Alternative | Why not |
+|---|---|
+| Read the CSV and call the detector directly | A harness that skips the pipeline setup gave a phantom episode before (`.agents/lessons.md`, "phantom co2 episode"). The production path is the rule. |
+| Commit the levels once and work from them | ADR-047 D5 forbids it. |
+| Run with the greenhouse's saved config as the stored document | The episodes could then differ from the 155 that §1 and §5 count, and the verdicts of the committed file would not apply. The saved limits are read beside the run (§10), not stored in it. |
+
+Cost of the choice: the report is tied to code that still gives the committed episodes. If a later detector change
+moves them, the report stops with `blocked:` and a new recheck is necessary first.
+
+### 9.2 The four columns, as rules
+
+`L` is the median of the channel's finite samples in the episode's span (the level rule S3 uses,
+`real_data_check.py:438-442`). `w` is the binding's calibrated `dwell_width`. The humidity channel is found by its
+inventory quantity `relative_humidity`, never by its key.
+
+- **A, position against the humidity limits.** Words: `at_lower_edge` or `at_upper_edge` (`L` within `w` of a
+  limit), `inside`, `outside`, `not_at_edge` (only one limit is known), `limits_missing`. The band is the day or
+  the night band by the regime that holds most of the episode's samples (UTC hours, `site_context.is_day`); a
+  night band of null means the day band, as the store defines. **A clears an episode at an edge.** Shown beside
+  it and not read: the count at an edge of the band of either regime (it shows the effect of a wrong hour).
+- **B, rest levels of the same season.** Season of the onset month by the season map of the committed recheck
+  (`meta.document.season_map`). Rest levels are computed as calibration computes them
+  (`stuck_tolerant.py:941-947`, `_dwell_values`) with the binding's stored window and tolerance, over the clean
+  weeks of that season that the production selector returns (`select_clean_weeks`), **without the weeks the
+  episode itself lies in**, and **without the cut at 8**. **B clears an episode within `w` of such a level.** Shown
+  beside it and not read: the same count with the cut at 8 (`src/config.py:3030`), the clean weeks per season, the
+  number of rest levels per season, and the episodes whose season has fewer than two other clean weeks.
+- **C, earlier episodes at the same level.** The number of other episodes of the binding that ended before this
+  onset and whose level is within `w` of `L` (the sameness rule of `real_data_check.py:481-484`). **C clears an
+  episode with two or more.** Shown beside it: the counts for one or more and for three or more.
+- **Distance from 100 % (ADR-061 §9 Q3).** `(100 - L) / w`, given only as a table of counts per verdict in fixed
+  bins (up to 1, 1 to 2, 2 to 4, 4 to 8, 8 to 16, above 16). No bin is written per episode.
+
+| Choice | Trade-off |
+|---|---|
+| B leaves out the episode's own week | A false episode inside a clean week would otherwise help to define the rest level that clears it. Cost: one grouping per episode week. |
+| B is read without the cut at 8 | §3 says a longer list may be a part of the idea, and humidity already had 8. The count with the cut is shown, so the difference is visible. Cost: a build of B would have to lift or replace the cut. |
+| C counts earlier episodes only, threshold two | This is what a live rule can see (§4). The threshold is the example of §4 and is fixed now. One and three are shown and are not read. |
+| The regime is the majority of the samples | An episode can cross the day boundary. The alternative (the regime at the onset) gives a night band to a rest that is mostly by day. |
+| Bins, not distances | A distance in units of `w` together with `w` gives the level. `w` is never written. The bins are coarse on purpose. |
+
+### 9.3 The read
+
+As §5 fixed it. For each of A, B and C: `f` of the false and `t` of the true episodes cleared, both Wilson 95 %
+intervals (`tests/research/injection/metrics.py:138`), and the word **met** when the lower limit of the false share
+is above the upper limit of the true share, else **not met**. For A without usable limits the word is **not
+readable**, with the reason. For C the line also says that the read is circular and not sufficient (§5). The
+unclear episodes are shown and not read. The totals come from the committed file; no count is typed.
+
+### 9.4 What the committed report may hold
+
+Times, durations, verdicts and rules of the committed file, the words and counts above, the season, booleans, the
+day window hours, and the facts about the limits of §10 (source, date, which limits are present). **Never**: a
+level, a rest level, `w` or any other calibrated value, a limit value, a distance. The runner raises when a
+forbidden key is present (the pattern of `run_real_data_recheck.py:238-240`).
+
+## 10. What the report needs from Eugene: the real humidity limits
+
+Column A needs the humidity limits the grower works with. **The code never supplies them.** The defaults of
+`CROP_SETPOINT_PROFILES` (`src/config.py:2236`) are crop templates, not this greenhouse's limits, and the report
+must not read them as limits.
+
+### 10.1 What to read on the Mac, read-only
+
+Scope: tenant_1's greenhouse, with the tenant and greenhouse ids Eugene used for the F2 eval. The ids are not
+written into the repository.
+
+**Source 1, the saved greenhouse config.** One of these two reads. Never `PUT`: it replaces the whole document.
+
+- API: `GET /api/config/operational?tenant_id=<tenant>&greenhouse_id=<greenhouse>` with the header `X-API-Key`
+  (`src/api/routes/operational_config.py:90-106`).
+- Or the database, read-only: `SELECT config_json, updated_at FROM operational_config WHERE tenant_id = '<tenant>'
+  AND greenhouse_id = '<greenhouse>';` (`src/db/models.py:598`).
+
+| Key to read | Why |
+|---|---|
+| `sources.setpoints` (API) or: does `config_json` have a key `setpoints` (database) | `override` or present: the row holds its own setpoints. `default` or absent: the API filled in the crop template. Then there are **no saved limits**. |
+| `config.setpoints.humidity.day` | `[low, high]` in % relative humidity. |
+| `config.setpoints.humidity.night` | `[low, high]`, or null (null means: the day band also holds at night). |
+| `config.day_window.start_hour`, `config.day_window.end_hour` and `sources.day_window` | The hours that divide day and night. The code reads them as **UTC** hours. |
+| `config.crop` and `sources.crop` | To see whether the humidity band is only the template of that crop. |
+| `config.setpoints.vpd.day`, `config.setpoints.vpd.night` | Only for §8 question 1 (control on deficit). The report does not use them. |
+| `updated_at` (database only) | When the row was last saved. |
+
+A saved band is not proof that the grower set it. The `PUT` body is the full document, so one save of any field
+stores the template bands too. Therefore: if the saved humidity band equals the template of the saved crop, it
+counts as limits only when the grower confirms the numbers.
+
+**Source 2, the grower's values** (when there is no saved row, or the band is the template, or the grower's
+climate computer uses other numbers):
+
+| Value | Why |
+|---|---|
+| The relative humidity at which the climate computer starts to act against high humidity, by day and by night | The upper limit. |
+| The relative humidity below which it acts (misting, screens), if there is such a limit, by day and by night | The lower limit. One limit alone is accepted. |
+| The hours at which day and night settings change, and the time zone | The file is in UTC. |
+| Does the computer control on relative humidity or on humidity deficit | §8 question 1. If only deficit limits exist, A cannot be read on the relative-humidity channel. |
+| Are the limits fixed, or do they change with the hour, the light or the season | §8 question 3. |
+| Who gave the values and on which date | The report states it. |
+
+### 10.2 The file the Mac session writes
+
+One JSON file **outside the repository** (the runner refuses a path inside it, as it does for
+`REAL_CHECK_OPERATIONAL_CONFIG`), named by the environment variable `HUMIDITY_LIMITS_FILE`. It is never committed.
+
+```json
+{
+  "source": "saved_config",
+  "obtained_on": "2026-12-16",
+  "setpoints_source": "override",
+  "confirmed_by_grower": false,
+  "controls_on": "unknown",
+  "limits_vary": "unknown",
+  "day_window": {"start_hour": 6, "end_hour": 22},
+  "humidity": {"day": [null, null], "night": null}
+}
+```
+
+- `source`: `saved_config` or `grower`. `setpoints_source`: `override`, `default` or null (only for
+  `saved_config`). `controls_on`: `relative_humidity`, `humidity_deficit` or `unknown`. `limits_vary`: `fixed`,
+  `by_hour`, `by_light`, `by_season` or `unknown`.
+- `humidity.day` and `humidity.night` are `[low, high]`; either number may be null. The numbers in the example
+  are left out on purpose: the architect does not know them.
+- `day_window` in UTC hours.
+
+### 10.3 When the limits are missing
+
+The report says **limits missing** and gives the reason. It does not invent, estimate or default a limit. Column
+A then reads `limits_missing` for every episode, and line A reads `not readable`. Columns B and C and the
+distance table are still made. The limits are missing when:
+
+1. `HUMIDITY_LIMITS_FILE` is unset or names no file;
+2. `humidity` is null, or the day band holds no number;
+3. `source` is `saved_config` and `setpoints_source` is not `override`;
+4. the band equals the humidity band of a crop template and `confirmed_by_grower` is not true;
+5. `controls_on` is `humidity_deficit` (the limits then belong to another channel);
+6. a night band is given and the file has no valid `day_window`.
+
+With `limits_vary` other than `fixed`, A is still read, and the line says that a fixed band was compared with
+limits that move.
+
+| Alternative | Why not |
+|---|---|
+| Fall back to the crop template when nothing is saved | That is an invented limit. A's number would then describe our default, not the greenhouse. |
+| Let the runner call the production API itself | The research runner would need a production key and network. A file that a person wrote after a read-only look is simpler and leaves no key in a shell history of the repository. |
+| Wait with the whole report until the limits exist | B, C and ADR-061 §9 Q3 do not need them. A second run with the limits is cheap (one upload). |
+
+## 11. Tasks of step 1
+
+| Task | Owner | What | Depends on |
+|---|---|---|---|
+| `HI-1` | qa-engineer | The report tool and its tests, three files under `tests/research/product/`. It changes no detector and nothing under `src/`. | none |
+| `HI-2` | qa-engineer's files; **a person runs it on Eugene's Mac** (the `RG-8` pattern) | Read the limits (§10.1), write the limits file, run the report on the tenant file, commit the JSON and the Markdown. | `HI-1` |
+| `HI-G1` | architect | Gate (the `RG-G1` pattern): record the numbers and Eugene's answer in §12. It plans nothing. | `HI-2` |
+
+- Owner of `HI-1`: `tests/` is qa-engineer's (ownership table of `CLAUDE.md`). The tool calls two private
+  functions of `stuck_tolerant.py` read-only. No ml-engineer file is edited, so there is one owner and one task.
+- Effort: `HI-1` is M, not S. It is one tool, but it has four columns, a reproduction check and a check mode.
+  `HI-2` is S for the person. `HI-G1` is S.
+- Not verified by the architect: that `origin/main` holds SN-11's result files. `HI-1` checks it in its STEP 0.
+- **Not planned here: the build of A** (the ml-engineer task and the second Mac run of §2). The architect plans
+  it only after `HI-G1` records `build-A`.
+
+Alerting stays off. No task of step 1 touches `SITE_DETECTOR_ALERTING_ENABLED`, a detector, a constant or
+production data. The read of §10.1 is read-only.
+
+## 12. Outcome
+
+Open: gate `HI-G1` writes the measured lines and Eugene's decision here.
