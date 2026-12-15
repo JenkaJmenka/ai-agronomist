@@ -55,3 +55,16 @@ export async function getTenantIdForEmail(email: string): Promise<string | null>
   );
   return result.rows.at(0)?.tenant_id ?? null;
 }
+
+/**
+ * Whether a signed-in email may review and sign knowledge-base chunks
+ * (ADR-066 section 15.5). Looked up per call — never cached in the session —
+ * so a row removed from `auth.kb_reviewers` stops working at once. A query
+ * error propagates: callers must fail closed on it, never treat it as "yes".
+ */
+export async function isKbReviewer(email: string): Promise<boolean> {
+  const result = await getPool().query("select 1 from auth.kb_reviewers where email = $1", [
+    email.trim().toLowerCase(),
+  ]);
+  return result.rows.length > 0;
+}
