@@ -67,6 +67,18 @@ create table if not exists auth.user_tenants (
   created_at timestamptz not null default now()
 );
 
+-- Knowledge-base reviewers (ADR-066 section 15.5). Filled out of band, as
+-- `user_tenants` is — no flow in the app writes it. An email here may review
+-- and sign knowledge-base chunks, including shared ones that apply to every
+-- tenant. Looked up on every review call (`lib/auth/db.ts` `isKbReviewer`),
+-- never copied into the session token, so removing a row takes effect at once.
+-- An email is stored lowercase with no spaces around it; the lookup trims and
+-- lowercases both sides, so a row typed otherwise on an older table still matches.
+create table if not exists auth.kb_reviewers (
+  email text primary key check (email = lower(btrim(email))),
+  created_at timestamptz not null default now()
+);
+
 -- Durable sign-in rate limiting (security phase 2, magic-link hardening).
 -- One row per sign-in request attempt, scoped by "email" or "ip"; a sliding
 -- 1-hour window is enforced in `lib/auth/rateLimit.ts` by pruning rows older
