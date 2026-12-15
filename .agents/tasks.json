@@ -5687,8 +5687,8 @@
       "notes": "Effort: M. Plan of 2026-12-15, ADR-068. One owner: every path is backend-engineer's (src/api/, docs/handoff/) and the three test files are the tests of this task's own change, named one by one (CLAUDE.md, file ownership). Base is origin/main (no base_ref): dispatch only after the pull request of KB-1 to KB-3, KB-5, KB-5a and KB-3r is merged; dispatch.sh checks each dependency's branch as an ancestor of origin/main (dispatch.sh:131-148), so if that pull request was squash-merged the check fails although the code is there: then send the task back to the architect, do not edit depends_on yourself. KB-4 is not a dependency (the harness shares no file and no behaviour with this task); KB-3r is one because it changed ingest.py and search.py, which this task relies on and must not edit. KB-7 and KB-8 share no file and may run in parallel. NOT VERIFIED BY THE ARCHITECT: this session had no web tool, so the Voyage endpoint, the request and response fields and the model name `voyage-3.5` are from memory (ADR-068 sections 0 and 1). The tests pin the embedder against that belief, not against Voyage; the first real run does that (ADR-068 section 5 items 1 and 2: a person compares the provider's page before dispatch if possible, and Eugene makes the first run after the deploy). The key: Eugene sets VOYAGE_API_KEY on the Railway API service; it never enters the repository, a brief, a log or a chat, and no agent needs it for this task. The embedder is synchronous and is called inline by async functions; that is fine for the two commands and must be re-planned before any route or worker calls retrieve() (ADR-068 D5). docs/runbooks/llm-gateway.md:13-20 still says Anthropic is the only data processor; one pointer line there is devops-lead's and is not in this task (ADR-068 section 5 item 4). Not measured (no shell): any test; whether the fixture directories of tests/api/kb/ hold per-site files (the worker uses what test_ingest.py uses for test_per_site_run_sets_tenant_and_never_embeds); whether docs/deployment/railway.md documents a way to run a one-off command. No test count is briefed; the worker reports what it measures.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5724,7 +5724,7 @@
       "assignee_model": "claude-opus-5-5",
       "status": "in_progress",
       "passes": false,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "KB-6r",
