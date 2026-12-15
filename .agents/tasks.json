@@ -5365,7 +5365,7 @@
       "notes": "AMENDED 2026-12-15 after gate KB-G0 (ADR-066 section 13 Q8 and Q1): two columns added, licence_status with its check constraint and text_hash, and one test; nothing else changed. The column reviewed_text_hash and the table kb_chunk_reviews of ADR-066 section 15 are NOT this task: KB-5 adds them in its own migration. The answer to Q5 named no model, so the vector size stays 1024 and stays unverified (ADR-066 section 17 item 4). Effort: M. files_scope names the prefix alembic/versions/ because the revision number is not known until STEP 0; the acceptance limits the diff to one added file there. The vector size 1024 is the architect's typed choice (ADR-066 section 7, from memory, unverified); if gate KB-G0 records a model of another size, the architect amends this task before dispatch. The two test files are the tests of this task's own change (CLAUDE.md, file ownership).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
@@ -5450,7 +5450,7 @@
       "notes": "AMENDED 2026-12-15 after gate KB-G0 (ADR-066 section 13 Q8): a cited item carries licence_status, M3 and the report's head count the cited chunks with an unchecked licence, and one test; nothing else changed. Effort: M. Independent of KB-1 to KB-3 (no shared file); it can run in parallel with them after the gate. The evaluation run itself (alert cards from the tenant file on Eugene's Mac, the two arms of the agronomist agent, the committed report) is NOT this task: the architect plans it after content, the real embedder and the agent exist (ADR-066 section 11). The counts 8, 136 and 11 are properties of one committed file, measured 2026-12-14 (code e250d16) and recorded in ADR-064 section 14.6; they are not targets for any detector. The channel key `humidity` is tenant_1's one relative-humidity channel (ADR-064 section 14.4).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
