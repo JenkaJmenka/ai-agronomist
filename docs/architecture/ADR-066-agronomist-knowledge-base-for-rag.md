@@ -41,6 +41,10 @@
   paid textbook per Eugene's coordinator: none of its text is copied, its chunks are `cited-only`) and
   **narrows the first rule of §3** (a shared relation chunk may carry one labelled, anonymous line with
   Grovsen's own committed measurement; ADR-069 D5). Rows 1, 4 and 5 of §17 follow. No other section changed.
+- **Extended by ADR-072 (2026-12-15, tasks `KB-9` to `KB-13`, gate `KB-G1`), pointer only:** the plan of the
+  evaluation run of §10. It keeps the three lines of §10 and adds three keep conditions, a hold rule and a
+  retire rule, the by-key limit of the run, how the card is built for a shadow episode, and the cost. No
+  section of this file changed.
 
 ## 0. What was read, what was not run
 
