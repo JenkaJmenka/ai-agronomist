@@ -1,10 +1,14 @@
-"""Embedder interface for the knowledge base (ADR-066 section 7).
+"""Embedder interface for the knowledge base (ADR-066 section 7, ADR-068).
 
-Only the ``hash-test`` embedder exists: deterministic vectors from SHA-256 of
-the text, for tests and dry runs. It carries no meaning, so a search over its
-vectors gives no semantic order. A hosted embedder needs the provider and model
-chosen first (ADR-066 section 12 Q5 and section 17); no provider package, key or
-environment variable belongs here before then (ADR-018 section 4.3).
+Two embedders exist:
+
+- ``hash-test``: deterministic vectors from SHA-256 of the text, for tests and
+  dry runs. It carries no meaning, so a search over its vectors gives no
+  semantic order.
+- ``voyage``: the Voyage AI embeddings API (ADR-068), in
+  ``src/api/services/kb/voyage.py`` with its settings in ``settings.py`` and its
+  egress check in ``egress.py``. It is imported only when asked for, so this
+  module (which ``retrieve.py`` imports) needs no key and makes no import cycle.
 """
 
 from __future__ import annotations
@@ -17,10 +21,21 @@ from typing import Protocol, runtime_checkable
 from src.db.models import KB_EMBEDDING_DIM
 
 HASH_TEST_MODEL_ID = "hash-test"
+VOYAGE_EMBEDDER_NAME = "voyage"
 
 
 class KbConfigError(ValueError):
     """The knowledge-base ingest or embedder was configured wrongly."""
+
+
+class KbEmbedderError(KbConfigError):
+    """The embedder could not produce vectors (provider error, bad answer, refused text).
+
+    A subclass of KbConfigError so that both commands print one line and exit,
+    with no traceback (ingest.py and search.py catch KbConfigError; ADR-068 D7).
+    The message is built from fixed words and a status or rule, never from a text,
+    a key, a header or a response body.
+    """
 
 
 @runtime_checkable
@@ -61,10 +76,16 @@ class HashTestEmbedder:
 
 
 def get_embedder(name: str) -> Embedder:
-    """Return the embedder registered under ``name``; only ``hash-test`` exists."""
+    """Return the embedder registered under ``name``: ``hash-test`` or ``voyage``."""
     if name == HASH_TEST_MODEL_ID:
         return HashTestEmbedder()
+    if name == VOYAGE_EMBEDDER_NAME:
+        # Imported here: voyage.py imports retrieve.py (through egress.py), which imports this module.
+        from src.api.services.kb.settings import KbEmbedderSettings
+        from src.api.services.kb.voyage import VoyageEmbedder
+
+        return VoyageEmbedder(KbEmbedderSettings.from_env())
     raise KbConfigError(
-        f"unknown embedder {name!r}: only {HASH_TEST_MODEL_ID!r} exists. A hosted embedder "
-        "waits for the provider and model to be chosen (ADR-066 section 12 Q5)."
+        f"unknown embedder {name!r}: the known names are "
+        f"{HASH_TEST_MODEL_ID!r} and {VOYAGE_EMBEDDER_NAME!r}"
     )
