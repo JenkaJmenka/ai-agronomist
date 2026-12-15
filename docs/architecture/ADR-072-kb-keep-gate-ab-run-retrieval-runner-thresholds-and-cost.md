@@ -12,6 +12,9 @@
 - **Adds to ADR-066 §10, changes none of its three lines:** three more keep conditions, a retire rule and
   a hold rule (§5); the by-key limit of the run (D2); how the card is built for a shadow episode (D3); the
   caller (D4). ADR-066 carries a pointer to this file.
+- **Amended by ADR-073 (2026-12-15, the KB-11 review notes):** §6 (the per-call tool overhead, the upper
+  bound, the two price lines, what the token cap counts), §4.3 (when a run stops itself) and §4.5 (five more
+  meta keys). Task `KB-11r`; `KB-13` also depends on it.
 - Tasks: `KB-9`, `KB-10`, `KB-11`, `KB-12` (qa-engineer, build, no paid call), `KB-G1` (architect, gate),
   `KB-13` (the run, by a person on Eugene's Mac). No agent wiring, no product code, no change under `src/`.
 - **Number.** 071 is the highest ADR in this checkout and no `ADR-072*` exists in it or in a worktree
@@ -187,6 +190,10 @@ gives `unknown_evidence_ref`; `plausible_fault` or `likely_false_alarm` without 
 An answer that does not parse is `schema` in both arms. Each of these stores `cannot_tell` with the
 reason. A call that fails (timeout, HTTP error) stores nothing and is made again with `--resume`.
 
+Added by ADR-073 C1 and C3: the run stops itself (exit 3, records kept) on an error that is not an
+`LlmError`, on a configuration error, on HTTP 401 or 403, and after 3 failed calls in a row. `--resume`
+refuses (exit 2) when the earlier run's meta is missing, unreadable or of another experiment.
+
 ### 4.4 D5: the prompt, fixed here
 
 `PROMPT_VERSION = 'kb-eval-2026-12-15.1'`. The runner holds this text word for word. It was written
@@ -235,7 +242,7 @@ that supports it. Do not make a claim that no chunk supports. If no claim is lef
 | `kb_eval_episodes.json` | `tests/research/results/` | ids, times, labels, split (`episodes.py`) |
 | `kb_eval_retrieval.json` | `tests/research/results/` | §4.1 |
 | `kb_eval_verdicts.jsonl` | `tests/research/results/` | one record per call in the shape of `score.py:5-9`; no claim text |
-| `kb_eval_run_meta.json` | `tests/research/results/` | commit, model, prompt version, embedder id, limits, calls made and failed, token sums, the card file's SHA-256, times |
+| `kb_eval_run_meta.json` | `tests/research/results/` | commit, model, prompt version, embedder id, limits, calls made and failed, token sums, the card file's SHA-256, times; since ADR-073 also the SHA-256 of the retrieval file and of the episode file, the start of every segment, the estimate and the stop line, if any |
 | `kb_eval_report.json`, `.md` | `tests/research/results/` | `score.py` |
 | `kb_eval_gate.json`, `.md` | `tests/research/results/` | §5 |
 | cards, raw answers, pilot records, M5 sheet | **outside the repository** | channel levels and free model text |
@@ -320,26 +327,32 @@ pilot adds 12.
 |---|---|---|
 | Voyage, ingest | at most 27 000 | 47 chunks x at most 2 257 characters (`egress.py` limit) |
 | Voyage, queries | about 150 | at most 4 lines of about 150 characters |
-| System prompt and answer schema, per call | about 1 000 | estimate |
+| System prompt, per call | about 400 | the text of §4.4, by reading |
+| Tool schema and tool text, per call | about 900 | ADR-073 C4: the answer schema sent as a tool (about 300, by reading) plus 600 typed for the tool instruction and the provider's own tool text; **not measured**, the pilot measures it |
 | Alert card, per call | **4 000 assumed** | not measured; step 4 prints the real figure |
 | Retrieved chunks, per `kb` call | at most 10 200 | 18 chunks x at most 2 257 characters; real chunks are shorter |
 | Answer, per call | at most 2 048 | the cap of §4.3 |
 
-Upper bound for step 7: input 95 x 5 000 + 95 x 15 200 = **1.92 million tokens**; output 190 x 2 048 =
+Upper bound for step 7: input 95 x 5 300 + 95 x 15 500 = **1.98 million tokens**; output 190 x 2 048 =
 **0.39 million tokens**.
 
 | Price assumption (per million tokens, input / output) | Step 7, upper bound | With the pilot |
 |---|---|---|
-| USD 5 / 25 (from memory, an earlier Opus price; **unverified**) | 9.6 + 9.7 = about USD 19 | about USD 21 |
-| USD 15 / 75 (from memory, an older Opus price; **unverified**) | 28.8 + 29.2 = about USD 58 | about USD 62 |
+| USD 5 / 25 (from memory, an earlier Opus price; **unverified**) | 9.9 + 9.7 = about USD 20 | about USD 21 |
+| USD 15 / 75 (from memory, an older Opus price; **unverified**) | 29.6 + 29.2 = about USD 59 | about USD 63 |
 | Voyage, USD 0.06 per million (from memory, **unverified**; a free allowance may apply) | under USD 0.01 | |
+
+Amended on 2026-12-15 by ADR-073 §4 (review note N4). Before: one row "system prompt and answer schema,
+about 1 000"; input 95 x 5 000 + 95 x 15 200 = 1.92 million; about USD 19 and 58, with the pilot 21 and 62.
 
 - **Eugene reads the real price of the model in the Anthropic console before the gate.** The gate records
   it (§9).
 - Proposed ceiling for the gate: **USD 60**.
 - Hard caps in the runner, checked before the first call: at most 210 calls planned, and at most
   2.0 million estimated input tokens. A plan above either cap is refused. So a card far larger than the
-  4 000 assumed stops the run in the free step 4, not on the bill.
+  4 000 assumed stops the run in the free step 4, not on the bill. Since ADR-073 C4 the token cap is
+  compared with the billed estimate (prompt, card and the tool overhead per call); the cap's value is
+  unchanged. The upper bound above is 1 % below it.
 - No prompt caching and no batch interface: the provider module has neither
   (`providers/anthropic.py:53-61`), and `src/` is not changed.
 - Wall time of step 7: not measured. 190 calls one after another; plan for one to two hours.
