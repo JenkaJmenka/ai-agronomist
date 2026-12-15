@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -130,8 +131,10 @@ def _llm_answer(edges: list[Hypothesis]) -> hyp.Answer:
     )
 
 
-def _llm(path: Path, csv_sha: str, answers: list[list[Hypothesis]]) -> Path:
+def _llm(path: Path, csv_sha: str, answers: list[list[Hypothesis]], first: hyp.Answer | None = None) -> Path:
     parsed = [_llm_answer(a) for a in answers]
+    if first is not None:
+        parsed[0] = first
     fields: dict[str, Any] = {
         "meta": hyp.Meta(
             date="2026-12-15", git_commit=None, source="llm", variant="named",
@@ -349,7 +352,33 @@ def test_first_llm_answer_is_the_graph(report):
     second = {hyp.edge_key(h) for h in LLM_SECOND}
     assert second and not second & {graph.edge_tuple(h) for h in rows}
     assert report["sources"]["llm"]["answer_read"] == 1
+    assert report["sources"]["llm"]["first_answer"] == {"error": None, "rule": None, "output_at_cap": False}
     assert all(h["source"] == "llm" for h in rows)
+
+
+def test_unusable_first_llm_answer_is_reported_not_compared(site, tmp_path):
+    """Review N1: a first answer refused by a rule is said to be unusable, never 'every catalogue edge left out'."""
+    cut = hyp.Answer(edges=[], rejections_by_rule={}, error=None, rule="schema", input_tokens=100,
+                     output_tokens=8192, max_output_tokens=8192, output_at_cap=True)
+    bad = _llm(tmp_path / "hyp_llm_cut.json", site["sha"], [LLM_FIRST, LLM_SECOND], first=cut)
+    rep = graph.build_graph_report(frame_mod.site_frame(site["csv"]), [site["files"]["catalogue"], bad], NODES, {})
+    block = rep["sources"]["llm"]
+    assert block["hypotheses"] == [] and block["answer_read"] == 1
+    assert block["first_answer"] == {"error": None, "rule": "schema", "output_at_cap": True}
+    assert block["comparison"] == {"llm_only": None, "left_out": None, "note": "first answer not usable: schema"}
+    md = graph_markdown.render_markdown(rep)
+    assert "Source llm: first answer not usable: schema" in md
+    assert "Comparison with the catalogue: first answer not usable: schema." in md
+    assert "left out:" not in md and "First answer read: error —, rule schema, output at cap yes." in md
+    assert check_report.check(rep) == []
+    # The comparison the reviewer feared (an empty answer read as "every catalogue edge left out") is caught.
+    edited = copy.deepcopy(rep)
+    edited["sources"]["llm"]["comparison"] = graph.llm_comparison([], rep["sources"]["catalogue"]["hypotheses"])
+    assert edited["sources"]["llm"]["comparison"]["left_out"]["total"] == len(CATALOGUE) > 0
+    assert any(p.startswith("$.sources.llm.comparison") for p in check_report.check(edited))
+    # A failed call is unusable too, and the error is the reason.
+    assert graph.unusable_note({"error": "call_error:Timeout", "rule": None}) == "first answer not usable: call_error:Timeout"
+    assert graph.unusable_note({"error": None, "rule": None, "output_at_cap": False}) is None
 
 
 def test_llm_only_and_left_out_edges_are_counted(report):
@@ -525,6 +554,30 @@ def test_report_keys_and_counts_are_consistent(site, report):
     assert report["lines"] == graph.lines_of(report["sources"])
 
 
+def test_hypothesis_file_outside_the_repo_is_written_by_name(site, report):
+    """Review N5: no absolute path (a home directory) in a committed report."""
+    paths = [f["path"] for f in report["meta"]["hypothesis_files"]]
+    assert paths == ["hyp_catalogue.json", "hyp_control.json", "hyp_llm.json"]
+    assert str(site["dir"]) not in site["out"].read_text(encoding="utf-8")
+    inside = Path(__file__)
+    assert graph.repo_path(inside) == "tests/research/relation_graph/test_graph.py"
+    assert graph.REPO_ROOT == Path(__file__).resolve().parents[3]
+
+
+def test_git_failure_writes_null_not_a_clean_tree(monkeypatch, tmp_path):
+    """Review N2: a failed git check never yields tracked_changes_at_run false."""
+    real = run_graph.git_meta()
+    assert len(real["commit"]) == 40 and isinstance(real["tracked_changes_at_run"], bool) and real["commit_date"]
+    none = {"commit": None, "commit_date": None, "tracked_changes_at_run": None}
+    monkeypatch.setattr(run_graph, "GIT", str(tmp_path / "no-such-git"))
+    assert run_graph.git_meta() == none
+    monkeypatch.undo()
+    # Not a work tree: git exits non-zero.
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.setattr(run_graph, "REPO_ROOT", tmp_path)
+    assert run_graph.git_meta() == none
+
+
 def test_forbidden_keys_finds_a_level(report):
     assert graph.forbidden_keys(report) == []
     bad = copy.deepcopy(report)
@@ -549,6 +602,20 @@ def test_runner_raises_on_a_forbidden_key(site, monkeypatch, tmp_path):
     assert not out.exists() and not out.with_suffix(".md").exists()
 
 
+def test_runner_writes_neither_file_when_the_markdown_fails(site, report, monkeypatch, tmp_path):
+    """Review N6: the Markdown is rendered before the JSON is written."""
+    monkeypatch.setattr(graph, "build_graph_report", lambda *a, **k: copy.deepcopy(report))
+
+    def broken(rep):
+        raise RuntimeError("render failed")
+
+    monkeypatch.setattr(graph_markdown, "render_markdown", broken)
+    out = tmp_path / "half.json"
+    with pytest.raises(RuntimeError, match="render failed"):
+        run_graph.main(["--hypotheses", str(site["files"]["catalogue"]), "--out", str(out)], source=site["csv"])
+    assert not out.exists() and not out.with_suffix(".md").exists()
+
+
 # --------------------------------------------------------------------------- #
 # Runner: blocked
 # --------------------------------------------------------------------------- #
@@ -566,6 +633,10 @@ def test_blocked_without_the_tenant_file(site, monkeypatch, tmp_path, capsys):
     monkeypatch.setenv(run_graph.TENANT_ENV, str(site["csv"]))
     assert run_graph.main(argv) == 3
     assert "differs from REAL-1" in capsys.readouterr().err
+    # Review N6: a missing REAL-1 file is blocked, not a traceback.
+    monkeypatch.setattr(run_graph, "BEFORE_PATH", tmp_path / "no_real_data_check.json")
+    assert run_graph.main(argv) == 3
+    assert "no_real_data_check.json does not exist" in capsys.readouterr().err
     assert not out.exists()
 
 
@@ -668,7 +739,7 @@ def test_check_report_passes_on_a_fresh_report(site, capsys):
     assert "agrees" in capsys.readouterr().out
     done = subprocess.run([sys.executable, "-m", "tests.research.relation_graph.check_report", str(site["out"])],
                           cwd=Path(__file__).resolve().parents[3], capture_output=True, text=True, check=False,
-                          env={k: v for k, v in __import__("os").environ.items() if k != "PASS1_TENANT_CSV"})
+                          env={k: v for k, v in os.environ.items() if k != "PASS1_TENANT_CSV"})
     assert done.returncode == 0, done.stdout + done.stderr
 
 
@@ -713,3 +784,82 @@ def test_check_report_fails_when_a_count_or_a_line_is_edited(report, tmp_path, c
     rep["catalogue"]["unverified"] = False
     code, out = _check_file(tmp_path, rep, capsys)
     assert code == 1 and "$.catalogue.unverified" in out
+
+
+def test_check_report_recomputes_catalogue_fields_from_the_entry(report, tmp_path, capsys):
+    """Review N3: kind, group and review status of a catalogue row follow from its relation id."""
+    rows = report["sources"]["catalogue"]["hypotheses"]
+    i = next(k for k, h in enumerate(rows) if h["kind"] != "identity" and h["status"] == "confirmed")
+    for field, value in (("kind", "identity"), ("group", "no_such_group"), ("review_status", "confirmed")):
+        rep = copy.deepcopy(report)
+        rep["sources"]["catalogue"]["hypotheses"][i][field] = value
+        code, out = _check_file(tmp_path, rep, capsys)
+        assert code == 1 and f"$.sources.catalogue.hypotheses[{i}].{field}" in out
+    # Another catalogue version: the module's entries are not the file's, so the fields are not compared.
+    rep = copy.deepcopy(report)
+    rep["catalogue"]["version"] = "adr-064.0"
+    rep["sources"]["catalogue"]["hypotheses"][i]["review_status"] = "confirmed"  # read by no count
+    assert check_report.check(rep) == []
+
+
+def test_check_report_reports_a_malformed_file_in_one_line(report, tmp_path, capsys):
+    """Review N4: a truncated or hand-edited file is one line per difference, never a traceback."""
+    p = tmp_path / "truncated.json"
+    p.write_text(json.dumps(report)[:500], encoding="utf-8")
+    assert check_report.main([str(p)]) == 1
+    out = capsys.readouterr().out.strip().splitlines()
+    assert len(out) == 1 and "not a readable JSON report" in out[0]
+
+    rep = copy.deepcopy(report)
+    del rep["sources"]["control"]["hypotheses"]
+    del rep["sources"]["catalogue"]["hypotheses"][0]["status"]
+    code, out = _check_file(tmp_path, rep, capsys)
+    assert code == 1
+    assert out.strip().splitlines() == ["$.sources.catalogue.hypotheses[0].status: missing",
+                                        "$.sources.catalogue.hypotheses[0].status: None is not a status",
+                                        "$.sources.control.hypotheses: missing"]
+
+    for path, value in ((("sources", "llm", "answer_read"), 2), (("sources", "control", "strata_note"), "edited")):
+        rep = copy.deepcopy(report)
+        rep[path[0]][path[1]][path[2]] = value
+        code, out = _check_file(tmp_path, rep, capsys)
+        assert code == 1 and "$." + ".".join(path) in out
+    rep = copy.deepcopy(report)
+    del rep["sources"]["llm"]["first_answer"]
+    code, out = _check_file(tmp_path, rep, capsys)
+    assert code == 1 and "$.sources.llm.first_answer: missing" in out
+
+
+def test_check_report_names_each_mistyped_field(report, tmp_path, capsys):
+    """Review N4, every shape the structure check reads: one named line each, exit 1, no traceback."""
+    def lines(rep: dict[str, Any]) -> list[str]:
+        code, out = _check_file(tmp_path, rep, capsys)
+        assert code == 1
+        return out.strip().splitlines()
+
+    rep = copy.deepcopy(report)
+    rep["catalogue"], rep["sources"] = [], []
+    assert lines(rep) == ["$.catalogue: not an object", "$.sources: not an object"]
+
+    rep = copy.deepcopy(report)
+    rep["sources"]["control"] = "x"
+    rep["sources"]["llm"]["hypotheses"] = {}
+    rep["sources"]["catalogue"]["hypotheses"][0] = 7
+    rep["sources"]["catalogue"]["hypotheses"][1]["reason"] = "no_such_reason"
+    assert lines(rep) == ["$.sources.catalogue.hypotheses[0]: not an object",
+                          "$.sources.catalogue.hypotheses[1].reason: 'no_such_reason' is not a reason",
+                          "$.sources.control: not an object", "$.sources.llm.hypotheses: not a list"]
+
+    rep = copy.deepcopy(report)
+    rep["sources"]["catalogue"]["hypotheses"][0]["relation_id"] = "no_such_entry"
+    assert "$.sources.catalogue.hypotheses[0].relation_id: 'no_such_entry' is not an entry of adr-064.1" in lines(rep)
+
+    # A field the structure check does not read, mistyped: still one line, not a traceback.
+    rep = copy.deepcopy(report)
+    rep["catalogue"]["review_counts"] = []
+    out = lines(rep)
+    assert len(out) == 1 and "malformed report (AttributeError" in out[0]
+
+    assert check_report.main([str(tmp_path / "absent.json")]) == 1
+    assert "not a readable JSON report (FileNotFoundError" in capsys.readouterr().out
+    assert check_report.main([]) == 2 and "usage" in capsys.readouterr().err

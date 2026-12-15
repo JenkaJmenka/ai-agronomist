@@ -3,18 +3,27 @@
     scripts/agents/venv-python.sh -m tests.research.relation_graph.run_hypotheses \\
         --source catalogue|control|llm [--variant named|opaque] [--repeat N] [--csv PATH] --out FILE
 
-The CSV is ``--csv``, else the file named by ``PASS1_TENANT_CSV``; neither: exit 3. The inventory comes
-from the production upload path on a scratch database (``inventory.site_rows``).
+The CSV is ``--csv``, else the file named by ``PASS1_TENANT_CSV``; neither: exit 3, and the message names
+the source that failed. The inventory comes from the production upload path on a scratch database
+(``inventory.site_rows``).
 
 ``--source control`` excludes the catalogue's pairs. ``--source llm`` refuses (exit 2), before any
 inventory or provider work, unless ``RELATION_EVAL_LIVE=1``, ``ANTHROPIC_API_KEY``,
 ``RELATION_EVAL_TENANT_ID`` and ``RELATION_EVAL_GREENHOUSE_ID`` are all set. It then builds the pack
-(``--variant opaque``: from rows with ``col_<n>`` keys and no vendor field) with the channel cap of the
-run's settings, checks it with ``check_egress`` for the REAL ids and refuses the run (exit 2, no call) on
+with the channel cap of the run's settings. ``--variant opaque`` keeps the SAME channels as the named
+variant (the cap is applied on the real keys first) and only then gives them ``col_<n>`` keys and no
+vendor field, so a named-vs-opaque comparison is never confounded by the selection. It checks the pack with ``check_egress`` for the REAL ids and refuses the run (exit 2, no call) on
 a violation, and calls ``propose_relations`` ``--repeat`` times with both LLM switches on in this process
 only (``dataclasses.replace``; ``os.environ`` is not touched). A failed call is recorded as
-``call_error:<type>`` and the run goes on. Nothing is retried; an answer at the output cap is rejected
-whole by RG-4 and is reported as such, never as "no edge proposed".
+``call_error:<type>`` (an ``LlmHttpError`` as ``call_error:LlmHttpError:<status>``, never its body) and
+the run goes on. No answer is re-asked or salvaged: an answer at the output cap is rejected whole by RG-4
+and is reported as such, never as "no edge proposed". The gateway's transport retries still apply
+(``LLM_MAX_RETRIES``, each attempt up to ``relations_timeout_seconds``), and a timed-out attempt may be
+billed by the provider.
+
+Exit codes: 0 written; 2 refused; 3 blocked (no CSV); 4 an llm run in which no answer was read (every
+call failed or every answer was rejected whole): the file is still written, so the tokens spent are on
+record, but the run does not pass as a good one.
 
 Never written or printed: the API key, the real ids, vendor fields, stats, rationales, ``raw_text``.
 """
@@ -32,7 +41,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from src.api.services.llm.errors import EgressViolation
+from src.api.services.llm.errors import EgressViolation, LlmHttpError
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.guard import check_egress
 from src.api.services.llm.relations import (
@@ -43,6 +52,7 @@ from src.api.services.llm.relations import (
 )
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import LlmProvider, RelationEvidencePack
+from src.models.site_detection.contracts import ChannelBinding
 from src.models.site_detection.relation_catalogue import CATALOGUE_VERSION, Hypothesis
 from tests.research.f2_mapping.harness import REPO_ROOT
 from tests.research.relation_graph import hypotheses as hyp
@@ -50,6 +60,7 @@ from tests.research.relation_graph import inventory
 
 EXIT_REFUSED = 2
 EXIT_BLOCKED = 3
+EXIT_NO_ANSWER = 4
 CSV_ENV = "PASS1_TENANT_CSV"
 LIVE_ENV = "RELATION_EVAL_LIVE"
 KEY_ENV = "ANTHROPIC_API_KEY"
@@ -94,6 +105,13 @@ def resolve_csv(arg: Path | None, env: Mapping[str, str]) -> Path | None:
     return None
 
 
+def blocked_message(arg: Path | None) -> str:
+    """The blocked line, naming the source that failed: ``--csv`` when given, else the env variable."""
+    if arg is not None:
+        return f"blocked: --csv {arg} names no file"
+    return f"blocked: {CSV_ENV} is unset or names no file"
+
+
 def _base_meta(source: str, variant: str | None, csv: Path, repeat: int) -> dict[str, Any]:
     return {
         "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
@@ -106,7 +124,8 @@ def _base_meta(source: str, variant: str | None, csv: Path, repeat: int) -> dict
     }
 
 
-def _static_file(source: str, csv: Path, node_list, edges: Sequence[Hypothesis]) -> hyp.HypothesisFile:
+def _static_file(
+    source: str, csv: Path, node_list: Sequence[ChannelBinding], edges: Sequence[Hypothesis]) -> hyp.HypothesisFile:
     return hyp.HypothesisFile(
         meta=hyp.Meta(**_base_meta(source, None, csv, 1)),
         nodes=[hyp.node_from_binding(n) for n in node_list],
@@ -141,6 +160,28 @@ def _answer(result: RelationResult | None, error: str | None, back: dict[str, st
     )
 
 
+def call_error(exc: BaseException) -> str:
+    """``call_error:<type>``; an HTTP error adds its status (never its body) so a 401 and a 400 differ."""
+    text = f"call_error:{type(exc).__name__}"
+    if isinstance(exc, LlmHttpError):
+        text += f":{exc.status_code}"
+    return text
+
+
+def select_pack_rows(rows: Sequence[Any], variant: str, max_channels: int) -> tuple[list[Any], dict[str, str], int]:
+    """The rows the pack is built from, the map back to the real keys, and how many the cap left out.
+
+    The cap is applied on the REAL keys for both variants, so the opaque variant sends the same channels
+    as the named one; only then are the kept rows made opaque.
+    """
+    named = build_relation_pack(rows, max_channels)
+    if variant != "opaque":
+        return list(rows), {}, named.left_out
+    kept = {c.channel_key for c in named.pack.channels}
+    pack_rows, back = hyp.opaque([r for r in rows if r.channel_key in kept])
+    return pack_rows, back, named.left_out
+
+
 async def _ask_all(
     gateway: LlmGateway, settings: LlmSettings, pack: RelationEvidencePack, repeat: int,
     *, tenant_id: str, greenhouse_id: str,
@@ -150,7 +191,7 @@ async def _ask_all(
         try:
             res = await propose_relations(gateway, settings, pack, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
         except Exception as exc:  # noqa: BLE001 -- a failed call must not lose the paid answers of the run
-            out.append((None, f"call_error:{type(exc).__name__}"))
+            out.append((None, call_error(exc)))
         else:
             out.append((res, None))
     return out
@@ -176,10 +217,7 @@ def run_llm(
 
     rows = inventory.site_rows([csv])
     node_list = inventory.nodes(rows)
-    if variant == "opaque":
-        pack_rows, back = hyp.opaque(rows)
-    else:
-        pack_rows, back = list(rows), {}
+    pack_rows, back, left_out = select_pack_rows(rows, variant, settings.relations_max_channels)
     built = build_relation_pack(pack_rows, settings.relations_max_channels)
     try:
         check_egress(
@@ -206,7 +244,7 @@ def run_llm(
         models_observed=sorted({r.model for r, _ in results if r is not None and r.model}),
         input_tokens=sum(r.input_tokens or 0 for r, _ in results if r is not None),
         output_tokens=sum(r.output_tokens or 0 for r, _ in results if r is not None),
-        pack=hyp.PackInfo(channels=len(built.pack.channels), left_out=built.left_out),
+        pack=hyp.PackInfo(channels=len(built.pack.channels), left_out=left_out),
         max_output_tokens=cap,
         answers_at_cap=sum(1 for a in answers if a.output_at_cap),
         answers_read=len(read),
@@ -220,6 +258,9 @@ def run_llm(
         f"wrote {out}: {len(answers)} answer(s), {len(read)} read, {meta.answers_at_cap} at cap, "
         f"{len(answers[0].edges)} edge(s) in the first answer"
     )
+    if not read:
+        print(f"no answer was read: all {len(answers)} answer(s) failed or were rejected whole; exit {EXIT_NO_ANSWER}")
+        return EXIT_NO_ANSWER
     return 0
 
 
@@ -247,7 +288,7 @@ def main(argv: Sequence[str] | None = None, *, provider: LlmProvider | None = No
 
     csv = resolve_csv(args.csv, os.environ)
     if csv is None:
-        print(f"blocked: {CSV_ENV} is unset or names no file")
+        print(blocked_message(args.csv))
         return EXIT_BLOCKED
 
     if args.source == "llm":

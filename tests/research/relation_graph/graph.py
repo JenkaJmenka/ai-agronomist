@@ -35,10 +35,12 @@ from src import config
 from src.models.site_detection import relation_catalogue as rc
 from src.models.site_detection import relation_validation as rv
 from src.models.site_detection.contracts import ChannelBinding
-from tests.research.f2_mapping.harness import REPO_ROOT
 from tests.research.injection.metrics import wilson_interval
 from tests.research.relation_graph import frame as frame_mod
 from tests.research.relation_graph import hypotheses as hyp
+
+# The repository root, without importing a harness that pulls the upload path (review N7).
+REPO_ROOT: Path = Path(__file__).resolve().parents[3]
 
 REPORT_KIND = "relation_graph"
 REPORT_KEYS: tuple[str, ...] = ("report_kind", "meta", "nodes", "catalogue", "sources", "lines")
@@ -97,12 +99,16 @@ def relation_constants() -> dict[str, Any]:
 
 
 def repo_path(path: str | Path) -> str:
-    """The path relative to the repository when it lies inside it, else as given."""
+    """The path relative to the repository when it lies inside it, else its file name only.
+
+    A file outside the repository is written by name, never by its absolute path: that would put a home
+    directory into a committed report (review N5).
+    """
     p = Path(path)
     try:
         return str(p.resolve().relative_to(REPO_ROOT.resolve()))
     except ValueError:
-        return str(path)
+        return p.name
 
 
 def catalogue_block() -> dict[str, Any]:
@@ -206,14 +212,38 @@ def _edge_group(hyps: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def unusable_note(first_answer: Mapping[str, Any] | None) -> str | None:
+    """Why the first llm answer cannot be compared, or None when it can (review N1).
+
+    An answer whose call failed (``error``) or that a rule refused (``rule``, e.g. ``schema`` for an answer cut
+    off at the output cap) holds no edge for a reason that is not "the model proposed none".
+    """
+    if not first_answer:
+        return None
+    why = first_answer.get("error") or first_answer.get("rule")
+    return f"first answer not usable: {why}" if why else None
+
+
+def first_answer_block(answer: hyp.Answer) -> dict[str, Any]:
+    """The first answer's error, rule and output_at_cap, written beside ``answer_read`` for an llm file."""
+    return {"error": answer.error, "rule": answer.rule, "output_at_cap": answer.output_at_cap}
+
+
 def llm_comparison(
-    llm_hyps: Sequence[Mapping[str, Any]], catalogue_hyps: Sequence[Mapping[str, Any]] | None
+    llm_hyps: Sequence[Mapping[str, Any]],
+    catalogue_hyps: Sequence[Mapping[str, Any]] | None,
+    first_answer: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Edges no catalogue hypothesis has, and catalogue hypotheses the llm left out, with confirmed counts.
 
     Edges are compared by (driver, response, relation id or 'novel'). The confirmed count of an llm-only edge
-    is the llm source's; that of a left-out hypothesis is the catalogue source's.
+    is the llm source's; that of a left-out hypothesis is the catalogue source's. When the first answer is not
+    usable (``unusable_note``) nothing is compared: an empty answer would otherwise read as "every catalogue
+    hypothesis left out".
     """
+    note = unusable_note(first_answer)
+    if note is not None:
+        return {"llm_only": None, "left_out": None, "note": note}
     if catalogue_hyps is None:
         return {"llm_only": None, "left_out": None, "note": "no catalogue file among the inputs"}
     cat_keys = {edge_tuple(h) for h in catalogue_hyps}
@@ -311,9 +341,8 @@ def hypothesis_row(result: rv.EdgeResult, catalogue_pairs: set[tuple[str, str]] 
     return row
 
 
-def source_block(
-    label: str, doc: hyp.HypothesisFile, rows: list[dict[str, Any]], strata_note: str | None
-) -> dict[str, Any]:
+def source_block(doc: hyp.HypothesisFile, rows: list[dict[str, Any]], strata_note: str | None) -> dict[str, Any]:
+    """One source's block: its hypotheses and every count of them."""
     block: dict[str, Any] = {
         "source": doc.meta.source,
         "variant": doc.meta.variant,
@@ -323,6 +352,8 @@ def source_block(
         "stability": stability_counts(rows),
         "confirmed_edges": confirmed_edges(rows),
     }
+    if doc.meta.source == LLM_SOURCE:
+        block["first_answer"] = first_answer_block(doc.answers[0])
     if doc.meta.source == CONTROL_LABEL:
         block["strata"] = strata_counts(rows)
         block["strata_note"] = strata_note
@@ -380,12 +411,12 @@ def build_graph_report(
         _, doc = labels[label]
         results = rv.validate_graph(anom, graphs[label], calibration, light_key, None, test, frame=levels)
         rows = [hypothesis_row(r, catalogue_pairs) for r in results]
-        sources[label] = source_block(label, doc, rows, strata_note)
+        sources[label] = source_block(doc, rows, strata_note)
 
     cat_rows = sources[CATALOGUE_LABEL]["hypotheses"] if CATALOGUE_LABEL in sources else None
     for label, block in sources.items():
         if block["source"] == LLM_SOURCE:
-            block["comparison"] = llm_comparison(block["hypotheses"], cat_rows)
+            block["comparison"] = llm_comparison(block["hypotheses"], cat_rows, block["first_answer"])
 
     interval = rv.sample_interval(levels.index)
     full_meta = dict(meta)
