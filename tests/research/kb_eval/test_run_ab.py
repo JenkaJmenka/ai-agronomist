@@ -1,0 +1,835 @@
+"""Tests of the KB keep-gate A/B runner (task KB-11, ADR-072 sections 3, 4.3 to 4.6 and 6).
+
+Every LlmGateway the runner builds here gets a fake provider: no test reaches a real provider, reads a
+real key or a real id. The inputs (episode file, retrieval file, card file) are built in the tests.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from src.api.services.kb.embedder import HASH_TEST_MODEL_ID
+from src.api.services.kb.retrieve import RetrievalResult, RetrievedItem
+from src.api.services.llm.errors import EgressViolation, LlmTimeout
+from src.api.services.llm.gateway import LlmGateway
+from src.api.services.llm.types import (
+    ChannelWindow,
+    EpisodeEvidence,
+    EvidencePack,
+    LlmRequest,
+    LlmResponse,
+    WindowStats,
+)
+from tests.research.kb_eval import run_ab, score
+from tests.research.product.run_real_data_recheck import inside_repository
+
+SEED = 4242
+TENANT = "tenant-real-7f3a9c"
+GREENHOUSE = "greenhouse-real-91bc2e"
+KEY = "sk-fake-test-key-0b7d"
+SHA = "a" * 64
+CARD_MARKER = 73.918274  # a card value that must never reach --verdicts or --meta-out
+START = datetime(2026, 1, 5, 0, 0, tzinfo=UTC)
+LIVE_VARS = (run_ab.LIVE_ENV, run_ab.KEY_ENV, *run_ab.ID_ENV)
+
+
+# ---------------------------------------------------------------------------- inputs
+
+
+def _onset(hours: int) -> str:
+    return (START + timedelta(hours=hours)).isoformat()
+
+
+# (name, label, split, repeat, arm_order, onset hour). The dev onsets are not in file order on
+# purpose: the pilot picks the first 2 of each label by onset.
+EPISODES = [
+    ("T1", "true", "test", True, ["kb", "no_kb"], 100),
+    ("T2", "false", "test", False, ["no_kb", "kb"], 110),
+    ("T3", "false", "test", True, ["no_kb", "kb"], 120),
+    ("T4", "unclear", "test", False, ["kb", "no_kb"], 130),
+    ("Dt1", "true", "dev", False, ["no_kb", "kb"], 13),
+    ("Dt2", "true", "dev", False, ["kb", "no_kb"], 11),
+    ("Dt3", "true", "dev", False, ["no_kb", "kb"], 12),
+    ("Df1", "false", "dev", False, ["kb", "no_kb"], 21),
+    ("Df2", "false", "dev", False, ["no_kb", "kb"], 23),
+    ("Df3", "false", "dev", False, ["kb", "no_kb"], 22),
+    ("Du1", "unclear", "dev", False, ["no_kb", "kb"], 33),
+    ("Du2", "unclear", "dev", False, ["kb", "no_kb"], 32),
+    ("Du3", "unclear", "dev", False, ["no_kb", "kb"], 31),
+]
+
+
+def eid(name: str) -> str:
+    hours = {n: h for n, *_, h in EPISODES}[name]
+    return f"humidity|{_onset(hours)}"
+
+
+NAME_OF = {eid(n): n for n, *_ in EPISODES}
+TEST_NAMES = [n for n, _, split, *_ in EPISODES if split == "test"]
+
+
+def episode_doc() -> dict[str, Any]:
+    return {
+        "source": {"path": "tests/research/results/x.json", "commit": "c0ffee", "tenant_sha256": SHA},
+        "seed": SEED,
+        "episodes": [
+            {
+                "episode_id": eid(n),
+                "channel": "humidity",
+                "onset": _onset(h),
+                "end": _onset(h + 2),
+                "label": label,
+                "split": split,
+                "repeat": repeat,
+                "arm_order": order,
+            }
+            for n, label, split, repeat, order, h in EPISODES
+        ],
+    }
+
+
+def item(chunk_id: str, *, review: str, licence: str, collection: str = "alert_playbooks") -> RetrievedItem:
+    body = f"BODY of {chunk_id}: what a stuck humidity sensor looks like."
+    return RetrievedItem(
+        chunk_id=chunk_id,
+        version=1,
+        content_hash=hashlib.sha256(body.encode()).hexdigest(),
+        collection=collection,
+        title=f"TITLE of {chunk_id}",
+        body=body,
+        source="kb/test.md",
+        licence="CC-BY-4.0",
+        licence_status=licence,
+        review_status=review,
+        stale_review=False,
+        distance=None if collection == "alert_playbooks" else 0.25,
+        citation=f"{chunk_id}@1",
+    )
+
+
+# Query 0: T*, D*t and D*f; query 1: the unclear episodes.
+RESULT_0 = RetrievalResult(
+    items=[
+        item("pb-reviewed", review="reviewed", licence="checked"),
+        item("cc-unreviewed", review="unreviewed", licence="unchecked", collection="crop_climate"),
+        item("fp-third", review="unreviewed", licence="checked", collection="fault_patterns"),
+    ]
+)
+RESULT_1 = RetrievalResult(items=[item("pb-other", review="unreviewed", licence="unchecked")])
+OTHER_SET_CITATION = "pb-other@1"  # in the retrieval file, never in the set of query 0
+
+
+def retrieval_doc(embedder: str = "voyage:test") -> dict[str, Any]:
+    return {
+        "meta": {"embedder_model_id": embedder, "limits": {"max_playbook": 16, "k": 6}},
+        "queries": [
+            {"query_text": "q0", "result": RESULT_0.model_dump(mode="json")},
+            {"query_text": "q1", "result": RESULT_1.model_dump(mode="json")},
+        ],
+        "episodes": {eid(n): (1 if n in ("T4", "Du1", "Du2", "Du3") else 0) for n, *_ in EPISODES},
+    }
+
+
+def retrieved_of(name: str) -> RetrievalResult:
+    return RESULT_1 if name in ("T4", "Du1", "Du2", "Du3") else RESULT_0
+
+
+def pack(name: str, *, channel: str = "humidity") -> EvidencePack:
+    hours = {n: h for n, *_, h in EPISODES}[name]
+    onset = START + timedelta(hours=hours)
+    return EvidencePack(
+        episode=EpisodeEvidence(
+            ref="ev1", path="upload", detector_ids=["stuck_tolerant"], channels=["humidity"],
+            onset=onset, end=onset + timedelta(hours=2), duration_minutes=120.0, ongoing=False,
+        ),
+        channel_windows=[
+            ChannelWindow(
+                ref="ev2", channel=channel,
+                episode=WindowStats(min=80.0, max=80.0, mean=CARD_MARKER, count=24, span_minutes=120.0),
+            )
+        ],
+    )
+
+
+def card_doc(packs: dict[str, EvidencePack] | None = None) -> dict[str, Any]:
+    packs = packs or {n: pack(n) for n, *_ in EPISODES}
+    return {
+        "meta": {"tenant_sha256": SHA, "builder": "build_f1_evidence"},
+        "cards": {eid(n): p.model_dump(mode="json") for n, p in packs.items()},
+    }
+
+
+class World:
+    """The input and output files of one run, all under tmp_path (outside the repository)."""
+
+    def __init__(self, tmp: Path, *, episodes=None, retrieval=None, cards=None) -> None:
+        self.dir = tmp
+        self.episodes = tmp / "episodes.json"
+        self.retrieval = tmp / "retrieval.json"
+        self.cards = tmp / "cards.json"
+        self.verdicts = tmp / "verdicts.jsonl"
+        self.meta = tmp / "meta.json"
+        self.raw = tmp / "raw.jsonl"
+        self.sheet = tmp / "m5.md"
+        self.episodes.write_text(json.dumps(episodes or episode_doc()), encoding="utf-8")
+        self.retrieval.write_text(json.dumps(retrieval or retrieval_doc()), encoding="utf-8")
+        self.cards.write_text(json.dumps(cards or card_doc()), encoding="utf-8")
+
+    def argv(self, *extra: str, **override: Path) -> list[str]:
+        paths = {
+            "--episodes": self.episodes, "--retrieval": self.retrieval, "--cards": self.cards,
+            "--verdicts": self.verdicts, "--meta-out": self.meta, "--raw-out": self.raw,
+        }
+        paths.update({f"--{k.replace('_', '-')}": v for k, v in override.items()})
+        out: list[str] = []
+        for flag, path in paths.items():
+            out += [flag, str(path)]
+        return out + list(extra)
+
+    def records(self) -> list[dict[str, Any]]:
+        if not self.verdicts.exists():
+            return []
+        return [json.loads(line) for line in self.verdicts.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def by_key(self) -> dict[tuple[str, str, int], dict[str, Any]]:
+        return {(NAME_OF[r["episode_id"]], r["arm"], r["run"]): r for r in self.records()}
+
+
+# ---------------------------------------------------------------------------- answers and the fake
+
+
+def answer(verdict: str, claims=(), checks=(), kb_gap=None) -> str:
+    return json.dumps(
+        {
+            "verdict": verdict,
+            "claims": [{"text": t, "chunk_ids": list(c), "evidence_refs": list(r)} for t, c, r in claims],
+            "checks": [{"text": t, "chunk_ids": list(c)} for t, c in checks],
+            "kb_gap": kb_gap,
+        }
+    )
+
+
+def good(name: str, arm: str, verdict: str = "likely_false_alarm", text: str = "The level stays flat.") -> str:
+    """A valid answer for the arm: kb cites the first chunk of its set, no_kb cites nothing."""
+    citation = [retrieved_of(name).items[0].citation] if arm == "kb" else []
+    return answer(verdict, claims=[(text, citation, ["ev1", "ev2"])], checks=[("Look at the vent.", citation)])
+
+
+Responder = Callable[[str, str, LlmRequest], "str | BaseException"]
+
+
+class FakeProvider:
+    """Records each request and returns the raw text the test chose for (episode name, arm), or raises."""
+
+    name = "fake"
+
+    def __init__(self, respond: Responder | None = None, *, model: str = "fake-model-1") -> None:
+        self.respond = respond or (lambda name, arm, req: good(name, arm))
+        self.model = model
+        self.requests: list[LlmRequest] = []
+        self.calls: list[tuple[str, str]] = []
+
+    @staticmethod
+    def arm_of(req: LlmRequest) -> str:
+        return "kb" if run_ab.KB_TAIL in req.system else "no_kb"
+
+    async def complete(self, req: LlmRequest) -> LlmResponse:
+        name = NAME_OF[f"humidity|{req.evidence.episode.onset.isoformat()}"]
+        arm = self.arm_of(req)
+        self.requests.append(req)
+        self.calls.append((name, arm))
+        out = self.respond(name, arm, req)
+        if isinstance(out, BaseException):
+            raise out
+        return LlmResponse(
+            parsed=None, raw_text=out, provider="fake", model=self.model,
+            input_tokens=1000 + len(self.calls), output_tokens=50, latency_ms=3,
+        )
+
+
+@pytest.fixture
+def live(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(run_ab.LIVE_ENV, "1")
+    monkeypatch.setenv(run_ab.KEY_ENV, KEY)
+    monkeypatch.setenv(run_ab.ID_ENV[0], TENANT)
+    monkeypatch.setenv(run_ab.ID_ENV[1], GREENHOUSE)
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> World:
+    return World(tmp_path)
+
+
+def run(world: World, provider: FakeProvider | None, *extra: str, **override: Path) -> int:
+    return run_ab.main(world.argv(*extra, **override), provider=provider)
+
+
+EXPECTED_PLAN = [
+    ("T1", "kb", 1), ("T1", "no_kb", 1),
+    ("T2", "no_kb", 1), ("T2", "kb", 1),
+    ("T3", "no_kb", 1), ("T3", "kb", 1),
+    ("T4", "kb", 1), ("T4", "no_kb", 1),
+    ("T1", "kb", 2), ("T1", "no_kb", 2),
+    ("T3", "no_kb", 2), ("T3", "kb", 2),
+]
+
+
+# ---------------------------------------------------------------------------- prompt and plan
+
+
+def test_constants_are_the_adr_values() -> None:
+    assert run_ab.PROMPT_VERSION == "kb-eval-2026-12-15.1"
+    assert (run_ab.MAX_CALLS, run_ab.MAX_EST_INPUT_TOKENS, run_ab.CHARS_PER_TOKEN) == (210, 2000000, 4)
+    assert (run_ab.MAX_OUTPUT_TOKENS, run_ab.TIMEOUT_SECONDS, run_ab.MAX_RETRIES) == (2048, 120.0, 2)
+    assert run_ab.FORM_REASONS == ("schema", "uncited_claim", "unknown_citation", "unknown_evidence_ref")
+    assert run_ab.ID_ENV == ("KB_EVAL_TENANT_ID", "KB_EVAL_GREENHOUSE_ID")
+    assert run_ab.BASE_PROMPT.startswith("You are an AI greenhouse agronomist.")
+    assert run_ab.BASE_PROMPT.endswith("knowledge you needed and did not have, or null.")
+
+
+def test_prompts_are_base_plus_tail_and_only_kb_holds_chunks(world: World, live: None) -> None:
+    fake = FakeProvider()
+    assert run(world, fake) == 0
+    t1 = {fake.arm_of(r): r.system for r in fake.requests if NAME_OF[f"humidity|{r.evidence.episode.onset.isoformat()}"] == "T1"}
+    assert set(t1) == {"no_kb", "kb"}
+    assert t1["no_kb"] == run_ab.BASE_PROMPT + "\n\n" + run_ab.NO_KB_TAIL
+    head = run_ab.BASE_PROMPT + "\n\n" + run_ab.KB_TAIL
+    assert t1["kb"].startswith(head)
+    expected_tail = "".join(f"\n\n[{i.citation}] {i.title}\n{i.body}" for i in RESULT_0.items)
+    assert t1["kb"][len(head):] == expected_tail
+    positions = [t1["kb"].index(f"[{i.citation}] {i.title}\n{i.body}") for i in RESULT_0.items]
+    assert positions == sorted(positions) and len(positions) == 3
+    for i in RESULT_0.items:
+        assert i.body not in t1["no_kb"]
+        assert i.citation not in t1["no_kb"]
+
+
+def test_both_arms_send_the_same_card(world: World, live: None) -> None:
+    fake = FakeProvider()
+    assert run(world, fake) == 0
+    for name in TEST_NAMES:
+        reqs = [r for r in fake.requests if NAME_OF[f"humidity|{r.evidence.episode.onset.isoformat()}"] == name]
+        no_kb = [r for r in reqs if fake.arm_of(r) == "no_kb"]
+        kb = [r for r in reqs if fake.arm_of(r) == "kb"]
+        assert no_kb and kb
+        assert no_kb[0].payload_json is not None
+        assert no_kb[0].payload_json == kb[0].payload_json == pack(name).to_json()
+        assert no_kb[0].evidence == kb[0].evidence
+
+
+def test_plan_is_test_episodes_in_arm_order_then_repeats(world: World, live: None) -> None:
+    fake = FakeProvider()
+    assert run(world, fake) == 0
+    assert [(NAME_OF[r["episode_id"]], r["arm"], r["run"]) for r in world.records()] == EXPECTED_PLAN
+    assert fake.calls == [(n, a) for n, a, _ in EXPECTED_PLAN]
+
+
+def test_pilot_plans_two_development_episodes_per_label_and_no_test_episode(world: World, live: None, capsys) -> None:
+    fake = FakeProvider()
+    assert run(world, fake, "--pilot") == 0
+    # By onset: true Dt2 (11), Dt3 (12); false Df1 (21), Df3 (22); unclear Du3 (31), Du2 (32).
+    chosen = {"Dt2", "Dt3", "Df1", "Df3", "Du3", "Du2"}
+    keys = [(NAME_OF[r["episode_id"]], r["arm"], r["run"]) for r in world.records()]
+    assert len(keys) == 12
+    assert {k[0] for k in keys} == chosen
+    assert {k[2] for k in keys} == {1}
+    assert all(name not in TEST_NAMES for name, _ in fake.calls)
+    orders = {n: order for n, _, _, _, order, _ in EPISODES}
+    for name in chosen:
+        assert [a for n, a, _ in keys if n == name] == orders[name]
+    out = capsys.readouterr().out
+    assert "pilot arm no_kb: 0 of 6 records lost to form" in out
+    assert "pilot arm kb: 0 of 6 records lost to form" in out
+
+
+def test_pilot_prints_the_share_lost_to_form(world: World, live: None, capsys) -> None:
+    fake = FakeProvider(lambda name, arm, req: "not json" if (name, arm) in {("Dt2", "kb"), ("Df1", "kb")} else good(name, arm))
+    assert run(world, fake, "--pilot") == 0
+    out = capsys.readouterr().out
+    assert "pilot arm kb: 2 of 6 records lost to form (33.3 %)" in out
+    assert "pilot arm no_kb: 0 of 6 records lost to form (0.0 %)" in out
+
+
+def test_dry_run_calls_nothing_and_needs_no_key(world: World, monkeypatch, capsys) -> None:
+    for name in LIVE_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+    def no_gateway(*a, **k):
+        raise AssertionError("a dry run built a gateway")
+
+    monkeypatch.setattr(run_ab, "LlmGateway", no_gateway)
+    fake = FakeProvider()
+    assert run(world, fake, "--dry-run") == 0
+    assert fake.calls == []
+    assert not world.verdicts.exists() and not world.raw.exists() and not world.meta.exists()
+    out = capsys.readouterr().out
+    for arm in ("no_kb", "kb", "total"):
+        planned = [(n, a) for n, a, _ in EXPECTED_PLAN if arm in ("total", a)]
+        sizes = [len(run_ab.system_prompt(a, retrieved_of(n))) + len(pack(n).to_json()) for n, a in planned]
+        assert sizes
+        line = (
+            f"{arm}: calls {len(planned)}, characters sum {sum(sizes)}, largest {max(sizes)}, "
+            f"estimated input tokens {-(-sum(sizes) // 4)}"
+        )
+        assert line in out.splitlines()
+    assert "calls 6," in out and "total: calls 12," in out
+
+
+def test_dry_run_accepts_a_hash_test_retrieval_file(tmp_path: Path, monkeypatch, capsys) -> None:
+    for name in LIVE_VARS:
+        monkeypatch.delenv(name, raising=False)
+    w = World(tmp_path, retrieval=retrieval_doc(embedder=HASH_TEST_MODEL_ID))
+    assert run(w, FakeProvider(), "--dry-run") == 0
+    assert "total: calls 12," in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("cap", ["MAX_CALLS", "MAX_EST_INPUT_TOKENS"])
+def test_plan_over_a_cap_is_refused_before_any_call(world: World, live: None, monkeypatch, capsys, cap: str) -> None:
+    fake = FakeProvider()
+    monkeypatch.setattr(run_ab, cap, 11 if cap == "MAX_CALLS" else 10)
+    assert run(world, fake) == 2
+    assert fake.calls == []
+    assert world.records() == []
+    assert cap in capsys.readouterr().err
+    # The same inputs under the real caps run: the refusal came from the cap.
+    monkeypatch.undo()
+    for name, value in ((run_ab.LIVE_ENV, "1"), (run_ab.KEY_ENV, KEY), (run_ab.ID_ENV[0], TENANT), (run_ab.ID_ENV[1], GREENHOUSE)):
+        monkeypatch.setenv(name, value)
+    assert run(world, fake) == 0
+    assert len(fake.calls) == 12
+
+
+@pytest.mark.parametrize("missing", LIVE_VARS)
+def test_live_needs_the_switch_the_key_and_both_ids(world: World, live: None, monkeypatch, capsys, missing: str) -> None:
+    monkeypatch.delenv(missing)
+    fake = FakeProvider()
+    assert run(world, fake) == 2
+    err = capsys.readouterr().err
+    assert missing in err
+    for value in (KEY, TENANT, GREENHOUSE):
+        assert value not in err
+    assert fake.calls == []
+    assert not world.verdicts.exists()
+
+
+def test_live_switch_must_be_one(world: World, live: None, monkeypatch, capsys) -> None:
+    monkeypatch.setenv(run_ab.LIVE_ENV, "true")
+    fake = FakeProvider()
+    assert run(world, fake) == 2
+    assert run_ab.LIVE_ENV in capsys.readouterr().err
+    assert fake.calls == []
+
+
+def test_live_refuses_a_hash_test_retrieval_file(tmp_path: Path, live: None, capsys) -> None:
+    w = World(tmp_path, retrieval=retrieval_doc(embedder=HASH_TEST_MODEL_ID))
+    fake = FakeProvider()
+    assert run(w, fake) == 2
+    err = capsys.readouterr().err
+    assert "voyage" in err and HASH_TEST_MODEL_ID in err
+    assert fake.calls == []
+    assert w.records() == []
+
+
+def test_egress_violation_stops_before_the_first_call(tmp_path: Path, live: None, capsys) -> None:
+    packs = {n: pack(n) for n, *_ in EPISODES}
+    packs["T3"] = pack("T3", channel=TENANT)  # the third episode of the plan holds the real tenant id
+    w = World(tmp_path, cards=card_doc(packs))
+    fake = FakeProvider()
+    assert run(w, fake) == 2
+    err = capsys.readouterr().err
+    assert "real_id" in err
+    assert TENANT not in err
+    assert fake.calls == []
+    assert w.records() == []
+
+
+def test_egress_violation_during_the_run_stops_it(world: World, live: None, capsys) -> None:
+    fake = FakeProvider(lambda name, arm, req: EgressViolation("email") if name == "T2" else good(name, arm))
+    assert run(world, fake) == 2
+    assert "email" in capsys.readouterr().err
+    assert [(NAME_OF[r["episode_id"]], r["arm"]) for r in world.records()] == [("T1", "kb"), ("T1", "no_kb")]
+    assert ("T3", "no_kb") not in fake.calls
+
+
+def test_model_is_read_from_the_agent_file(world: World, live: None, monkeypatch, tmp_path: Path) -> None:
+    agent = tmp_path / "agent.md"
+    agent.write_text("---\nname: agronomist\nmodel: test-agronomist-model-x9\n---\nbody\n", encoding="utf-8")
+    monkeypatch.setattr(run_ab, "AGENT_FILE", agent)
+    seen: list[tuple[Any, Any]] = []
+
+    class Recording(LlmGateway):
+        def __init__(self, settings=None, *, provider=None, **kw):
+            seen.append((settings, provider))
+            super().__init__(settings, provider=provider, **kw)
+
+    monkeypatch.setattr(run_ab, "LlmGateway", Recording)
+    fake = FakeProvider()
+    assert run(world, fake) == 0
+    assert len(seen) == 1
+    settings, provider = seen[0]
+    assert provider is fake
+    assert settings.anthropic_model == "test-agronomist-model-x9"
+    assert (settings.enabled, settings.timeout_seconds, settings.max_retries) == (True, 120.0, 2)
+    assert settings.anthropic_api_key == KEY  # from the environment, never typed in run_ab.py
+    assert json.loads(world.meta.read_text())["model"] == "test-agronomist-model-x9"
+    assert {r.max_output_tokens for r in fake.requests} == {2048}
+    assert {r.timeout_s for r in fake.requests} == {120.0}
+    assert {r.task for r in fake.requests} == {"f1_explain"}
+
+
+def test_agent_file_without_a_model_line_is_refused(world: World, live: None, monkeypatch, tmp_path: Path, capsys) -> None:
+    agent = tmp_path / "agent.md"
+    agent.write_text("---\nname: agronomist\n---\nmodel: below-the-frontmatter\n", encoding="utf-8")
+    monkeypatch.setattr(run_ab, "AGENT_FILE", agent)
+    fake = FakeProvider()
+    assert run(world, fake) == 2
+    assert "model:" in capsys.readouterr().err
+    assert fake.calls == []
+
+
+def test_the_real_agent_file_has_a_model_line() -> None:
+    model = run_ab.read_model(run_ab.AGENT_FILE)
+    assert model and " " not in model
+
+
+# ---------------------------------------------------------------------------- answer checks
+
+
+def test_valid_answers_keep_their_verdict_in_both_arms(world: World, live: None) -> None:
+    fake = FakeProvider(lambda n, arm, req: good(n, arm, "plausible_fault" if arm == "kb" else "likely_false_alarm"))
+    assert run(world, fake) == 0
+    recs = world.by_key()
+    assert len(recs) == 12
+    for name in TEST_NAMES:
+        assert (recs[(name, "kb", 1)]["verdict"], recs[(name, "kb", 1)]["reason"]) == ("plausible_fault", None)
+        assert (recs[(name, "no_kb", 1)]["verdict"], recs[(name, "no_kb", 1)]["reason"]) == ("likely_false_alarm", None)
+        assert recs[(name, "kb", 1)]["cited"][0]["citation"] == retrieved_of(name).items[0].citation
+        assert recs[(name, "no_kb", 1)]["cited"] == []
+
+
+def test_kb_answer_without_citation_is_uncited_claim(world: World, live: None) -> None:
+    uncited = answer("plausible_fault", claims=[("Flat for hours.", [], ["ev1"])])
+    fake = FakeProvider(lambda n, arm, req: uncited if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, fake) == 0
+    rec = world.by_key()[("T2", "kb", 1)]
+    assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "uncited_claim", [])
+    assert world.by_key()[("T3", "kb", 1)]["reason"] is None
+
+
+def test_kb_answer_with_a_citation_outside_the_retrieved_set_is_unknown_citation(world: World, live: None) -> None:
+    outside = answer("likely_false_alarm", claims=[("Seen before.", ["pb-reviewed@1", OTHER_SET_CITATION], ["ev1"])])
+    fake = FakeProvider(lambda n, arm, req: outside if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, fake) == 0
+    rec = world.by_key()[("T2", "kb", 1)]
+    assert (rec["verdict"], rec["reason"]) == ("cannot_tell", "unknown_citation")
+    # Only the citation that is in the retrieved set is listed.
+    assert [c["citation"] for c in rec["cited"]] == ["pb-reviewed@1"]
+
+
+def test_kb_answer_citing_unreviewed_and_unchecked_chunks_is_kept_and_listed_in_cited(world: World, live: None) -> None:
+    raw = answer(
+        "likely_false_alarm",
+        claims=[("Night humidity sits at one level.", ["cc-unreviewed@1", "cc-unreviewed@1"], ["ev2"])],
+        checks=[("Check the vent log.", ["fp-third@1", "pb-reviewed@1"])],
+    )
+    fake = FakeProvider(lambda n, arm, req: raw if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, fake) == 0
+    rec = world.by_key()[("T2", "kb", 1)]
+    assert (rec["verdict"], rec["reason"]) == ("likely_false_alarm", None)
+    assert rec["cited"] == [
+        {"citation": "cc-unreviewed@1", "collection": "crop_climate", "review_status": "unreviewed", "licence_status": "unchecked"},
+        {"citation": "fp-third@1", "collection": "fault_patterns", "review_status": "unreviewed", "licence_status": "checked"},
+        {"citation": "pb-reviewed@1", "collection": "alert_playbooks", "review_status": "reviewed", "licence_status": "checked"},
+    ]
+
+
+def test_no_kb_answer_with_a_citation_is_unknown_citation(world: World, live: None) -> None:
+    cites = answer("plausible_fault", claims=[("Flat line.", ["pb-reviewed@1"], ["ev1"])])
+    check_cites = answer("plausible_fault", claims=[("Flat line.", [], ["ev1"])], checks=[("Look.", ["x@1"])])
+    raws = {("T2", "no_kb"): cites, ("T3", "no_kb"): check_cites}
+    fake = FakeProvider(lambda n, arm, req: raws.get((n, arm)) or good(n, arm, "plausible_fault"))
+    assert run(world, fake) == 0
+    recs = world.by_key()
+    for name in ("T2", "T3"):
+        rec = recs[(name, "no_kb", 1)]
+        assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "unknown_citation", [])
+    assert (recs[("T4", "no_kb", 1)]["verdict"], recs[("T4", "no_kb", 1)]["reason"]) == ("plausible_fault", None)
+
+
+def test_no_kb_answer_with_an_unknown_evidence_ref_is_cannot_tell(world: World, live: None) -> None:
+    raw = answer("likely_false_alarm", claims=[("Baseline is the same.", [], ["ev1", "ev99"])])
+    fake = FakeProvider(lambda n, arm, req: raw if (n, arm) == ("T2", "no_kb") else good(n, arm))
+    assert run(world, fake) == 0
+    rec = world.by_key()[("T2", "no_kb", 1)]
+    assert (rec["verdict"], rec["reason"]) == ("cannot_tell", "unknown_evidence_ref")
+
+
+def test_no_kb_verdict_without_a_claim_is_no_claim(world: World, live: None) -> None:
+    raws = {
+        ("T2", "no_kb"): answer("likely_false_alarm"),
+        ("T3", "no_kb"): answer("plausible_fault"),
+        ("T4", "no_kb"): answer("cannot_tell"),
+    }
+    fake = FakeProvider(lambda n, arm, req: raws.get((n, arm)) or good(n, arm))
+    assert run(world, fake) == 0
+    recs = world.by_key()
+    assert (recs[("T2", "no_kb", 1)]["verdict"], recs[("T2", "no_kb", 1)]["reason"]) == ("cannot_tell", "no_claim")
+    assert (recs[("T3", "no_kb", 1)]["verdict"], recs[("T3", "no_kb", 1)]["reason"]) == ("cannot_tell", "no_claim")
+    assert (recs[("T4", "no_kb", 1)]["verdict"], recs[("T4", "no_kb", 1)]["reason"]) == ("cannot_tell", None)
+
+
+def test_no_kb_rules_run_in_their_order() -> None:
+    p = pack("T2")
+    both = answer("likely_false_alarm", claims=[("x", ["c@1"], ["ev99"])])
+    assert run_ab.judge("no_kb", both, p, RESULT_0)[:2] == ("cannot_tell", "unknown_citation")
+    assert run_ab.judge("no_kb", "{}", p, RESULT_0) == ("cannot_tell", "schema", [])
+
+
+def test_unparsable_answer_is_schema_with_its_tokens(world: World, live: None) -> None:
+    fake = FakeProvider(lambda n, arm, req: "Sorry, no JSON here." if n == "T2" else good(n, arm))
+    assert run(world, fake) == 0
+    recs = world.by_key()
+    for arm in ("no_kb", "kb"):
+        rec = recs[("T2", arm, 1)]
+        assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "schema", [])
+        assert rec["input_tokens"] > 1000 and rec["output_tokens"] == 50
+    raw = [json.loads(line) for line in world.raw.read_text().splitlines()]
+    assert [r["raw_text"] for r in raw if NAME_OF[r["episode_id"]] == "T2"] == ["Sorry, no JSON here."] * 2
+    assert "fake-model-1" in json.loads(world.meta.read_text())["models_answered"]
+
+
+def test_failed_call_writes_no_record_and_resume_calls_only_the_missing(world: World, live: None, capsys) -> None:
+    first = FakeProvider(lambda n, arm, req: LlmTimeout("slow") if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, first) == 1
+    assert "1 calls failed; run again with --resume" in capsys.readouterr().out
+    keys = world.by_key()
+    assert ("T2", "kb", 1) not in keys
+    assert len(keys) == 11 and len(world.records()) == 11
+    assert first.calls.count(("T2", "kb")) == run_ab.MAX_RETRIES + 1
+    meta = json.loads(world.meta.read_text())
+    assert meta["calls"]["kb"] == {"planned": 6, "recorded": 5, "failed": 1}
+
+    second = FakeProvider()
+    assert run(world, second, "--resume") == 0
+    assert second.calls == [("T2", "kb")]
+    keys = world.by_key()
+    assert len(keys) == 12 and len(world.records()) == 12
+    assert keys[("T2", "kb", 1)]["reason"] is None
+    assert json.loads(world.meta.read_text())["calls"]["kb"] == {"planned": 6, "recorded": 6, "failed": 0}
+
+
+def test_existing_verdict_file_without_resume_is_refused(world: World, live: None, capsys) -> None:
+    line = json.dumps({"episode_id": eid("T1"), "arm": "kb", "run": 1}) + "\n"
+    world.verdicts.write_text(line, encoding="utf-8")
+    fake = FakeProvider()
+    assert run(world, fake) == 2
+    assert "--resume" in capsys.readouterr().err
+    assert fake.calls == []
+    assert world.verdicts.read_text(encoding="utf-8") == line
+
+
+def test_existing_raw_file_without_resume_is_refused(world: World, live: None) -> None:
+    world.raw.write_text("{}\n", encoding="utf-8")
+    fake = FakeProvider()
+    assert run(world, fake) == 2
+    assert fake.calls == []
+    assert world.raw.read_text(encoding="utf-8") == "{}\n"
+
+
+# ---------------------------------------------------------------------------- records, meta, paths
+
+
+def test_records_have_exactly_the_scorer_keys_and_the_scorer_accepts_the_file(world: World, live: None) -> None:
+    fake = FakeProvider(lambda n, arm, req: good(n, arm, "likely_false_alarm" if arm == "kb" else "plausible_fault"))
+    assert run(world, fake) == 0
+    lines = world.verdicts.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 12
+    for line in lines:
+        assert list(json.loads(line)) == list(score.RECORD_KEYS)
+    report = score.score_files(world.episodes, world.verdicts)
+    assert set(score.LINE_NAMES) <= set(report["lines"])
+    assert report["m1"]["kb"]["false"]["likely_false_alarm"] == 2
+    assert report["m1"]["no_kb"]["false"]["plausible_fault"] == 2
+
+
+def test_verdict_file_holds_no_claim_text(world: World, live: None) -> None:
+    marker = "MARKER-claim-text-5d1e"
+    fake = FakeProvider(lambda n, arm, req: good(n, arm, text=f"The level is flat {marker}."))
+    assert run(world, fake, "--m5-sheet", str(world.sheet)) == 0
+    assert marker in world.raw.read_text(encoding="utf-8")
+    assert marker in world.sheet.read_text(encoding="utf-8")
+    for path in (world.verdicts, world.meta):
+        text = path.read_text(encoding="utf-8")
+        assert text
+        assert marker not in text
+        assert str(CARD_MARKER) not in text
+
+
+@pytest.mark.parametrize(
+    ("flag", "pilot"),
+    [("cards", False), ("raw_out", False), ("m5_sheet", False), ("verdicts", True), ("meta_out", True)],
+)
+def test_paths_for_cards_raw_and_sheet_inside_the_repository_are_refused(
+    world: World, monkeypatch, capsys, flag: str, pilot: bool
+) -> None:
+    for name in LIVE_VARS:
+        monkeypatch.delenv(name, raising=False)
+    inside = run_ab.REPO_ROOT / "tests" / "research" / "kb_eval" / f"_kb11_never_written_{flag}.json"
+    assert inside_repository(inside)
+    extra = ["--dry-run"] + (["--pilot"] if pilot else [])
+    if flag == "m5_sheet":
+        override = {}
+        extra += ["--m5-sheet", str(inside)]
+    else:
+        override = {flag: inside}
+    assert run(world, FakeProvider(), *extra, **override) == 2
+    err = capsys.readouterr().err
+    assert f"--{flag.replace('_', '-')}" in err and "inside the repository" in err
+    assert not inside.exists()
+    # The same dry run with the path outside the repository passes.
+    assert run(world, FakeProvider(), *extra[: 2 if pilot else 1]) == 0
+
+
+def test_verdicts_and_meta_of_a_normal_run_may_lie_in_the_repository(world: World, monkeypatch) -> None:
+    for name in LIVE_VARS:
+        monkeypatch.delenv(name, raising=False)
+    inside = run_ab.REPO_ROOT / "tests" / "research" / "kb_eval" / "_kb11_never_written.jsonl"
+    assert run(world, FakeProvider(), "--dry-run", verdicts=inside, meta_out=inside) == 0
+    assert not inside.exists()
+
+
+def test_m5_sheet_with_pilot_is_refused(world: World, live: None) -> None:
+    fake = FakeProvider()
+    assert run(world, fake, "--pilot", "--m5-sheet", str(world.sheet)) == 2
+    assert fake.calls == [] and not world.sheet.exists()
+
+
+@pytest.mark.parametrize("what", ["card", "query", "sha"])
+def test_inputs_that_do_not_cover_the_plan_are_refused(tmp_path: Path, live: None, capsys, what: str) -> None:
+    cards, retrieval = card_doc(), retrieval_doc()
+    if what == "card":
+        del cards["cards"][eid("T3")]
+    elif what == "query":
+        del retrieval["episodes"][eid("T3")]
+    else:
+        cards["meta"]["tenant_sha256"] = "b" * 64
+    w = World(tmp_path, cards=cards, retrieval=retrieval)
+    fake = FakeProvider()
+    assert run(w, fake) == 2
+    err = capsys.readouterr().err
+    assert {"card": "no card", "query": "no query", "sha": "tenant_sha256"}[what] in err
+    assert len(err.strip().splitlines()) == 1
+    assert fake.calls == [] and w.records() == []
+
+
+def test_meta_holds_no_key_and_no_real_id(world: World, live: None, capsys) -> None:
+    fake = FakeProvider()
+    assert run(world, fake) == 0
+    text = world.meta.read_text(encoding="utf-8")
+    for value in (KEY, TENANT, GREENHOUSE):
+        assert value not in text
+    out = capsys.readouterr()
+    for value in (KEY, TENANT, GREENHOUSE):
+        assert value not in out.out and value not in out.err
+    meta = json.loads(text)
+    assert meta["prompt_version"] == "kb-eval-2026-12-15.1"
+    assert meta["pilot"] is False
+    assert meta["embedder_model_id"] == "voyage:test"
+    assert meta["limits"] == {"max_playbook": 16, "k": 6}
+    assert meta["cards_sha256"] == hashlib.sha256(world.cards.read_bytes()).hexdigest()
+    assert meta["episodes_source"] == episode_doc()["source"]
+    assert meta["calls"] == {arm: {"planned": 6, "recorded": 6, "failed": 0} for arm in ("no_kb", "kb")}
+    assert meta["tokens"]["kb"]["output"] == 300 and meta["tokens"]["no_kb"]["input"] > 6000
+    assert meta["reasons"] == {"no_kb": {"(none)": 6}, "kb": {"(none)": 6}}
+    assert meta["models_answered"] == ["fake-model-1"]
+    assert meta["started_utc"] <= meta["ended_utc"]
+    for name in run_ab.ID_ENV + (run_ab.KEY_ENV,):
+        assert name not in meta
+
+
+# ---------------------------------------------------------------------------- M5 sheet
+
+
+def _m5_files(tmp: Path, n_valid: int) -> tuple[Path, Path, dict[str, RetrievalResult]]:
+    """n_valid valid claims of arm kb, run 1, spread over test episodes, plus claims that must not count."""
+    verdicts, raw = tmp / "v.jsonl", tmp / "r.jsonl"
+    vlines, rlines = [], []
+    names = [f"E{i:02d}" for i in range(12)]
+    left = n_valid
+    for i, name in enumerate(names):
+        k = min(left, 3)
+        left -= k
+        claims = [(f"VALID {name} claim {j}", ["pb-reviewed@1"], ["ev1"]) for j in range(k)]
+        # Each excluded claim cites a retrieved chunk and parses; only its record's key or reason excludes it.
+        # The record with a reason is of another episode, since (episode, kb, 1) holds the valid claims.
+        extras = [
+            (f"R{name}", "kb", 1, "uncited_claim", f"EXCLUDED reason {name}"),
+            (name, "no_kb", 1, None, f"EXCLUDED no_kb {name}"),
+            (name, "kb", 2, None, f"EXCLUDED run2 {name}"),
+        ]
+        rows = [(name, "kb", 1, None, claims)] + [
+            (e, a, r, reason, [(t, ["pb-reviewed@1"], ["ev1"])]) for e, a, r, reason, t in extras
+        ]
+        for episode, arm, run_no, reason, cl in rows:
+            key = {"episode_id": episode, "arm": arm, "run": run_no}
+            vlines.append(json.dumps({**key, "verdict": "cannot_tell" if reason else "likely_false_alarm", "reason": reason,
+                                      "cited": [], "input_tokens": 1, "output_tokens": 1}))
+            rlines.append(json.dumps({**key, "raw_text": answer("likely_false_alarm", claims=cl)}))
+    verdicts.write_text("\n".join(vlines) + "\n")
+    raw.write_text("\n".join(rlines) + "\n")
+    return verdicts, raw, {e: RESULT_0 for name in names for e in (name, f"R{name}")}
+
+
+def test_m5_sheet_is_a_fixed_draw_of_at_most_twenty_valid_kb_claims(tmp_path: Path) -> None:
+    v, r, retrieved = _m5_files(tmp_path, 30)
+    sheet, drawn = run_ab.build_m5_sheet(v, r, retrieved, SEED)
+    again, drawn_again = run_ab.build_m5_sheet(v, r, retrieved, SEED)
+    assert len(drawn) == 20 and len(set(drawn)) == 20
+    assert drawn == drawn_again and sheet == again
+    population = sorted((f"E{i // 3:02d}", i % 3) for i in range(30))
+    assert drawn == random.Random(SEED).sample(population, 20)
+    first = sheet.splitlines()[0]
+    assert "30 valid claims" in first and "20 are on this sheet" in first
+    assert sheet.count("supported (yes/no):") == 20
+    assert "EXCLUDED" not in sheet
+    eid0, pos0 = drawn[0]
+    assert f"VALID {eid0} claim {pos0}" in sheet
+    pb = RESULT_0.items[0]
+    assert f"[{pb.citation}] {pb.title}" in sheet and pb.body in sheet
+
+    five = tmp_path / "five"
+    five.mkdir()
+    v5, r5, retrieved5 = _m5_files(five, 5)
+    sheet5, drawn5 = run_ab.build_m5_sheet(v5, r5, retrieved5, SEED)
+    assert len(drawn5) == 5
+    assert sheet5.splitlines()[0].startswith("5 valid claims")
+    assert sheet5.count("supported (yes/no):") == 5
+    assert "EXCLUDED" not in sheet5
+
+
+def test_m5_sheet_is_written_by_a_complete_run(world: World, live: None) -> None:
+    fake = FakeProvider(lambda n, arm, req: good(n, arm, text=f"claim of {n} {arm}"))
+    assert run(world, fake, "--m5-sheet", str(world.sheet)) == 0
+    sheet = world.sheet.read_text(encoding="utf-8")
+    # 4 test episodes, one valid claim each in arm kb run 1; run 2 and arm no_kb never count.
+    assert sheet.splitlines()[0].startswith("4 valid claims of arm kb, run 1 existed; 4 are on this sheet")
+    for name in TEST_NAMES:
+        assert f"claim of {name} kb" in sheet
+    assert "no_kb" not in sheet.split("\n", 1)[1]
+
+
+def test_m5_sheet_is_not_written_when_calls_failed(world: World, live: None) -> None:
+    fake = FakeProvider(lambda n, arm, req: LlmTimeout("x") if (n, arm) == ("T4", "no_kb") else good(n, arm))
+    assert run(world, fake, "--m5-sheet", str(world.sheet)) == 1
+    assert not world.sheet.exists()
+    assert run(world, FakeProvider(), "--m5-sheet", str(world.sheet), "--resume") == 0
+    assert world.sheet.read_text(encoding="utf-8").startswith("4 valid claims")
+
