@@ -945,6 +945,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kb/review/chunks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Review Chunks
+         * @description Shared chunks and the tenant's chunks, by collection and chunk id; retired left out.
+         */
+        get: operations["list_review_chunks_api_kb_review_chunks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kb/review/chunks/{row_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review Chunk
+         * @description One chunk with its text and its review records, newest first; 404 for another tenant.
+         */
+        get: operations["get_review_chunk_api_kb_review_chunks__row_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kb/review/chunks/{row_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Review Decision
+         * @description Approve or reject one chunk; 409 when its text changed, it is retired or not reviewable.
+         */
+        post: operations["post_review_decision_api_kb_review_chunks__row_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/monitoring/metrics": {
         parameters: {
             query?: never;
@@ -4111,6 +4171,208 @@ export interface components {
             finished_at?: string | null;
         };
         /**
+         * KbReviewChunk
+         * @description The summary plus the chunk's text.
+         */
+        KbReviewChunk: {
+            /** Id */
+            id: string;
+            /** Chunk Id */
+            chunk_id: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "shared" | "site";
+            /** Greenhouse Id */
+            greenhouse_id?: string | null;
+            /** Collection */
+            collection: string;
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
+            /** Licence */
+            licence: string;
+            /**
+             * Licence Status
+             * @enum {string}
+             */
+            licence_status: "unchecked" | "checked";
+            /** Text Origin */
+            text_origin: string;
+            /** Language */
+            language: string;
+            /** Crop */
+            crop?: string | null;
+            /** Stage */
+            stage?: string | null;
+            /** Detector */
+            detector?: string | null;
+            /** Sensor Type */
+            sensor_type?: string | null;
+            /** Version */
+            version: number;
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "unreviewed" | "reviewed" | "rejected";
+            /** Reviewed By */
+            reviewed_by?: string | null;
+            /** Review Date */
+            review_date?: string | null;
+            /** Stale Review */
+            stale_review: boolean;
+            /** Text Hash */
+            text_hash: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Body */
+            body: string;
+        };
+        /**
+         * KbReviewChunkResponse
+         * @description One chunk and its review records, newest first.
+         */
+        KbReviewChunkResponse: {
+            chunk: components["schemas"]["KbReviewChunk"];
+            /** History */
+            history: components["schemas"]["KbReviewEvent"][];
+        };
+        /**
+         * KbReviewChunkSummary
+         * @description One chunk in the review list; ``scope`` is 'shared' or 'site' (per-tenant).
+         */
+        KbReviewChunkSummary: {
+            /** Id */
+            id: string;
+            /** Chunk Id */
+            chunk_id: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "shared" | "site";
+            /** Greenhouse Id */
+            greenhouse_id?: string | null;
+            /** Collection */
+            collection: string;
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
+            /** Licence */
+            licence: string;
+            /**
+             * Licence Status
+             * @enum {string}
+             */
+            licence_status: "unchecked" | "checked";
+            /** Text Origin */
+            text_origin: string;
+            /** Language */
+            language: string;
+            /** Crop */
+            crop?: string | null;
+            /** Stage */
+            stage?: string | null;
+            /** Detector */
+            detector?: string | null;
+            /** Sensor Type */
+            sensor_type?: string | null;
+            /** Version */
+            version: number;
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "unreviewed" | "reviewed" | "rejected";
+            /** Reviewed By */
+            reviewed_by?: string | null;
+            /** Review Date */
+            review_date?: string | null;
+            /** Stale Review */
+            stale_review: boolean;
+            /** Text Hash */
+            text_hash: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * KbReviewDecisionRequest
+         * @description Approve or reject one chunk, bound to the text_hash the reviewer read.
+         */
+        KbReviewDecisionRequest: {
+            /** Tenant Id */
+            tenant_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /** Text Hash */
+            text_hash: string;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * KbReviewDecisionResponse
+         * @description The chunk after the decision and the record written for it.
+         */
+        KbReviewDecisionResponse: {
+            chunk: components["schemas"]["KbReviewChunk"];
+            event: components["schemas"]["KbReviewEvent"];
+        };
+        /**
+         * KbReviewEvent
+         * @description One record of kb_chunk_reviews, without the credential fields.
+         */
+        KbReviewEvent: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "approve" | "reject" | "ingest_reset";
+            /**
+             * Previous Status
+             * @enum {string}
+             */
+            previous_status: "unreviewed" | "reviewed" | "rejected";
+            /**
+             * New Status
+             * @enum {string}
+             */
+            new_status: "unreviewed" | "reviewed" | "rejected";
+            /** Reviewer Id */
+            reviewer_id: string;
+            /** Text Hash */
+            text_hash: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * KbReviewListResponse
+         * @description Chunks under the filters, capped by ``limit``; ``total`` is uncapped.
+         */
+        KbReviewListResponse: {
+            /** Items */
+            items: components["schemas"]["KbReviewChunkSummary"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * LearnerStatisticsResponse
          * @description Live learner statistics merged with the persisted learning summary.
          */
@@ -7089,6 +7351,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpisodeVerdictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_review_chunks_api_kb_review_chunks_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                status?: ("unreviewed" | "reviewed" | "rejected") | null;
+                collection?: string | null;
+                licence_status?: ("unchecked" | "checked") | null;
+                stale_only?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbReviewListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_review_chunk_api_kb_review_chunks__row_id__get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                row_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbReviewChunkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_review_decision_api_kb_review_chunks__row_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Reviewer-Id"?: string | null;
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                row_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KbReviewDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbReviewDecisionResponse"];
                 };
             };
             /** @description Validation Error */
