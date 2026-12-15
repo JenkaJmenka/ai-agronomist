@@ -18,7 +18,7 @@ import sys
 
 from _hooklib import ALLOW, BLOCK, agent_role, main_checkout, read_event, repo_root
 
-NON_CODE_ROLES = {"architect", "verifier", "code-reviewer", "tech-lead", "orchestrator"}
+NON_CODE_ROLES = {"architect", "verifier", "code-reviewer", "tech-lead", "agronomist", "orchestrator"}
 BUDGET_EXCEEDED = 3
 BUDGET_SECONDS = "60"
 
