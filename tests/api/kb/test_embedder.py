@@ -43,4 +43,4 @@ def test_hash_embedder_dim_is_kb_embedding_dim():
 def test_unknown_embedder_name_raises(name):
     with pytest.raises(KbConfigError) as info:
         get_embedder(name)
-    assert "ADR-066 section 12 Q5" in str(info.value)
+    assert "hash-test" in str(info.value) and "voyage" in str(info.value)
