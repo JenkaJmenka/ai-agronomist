@@ -861,6 +861,10 @@ An export of decisions into front matter lines is possible later and is not plan
   can open the URL and sees one sentence; the list call answers 403. No chunk text reaches that browser.
 - No sidebar entry in version 1: `nav.ts` is one static list for everybody, and an entry would send every
   operator to a page that refuses them. The reviewer gets the URL `/kb-review`.
+- **Added 2026-12-15 by ADR-070 (task `KB-6r`, the review notes of `KB-6`):** a path segment is forwarded only
+  when it is letters, digits, `_` and `-`; the generic route refuses a path that resolves to `/api/kb/review`
+  or below; a failed reviewer lookup is logged by error name and code only; the reviewer email is matched
+  trimmed and lowercased on both sides.
 
 | Option | For | Against | Choice |
 |---|---|---|---|
@@ -924,7 +928,7 @@ the state visible and keep such text away from customers until someone has check
 |---|---|---|---|
 | 1 | **Licence check of the Wageningen book "Greenhouse Horticulture"** (and of every other source with `licence_status: unchecked`): read the licence, record it in `kb/SOURCES.md`, set the files to `checked` or rewrite or remove the chunks (§16). Eugene's words of 2026-12-15: check the licence later. Since ADR-069 (same day): no text of the book is copied; the check now covers every external source the seed content cites (ADR-069 §4 items 1 and 2) | Eugene, or a person he names | **Any customer-facing use of those chunks.** Also to be done before the reviewer role is given to anyone outside Grovsen |
 | 2 | Add the row for `kb/` (backend-engineer, until the agronomist agent exists) to the ownership table of `CLAUDE.md` | orchestrator | Any task that writes under `kb/` |
-| 3 | Before the review page is used: create an API credential with the scope `kb_review`, set `KB_REVIEW_API_KEY` on the web service, apply the `auth.kb_reviewers` statement of `schema.sql`, add the reviewer's email. A runbook entry for this (devops-lead, `docs/runbooks/`) | Eugene; architect plans the runbook task with the first deploy | Use of the page. Until then it answers 503 or 403 |
+| 3 | Before the review page is used: create an API credential with the scope `kb_review`, set `KB_REVIEW_API_KEY` on the web service, apply the `auth.kb_reviewers` statement of `schema.sql`, add the reviewer's email. A runbook entry for this (devops-lead, `docs/runbooks/`). Two rules for that entry (ADR-070 D4, D5): the email is stored lowercase and without spaces around it; **the general web credential (`API_KEY`) must never carry the scope `kb_review`**, to be checked at every change of `API_CREDENTIALS_JSON` | Eugene; architect plans the runbook task with the first deploy | Use of the page. Until then it answers 503 or 403 |
 | 4 | Closed 2026-12-15 by ADR-068 (task `KB-7`): Voyage AI, Eugene, 17:10 Lisbon. Still open there: the provider's page was not read by the architect (no web tool), so the model name and the API shape are from memory until a person or the first real run confirms them (ADR-068 §5 items 1 and 2) | Eugene or the orchestrator | Real retrieval; the evaluation run |
 | 5 | Closed 2026-12-15 by ADR-069 (task `KB-8`): 30 to 60 crop-agnostic chunks in our own words; no source text on disk is needed because none is copied | — | The evaluation run |
 | 6 | Closed 2026-12-15. It asked whether "no operator free text" forbids a site's profile text. That answer belongs to Q9 (verdict notes), and Q6 is confirmed: the profile of tenant_1 is written by Eugene with the grower (§13) | — | nothing |
