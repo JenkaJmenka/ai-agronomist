@@ -1,7 +1,7 @@
-"""Provider-neutral LLM types and the typed evidence packs (ADR-018 §3.1, §4.1; ADR-041 §5.2).
+"""Provider-neutral LLM types and the typed evidence packs (ADR-018 §3.1, §4.1; ADR-041 §5.2; ADR-064 §4.2).
 
 Nothing Anthropic-specific lives here. The packs (F1's EvidencePack, F2's
-MappingEvidencePack) are the only things a builder may fill; ``extra='forbid'``
+MappingEvidencePack, the relation proposer's RelationEvidencePack) are the only things a builder may fill; ``extra='forbid'``
 rejects any other key.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.api.services.llm.errors import LlmConfigError
 from src.api.services.llm.settings import LlmSettings
 
-LlmTask = Literal["f1_explain", "f2_map", "f4_chat"]
+LlmTask = Literal["f1_explain", "f2_map", "f4_chat", "relation_hypotheses"]
 
 
 class _Strict(BaseModel):
@@ -223,6 +223,38 @@ class MappingEvidencePack(_Strict):
         return json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
+# --- relation hypotheses pack (ADR-064 §4.2) -------------------------------
+
+
+class RelationEvidencePack(_Strict):
+    """One greenhouse's usable, classified channels for the relation proposer. Never a series."""
+
+    site: SiteEvidence | None = None
+    channels: list[MappingChannel] = Field(default_factory=list)
+
+    def _items(self) -> list[_Item]:
+        out: list[_Item] = [*self.channels]
+        if self.site is not None:
+            out.append(self.site)
+        return out
+
+    def refs(self) -> list[str]:
+        return [i.ref for i in self._items()]
+
+    @model_validator(mode="after")
+    def _refs_unique(self) -> "RelationEvidencePack":
+        refs = self.refs()
+        if len(refs) != len(set(refs)):
+            raise ValueError("evidence refs must be unique within a pack")
+        return self
+
+    def to_json(self) -> str:
+        """Canonical serialisation: sorted keys, no whitespace. Done once per call."""
+        import json
+
+        return json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
 # --- request / response / provider ---------------------------------------
 
 
@@ -230,7 +262,7 @@ class MappingEvidencePack(_Strict):
 class LlmRequest:
     task: LlmTask
     system: str
-    evidence: EvidencePack | MappingEvidencePack
+    evidence: EvidencePack | MappingEvidencePack | RelationEvidencePack
     output_schema: type[BaseModel]
     max_output_tokens: int
     timeout_s: float
