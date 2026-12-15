@@ -5096,8 +5096,8 @@
       "notes": "AMENDED 2026-12-14 (sixth pass, ADR-064 section 18.7), before any dispatch of this task: RG-4 was reopened for a second pass (prompt version relations-2026-12-14.2, output budget 8192 with its own timeout, catalogue edges checked through expand_catalogue). This task gained one STEP 0 check, the channel cap setting with left_out in the meta, the output tokens against the cap per answer, raw_text among the things never written, two tests and one mutation check. No files_scope, owner, dependency or base changed. Since RG-4's second pass a catalogue edge of the llm source is always a pair of the catalogue source on the same nodes; this task needs no code for that. The run's timeout is relations_timeout_seconds of the settings; the runner sets none of its own. Effort: M. PLAN ONLY until Eugene has reviewed ADR-064. OWNER: tests/research/relation_graph/ is a new directory under qa-engineer's tests/ row; the ml-engineer research row names tests/research/relation/ for the ADR-029 spikes only (ADR-064 section 10). LLM CALLS: off unless RELATION_EVAL_LIVE=1 is set in the shell of the person who runs RG-9; CI never sets it. What the live mode sends is the inventory summary (keys, vendor headers, roles, units, statistics), the same fields as the F2 eval; whether it may be sent for tenant_1 is ADR-064 section 13 question 1 and is asked before RG-9, not here. Alternatives rejected: ADR-064 section 4.1 (dropping the control source would leave nothing to compare the confirmed share with).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
