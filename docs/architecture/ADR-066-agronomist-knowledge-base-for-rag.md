@@ -1,9 +1,13 @@
 # ADR-066: Agronomist knowledge base for retrieval (RAG): collections, chunk format, pgvector hosting, ingest, retrieval with citations, and an A/B keep-gate
 
-- Status: **Proposed (design only). Nothing is built until gate `KB-G0`** records Eugene's answers to §12.
-- Date: 2026-12-15
+- Status: **Accepted for build on 2026-12-15: gate `KB-G0` is recorded in §13** (Eugene's answers to §12, as
+  relayed in the architect's goal of that day). `KB-1` to `KB-4` may be dispatched once the gate has its
+  verifier PASS; the review function (`KB-5`, `KB-5a`, `KB-6a`, `KB-6`, §15) is planned in the same pass.
+  Still design only: this update changes no code. Open items are listed in §17.
+- Date: 2026-12-15 (first version and this update)
 - Deciders: Eugene (the answers of §12, every merge, the keep-gate of §10); architect (design, tasks); an
-  agronomist reviewer, **not yet named** (the content of the knowledge base, §4.3)
+  agronomist reviewer, **none exists yet** (§13 Q1): the review function is built first, and every chunk stays
+  `unreviewed` until a person signs it (§4.3, §15)
 - Number: ADR-065 is taken by the humidity plan (pull request 308, per the goal brief; that file is not in this
   checkout and was not read). This file is ADR-066.
 - Related: ADR-018 (LLM layer: gateway, egress guard, one data processor, §4.3; grounding, §5.3; features F1,
@@ -11,10 +15,16 @@
   alerts), ADR-061 §11 (the 136 false humidity episodes), ADR-064 (the relation catalogue, UNVERIFIED; §14
   outcome and §14.11 options), ADR-047 D5 (what a committed result may hold), `CLAUDE.md` (file ownership,
   single replica)
-- Tasks: `KB-G0`, `KB-1`, `KB-2`, `KB-3`, `KB-4` in `.agents/tasks.json`. All new, all `todo`. No existing task
-  is changed.
+- Tasks: `KB-G0`, `KB-1`, `KB-2`, `KB-3`, `KB-4`, and since the update of 2026-12-15 `KB-5`, `KB-5a`, `KB-6a`,
+  `KB-6`, in `.agents/tasks.json`. No task outside the `KB-` group is changed.
 - **Nothing in this plan changes an alert, a detector, a switch, the F1 or F2 prompt, or anything an operator
-  sees.** The knowledge base (KB) is a store, an ingest command, a search function and an offline evaluation.
+  sees.** The knowledge base (KB) is a store, an ingest command, a search function, an offline evaluation and,
+  since the update, a review page that only a person with the reviewer role can open (§15).
+- **Update of 2026-12-15, what changed in this file:** the header; D2, D4, D6 and the new D11, D12 in §2; the
+  licence fields in §4.1, §4.2; one bullet in §4.3; §6.1 (owner decided); two columns in §6.2; one paragraph
+  in §6.3; the decision under the table of §7; steps 1 and 5 of §8; rule 3a in §9.1; M3 in §10; §11; §13; three
+  risks in §14; the new §15, §16, §17. §0, §1, §3, §5 and §12 are unchanged and describe the state before the
+  answers.
 
 ## 0. What was read, what was not run
 
@@ -81,6 +91,12 @@ Two facts about the repository that shape the plan:
 | D8 | **Citations by chunk id and version; a claim without a valid citation turns the whole answer into `cannot_tell`.** The check is deterministic code, not a prompt rule alone. §9 |
 | D9 | **The agent labels; it never detects, hides, silences or ranks an alert.** §9 |
 | D10 | **Keep-gate: an A/B on labelled episodes, with and without the KB, with lines fixed here before any run.** §10 |
+| D11 | **Review function (2026-12-15): a role-gated API and a page on which a reviewer reads a chunk and approves or rejects it. The decision is bound to a hash of the text that was read, and every decision is an append-only record of who and when.** Review state made on the page lives in the database, not in the files. §15 |
+| D12 | **Licence status (2026-12-15): every chunk carries `licence_status`, `unchecked` or `checked`. A chunk with an unchecked licence is never returned for customer-facing use, whatever its review status.** §16 |
+
+Changed by the answers of §13: D2 gains a second way to sign (the page, §15) beside the file keys; D4 no longer
+holds for review state, which the database now owns (§15.4); D6's provider question is answered with option A,
+a hosted API, with the provider itself still to be named (§7, §17).
 
 ## 3. D1: collections
 
@@ -123,6 +139,7 @@ small strict parser of our own; an unknown key, a missing required key or a dupl
 collection: alert_playbooks
 source: ADR-061 §3; ADR-048 D5
 licence: own
+licence_status: checked
 text_origin: own
 language: en
 detector: stuck_tolerant
@@ -164,7 +181,8 @@ Text of the chunk ...
 |---|---|---|---|
 | `collection` | yes | the six names of §3 | checked in code, not by a database constraint: by their file names, the fault-type constraint was added in migration 011 and changed again in 012, 016, 019 and 029 (the files were not opened) |
 | `source` | **yes, never empty** | free text: document, edition, section or page | a chunk without a source is rejected at ingest and by a database check |
-| `licence` | yes | the licence of the **source**: `own`, an SPDX id such as `CC-BY-4.0`, or `cited-only` | `cited-only` means: no reuse right known, so `text_origin` must not be `verbatim` |
+| `licence` | yes | the licence of the **source**: `own`, an SPDX id such as `CC-BY-4.0`, `cited-only`, or `unknown` | `cited-only` means: we know of no reuse right, so `text_origin` must not be `verbatim`. `unknown` (added 2026-12-15) means: nobody has read the licence yet; legal only with `licence_status: unchecked` (§16) |
+| `licence_status` | yes (added 2026-12-15) | `unchecked`, `checked` | `checked` means a person read the source's licence and recorded it in `kb/SOURCES.md`; it needs a `licence` other than `unknown`. `unchecked` chunks are never returned for customer-facing use (§16) |
 | `text_origin` | yes | `own`, `paraphrase`, `verbatim` | added to the goal's list, for §12 Q8 |
 | `language` | yes | ISO 639-1 | version 1 content is `en` |
 | `crop` | no | lowercase id; empty = any crop | |
@@ -192,6 +210,11 @@ this form:
   chunk of the file as `unreviewed` with `stale_review = true` and reports it. So an edit after the review
   cannot keep the reviewer's name.
 - `rejected` chunks stay in the file for the record and are never returned (as `struck` in ADR-064 §3.1).
+- **Two ways to sign since 2026-12-15.** The file keys above stay as `KB-2` builds them (a review made in a
+  pull request, with git as its record). The review page of §15 is the second way, and the one Eugene asked
+  for: it signs one chunk at a time, bound to that chunk's `text_hash`, and records who and when in a table.
+  §15.4 says which of the two holds when both exist. Being reviewed is necessary and not sufficient to be shown
+  to an operator: the licence must be `checked` as well (§16).
 
 | Option | For | Against | Choice |
 |---|---|---|---|
@@ -267,6 +290,9 @@ sources with licence and who checked it).
   Alternative: backend-engineer owns `kb/` until that agent exists.
 - **Consequence: this plan has no task that writes under `kb/`.** The seed content (the 26 relation chunks, the
   first playbooks) is planned after `KB-G0` records the owner (§11).
+- **Decided 2026-12-15 (§13 Q2): backend-engineer owns `kb/` until the agronomist agent exists.** The row is
+  not in `CLAUDE.md` yet; the orchestrator adds it (the architect cannot edit that file). Until the row is
+  there, no task may name `kb/` in its `files_scope`, and none of the tasks of this update does.
 
 ### 6.2 Table `kb_chunks` (task `KB-1`)
 
@@ -280,11 +306,14 @@ sources with licence and who checked it).
 | `title`, `body` | String(255), Text, not null | |
 | `source` | Text, not null | check: not empty |
 | `licence`, `text_origin`, `language` | String, not null | |
+| `licence_status` | String(16), not null | added 2026-12-15; check: `unchecked` or `checked` (§16) |
 | `crop`, `stage`, `detector`, `sensor_type` | String(64), null | null = any |
 | `version` | Integer, not null | |
 | `review_status` | String(16), not null | check: one of the three values; check: `reviewed` needs `reviewed_by` and `review_date` |
 | `reviewed_by`, `review_date`, `stale_review` | String(255) null, Date null, Boolean not null | |
-| `content_hash` | String(64), not null | SHA-256 over the body and the metadata that affect meaning |
+| `content_hash` | String(64), not null | SHA-256 over everything ingest writes from the file (body, all metadata, licence and review keys). It answers one question: must the row be rewritten |
+| `text_hash` | String(64), not null | added 2026-12-15. SHA-256 over what a reviewer judges: collection, title, body, source, language, crop, stage, detector, sensor_type, version. Not the licence fields and not the review fields, so a licence check does not undo a review (§15.2) |
+| `reviewed_text_hash` | String(64), null | added by `KB-5`, not by `KB-1`. The `text_hash` a reviewer signed or rejected on the page; null when no decision was made there |
 | `embedding` | `Vector(1024)` on PostgreSQL, JSON elsewhere, **null allowed** | null for per-site chunks (§6.4) and before the first embedding |
 | `embedding_model` | String(128), null | the embedder id that produced the vector |
 | `source_path` | String(512), null | repository path of the file, for shared chunks |
@@ -321,6 +350,11 @@ never edited in the database. Ingest runs as a deliberate step by a person (the 
 task, §11), not at API start: an embedding call at boot would tie a deploy to an outside service, and the API
 start already carries the migrations (`start-api.sh:21`).
 
+**Amended 2026-12-15.** The sentence above still holds for a chunk's text and metadata. It no longer holds for
+review state: a decision made on the review page is written to the row and to `kb_chunk_reviews`, and exists
+nowhere else (§15.4). The second option of the table below was refused for *content*; it stays refused. What
+is added edits no content: it records a decision about a text that came from a file.
+
 | Option | For | Against | Choice |
 |---|---|---|---|
 | Files in the repository, hash per chunk, manual ingest (chosen) | Review happens in a pull request; history is git; a re-run is idempotent and embeds only what changed | A merged change is not live until someone runs ingest; the run prints what is behind | **yes** |
@@ -356,6 +390,14 @@ Anthropic offers no embedding model, so the vectors come from somewhere else.
 the rule holds, the operating cost of B is real, and the KB's size makes the fee irrelevant. It is Eugene's
 decision (§12 Q5), because it adds a processor.
 
+**Decided 2026-12-15 (§13 Q5): option A, a hosted embedding API, for public text and enumerated alert fields
+only.** This is Eugene's approval of a second data processor under ADR-018 §4.3, limited to exactly that: the
+text of shared chunks, and query text rendered from the enumerated fields of `KbQuery`. No per-site chunk, no
+channel key, no value, no operator text. **Not decided: which provider and which model.** No provider is named
+in the answer, and the architect has not read any provider's model list or price list (§0). So the real
+embedder is still not a task (§11, §17 item 4); `KB-1` to `KB-3` keep the `hash-test` embedder and the vector
+size 1024, which stays an unverified assumption until the provider's page is read.
+
 Fixed now, whichever option is chosen:
 
 - **An `Embedder` interface** (`embed_documents`, `embed_query`, `model_id`, `dim`). `KB-2` ships one
@@ -381,7 +423,9 @@ Fixed now, whichever option is chosen:
 Input: `tenant_id`, `greenhouse_id`, a `KbQuery`, and the site's crop and stage when known.
 
 1. **Scope and state filter (always):** the isolation condition of §6.4; `retired_at IS NULL`;
-   `review_status = 'reviewed'` unless `include_unreviewed`; never `rejected`.
+   `review_status = 'reviewed'` unless `include_unreviewed`; never `rejected`;
+   `licence_status = 'checked'` unless `include_unchecked_licence` (added 2026-12-15, §16). The two switches
+   are separate, and only the offline evaluation of §10 sets either.
 2. **Metadata filter:** for each of `crop`, `stage`, `detector`, `sensor_type`: the chunk's value is null or
    equals the query's. A query field that is unknown matches only chunks whose value is null. So a
    stage-specific rule is not returned when the stage is unknown, and the answer has to say that it could not
@@ -392,7 +436,7 @@ Input: `tenant_id`, `greenhouse_id`, a `KbQuery`, and the site's crop and stage 
 4. **By vector:** over `crop_climate`, `sensor_relations` and `fault_patterns`, the 6 nearest chunks by cosine
    distance to the query vector, exact (§5.3), same `embedding_model` only.
 5. **Output:** each chunk with `chunk_id`, `version`, `content_hash`, `collection`, `source`, `review_status`,
-   `distance` (null for step 3) and the text. The set of returned ids is the **retrieved set** of this call.
+   `licence_status`, `distance` (null for step 3) and the text. The set of returned ids is the **retrieved set** of this call.
 
 The limits 4, 12, 5 and 6 are typed defaults and arguments of the function. No distance cut-off in version 1:
 a cut-off chosen without data would be a guess, and the evaluation reports the distances (§10).
@@ -431,6 +475,8 @@ Output, one JSON object:
    the agent cannot have read it.
 3. A cited chunk that is `unreviewed` → `cannot_tell`, reason `unreviewed_citation`, unless the run is the
    evaluation of §10, where it is kept and counted.
+   3a. (added 2026-12-15) A cited chunk whose `licence_status` is `unchecked` → `cannot_tell`, reason
+   `unchecked_licence_citation`, with the same exception for the evaluation of §10 and the same counting.
 4. An `evidence_ref` the card does not hold → `cannot_tell`, reason `unknown_evidence_ref`.
 5. `plausible_fault` or `likely_false_alarm` with no claim → `cannot_tell`, reason `no_claim`.
 6. The raw answer is kept. Nothing is repaired and nothing is asked again.
@@ -493,7 +539,7 @@ already allows.
 |---|---|
 | M1 | Per arm and label (true, false, unclear): counts of `plausible_fault`, `likely_false_alarm`, `cannot_tell` |
 | M2 | The paired table: per episode the two arms' verdicts; the discordant pairs |
-| M3 | Arm `kb`: answers turned into `cannot_tell` by the validator, per reason; cited chunks per collection; how many cited chunks were `unreviewed` |
+| M3 | Arm `kb`: answers turned into `cannot_tell` by the validator, per reason; cited chunks per collection; how many cited chunks were `unreviewed`; how many had `licence_status: unchecked` (added 2026-12-15) |
 | M4 | Agreement between the repeat runs, per arm |
 | M5 | A reader's check: 20 random claims of arm `kb` with their cited chunks, each marked "the chunk supports the claim" or not, by the reviewer (or by Eugene, recorded as such) |
 | M6 | Retrieval alone: for a list of questions the reviewer writes, each with the chunk that answers it, whether that chunk is in the retrieved set. Reported with the distances; no gate line |
@@ -539,18 +585,40 @@ support the claims is not kept, whatever line 2 says.
 
 `KB-1` to `KB-3` are one stack and one pull request. `KB-4` shares no file with them.
 
-Not planned, each for a stated reason; the architect plans them in a pass after `KB-G0`:
+Added 2026-12-15 for the review function (§15):
+
+| Task | Owner | Depends on | What |
+|---|---|---|---|
+| `KB-5` | backend-engineer | `KB-3` (stacked on `agent/KB-3`) | Review API: the table `kb_chunk_reviews`, the scope `kb_review`, list, read, approve or reject with hash binding, the record of who and when, and the ingest rule that keeps or resets a decision (§15.2 to §15.4) |
+| `KB-5a` | frontend-engineer | `KB-5` (stacked on `agent/KB-5`) | Regenerate `web/openapi.json` and the API types (the `RQ-2` pattern; the drift check is red without it) |
+| `KB-6a` | frontend-engineer | — | The reviewer role in the web app and a guarded BFF route `/api/bff/kb/review/*` with its own API key (§15.5) |
+| `KB-6` | frontend-engineer | `KB-6a` (stacked on `agent/KB-6a`) | The review page `/kb-review`: list, filter by collection and status, read a chunk with source and licence status, approve, reject (§15.6) |
+
+`KB-5` and `KB-5a` join the pull request of `KB-1` to `KB-3`. `KB-6a` and `KB-6` are a second pull request that
+is built against the contract of §15.3 with the BFF mocked and **merges only after the first one is on main
+and deployed** (the `RQ-3` order). `KB-6` does not name `KB-5` in `depends_on`: `dispatch.sh` accepts a
+dependency only when its branch is an ancestor of the task's base, and the two stacks have different bases.
+The orchestrator keeps the order at merge time.
+
+`KB-1` to `KB-4` were amended in the same pass, and only where an answer of §13 changed them: the column and
+file key `licence_status`, the column and function `text_hash`, the licence gate in search and in the citation
+validator, and one count in the scorer. Nothing else in those four tasks moved.
+
+Not planned, each for a stated reason:
 
 | Work | Why not now |
 |---|---|
-| Seed content under `kb/` | No owner row (§6.1), no reviewer (§12 Q1), no first crop (Q3), no cleared source (Q8) |
-| The real embedder (provider class or local model), its settings, the runbook, the CI step `ingest --check kb/` | The provider is not chosen (Q5); the spec differs completely between options A and B |
+| Seed content under `kb/` | The owner is decided (§13 Q2) and the row is not in `CLAUDE.md` yet. The content itself needs Eugene's choice of what goes in first, and the Wageningen text has to be on disk: the architect has no web access and has not read the book (§16, §17 item 5) |
+| The real embedder, its settings, the runbook, the CI step `ingest --check kb/` | Option A is chosen; the provider and the model are not named, and the model's vector size is unread (§7, §17 item 4) |
 | The agronomist agent's prompt and its wiring to the search command | The agent file belongs to another thread and to the orchestrator's path `.claude/agents/` |
 | The evaluation run on the Mac | Needs content, the embedder and the agent |
-| The `operator_verdicts` sync, the feedback queue, any API route or page | After the keep-gate |
+| A sidebar entry for the review page, a runbook for giving and removing the reviewer role | The entry would show to every operator; the runbook is devops-lead's path and follows the first deploy (§15.5, §17 item 3) |
+| The `operator_verdicts` sync, the feedback queue | After the keep-gate |
 | F1 and F2 use | After the keep-gate (§9.3). F4: paused |
 
 ## 12. Questions for Eugene
+
+Answered on 2026-12-15; the answers are in §13. The table is kept as it was asked.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -567,7 +635,51 @@ Not planned, each for a stated reason; the architect plans them in a pass after 
 
 ## 13. Answers (gate `KB-G0`)
 
-Empty until the gate. `KB-G0` replaces this line with one row per question of §12.
+Recorded by the architect on 2026-12-15, from the goal brief of that day. **The answers reached the architect
+as the orchestrator's relay, not as a `--decision` text; each cell below gives them as closely as the brief
+worded them, and is a relay, not a quotation.**
+
+**Numbering.** The brief numbered the answers by its own list (Q1 reviewer, Q2 crop, Q3 embeddings, Q4 licence,
+Q5 what the agent sees, Q6 to Q10 "accept the ADR recommendations", with the owner row, the search command, no
+free text and the go named in brackets). The table below uses the numbers of §12 and maps each answer by its
+subject: the brief's Q2 is §12 Q3, its Q3 is §12 Q5, its Q4 is §12 Q8, its Q5 is the second half of §12 Q7.
+The mapping is the architect's.
+
+| # | Answer | Who, when |
+|---|---|---|
+| Q1 | None exists yet. Build the review function and a UI so a reviewer can check and sign chunks later. Until a reviewer signs, chunks stay unreviewed; the rule that unreviewed chunks are not shown to operators is kept. | Eugene, 2026-12-15 |
+| Q2 | Recommendation accepted: backend-engineer owns `kb/` until the agronomist agent exists. | Eugene, 2026-12-15 |
+| Q3 | Unknown. Use crop-agnostic content; the crop field is null. | Eugene, 2026-12-15 |
+| Q4 | open: no answer was given under this subject. With Q3 every chunk has an empty crop and stage, so version 1 reads neither from anywhere (the architect's reading, see the lines below). | Eugene, 2026-12-15 |
+| Q5 | Hosted API, option A: public text and enumerated alert fields only. | Eugene, 2026-12-15 |
+| Q6 | Recommendation accepted (the profile of tenant_1 may be written, by Eugene with the grower). | Eugene, 2026-12-15 |
+| Q7 | The search command only. The agent sees alert cards and enumerated fields only; no raw data, no operator free text. | Eugene, 2026-12-15 |
+| Q8 | Use the Wageningen text as is and check the licence later. Recorded as Eugene's decision. Such chunks are marked `licence_status=unchecked` (a new field), any customer-facing use of unchecked chunks is forbidden until the licence is checked, and the ADR carries a reminder for the licence check. | Eugene, 2026-12-15 |
+| Q9 | Recommendation accepted: no operator free text is shown to the agent. | Eugene, 2026-12-15 |
+| Q10 | Go for `KB-1` to `KB-4` after this update. | Eugene, 2026-12-15 |
+
+Owner of kb/: backend-engineer, until the agronomist agent exists. The orchestrator adds the row to CLAUDE.md (the architect cannot edit CLAUDE.md)
+
+None of the other three consequence lines of the gate applies: Q5 chose an embedding API, no model of another
+vector size was named, and Q10 is a yes.
+
+What the architect made of the answers, so that a reader can tell the answer from its reading:
+
+- **Q1** became the review function of §15 and the tasks `KB-5`, `KB-5a`, `KB-6a`, `KB-6`. The first hours
+  recommended for a reviewer in §12 Q1 have nobody to spend them.
+- **Q3 and Q4.** No stage list and no crop id is defined. `crop_climate` holds only statements that are true
+  for greenhouse crops in general, with `crop` and `stage` empty. By §8 step 2 such chunks are returned for
+  every site, and a chunk that someone later writes for one crop is returned for no site until a site's crop
+  is known. Nothing in `KB-1` to `KB-4` changes for this.
+- **Q5** names no provider and no model (§7).
+- **Q6 and Q7 together.** The profile of a house is text that Eugene writes with the grower. It is not an
+  operator note typed into the product, so the architect reads "no operator free text" as not forbidding it.
+  It is still free text about one customer that the agent would read. **This reading is the architect's and
+  is to be confirmed before the first per-site ingest (§17 item 6).** No task of this plan ingests a profile.
+- **Q8 overrides the recommendation of §12 Q8** ("never `verbatim` unless the licence clearly allows
+  commercial reuse"), although the brief also says Q6 to Q10 accept the recommendations: the explicit answer
+  is taken, not the general one. The architect cannot give legal advice and has not read the licence. §16
+  holds the controls and §17 item 1 the reminder.
 
 ## 14. Risks and limits
 
@@ -589,3 +701,186 @@ Empty until the gate. `KB-G0` replaces this line with one row per question of §
   seed-content task gets a test against the detector ids in use.
 - **Per-site files outside the repository have no history.** The profile of a house can be lost with a laptop.
   Acceptable for one site; a product path (an API with identity) is a later decision.
+
+Added 2026-12-15:
+
+- **Text of unknown licence is in the system.** Until the check of §17 item 1, the Wageningen chunks are held
+  on Eugene's decision. The controls of §16 keep them from customers; they do not make holding or processing
+  them lawful if the licence forbids it. If the check fails, the chunks are rewritten or retired, and every
+  review of them is lost with the text.
+- **Signatures made on the page exist only in the database.** A table rebuilt from the files alone comes back
+  with every chunk at its file state. The record in `kb_chunk_reviews` survives as long as the database backup
+  does (§15.4).
+- **The reviewer is identified by the web session's email, passed by the BFF.** The API cannot verify it; it
+  trusts the holder of the `kb_review` key, as it trusts the BFF for the tenant today (§15.5). A leaked review
+  key can sign in any name.
+
+## 15. D11: the review function (added 2026-12-15, tasks `KB-5`, `KB-5a`, `KB-6a`, `KB-6`)
+
+### 15.1 What was read for it
+
+`src/api/auth.py` (all): credentials have a caller type (`web` or `integration`), a tenant set and free-form
+`scopes`; `require_scope` (`:179-216`) returns a `CallerIdentity` of key id and name, and `ADMIN_SCOPE`
+(`:167`) is its one user, in `src/api/routes/drift_watch.py:519`, `:542`, with the audit as a log line
+(`:487-499`). `src/config.py:966-1027` (by Grep): `scopes` is read from `API_CREDENTIALS_JSON` as a list of
+strings, so a new scope needs no change in `src/config.py`. `src/api/routes/review_queue.py` (all) as the shape
+of a tenant-checked route; `src/api/main.py:452-453` for the router list. In `web/`: `AGENTS.md`, `auth.ts`,
+`proxy.ts`, `lib/auth/db.ts`, `lib/auth/routeAuthDecision.ts` (all), `lib/auth/schema.sql:55-84`,
+`app/api/bff/[...path]/route.ts`, `app/api/bff/_lib/forwardToUpstream.ts`, `_lib/uploadRouteHandler.ts` (all),
+`features/shell/nav.ts`, `app/feedback/page.tsx`, and the file lists of `app/`, `features/feedback/`,
+`components/ui/`, `test/e2e/`.
+
+Three facts decide the design:
+
+1. **The API knows a credential, not a person.** The web app signs a person in by email and maps the email to
+   one tenant (`auth.ts:32-38`, `schema.sql:64-68`). The BFF then calls the API with one key for everybody
+   (`forwardToUpstream.ts:14`, `:38`) and stamps the tenant (`proxy.ts:96-101`). No role exists anywhere.
+2. **The generic BFF route forwards any path** under `/api/bff/` with that one key
+   (`[...path]/route.ts:64-73`). If that key carried the review scope, every signed-in operator of every
+   tenant could call the review API.
+3. **End-to-end tests mock every BFF call and have no auth database** (`AGENTS.md`, `playwright.config.ts:27-32`
+   by Grep). A page that asks the database for a role while rendering cannot be tested there.
+
+### 15.2 Decisions
+
+| Question | Options | Choice and why |
+|---|---|---|
+| Where is a decision stored | (a) in the file, by a pull request; (b) in the row plus an append-only table; (c) written back into the file by the API | **(b).** A reviewer who does not use git is the case Eugene described. (a) stays possible (§4.3) and is not what a page can do. (c) needs the API to write to the repository, which it cannot and should not. Cost of (b): the files no longer hold the whole truth (§15.4) |
+| What a decision is bound to | (a) `content_hash`; (b) the file hash of `KB-2`; (c) a new per-chunk `text_hash` | **(c).** `content_hash` includes the licence and review keys, so the licence check of §17 item 1 would undo every review. The file hash covers several chunks; the page signs one. `text_hash` covers what the reviewer judges: collection, title, body, source, language, crop, stage, detector, sensor_type, version. Cost: one more column and one more function (`KB-1`, `KB-2` amended) |
+| How the binding is enforced | (a) the page sends the hash it showed and the server compares in the `UPDATE`; (b) the server signs whatever is current | **(a).** With (b) a chunk re-ingested between reading and clicking would be signed unread. The update is conditional on `text_hash`, so it is one atomic statement; a mismatch is a 409 and nothing is written |
+| Who may decide | (a) anyone signed in; (b) a credential scope only; (c) a scope on a separate key, plus a reviewer list in the web app | **(c).** (a) lets a tenant's operator sign shared guidance for every tenant. (b) alone fails on fact 2 above. With (c) the general key never has the scope, so the API refuses a review call that arrives through the generic route, and the dedicated route checks the person |
+| Who is recorded | (a) a name typed into the form (the `operator_id` pattern of `RQ-3`); (b) the session's email, set by the BFF | **(b).** A signature somebody typed is not a signature. The email is already the sign-in identity. Cost: an email address is stored in `kb_chunk_reviews`; it never leaves the database and is shown only on the review page |
+| Reject | (a) delete; (b) status `rejected` with a required note | **(b).** The row stays so that the record reads. The note is the reviewer's reason; it is never part of a chunk, never embedded and never returned by the search |
+| Does approving need a checked licence | (a) yes; (b) no, two separate gates | **(b).** The reviewer judges agronomy, someone else reads the licence, and the order is not known. An operator sees a chunk only when both are done (§16) |
+
+### 15.3 API contract (task `KB-5`; the page is built against this)
+
+All routes: prefix `/api/kb/review`, credential scope `kb_review` (403 without it), `tenant_id` required and
+checked with `enforce_tenant_access` like every tenant route, never cached.
+
+| Route | Input | Result |
+|---|---|---|
+| `GET /chunks` | `tenant_id`; optional `status` (`unreviewed`, `reviewed`, `rejected`), `collection`, `licence_status`, `stale_only`, `limit` (default 50, at most 200), `offset` | `{items: [summary], total}`. Ordered by collection, then chunk id. Retired chunks are left out |
+| `GET /chunks/{id}` | `tenant_id` | `{chunk, history: [event]}`; 404 when the row does not exist **or belongs to another tenant** |
+| `POST /chunks/{id}/decision` | body `{tenant_id, decision: approve or reject, text_hash, note}`; header `X-Reviewer-Id` | `{chunk, event}`. 400 without the header; 422 for a reject without a note; 404 as above; 409 with `detail.reason` one of `text_changed`, `retired`, `not_reviewable` |
+
+- `summary`: `id`, `chunk_id`, `scope` (`shared` or `site`), `greenhouse_id`, `collection`, `title`, `source`,
+  `licence`, `licence_status`, `text_origin`, `language`, `crop`, `stage`, `detector`, `sensor_type`, `version`,
+  `review_status`, `reviewed_by`, `review_date`, `stale_review`, `text_hash`, `updated_at`.
+- `chunk`: the summary plus `body`. Never the embedding.
+- `event`: `action` (`approve`, `reject`, `ingest_reset`), `previous_status`, `new_status`, `reviewer_id`,
+  `text_hash`, `note`, `created_at`.
+
+**Tenant rules.** A caller acting for tenant T sees and decides shared chunks and the chunks of T, of every
+greenhouse of T. A chunk of another tenant does not exist for it (404, not 403, so that ids cannot be probed).
+Shared chunks are guidance for every tenant, so the reviewer role must be held by a person Eugene trusts with
+that, whichever tenant the person signs in under. `operator_verdicts` chunks are not listed and cannot be
+decided (`not_reviewable`): their source is the operator's own verdict (§3).
+
+**The record.** `kb_chunk_reviews` gets one row per decision and is never updated or deleted by any code:
+which row, its `chunk_id`, scope and version, the `text_hash` decided on, the action, the status before and
+after, `reviewer_id`, the key id and name of the credential, the note, the time. The chunk row gets
+`review_status`, `reviewed_by`, `review_date`, `reviewed_text_hash` and `stale_review = false` in the same
+transaction. `content_hash` is not touched, so the next ingest of an unchanged file leaves the row alone.
+
+### 15.4 A decision and a later ingest
+
+| Case at ingest | Result |
+|---|---|
+| File unchanged | Row untouched (`KB-2`, unchanged hash). The decision stays |
+| File changed, `text_hash` the same (a licence check, `text_origin`) and the row has a `reviewed_text_hash` equal to it | The row is rewritten from the file **except** the review columns. The decision stays |
+| File changed and `text_hash` differs, and the row has a `reviewed_text_hash` | The file's state applies. When that state is `unreviewed`, `stale_review` is set. One record `ingest_reset` with `reviewer_id` `ingest`. The chunk has to be read again |
+| Row never decided on the page (`reviewed_text_hash` null) | As `KB-2` builds it: the file's keys decide |
+
+So a decision made on the page holds for exactly the text it was made on, and a file that signs itself in its
+front matter cannot keep a page decision alive for a new text; it can replace it, through a pull request that
+Eugene merges and with a record of the reset. Until content with a file signature exists, the rule for authors
+is: chunks under `kb/` are written with `review_status: unreviewed`. A check that refuses anything else is
+planned with the seed content.
+
+Review state made on the page is not in the files. It is in the same database and the same backup as
+everything else; a rebuild from files alone loses it and keeps the record table only if that table is kept.
+An export of decisions into front matter lines is possible later and is not planned.
+
+### 15.5 The gate in the web app (task `KB-6a`)
+
+- A table `auth.kb_reviewers (email)` beside `auth.user_tenants`, filled out of band by Eugene, as tenants are.
+- A dedicated route `app/api/bff/kb/review/[...path]`. It resolves the session, answers 401 without one, 503
+  when `KB_REVIEW_API_KEY` is not set, 403 when the email is not in the table, and only then forwards, with
+  that key (a credential that carries the scope `kb_review`), the session's tenant, and `X-Reviewer-Id` set to
+  the session's email. It builds its headers from nothing, so a browser cannot send its own reviewer id. It
+  never falls back to the general `API_KEY`.
+- The role is looked up on every call and is not put into the session token: review calls are few, and a role
+  removed from the table stops working at once instead of at the next token refresh.
+- The page itself asks nothing of the database while rendering (fact 3 of §15.1). A person without the role
+  can open the URL and sees one sentence; the list call answers 403. No chunk text reaches that browser.
+- No sidebar entry in version 1: `nav.ts` is one static list for everybody, and an entry would send every
+  operator to a page that refuses them. The reviewer gets the URL `/kb-review`.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Reviewer list in the web app and a separate key with the scope (chosen) | Two independent checks; the general key cannot review; removal is immediate | One more key and one more table to provision by hand | **yes** |
+| Scope on the general BFF key, role checked in the web app only | One key | A mistake in one web route opens signing to every operator of every tenant | no |
+| A role claim in the session token | No lookup per call | A removed role keeps working until the token is renewed | no |
+| A reviewer credential used directly against the API, no page | No web work | Eugene asked for a UI | no |
+
+### 15.6 The page (task `KB-6`)
+
+A list on the left or top, one chunk open at a time. Filters for status (default `unreviewed`), collection and
+licence status, kept in the URL like every other filter of the app. The open chunk shows its text, source,
+licence and licence status, where it applies (crop, stage, detector, quantity), version, the current review
+state, and the earlier decisions. A chunk with an unchecked licence carries a visible mark that says so and
+that it is not for customer use; a chunk with `stale_review` says that its text changed after a review.
+Approve and Reject are two-step actions (the convention of `web/AGENTS.md` for committing actions); Reject
+needs a reason. The page sends the `text_hash` it displayed; on `text_changed` it says that the text changed
+and loads the chunk again without deciding anything.
+
+## 16. D12: licence status (added 2026-12-15)
+
+**Eugene's decision (§13 Q8): the Wageningen text is used as is, and its licence is checked later.** The
+architect has not read the licence and cannot say whether this use is allowed. What the design does is make
+the state visible and keep such text away from customers until someone has checked.
+
+- **Field.** `licence_status`: `unchecked` or `checked`, required in every file, stored per chunk (`KB-1`,
+  `KB-2`). A chunk taken from the Wageningen book as is has `text_origin: verbatim`, `licence: unknown`,
+  `licence_status: unchecked`. The format refuses `checked` together with `licence: unknown`. The older rule
+  stays: `verbatim` with `cited-only` is an error, because `cited-only` says that we know of no right to copy.
+- **"Customer-facing use" means** any use whose result a tenant's user can see or receive: a label or an
+  explanation shown beside an alert, an F1 or F2 pack, a page, an export, a message, and any API response
+  other than the review routes of §15.3.
+- **Enforced in two places, both in `KB-3`.** The search returns only `licence_status = 'checked'` unless the
+  caller passes `include_unchecked_licence=True` (§8 step 1). The citation validator turns an answer that
+  cites an unchecked chunk into `cannot_tell` (§9.1 rule 3a). Only the offline evaluation of §10 sets the
+  switch, and its report counts the unchecked chunks it cited (`KB-4`).
+- **Not customer-facing, and allowed while unchecked:** ingest; the offline evaluation on Eugene's Mac; the
+  review page, for people in `auth.kb_reviewers`. **Giving the reviewer role to a customer's user would make
+  the review page customer-facing; it is not to be done while any chunk is `unchecked`.** Nothing in code
+  enforces that sentence: the role list is filled by hand.
+- **What still leaves the system while unchecked:** the text goes to the embedding provider at ingest (Q5:
+  "public text") and to Anthropic in the evaluation's agent runs. Neither is customer-facing. Both are copies
+  made by us of a text whose licence we have not read.
+- **Two gates, not one.** `reviewed` and `checked` are independent, and an operator can be shown a chunk only
+  when it is both.
+- **After the check.** The person who read the licence writes the source, the licence, the date and their
+  name into `kb/SOURCES.md` and sets `licence` and `licence_status: checked` in the files. `text_hash` does
+  not change, so decisions made on the review page stay (§15.4). If the licence does not allow the use, the
+  chunks are rewritten in our own words (`text_origin: paraphrase`, a new text, a new review) or removed.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| A separate `licence_status`, gated in search and validator (chosen) | The state of every chunk is a column; one default keeps unchecked text from customers; the review is not undone by the check | A second switch beside `include_unreviewed` | **yes** |
+| Reuse `review_status`: unchecked text simply stays `unreviewed` | No new field | A reviewer's signature would release text whose licence nobody read; the two questions have different people and different answers | no |
+| A licence value only (`licence: unknown`), no status | One field | "We read it and it is CC-BY" and "the file says CC-BY" look the same | no |
+| Paraphrase everything now (the recommendation of §12 Q8) | No licence question for verbatim copies | Not what Eugene decided | no |
+
+## 17. Open to-dos (reminders; none is a task yet)
+
+| # | To-do | Who | Blocks |
+|---|---|---|---|
+| 1 | **Licence check of the Wageningen book "Greenhouse Horticulture"** (and of every other source with `licence_status: unchecked`): read the licence, record it in `kb/SOURCES.md`, set the files to `checked` or rewrite or remove the chunks (§16). Eugene's words of 2026-12-15: check the licence later | Eugene, or a person he names | **Any customer-facing use of those chunks.** Also to be done before the reviewer role is given to anyone outside Grovsen |
+| 2 | Add the row for `kb/` (backend-engineer, until the agronomist agent exists) to the ownership table of `CLAUDE.md` | orchestrator | Any task that writes under `kb/` |
+| 3 | Before the review page is used: create an API credential with the scope `kb_review`, set `KB_REVIEW_API_KEY` on the web service, apply the `auth.kb_reviewers` statement of `schema.sql`, add the reviewer's email. A runbook entry for this (devops-lead, `docs/runbooks/`) | Eugene; architect plans the runbook task with the first deploy | Use of the page. Until then it answers 503 or 403 |
+| 4 | Name the embedding provider and model for option A; read its vector size and price from the provider's page; then the architect plans the embedder task and, if the size is not 1024, a migration | Eugene, then architect | Real retrieval; the evaluation run |
+| 5 | Decide what the seed content is and put the source text on disk; then the architect plans the seed task | Eugene, then architect | The evaluation run |
+| 6 | Confirm that a site's profile text (written by Eugene with the grower) may be read by the agent, given "no operator free text" (§13, reading of Q6 and Q7) | Eugene | The first per-site ingest |
+| 7 | Find a reviewer | Eugene | Anything an operator sees (§4.3) |
