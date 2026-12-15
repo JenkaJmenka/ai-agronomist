@@ -86,7 +86,12 @@ def episode_span(episode: Mapping[str, Any], last_sample: pd.Timestamp) -> tuple
 
 def read_rows(index: pd.DatetimeIndex, window: pd.Timedelta, onset: pd.Timestamp, end: pd.Timestamp) -> np.ndarray:
     """The windows ``relation_breaks.episode_status`` reads: onset + window <= t <= end, else the one window
-    ending at the last sample at or before ``end``."""
+    ending at the last sample at or before ``end``.
+
+    A COPY of the window selection of ``src/models/site_detection/relation_breaks.py`` ``episode_status`` (RG-3),
+    needed because the library has no per-link status (review N4). ``test_episode_table_copies_match_episode_status``
+    pins it to the library: change both together.
+    """
     if end >= onset + window:
         return np.flatnonzero((index >= onset + window) & (index <= end))
     p = int(index.searchsorted(end, side="right")) - 1
@@ -98,7 +103,12 @@ def status_key(status: str, reason: str | None) -> str:
 
 
 def _aggregate(statuses: Sequence[str], reasons: Sequence[str | None]) -> tuple[str, str | None]:
-    """``episode_status``'s rule on per-window (status, reason) pairs (used for a single link's windows)."""
+    """``episode_status``'s rule on per-window (status, reason) pairs (used for a single link's windows).
+
+    A COPY of the aggregation of ``relation_breaks.episode_status`` (RG-3): broken if any, else holds if any, else
+    the most frequent not-testable reason with ``argmax``'s tie order over ``NOT_TESTABLE_REASONS``; ``coverage``
+    without a window (review N4). ``test_episode_table_copies_match_episode_status`` pins it to the library.
+    """
     if not len(statuses):
         return rb.NOT_TESTABLE, rb.COVERAGE
     if rb.BROKEN in statuses:
@@ -129,13 +139,26 @@ def empty_table() -> dict[str, dict[str, int]]:
     return {v: {**{k: 0 for k in STATUS_KEYS}, "total": 0} for v in VERDICTS}
 
 
+def unknown_verdicts(rows: Sequence[Mapping[str, Any]]) -> list[Any]:
+    """The verdicts of listed rows that are none of ``VERDICTS`` (review N1: such a row is never dropped)."""
+    return sorted({repr(r.get("verdict")) for r in rows if r.get("verdict") not in VERDICTS})
+
+
 def table_of(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, int]]:
-    """Verdict by status key, with a total per verdict, from listed rows (``verdict``, ``status``, ``reason``)."""
+    """Verdict by status key, with a total per verdict, from listed rows (``verdict``, ``status``, ``reason``).
+
+    Raises ValueError on a verdict other than ``true``/``false``/``unclear`` or on an unknown status key: every
+    listed row is counted, so the episode list and the totals always add up (review N1).
+    """
+    bad = unknown_verdicts(rows)
+    if bad:
+        raise ValueError(f"episode verdict(s) {', '.join(bad)} are none of {list(VERDICTS)}")
     out = empty_table()
     for r in rows:
-        if r["verdict"] not in out:
-            continue
-        out[r["verdict"]][status_key(r["status"], r["reason"])] += 1
+        key = status_key(r["status"], r["reason"])
+        if key not in STATUS_KEYS:
+            raise ValueError(f"episode status {key!r} is none of {list(STATUS_KEYS)}")
+        out[r["verdict"]][key] += 1
         out[r["verdict"]]["total"] += 1
     return out
 
@@ -146,8 +169,15 @@ def m5_block(
     score: rb.GraphScore,
     recheck_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """M5 on a score of the WHOLE tenant frame (``breaks.score_frame``)."""
+    """M5 on a score of the WHOLE tenant frame (``breaks.score_frame``).
+
+    Raises ValueError before anything is read when a selected episode's verdict is none of ``VERDICTS``: the
+    separation line must rest on every listed episode (review N1).
+    """
     selected = humidity_episodes(recheck, nodes)
+    bad = unknown_verdicts(selected)
+    if bad:
+        raise ValueError(f"recheck episode verdict(s) {', '.join(bad)} are none of {list(VERDICTS)}")
     last = score.index[-1]
     rh = {n.channel_key for n in nodes if n.quantity == RELATIVE_HUMIDITY}
     scored_channels = set(score.status.columns)

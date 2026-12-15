@@ -208,8 +208,10 @@ def graph_model(
     light_key = light.channel_key if light is not None else None
     calibration = frame_mod.weeks("calibration")
     test = frame_mod.weeks("test")
-    results = rv.validate_graph(anom, hyps, calibration, light_key, None, test, frame=levels)
+    # One source for the frozen dark level (review N2): computed once here and handed to the validation, so the
+    # validation's masks and the frozen model's masks use the same level.
     dark = rv.dark_level_of(week_frames(levels, calibration), light_key) if light_key is not None else None
+    results = rv.validate_graph(anom, hyps, calibration, light_key, dark, test, frame=levels)
     masks = masks_for(levels, light_key, dark)
     model = rb.build_graph(anom, results, masks, calibration)
     return GraphRun(levels, anom, tuple(results), model, light, dark, masks, doc)
@@ -371,7 +373,7 @@ def m3_block(run: GraphRun, score: rb.GraphScore, nodes: Sequence[ChannelBinding
 class _CleanCached:
     """A Detector that returns the clean alerts once computed: ``evaluate`` is called once per variant."""
 
-    def __init__(self, detector: Any, clean: pd.DataFrame) -> None:
+    def __init__(self, detector: detector_api.Detector, clean: pd.DataFrame) -> None:
         self.name = detector.name
         self._detector = detector
         self._clean = clean
@@ -450,24 +452,31 @@ def variant_line(family: str, variant: str, block: Mapping[str, Any], seconds: f
 
 
 def m4_block(
-    detector: Any,
+    detector: detector_api.Detector,
     raw_frame: pd.DataFrame,
     families: Iterable[Any] | None = None,
     *,
     sources: Mapping[str, Any] | None = None,
     progress: Callable[[str], None] | None = None,
+    seed: int = 0,
 ) -> dict[str, Any]:
-    """RR-1's ``evaluate`` once per variant (the clean alerts computed once), next to the copied figures."""
+    """RR-1's ``evaluate`` once per variant (the clean alerts computed once), next to the copied figures.
+
+    ``seed`` is passed to ``evaluate`` explicitly and the report's ``seed`` is the one ``evaluate`` returns
+    (review N3), never a literal.
+    """
     t0 = time.monotonic()
     src = dict(sources) if sources is not None else copied_sources()
     cached = _CleanCached(detector, raw_frame)
     out: dict[str, dict[str, Any]] = {}
     clean_budget = None
+    used_seed: int | None = None
     for family, variant in variants(families):
         t1 = time.monotonic()
-        rep = detector_api.evaluate(cached, raw_frame, [(family, variant)])
+        rep = detector_api.evaluate(cached, raw_frame, [(family, variant)], seed=seed)
         block = rep["families"][family][variant]
         clean_budget = counts_budget(rep["budget"])
+        used_seed = rep["seed"]
         out.setdefault(family, {})[variant] = {
             "relation_graph": block,
             "rules": copied_figures(src["rules"]["report"], family, variant),
@@ -477,7 +486,7 @@ def m4_block(
             progress(variant_line(family, variant, block, time.monotonic() - t1))
     return {
         "detector": detector.name,
-        "seed": 0,
+        "seed": used_seed if used_seed is not None else int(seed),
         "families": out,
         "clean_budget": clean_budget,
         "copied_from": {name: {k: v for k, v in s.items() if k != "report"} for name, s in src.items()},

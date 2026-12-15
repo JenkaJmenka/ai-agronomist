@@ -170,13 +170,22 @@ def site(tmp_path_factory) -> dict[str, Any]:
     other = [_ep("stuck_tolerant", "humidity", "2026-01-21T09:00:00+00:00", "2026-01-21T12:00:00+00:00", "true")]
     recheck = write_json(d / "recheck.json", recheck_doc(sha, REPORT_EPISODES, other))
     out = d / "out" / "relation_graph_breaks.json"
-    code = run_breaks.main(
-        ["--hypotheses", str(hyp_file), "--episodes", str(recheck), "--only-family", ONLY, "--out", str(out)],
-        source=csv,
-    )
+    csv_reads: list[str] = []
+    real_read = corpus.read_raw_csv
+
+    def counting_read(path, *a, **k):
+        csv_reads.append(str(path))
+        return real_read(path, *a, **k)
+
+    with pytest.MonkeyPatch.context() as mp:  # review N6: the runner parses the tenant CSV once
+        mp.setattr(corpus, "read_raw_csv", counting_read)
+        code = run_breaks.main(
+            ["--hypotheses", str(hyp_file), "--episodes", str(recheck), "--only-family", ONLY, "--out", str(out)],
+            source=csv,
+        )
     levels = frame_mod.site_frame(csv)
     return {"dir": d, "csv": csv, "sha": sha, "hyp": hyp_file, "recheck": recheck, "out": out, "code": code,
-            "raw": corpus.read_raw_csv(csv), "levels": levels}
+            "raw": corpus.read_raw_csv(csv), "levels": levels, "csv_reads": csv_reads}
 
 
 @pytest.fixture(scope="module")
@@ -1087,3 +1096,127 @@ def test_check_report_fails_on_an_edited_powered_count(report, tmp_path, capsys)
     rep["m3"]["k_and_power"]["power"]["channels_without_powered_link"] = []
     code, out = _check_file(tmp_path, rep, capsys)
     assert code == 1 and "channels_without_powered_link" in out
+
+
+# --------------------------------------------------------------------------- #
+# Code review notes (docs/review/agent-RG-7.md)
+# --------------------------------------------------------------------------- #
+
+
+def test_unknown_verdict_is_never_dropped(site, report, tmp_path, capsys):
+    """N1: an episode with a verdict other than true/false/unclear is never left out of the totals."""
+    nodes = [ChannelBinding("rh_a", "indoor_sensor", "relative_humidity", "%", "", "measured")]
+    score = _hand_score({"rh_a": _pattern()}, DAY0)
+    good = _ep("stuck_tolerant", "rh_a", _t(DAY0, 360), _t(DAY0, 540), "true")
+    assert episode_table.m5_block(recheck_doc("x", [good]), nodes, score)["table"]["true"]["total"] == 1
+    for verdict in (None, "maybe"):
+        bad = {**good, "verdict": verdict}
+        with pytest.raises(ValueError, match="none of"):
+            episode_table.m5_block(recheck_doc("x", [good, bad]), nodes, score)
+        with pytest.raises(ValueError, match="none of"):
+            episode_table.table_of([{"verdict": verdict, "status": H, "reason": None}])
+    with pytest.raises(ValueError, match="status"):
+        episode_table.table_of([{"verdict": "true", "status": "total", "reason": None}])
+
+    # The runner stops with exit 3 before any model is built.
+    calls: list[int] = []
+    odd = [*REPORT_EPISODES[:5], {**REPORT_EPISODES[5], "verdict": "maybe"}]
+    recheck = write_json(tmp_path / "odd.json", recheck_doc(site["sha"], odd))
+    out = tmp_path / "r.json"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(breaks, "graph_model", lambda *a, **k: calls.append(1))
+        code = run_breaks.main(["--hypotheses", str(site["hyp"]), "--episodes", str(recheck), "--only-family", ONLY,
+                                "--out", str(out)], source=site["csv"])
+    err = capsys.readouterr().err
+    assert code == 3 and err.startswith("blocked:") and "'maybe'" in err and calls == [] and not out.exists()
+
+    # check_report: an episode's verdict edited to an unknown word is a difference, not a silent drop.
+    rep = copy.deepcopy(report)
+    rep["m5"]["episodes"][0]["verdict"] = "maybe"
+    code, text = _check_file(tmp_path, rep, capsys)
+    assert code == 1 and "maybe" in text
+
+
+def test_graph_model_hands_its_dark_level_to_the_validation(site, run, monkeypatch):
+    """N2: one source for the frozen dark level; the validation receives the level the model freezes."""
+    seen: list[Any] = []
+    real = rv.validate_graph
+
+    def spy(anom, hyps, calibration, light_key, dark_level, *a, **k):
+        seen.append(dark_level)
+        return real(anom, hyps, calibration, light_key, dark_level, *a, **k)
+
+    monkeypatch.setattr(rv, "validate_graph", spy)
+    fresh = breaks.graph_model(site["levels"], site["hyp"], NODES)
+    assert len(seen) == 1 and seen[0] is not None
+    assert seen[0] == fresh.dark_level == run.dark_level
+    assert [(r.driver, r.response, r.status) for r in fresh.results] == \
+        [(r.driver, r.response, r.status) for r in run.results]
+
+
+def test_m4_seed_is_the_one_evaluate_used(site, monkeypatch):
+    """N3: the report's seed is passed to evaluate and taken from its result, never a literal."""
+    seeds: list[int] = []
+    real = detector_api.evaluate
+
+    def spy(det, raw, families, *, seed=0):
+        seeds.append(seed)
+        return real(det, raw, families, seed=seed)
+
+    monkeypatch.setattr(detector_api, "evaluate", spy)
+
+    class Silent:
+        name = "relation_graph"
+
+        def alerts(self, raw):
+            return []
+
+    out = breaks.m4_block(Silent(), site["raw"], [STUCK], sources=breaks.copied_sources(), seed=7)
+    assert seeds == [7] and out["seed"] == 7
+    out = breaks.m4_block(Silent(), site["raw"], [STUCK], sources=breaks.copied_sources())
+    assert seeds == [7, 0] and out["seed"] == 0
+
+
+def test_episode_table_copies_match_episode_status():
+    """N4: the window selection and the aggregation copied in episode_table equal RG-3's episode_status."""
+    rng = np.random.default_rng(64)
+    pairs = [(B, None), (H, None), (NT, rb.DRIVER_STILL), (NT, rb.COVERAGE), (NT, rb.NO_POWERED_LINK)]
+    # Mostly not-testable windows so that the reason majority (and its ties) is exercised, with rare holds/broken.
+    weights = [0.01, 0.04, 0.35, 0.35, 0.25]
+    pattern = [pairs[i] for i in rng.choice(len(pairs), size=288 * 3, p=weights)]
+    score = _hand_score({"rh_a": pattern}, DAY0)
+    st = score.status["rh_a"].to_numpy(dtype=object)
+    rs = score.reason["rh_a"].to_numpy(dtype=object)
+    outcomes = set()
+    for _ in range(400):
+        onset = int(rng.integers(0, 288 * 3 - 1))
+        length = int(rng.choice([5, 30, 60, 115, 120, 125, 180, 600]))
+        a, b = _t(DAY0, 5 * onset), _t(DAY0, 5 * onset + length)
+        sel = episode_table.read_rows(score.index, score.window, pd.Timestamp(a), pd.Timestamp(b))
+        got = episode_table._aggregate(list(st[sel]), list(rs[sel]))
+        assert got == rb.episode_status(score, "rh_a", a, b), (a, b)
+        outcomes.add(got)
+    # A tie between two reasons: argmax's order over NOT_TESTABLE_REASONS, as in the library.
+    tie = _hand_score({"rh_a": [(NT, rb.COVERAGE)] * 2 + [(NT, rb.DRIVER_STILL)] * 2}, DAY0)
+    sel = episode_table.read_rows(tie.index, tie.window, tie.index[0], tie.index[-1])
+    assert episode_table._aggregate([NT] * 4, [rb.COVERAGE] * 2 + [rb.DRIVER_STILL] * 2) == \
+        rb.episode_status(tie, "rh_a", tie.index[0], tie.index[-1]) and sel.size == 1
+    assert episode_table._aggregate([], []) == (NT, rb.COVERAGE)
+    # Every status and at least two reasons were reached: the comparison is not vacuous.
+    assert {s for s, _ in outcomes} == {B, H, NT} and len({r for s, r in outcomes if s == NT}) >= 2
+
+
+def test_frame_check_of_a_short_file_is_blocked(site, tmp_path, capsys):
+    """N5: fewer than two samples is the runner's own exit 3, not a traceback."""
+    with pytest.raises(ValueError):
+        breaks.frame_check(site["levels"].iloc[:1])
+    short = corpus.write_raw_csv(site["raw"].iloc[:1], tmp_path / "short.csv")
+    assert run_breaks.main(["--preflight"], source=short) == 3
+    err = capsys.readouterr().err
+    assert err.startswith("blocked: frame check:") and "two samples" in err
+
+
+def test_runner_parses_the_tenant_csv_once(site, report):
+    """N6: the frame check, the model and M4 share one parse of the CSV."""
+    assert report["meta"]["frame"]["rows"] > 0
+    assert site["csv_reads"] == [str(site["csv"])]

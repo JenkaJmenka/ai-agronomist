@@ -123,9 +123,14 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
         if sha != before_sha:
             return _blocked(f"the tenant file's sha256 {sha} differs from REAL-1's {before_sha}")
 
-    # (8) the frame check, before any model is built (ADR-064 §17.4).
-    levels = frame_mod.site_frame(source)
-    check = breaks.frame_check(levels)
+    # (8) the frame check, before any model is built (ADR-064 §17.4). The CSV is parsed once: the channel-key
+    # frame is built from the same raw frame M4 evaluates (review N6).
+    raw = corpus.read_raw_csv(source)
+    levels = frame_mod.levels_from_raw(raw)
+    try:
+        check = breaks.frame_check(levels)
+    except ValueError as exc:  # fewer than two samples: no interval to check (review N5)
+        return _blocked(f"frame check: {exc}")
     print(breaks.frame_line(check))
     why = breaks.frame_blocked(check)
     if why is not None:
@@ -146,22 +151,25 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
     mismatch = episode_table.tenant_mismatch(recheck, sha)
     if mismatch is not None:
         return _blocked(mismatch)
+    nodes = _nodes(doc)
+    bad = episode_table.unknown_verdicts(episode_table.humidity_episodes(recheck, nodes))
+    if bad:  # review N1: an episode counted in no table row would bias the separation line silently
+        return _blocked(f"recheck episode verdict(s) {', '.join(bad)} are none of {list(episode_table.VERDICTS)}")
     try:
         families = parse_families(args.only_family)
     except ValueError as exc:
         return _blocked(str(exc))
 
     started = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    # The file's own line count (as run_graph writes it), a byte scan, not a second CSV parse.
     with open(source, "rb") as fh:
         data_lines = max(0, sum(1 for _ in fh) - 1)
-    nodes = _nodes(doc)
 
     run = breaks.graph_model(levels, doc, nodes)
     score = breaks.score_frame(run)
     m3 = breaks.m3_block(run, score, nodes)
     m5 = episode_table.m5_block(recheck, nodes, score, args.episodes)
     detector = GraphDetector(run)
-    raw = corpus.read_raw_csv(source)
     m4 = breaks.m4_block(detector, raw, families, progress=print)
 
     light = run.light
