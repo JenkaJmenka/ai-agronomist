@@ -127,8 +127,10 @@ later"): none of its text is copied, into `kb/` or anywhere else.
   recorded in `kb/SOURCES.md`, unresolved. If the address does not serve the text, the book is listed there
   as "cited only, not read, no chunk" and no chunk names it.
 - `own` with `checked`: there is no third-party licence to read (the example of ADR-066 §4.1). Cost: an
-  agent sets `checked`. It is safe because the chunk is still `unreviewed`, and a test allows `checked` only
-  together with `licence: own`.
+  agent sets `checked`. It is safe because the chunk is still `unreviewed`. For `KB-8` a test allowed
+  `checked` only together with `licence: own`. **Changed on 2026-12-15 by ADR-071 B6:** `checked` is also
+  allowed for a file with external sources once every such source is of kind `open` and a person has signed
+  its row in `kb/SOURCES.md`; otherwise the step of §4 item 1 would fail the test.
 
 ### D4. `kb/SOURCES.md`: the register
 
@@ -137,15 +139,19 @@ as the source page states it (or "not stated"), whether and when the writer open
 who checked the licence (**empty for every row in this task**), and which files use it. A test ties the files
 to the register: every code in a file's `source` has a row, and every own path exists.
 
+**Added on 2026-12-15 by ADR-071 B6:** the cell of the person is empty or `<name>, <YYYY-MM-DD>`; the test
+accepts a signed row (for `KB-8` it required every cell to be empty). An agent never fills it.
+
 ### D5. Grovsen's own measured result in a relation chunk
 
 ADR-066 §3 says what one house's data showed belongs in that house's profile, never in the shared chunk.
 Eugene's brief of today names "Grovsen's own measured result" as one of the two things a chunk may state.
 Both hold in this form:
 
-- A shared relation chunk **may carry one labelled line**: `Grovsen measurement (one greenhouse, one season,
+- A shared relation chunk **may carry one labelled line**: `Grovsen measurement (one greenhouse, one year,
   2026): confirmed` or `not confirmed (<reason>)`, with the correlation and the lag, and the sentence that
-  it is one site and not a general rule.
+  it is one site and not a general rule. *(Until 2026-12-15 this prefix said "one season". ADR-071 B7
+  changed it: the result's own limits line says "one year", and its weeks span several seasons.)*
 - **Only from a result file committed on the task's base** (`tests/research/results/relation_graph.md` and
   `relation_hypotheses_catalogue.json`), read by the writer from the file, not from Annex A. If the files are
   not on the base, no chunk carries a measured line.

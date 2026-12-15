@@ -443,8 +443,9 @@ per arm. **The stored document was the code default, not gh_A's saved config** (
 | `full` | 49 / 509 / 54 / 612 | 23 / 3 / 36 / 62 |
 
 - `pair_air_canopy` got quieter (false 19 to 3) and lost 20 REAL-1 true episodes in `full`, each with a reason.
-- `stuck_tolerant` got **worse**, and only in the two arms with a season map: 194 more false episodes than
-  REAL-1. With a season map every binding was calibrated on 16 clean weeks (2026-03-16 to 2026-11-09), summer
+- `stuck_tolerant` got **worse**, and only in the two arms with a season map: 194 more episodes than REAL-1
+  (612 against 418), 145 of them false (509 against 364). *(Corrected on 2026-12-15, ADR-071 §5: this
+  sentence said "194 more false episodes", against the table above.)* With a season map every binding was calibrated on 16 clean weeks (2026-03-16 to 2026-11-09), summer
   and winter both usable. Without one: 8 weeks, as in REAL-1.
 - In `no_config` all 41 REAL-1 true `stuck_tolerant` episodes still have an overlapping episode
   (`true_still_covered` 41, lost 0), but the true count is 33: the light rule removed 7 episodes, and 8 episodes

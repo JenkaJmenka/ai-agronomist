@@ -143,7 +143,7 @@ window humidity calibrates to. The re-measure of §6 is therefore in-sample for 
 | Option | For | Against | Choice |
 |---|---|---|---|
 | A filter on the run's duration after an unchanged calibration (chosen) | Monotone: every episode after the change is an episode before it, so the effect can be read off a committed file; tolerance and dwell values do not move | The calibration's budget count on clean weeks was made without the filter (it can only be lower with it) | **yes** |
-| A floor on the calibration grid (search only windows of 4 h and more) | One line | The search then picks the largest tolerance that meets the budget at the longer window, which can be wider than today's and add episodes. CTX-5 showed such a side effect (194 more false episodes) | no |
+| A floor on the calibration grid (search only windows of 4 h and more) | One line | The search then picks the largest tolerance that meets the budget at the longer window, which can be wider than today's and add episodes. CTX-5 showed such a side effect (194 more episodes, 145 of them false: ADR-048 §9.1; figure corrected on 2026-12-15, ADR-071 §5) | no |
 | 6.0 h for air moisture | Removes 139 of 150 and 101 of 108 false | Loses the same 8 true as 4.0 h and adds two hours of delay for 16 more false episodes | no |
 | A row for every class | "Per channel class" read literally | Pipes: 4 h loses 7 of 18 true for 14 of 25 false. Air temperature: 4 h loses 9 of 9 true and removes no false episode | no |
 | No row for air moisture | Keeps the 8 true humidity episodes | Option 2 then removes nothing: about 258 false moisture episodes stay | no, see §9 Q1 |
