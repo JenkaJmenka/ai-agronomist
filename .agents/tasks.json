@@ -5121,8 +5121,8 @@
       "notes": "Effort: M. PLAN ONLY until Eugene's go. AMENDED 2026-12-14, fourth pass (ADR-064 section 16.6): one sentence of the spec says how validate_graph is called since RG-2's second pass (frame=, dark_level None, the light channel by light_binding_of) and the meta names the light channel's role; no test name, file or criterion changed. AMENDED 2026-12-14 (ADR-064 sections 3.1, 4.1, 15.1): control strata, line prior_informative reads non-identity catalogue hypotheses against control_other, the report says the catalogue is unverified. Alternative rejected for the strata: changing RG-5's control generator (the hypothesis file would need a new field; the split needs the catalogue pairs of the same run, which the report has). The example line `26 of 26` in the spec is the entry count of the catalogue table, not a measured figure. No figure is expected here: the harness reports what it measures. WHAT MAY BE COMMITTED LATER (ADR-047 D5, ADR-064 section 7): counts, shares, correlations, lags, channel keys, roles, catalogue ids, settings; no level, no slope in channel units, no row, no vendor header. Alternatives rejected: ADR-064 section 7 (reading the inventory from a hand-made table; choosing anything on the test weeks). The tenant sha check ties this report to the same file REAL-1 and the rechecks used, which RG-7's episode table needs.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5147,8 +5147,8 @@
       "notes": "AMENDED 2026-12-14, fifth pass (ADR-064 section 17.7), after the code review of RG-3: M3 gives the powered counts beside k, the count per grid value, the channels without a powered link and, per link, power_reason and gain_windows (F1, F2); the reason no_powered_link is all or nothing per channel (F3); the frame check and --preflight are where the cadence of the tenant file is checked (F4); every library call passes masks (F6). One STEP 0 check that RG-3's second pass is on the base, five more tests, two more mutation checks; no files_scope, owner or dependency changed. The 256 MB of the frame check is an operational limit of the harness, not a detection level, and no criterion holds a measured figure. Alternatives rejected: ADR-064 section 17.4 (trusting the line count of real_data_check.json; chunking the library now; resampling in the harness; a check by eye in RG-8). Effort: L. PLAN ONLY until Eugene has reviewed ADR-064. AMENDED 2026-12-14, fourth pass (ADR-064 section 16.6): one sentence of the spec says that the dark level is frozen with the model and that the masks of a scored frame use it; no test name, file or criterion changed. A fault injected on the light channel moves the day and night masks of that frame; that is part of what M4 measures and is named in ADR-064 section 12. No figure is expected: the three lines compare measurements with each other or with the existing ADR-016 section 4.4 budget. ARITHMETIC FOR READING, NOT A TARGET (ADR-064 section 7): with 8 true episodes, 8 of 8 broken gives a lower Wilson bound of about 0.68 and 6 of 8 about 0.41. IN-SAMPLE NOTE for the report: the episodes come from the same year the links are fitted on (calibration weeks only), and an episode inside a calibration week was part of the clean data the gain scale saw. If tests/research/results/real_data_recheck_deficit_min_duration.json is not on the base (SN-11's files were in the architect's checkout on 2026-12-14, the SN-11 record was still todo), the tests use made-up files and are not affected; RG-8 checks for the file. Alternatives rejected: a line on M4 (the go for stage 2 as a label does not rest on injected faults; M4 is information for the detector route, ADR-064 section 9); an AUC of the gain ratio instead of statuses (reported if cheap, never a line).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
