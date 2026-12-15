@@ -13,7 +13,7 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -23,7 +23,8 @@ from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import ChannelStats, LlmResponse, RelationEvidencePack
 from src.db.models import SiteChannel
 from src.models.site_detection.contracts import ChannelBinding
-from src.models.site_detection.relation_catalogue import expand_catalogue
+from src.config import RELATION_GRAPH_LAG_GRID_MINUTES
+from src.models.site_detection.relation_catalogue import CONDITIONS, KINDS, SIGNS, expand_catalogue
 from tests.research.f2_mapping import harness
 from tests.research.relation_graph import hypotheses as hyp
 from tests.research.relation_graph import inventory, run_hypotheses
@@ -31,9 +32,10 @@ from tests.research.relation_graph import inventory, run_hypotheses
 CSV = harness.REPO_ROOT / "tests" / "fixtures" / "native_july_clearsky.csv"
 TENANT = "tenant-real-8812"
 GREENHOUSE = "gh-real-4471"
-API_KEY = "sk-fake-key-do-not-send-5590"
+API_KEY = "fake-key-do-not-send-5590"
 RATIONALE = "FAKE-RATIONALE-zq81 sunlight warms the air"
 MODEL = "claude-test-model"
+CSV_ENV_NAME = "PASS1_TENANT_CSV"
 
 _LLM_ENV = (
     "LLM_ENABLED", "LLM_RELATIONS_ENABLED", "LLM_RELATIONS_MAX_CHANNELS", "LLM_RELATIONS_MAX_OUTPUT_TOKENS",
@@ -106,7 +108,7 @@ class ScriptedProvider:
         self.calls = 0
         self.requests: list[Any] = []
 
-    async def complete(self, req):
+    async def complete(self, req: Any) -> LlmResponse:
         self.calls += 1
         self.requests.append(req)
         step = self.script.pop(0) if self.script else (lambda r: _resp(answer_for(r.evidence)))
@@ -270,7 +272,7 @@ def test_control_is_every_other_ordered_pair_with_either_sign(tmp_path, clean_en
     assert cat_pairs | set(ctrl_pairs) == all_pairs
     for h in ctrl:
         assert (h.relation_id, h.sign, h.lag_min_minutes, h.lag_max_minutes, h.condition, h.kind, h.source) == (
-            None, "either", 0, 180, "always", "physical", "control"
+            None, "either", 0, max(RELATION_GRAPH_LAG_GRID_MINUTES), "always", "physical", "control"
         )
 
     out = tmp_path / "ctrl.json"
@@ -423,15 +425,76 @@ def test_failed_call_is_recorded_and_the_run_goes_on(tmp_path, live_env, capsys)
     assert code == 0 and fake.calls == 4
     doc = hyp.from_file(out)
     errors = [a.error for a in doc.answers]
-    assert errors == [None, "call_error:RuntimeError", "call_error:LlmHttpError", None]
+    assert errors == [None, "call_error:RuntimeError", "call_error:LlmHttpError:400", None]
     assert doc.answers[1].edges == [] and doc.answers[2].edges == []
     assert len(doc.answers[0].edges) == 2 and len(doc.answers[3].edges) == 1
     assert doc.meta.answers_read == 2
     assert doc.agreement is not None and doc.agreement.answers == [1, 4]
-    assert "boom-secret-detail-7731" not in out.read_text()
+    assert "boom-secret-detail-7731" not in out.read_text() and "bad request" not in out.read_text()
     printed = capsys.readouterr().out
     assert "answer 2: call_error:RuntimeError" in printed
     assert "boom-secret-detail-7731" not in printed
+
+
+def test_http_status_is_recorded_without_the_body(tmp_path, live_env):
+    fake = ScriptedProvider([LlmHttpError(401, "invalid x-api-key body-9921"), LlmHttpError(400, "bad")])
+    code, out = _llm(tmp_path, "--repeat", "2", provider=fake)
+
+    assert code == run_hypotheses.EXIT_NO_ANSWER
+    doc = hyp.from_file(out)
+    assert [a.error for a in doc.answers] == ["call_error:LlmHttpError:401", "call_error:LlmHttpError:400"]
+    assert "body-9921" not in out.read_text()
+
+
+def test_llm_run_with_no_answer_read_exits_non_zero_and_keeps_the_file(tmp_path, live_env, capsys):
+    cap = LlmSettings.from_env().relations_max_output_tokens
+    fake = ScriptedProvider([
+        RuntimeError("boom"),
+        _resp("this is not json", output_tokens=cap),  # at cap: rejected whole
+    ])
+    code, out = _llm(tmp_path, "--repeat", "2", provider=fake)
+
+    assert code == run_hypotheses.EXIT_NO_ANSWER and code not in (0, 2, 3)
+    assert fake.calls == 2
+    doc = hyp.from_file(out)
+    assert doc.meta.answers_read == 0 and doc.meta.answers_at_cap == 1
+    assert doc.meta.output_tokens == cap, "the tokens spent are on record"
+    assert doc.answers[0].edges == [] and doc.answers[1].rule == "schema"
+    assert "no answer was read" in capsys.readouterr().out
+
+    # One read answer among failures is a good run.
+    fake2 = ScriptedProvider([RuntimeError("boom"), lambda r: _resp(answer_for(r.evidence))])
+    code2, _ = _llm(tmp_path, "--repeat", "2", provider=fake2, name="llm2.json")
+    assert code2 == 0
+    assert "no answer was read" not in capsys.readouterr().out
+
+
+def test_opaque_variant_keeps_the_named_variants_channels_under_the_cap(tmp_path, live_env, july_rows):
+    n_nodes = len(inventory.nodes(july_rows))
+    cap = 3
+    assert n_nodes > cap, "the cap must bite for this test to mean anything"
+    live_env.setenv("LLM_RELATIONS_MAX_CHANNELS", str(cap))
+
+    def descriptors(req: Any) -> list[str]:
+        return sorted(
+            json.dumps([c.role, c.quantity, c.unit, c.location, c.status, c.stats.model_dump(mode="json")])
+            for c in req.evidence.channels
+        )
+
+    named, opaque = ScriptedProvider(), ScriptedProvider()
+    assert _llm(tmp_path, provider=named, name="n.json")[0] == 0
+    code, out = _llm(tmp_path, "--variant", "opaque", provider=opaque, name="o.json")
+    assert code == 0
+
+    sent = opaque.requests[0].evidence.channels
+    assert len(sent) == cap and all(c.channel_key.startswith("col_") and c.vendor_field is None for c in sent)
+    assert descriptors(opaque.requests[0]) == descriptors(named.requests[0])
+    # The selection is the named variant's: the same real keys, mapped back by select_pack_rows.
+    rows, back, left_out = run_hypotheses.select_pack_rows(july_rows, "opaque", cap)
+    named_keys = {c.channel_key for c in named.requests[0].evidence.channels}
+    assert {back[r.channel_key] for r in rows} == named_keys
+    assert left_out == n_nodes - cap
+    assert hyp.from_file(out).meta.pack.model_dump() == {"channels": cap, "left_out": n_nodes - cap}
 
 
 def test_repeat_reports_agreement_and_first_answer_is_the_graph(tmp_path, live_env):
@@ -597,6 +660,25 @@ def test_file_round_trips_and_loader_rejects_unknown_keys(tmp_path, clean_env):
             hyp.from_file(mutated(edit))
 
 
+def test_loader_rejects_unknown_edge_values(tmp_path, clean_env):
+    # The file's value sets are the catalogue's: a drift in either fails here.
+    assert set(get_args(hyp.Sign)) == set(SIGNS)
+    assert set(get_args(hyp.Condition)) == set(CONDITIONS)
+    assert set(get_args(hyp.Kind)) == set(KINDS)
+
+    out = tmp_path / "ctrl.json"
+    assert run_hypotheses.main(["--source", "control", "--csv", str(CSV), "--out", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    hyp.from_file(out)
+    for field, value in (("sign", "positve"), ("condition", "dusk"), ("kind", "magic")):
+        d = json.loads(text)
+        d["answers"][0]["edges"][0][field] = value
+        p = tmp_path / "bad.json"
+        p.write_text(json.dumps(d), encoding="utf-8")
+        with pytest.raises(ValueError):
+            hyp.from_file(p)
+
+
 def test_llm_file_loader_requires_the_llm_keys(tmp_path, live_env):
     code, out = _llm(tmp_path, provider=ScriptedProvider())
     assert code == 0
@@ -625,6 +707,14 @@ def test_blocked_without_a_csv(tmp_path, clean_env, capsys, inv_calls):
 
     clean_env.setenv("PASS1_TENANT_CSV", str(tmp_path / "no-such.csv"))
     assert run_hypotheses.main(["--source", "control", "--out", str(out)]) == 3
+    assert not out.exists() and inv_calls == []
+
+    # A --csv that names no file is reported as the --csv source, not the env variable.
+    capsys.readouterr()
+    missing = tmp_path / "missing.csv"
+    assert run_hypotheses.main(["--source", "catalogue", "--csv", str(missing), "--out", str(out)]) == 3
+    line = capsys.readouterr().out.strip()
+    assert line == f"blocked: --csv {missing} names no file" and CSV_ENV_NAME not in line
     assert not out.exists() and inv_calls == []
 
     # PASS1_TENANT_CSV naming a file is used when --csv is absent.
