@@ -13,6 +13,21 @@ Retrieval filters by metadata first and then orders by cosine distance:
   ``embedding_model`` only. On PostgreSQL it uses pgvector ``<=>`` as an exact
   scan (there is no vector index, section 5.3); elsewhere it scores in Python
   with ``compute_cosine_distance``, as ``vector_search.py`` does for incidents.
+
+Two rules of ADR-067 (added to ADR-066 section 8):
+
+- Most specific scope wins (D2). Among the rows that pass every condition of a
+  query, at most one row per ``chunk_id`` is returned: the greenhouse row over
+  the tenant row over the shared row. The choice is made in SQL before the
+  limit, so ``limit`` and ``k`` count distinct ``chunk_id`` values, and a row the
+  conditions exclude (unreviewed, retired, unchecked licence, another detector)
+  hides nothing.
+- Detector rows first by key (D1). ``fetch_kb_chunks_by_key`` without
+  ``newest_first`` orders rows with a ``detector`` before rows without one,
+  then by ``chunk_id``, so generic chunks cannot push the alert's detector
+  chunk out of the limit.
+
+``limit`` and ``k`` below 1 raise ``ValueError`` before any query (D3).
 """
 
 from __future__ import annotations
@@ -22,7 +37,18 @@ from dataclasses import dataclass
 from typing import Optional, Sequence
 
 import numpy as np
-from sqlalchemy import ColumnElement, Float, String, bindparam, or_, select, type_coerce
+from sqlalchemy import (
+    ColumnElement,
+    Float,
+    Select,
+    String,
+    bindparam,
+    case,
+    func,
+    or_,
+    select,
+    type_coerce,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import KB_EMBEDDING_DIM, KbChunk
@@ -108,6 +134,41 @@ def build_kb_filter_conditions(filters: KbFilters) -> list[ColumnElement[bool]]:
     return conditions
 
 
+def _scope_rank() -> ColumnElement[int]:
+    """2 for a greenhouse row, 1 for a tenant-wide row, 0 for a shared row."""
+    return case(
+        (KbChunk.greenhouse_id.is_not(None), 2),
+        (KbChunk.tenant_id.is_not(None), 1),
+        else_=0,
+    )
+
+
+def _select_most_specific(
+    conditions: Sequence[ColumnElement[bool]], *extra_columns: ColumnElement[float]
+) -> Select:
+    """``select(KbChunk, *extra_columns)`` of the most specific row per chunk_id (ADR-067 D2).
+
+    The rows that pass every one of ``conditions`` are numbered per ``chunk_id``
+    by scope rank, most specific first; only number 1 is selected. Ordering and
+    the limit are left to the caller and so apply to the chosen rows.
+    """
+    ranked = (
+        select(
+            KbChunk.id.label("row_id"),
+            func.row_number()
+            .over(partition_by=KbChunk.chunk_id, order_by=_scope_rank().desc())
+            .label("scope_choice"),
+        )
+        .where(*conditions)
+        .subquery("kb_most_specific")
+    )
+    return (
+        select(KbChunk, *extra_columns)
+        .join(ranked, KbChunk.id == ranked.c.row_id)
+        .where(ranked.c.scope_choice == 1)
+    )
+
+
 async def fetch_kb_chunks_by_key(
     session: AsyncSession,
     *,
@@ -120,7 +181,13 @@ async def fetch_kb_chunks_by_key(
     include_unchecked_licence: bool = False,
     newest_first: bool = False,
 ) -> list[KbChunk]:
-    """Chunks of one collection by filter, no vector; by chunk_id or newest first."""
+    """Chunks of one collection by filter, no vector, one row per chunk_id.
+
+    Order: detector rows first, then chunk_id; or newest first. Raises
+    ``ValueError`` when ``limit`` is below 1.
+    """
+    if limit < 1:
+        raise ValueError(f"limit must be at least 1, got {limit}")
     conditions = build_kb_scope_conditions(
         tenant_id,
         greenhouse_id,
@@ -132,9 +199,13 @@ async def fetch_kb_chunks_by_key(
     order = (
         (KbChunk.updated_at.desc(), KbChunk.chunk_id)
         if newest_first
-        else (KbChunk.chunk_id, KbChunk.scope_key)
+        else (
+            case((KbChunk.detector.is_not(None), 0), else_=1),
+            KbChunk.chunk_id,
+            KbChunk.scope_key,
+        )
     )
-    statement = select(KbChunk).where(*conditions).order_by(*order).limit(limit)
+    statement = _select_most_specific(conditions).order_by(*order).limit(limit)
     return list((await session.scalars(statement)).all())
 
 
@@ -153,9 +224,12 @@ async def find_kb_chunks(
 ) -> list[KbChunkDistancePair]:
     """The k nearest chunks by cosine distance, nearest first, as (chunk, distance).
 
-    Only rows with an embedding of ``embedding_model`` are compared. Raises
-    ``ValueError`` when the query vector does not have ``KB_EMBEDDING_DIM`` components.
+    Only rows with an embedding of ``embedding_model`` are compared, and of one
+    chunk_id only the row of the most specific scope. Raises ``ValueError`` when
+    ``k`` is below 1 or the query vector does not have ``KB_EMBEDDING_DIM`` components.
     """
+    if k < 1:
+        raise ValueError(f"k must be at least 1, got {k}")
     query_embedding = [float(component) for component in embedding]
     if len(query_embedding) != KB_EMBEDDING_DIM:
         raise ValueError(
@@ -193,8 +267,7 @@ async def _find_pgvector(
         KbChunk.embedding.op(PGVECTOR_COSINE_OPERATOR, return_type=Float)(query_param)
     ).label("distance")
     statement = (
-        select(KbChunk, distance_column)
-        .where(*conditions)
+        _select_most_specific(conditions, distance_column)
         .order_by(distance_column, KbChunk.chunk_id, KbChunk.scope_key)
         .limit(k)
     )
@@ -209,11 +282,9 @@ async def _find_python(
     k: int,
 ) -> list[KbChunkDistancePair]:
     """Numpy cosine-distance fallback over the filtered rows (SQLite et al.)."""
-    statement = (
-        select(KbChunk)
-        .where(*conditions, type_coerce(KbChunk.embedding, String()) != _JSON_NULL_TEXT)
-        .limit(SQLITE_CANDIDATE_LIMIT)
-    )
+    statement = _select_most_specific(
+        [*conditions, type_coerce(KbChunk.embedding, String()) != _JSON_NULL_TEXT]
+    ).limit(SQLITE_CANDIDATE_LIMIT)
     candidates = (await session.scalars(statement)).all()
     if len(candidates) == SQLITE_CANDIDATE_LIMIT:
         logger.warning(
@@ -231,4 +302,4 @@ async def _find_python(
         if chunk.embedding is not None
     ]
     scored.sort(key=lambda pair: (pair[1], pair[0].chunk_id, pair[0].scope_key))
-    return scored[: max(k, 0)]
+    return scored[:k]

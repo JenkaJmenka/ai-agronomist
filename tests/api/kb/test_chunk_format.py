@@ -286,3 +286,14 @@ def test_no_yaml_import():
     source = inspect.getsource(chunk_format)
     assert "import yaml" not in source
     assert "from yaml" not in source
+
+
+def test_bom_at_file_start_is_ignored():
+    # ADR-067 D6: the BOM is built here with chr(), the source file holds no literal U+FEFF.
+    bom = chr(0xFEFF)
+    plain = parse_file(make(), PATH)
+    with_bom = parse_file(bom + make(), PATH)
+    assert with_bom.meta == plain.meta
+    assert with_bom.chunks == plain.chunks
+    assert [chunk.slug for chunk in with_bom.chunks] == ["first", "second"]
+    assert not any(bom in key or bom in value for key, value in with_bom.meta.items())

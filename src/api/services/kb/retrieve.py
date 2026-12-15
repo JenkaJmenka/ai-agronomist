@@ -156,29 +156,48 @@ async def retrieve(
     embedder sees ``render_query_text(query)`` and nothing else.
     """
     filters = query.filters()
-    switches = {
-        "include_unreviewed": include_unreviewed,
-        "include_unchecked_licence": include_unchecked_licence,
-    }
-    scope = {"tenant_id": tenant_id, "greenhouse_id": greenhouse_id}
-
     playbooks = await fetch_kb_chunks_by_key(
-        session, **scope, collection=PLAYBOOK_COLLECTION, filters=filters,
-        limit=max_playbook, **switches,
+        session,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        collection=PLAYBOOK_COLLECTION,
+        filters=filters,
+        limit=max_playbook,
+        include_unreviewed=include_unreviewed,
+        include_unchecked_licence=include_unchecked_licence,
     )
     profile = await fetch_kb_chunks_by_key(
-        session, **scope, collection=PROFILE_COLLECTION, filters=filters,
-        limit=max_profile, **switches,
+        session,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        collection=PROFILE_COLLECTION,
+        filters=filters,
+        limit=max_profile,
+        include_unreviewed=include_unreviewed,
+        include_unchecked_licence=include_unchecked_licence,
     )
     verdicts = await fetch_kb_chunks_by_key(
-        session, **scope, collection=OPERATOR_VERDICTS_COLLECTION, filters=filters,
-        limit=max_verdicts, newest_first=True, **switches,
+        session,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        collection=OPERATOR_VERDICTS_COLLECTION,
+        filters=filters,
+        limit=max_verdicts,
+        newest_first=True,
+        include_unreviewed=include_unreviewed,
+        include_unchecked_licence=include_unchecked_licence,
     )
     nearest = await find_kb_chunks(
-        session, **scope,
+        session,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
         embedding=embedder.embed_query(render_query_text(query)),
         embedding_model=embedder.model_id,
-        collections=VECTOR_COLLECTIONS, filters=filters, k=k, **switches,
+        collections=VECTOR_COLLECTIONS,
+        filters=filters,
+        k=k,
+        include_unreviewed=include_unreviewed,
+        include_unchecked_licence=include_unchecked_licence,
     )
 
     items: list[RetrievedItem] = []

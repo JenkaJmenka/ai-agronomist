@@ -18,14 +18,14 @@ T_B = "tenant_b"
 
 
 def chunk(chunk_id: str, collection: str, *, tenant_id=None, greenhouse_id=None, detector=None,
-          embed: bool = False) -> KbChunk:
+          embed: bool = False, licence_status: str = "checked") -> KbChunk:
     scope_key = "shared" if tenant_id is None else (
         f"t:{tenant_id}" if greenhouse_id is None else f"t:{tenant_id}|g:{greenhouse_id}"
     )
     return KbChunk(
         scope_key=scope_key, chunk_id=chunk_id, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
         collection=collection, title=f"title {chunk_id}", body=f"body {chunk_id}",
-        source="test fixture", licence="own", licence_status="checked", text_origin="own",
+        source="test fixture", licence="own", licence_status=licence_status, text_origin="own",
         language="en", detector=detector, version=3, review_status="reviewed",
         reviewed_by="reviewer", review_date=datetime.date(2026, 12, 1), stale_review=False,
         content_hash="a" * 64, text_hash="0" * 64,
@@ -131,3 +131,37 @@ def test_cli_requires_tenant(session_factory, capsys):
                             "--embedder", "hash-test"], session_factory=factory)
     assert exc_info.value.code == 2
     assert capsys.readouterr().out == ""
+
+
+def test_cli_include_unchecked_licence_flag_reaches_the_search(session_factory, capsys):
+    import asyncio
+
+    factory, url = session_factory
+    unchecked = "alert_playbooks/flat#unchecked"
+
+    async def seed_unchecked() -> None:
+        engine = create_async_engine(url)
+        session_maker = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+        async with session_maker() as session:
+            session.add(chunk(unchecked, "alert_playbooks", detector="humidity_flatline",
+                              licence_status="unchecked"))
+            await session.commit()
+        await engine.dispose()
+
+    asyncio.run(seed_unchecked())
+    base = ["--tenant-id", T_A, "--greenhouse-id", "gh_1", "--detector", "humidity_flatline",
+            "--embedder", "hash-test"]
+
+    def chunk_ids(*flags: str) -> list[str]:
+        code = search_module.main([*base, *flags], session_factory=factory)
+        captured = capsys.readouterr()
+        assert code == 0, captured.err
+        return [item["chunk_id"] for item in json.loads(captured.out)["items"]]
+
+    without_flag = chunk_ids()
+    assert "alert_playbooks/flat#rest" in without_flag  # the search itself returns rows
+    assert unchecked not in without_flag
+    assert unchecked not in chunk_ids("--include-unreviewed")
+    with_flag = chunk_ids("--include-unchecked-licence")
+    assert unchecked in with_flag
+    assert "alert_playbooks/flat#rest" in with_flag

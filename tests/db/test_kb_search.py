@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime
 import math
-from typing import Optional
+from typing import AsyncIterator, Optional
 
 import pytest
 import pytest_asyncio
@@ -64,6 +64,7 @@ def make_chunk(
     detector: Optional[str] = None,
     sensor_type: Optional[str] = None,
     updated_at: Optional[datetime.datetime] = None,
+    title: Optional[str] = None,
 ) -> KbChunk:
     if tenant_id is None:
         scope_key = "shared"
@@ -79,7 +80,7 @@ def make_chunk(
         tenant_id=tenant_id,
         greenhouse_id=greenhouse_id,
         collection=collection,
-        title=f"title {chunk_id}",
+        title=title if title is not None else f"title {chunk_id}",
         body=f"body {chunk_id}",
         source="test fixture",
         licence="own",
@@ -105,7 +106,7 @@ def make_chunk(
 
 
 @pytest_asyncio.fixture
-async def session() -> AsyncSession:
+async def session() -> AsyncIterator[AsyncSession]:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -364,3 +365,154 @@ async def test_wrong_query_dimension_raises(session, length):
             session, tenant_id=T_A, greenhouse_id=None, embedding=[1.0] * length,
             embedding_model=MODEL, collections=[VECTOR_COLLECTION], filters=NO_FILTERS, k=5,
         )
+
+
+# ADR-067 D1 to D3: detector rows first by key, most specific scope wins, limits below 1 raise.
+
+
+async def rows_by_key(
+    session: AsyncSession,
+    tenant_id: str = T_A,
+    greenhouse_id: Optional[str] = None,
+    *,
+    filters: KbFilters = NO_FILTERS,
+    limit: int = 100,
+    **switches,
+) -> list[KbChunk]:
+    return await fetch_kb_chunks_by_key(
+        session, tenant_id=tenant_id, greenhouse_id=greenhouse_id, collection=VECTOR_COLLECTION,
+        filters=filters, limit=limit, **switches,
+    )
+
+
+async def test_detector_rows_come_first_by_key_and_survive_the_limit(session):
+    generic = [f"a_generic_{n}" for n in range(5)]
+    await add(
+        session,
+        *(make_chunk(chunk_id) for chunk_id in generic),
+        make_chunk("z_flatline_playbook", detector="flatline"),
+    )
+    ids = await by_key(session, filters=KbFilters(detector="flatline"), limit=4)
+    assert ids == ["z_flatline_playbook", *generic[:3]]
+    assert len(ids) == 4
+
+
+async def test_most_specific_scope_wins_by_key(session):
+    await add(
+        session,
+        make_chunk("profile", title="shared title"),
+        make_chunk("profile", tenant_id=T_A, title="tenant title"),
+        make_chunk("profile", tenant_id=T_A, greenhouse_id=GH_1, title="greenhouse title"),
+    )
+    for tenant, greenhouse, scope_key, title in (
+        (T_A, GH_1, f"t:{T_A}|g:{GH_1}", "greenhouse title"),
+        (T_A, GH_2, f"t:{T_A}", "tenant title"),
+        (T_A, None, f"t:{T_A}", "tenant title"),
+        (T_B, None, "shared", "shared title"),
+        (T_B, GH_1, "shared", "shared title"),
+    ):
+        rows = await rows_by_key(session, tenant, greenhouse)
+        assert [(row.chunk_id, row.scope_key, row.title) for row in rows] == [
+            ("profile", scope_key, title)
+        ], (tenant, greenhouse)
+
+
+async def test_limit_counts_distinct_chunk_ids_by_key(session):
+    await add(
+        session,
+        make_chunk("a"),
+        make_chunk("a", tenant_id=T_A),
+        make_chunk("a", tenant_id=T_A, greenhouse_id=GH_1),
+        make_chunk("b"),
+        make_chunk("b", tenant_id=T_A),
+        make_chunk("c"),
+        make_chunk("d"),
+    )
+    rows = await rows_by_key(session, T_A, GH_1, limit=3)
+    assert [(row.chunk_id, row.scope_key) for row in rows] == [
+        ("a", f"t:{T_A}|g:{GH_1}"),
+        ("b", f"t:{T_A}"),
+        ("c", "shared"),
+    ]
+
+
+@pytest.mark.parametrize("hidden", ["unreviewed", "retired"])
+async def test_filtered_out_specific_row_does_not_hide_the_general_row(session, hidden):
+    await add(
+        session,
+        make_chunk("profile", tenant_id=T_A),
+        make_chunk(
+            "profile", tenant_id=T_A, greenhouse_id=GH_1,
+            review_status="unreviewed" if hidden == "unreviewed" else "reviewed",
+            retired=hidden == "retired",
+        ),
+    )
+    rows = await rows_by_key(session, T_A, GH_1)
+    assert [row.scope_key for row in rows] == [f"t:{T_A}"]
+    pairs = await find_kb_chunks(
+        session, tenant_id=T_A, greenhouse_id=GH_1, embedding=QUERY, embedding_model=MODEL,
+        collections=[VECTOR_COLLECTION], filters=NO_FILTERS, k=10,
+    )
+    assert [chunk.scope_key for chunk, _ in pairs] == [f"t:{T_A}"]
+
+    opened = await rows_by_key(session, T_A, GH_1, include_unreviewed=True)
+    expected = f"t:{T_A}|g:{GH_1}" if hidden == "unreviewed" else f"t:{T_A}"
+    assert [row.scope_key for row in opened] == [expected]
+
+
+async def test_detector_rank_is_taken_from_the_returned_row(session):
+    await add(
+        session,
+        make_chunk("a_generic"),
+        make_chunk("m_collide", detector="flatline"),
+        make_chunk("z_own", detector="flatline"),
+        make_chunk("m_collide", tenant_id=T_A),
+    )
+    rows = await rows_by_key(session, T_A, filters=KbFilters(detector="flatline"), limit=3)
+    assert [row.chunk_id for row in rows] == ["z_own", "a_generic", "m_collide"]
+    assert rows[2].scope_key == f"t:{T_A}"
+    assert rows[2].detector is None
+
+
+async def test_most_specific_scope_wins_by_vector_and_k_counts_distinct(session):
+    await add(
+        session,
+        make_chunk("dup", embedding=axis(0)),
+        make_chunk("dup", tenant_id=T_A, embedding=at_angle(60)),
+        make_chunk("at_30", embedding=at_angle(30)),
+        make_chunk("at_90", embedding=at_angle(90)),
+    )
+
+    async def search(tenant: str) -> list[tuple[str, str, float]]:
+        pairs = await find_kb_chunks(
+            session, tenant_id=tenant, greenhouse_id=None, embedding=QUERY, embedding_model=MODEL,
+            collections=[VECTOR_COLLECTION], filters=NO_FILTERS, k=2,
+        )
+        return [(chunk.chunk_id, chunk.scope_key, distance) for chunk, distance in pairs]
+
+    for_a = await search(T_A)
+    assert [(chunk_id, scope_key) for chunk_id, scope_key, _ in for_a] == [
+        ("at_30", "shared"), ("dup", f"t:{T_A}"),
+    ]
+    assert [distance for _, _, distance in for_a] == pytest.approx(
+        [1 - math.cos(math.radians(30)), 0.5], abs=1e-9
+    )
+    for_b = await search(T_B)
+    assert [(chunk_id, scope_key) for chunk_id, scope_key, _ in for_b] == [
+        ("dup", "shared"), ("at_30", "shared"),
+    ]
+    assert for_b[0][2] == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.parametrize("k", [0, -1])
+async def test_k_below_one_raises(session, k):
+    await add(session, make_chunk("shared_one"))
+    with pytest.raises(ValueError, match=f"k must be at least 1, got {k}"):
+        await by_vector(session, k=k)
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+async def test_limit_below_one_raises(session, limit):
+    await add(session, make_chunk("shared_one"))
+    with pytest.raises(ValueError, match=f"limit must be at least 1, got {limit}"):
+        await by_key(session, limit=limit)

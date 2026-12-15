@@ -230,6 +230,12 @@ async def ingest_directory(
     validates files as such. Everything is validated before the first write; the
     run is one transaction, committed unless ``dry_run``, which rolls back and
     calls no embedder (``embedded`` then counts what would be embedded).
+
+    On an error (``Exception``) the session is rolled back and the error is
+    re-raised. On a cancel or an interrupt (``CancelledError``,
+    ``KeyboardInterrupt``, ``SystemExit``) the function awaits nothing more:
+    nothing is committed, and the session's owner discards the transaction when
+    it closes or rolls back the session (ADR-067 D8).
     """
     scope_key, per_site = scope_of(tenant_id, greenhouse_id)
     if not per_site and embedder.dim != KB_EMBEDDING_DIM:
@@ -333,7 +339,7 @@ async def ingest_directory(
             await session.rollback()
         else:
             await session.commit()
-    except BaseException:
+    except Exception:
         await session.rollback()
         raise
     return report

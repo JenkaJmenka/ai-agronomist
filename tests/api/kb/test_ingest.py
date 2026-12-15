@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import shutil
 from pathlib import Path
@@ -385,3 +386,65 @@ def test_check_command_exit_codes(capsys):
     assert ingest_module.main(["--print-hash", str(FIXTURES / "valid" / PLAYBOOK)]) == 0
     printed = capsys.readouterr().out.strip()
     assert len(printed) == 64 and int(printed, 16) >= 0
+
+
+# ADR-067 D8: an error rolls back and re-raises; a cancel propagates and awaits nothing more.
+
+
+class RaisingEmbedder(CountingEmbedder):
+    """Raises ``error`` from embed_documents, after the rows were added to the session."""
+
+    def __init__(self, error: BaseException) -> None:
+        super().__init__()
+        self.error = error
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(list(texts))
+        raise self.error
+
+
+class AwaitSpy:
+    """Wraps an async session method and counts the awaits."""
+
+    def __init__(self, method) -> None:
+        self.method = method
+        self.awaited = 0
+
+    async def __call__(self, *args, **kwargs):
+        self.awaited += 1
+        return await self.method(*args, **kwargs)
+
+
+async def test_embedder_error_rolls_back_and_writes_nothing(db_session, kb_dir, monkeypatch):
+    rollback = AwaitSpy(db_session.rollback)
+    commit = AwaitSpy(db_session.commit)
+    monkeypatch.setattr(db_session, "rollback", rollback)
+    monkeypatch.setattr(db_session, "commit", commit)
+    embedder = RaisingEmbedder(RuntimeError("embedder down"))
+
+    with pytest.raises(RuntimeError, match="embedder down"):
+        await ingest_directory(db_session, kb_dir, embedder=embedder)
+
+    assert len(embedder.calls) == 1  # the rows were built before the embedder failed
+    assert (rollback.awaited, commit.awaited) == (1, 0)
+    # A new query on the same session (it autoflushes) finds no row.
+    assert await row_count(db_session) == 0
+    assert await rows(db_session) == {}
+
+
+async def test_cancellation_propagates_without_rollback_or_commit(db_session, kb_dir, monkeypatch):
+    real_rollback = db_session.rollback
+    rollback = AwaitSpy(real_rollback)
+    commit = AwaitSpy(db_session.commit)
+    monkeypatch.setattr(db_session, "rollback", rollback)
+    monkeypatch.setattr(db_session, "commit", commit)
+    embedder = RaisingEmbedder(asyncio.CancelledError())
+
+    with pytest.raises(asyncio.CancelledError):
+        await ingest_directory(db_session, kb_dir, embedder=embedder)
+
+    assert len(embedder.calls) == 1
+    assert (rollback.awaited, commit.awaited) == (0, 0)
+    # The session's owner discards the transaction; here the test is the owner.
+    await real_rollback()
+    assert await row_count(db_session) == 0

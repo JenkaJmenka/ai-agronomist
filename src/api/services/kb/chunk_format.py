@@ -228,7 +228,7 @@ def parse_file(text: str, path: str | PurePath) -> ParsedFile:
     """Split ``text`` into front matter and chunks; raise ``KbFormatError`` on a structural error."""
     path = str(path)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         text = text[1:]
     meta, body_lines = _split_front_matter(text.split("\n"), path)
     return ParsedFile(path=path, meta=meta, chunks=_split_chunks(body_lines, path))

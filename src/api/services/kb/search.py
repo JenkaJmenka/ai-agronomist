@@ -10,6 +10,12 @@ Command line::
 Prints the RetrievalResult as one JSON object to stdout and nothing else; errors
 go to stderr with exit status 2. It only reads: the session is rolled back and
 never committed.
+
+Tenant isolation is enforced against the tenant the caller names: the command
+cannot check that name, since whoever runs it already holds database
+credentials. The caller (the agronomist agent's tool) takes --tenant-id and
+--greenhouse-id from the alert, never from model output (ADR-066 section 17
+item 8, ADR-067 D7).
 """
 
 from __future__ import annotations
@@ -17,14 +23,17 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from typing import Any, Callable, Optional, Sequence
+from contextlib import AbstractAsyncContextManager
+from typing import Callable, Optional, Sequence
 
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.kb.embedder import KbConfigError, get_embedder
 from src.api.services.kb.retrieve import DEFAULT_K, KbQuery, RetrievalResult, retrieve
 
-SessionFactory = Callable[[], Any]  # returns an async context manager yielding an AsyncSession
+# Returns an async context manager that yields an AsyncSession (AsyncSessionLocal fits).
+SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 EXIT_USAGE = 2
 

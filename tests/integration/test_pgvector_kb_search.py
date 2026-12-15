@@ -15,7 +15,7 @@ from __future__ import annotations
 import datetime
 import math
 import os
-from typing import Optional
+from typing import AsyncIterator, Optional
 
 import numpy as np
 import pytest
@@ -35,6 +35,7 @@ DEFAULT_POSTGRES_URL = (
 )
 MODEL = "hash-test"
 COLLECTION = "sensor_relations"
+PROFILE_COLLECTION = "greenhouse_profile"
 
 
 def _postgres_url() -> str:
@@ -48,11 +49,25 @@ def vector_at(degrees: float, second_axis: int = 1) -> list[float]:
     return vector
 
 
-def make_chunk(chunk_id: str, embedding: list[float], tenant_id: Optional[str] = None) -> KbChunk:
+def make_chunk(
+    chunk_id: str,
+    embedding: list[float],
+    tenant_id: Optional[str] = None,
+    *,
+    greenhouse_id: Optional[str] = None,
+    detector: Optional[str] = None,
+    collection: str = COLLECTION,
+) -> KbChunk:
+    if tenant_id is None:
+        scope_key = "shared"
+    elif greenhouse_id is None:
+        scope_key = f"t:{tenant_id}"
+    else:
+        scope_key = f"t:{tenant_id}|g:{greenhouse_id}"
     return KbChunk(
-        scope_key="shared" if tenant_id is None else f"t:{tenant_id}",
-        chunk_id=chunk_id, tenant_id=tenant_id, greenhouse_id=None, collection=COLLECTION,
-        title=chunk_id, body=f"body {chunk_id}", source="test fixture", licence="own",
+        scope_key=scope_key,
+        chunk_id=chunk_id, tenant_id=tenant_id, greenhouse_id=greenhouse_id, collection=collection,
+        detector=detector, title=chunk_id, body=f"body {chunk_id}", source="test fixture", licence="own",
         licence_status="checked", text_origin="own", language="en", version=1,
         review_status="reviewed", reviewed_by="reviewer", review_date=datetime.date(2026, 12, 1),
         stale_review=False, content_hash="0" * 64, text_hash="0" * 64,
@@ -61,7 +76,7 @@ def make_chunk(chunk_id: str, embedding: list[float], tenant_id: Optional[str] =
 
 
 @pytest_asyncio.fixture
-async def postgres_session() -> AsyncSession:
+async def postgres_session() -> AsyncIterator[AsyncSession]:
     """Async PostgreSQL session with the pgvector extension and every table."""
     url = _postgres_url()
     try:
@@ -149,3 +164,85 @@ async def test_pgvector_isolation_other_tenant_never_returned(postgres_session: 
         embedding_model=MODEL, collections=[COLLECTION], filters=KbFilters(), k=10,
     )
     assert [chunk.chunk_id for chunk, _ in pairs_b] == ["chunk_of_b", "shared_one"]
+
+
+# ADR-067 D1 and D2 on PostgreSQL: the window function and the detector order run on pgvector too.
+
+
+async def test_pgvector_most_specific_scope_wins_and_limits_count_distinct(
+    postgres_session: AsyncSession,
+):
+    assert is_postgres_session(postgres_session)
+    postgres_session.add_all([
+        # By key, in the profile collection: one chunk_id in three scopes, another in
+        # two, two more in one.
+        make_chunk("key_a", vector_at(0.0), collection=PROFILE_COLLECTION),
+        make_chunk("key_a", vector_at(0.0), tenant_id="tenant_a", collection=PROFILE_COLLECTION),
+        make_chunk(
+            "key_a", vector_at(0.0), tenant_id="tenant_a", greenhouse_id="gh_1",
+            collection=PROFILE_COLLECTION,
+        ),
+        make_chunk("key_b", vector_at(0.0), collection=PROFILE_COLLECTION),
+        make_chunk("key_b", vector_at(0.0), tenant_id="tenant_a", collection=PROFILE_COLLECTION),
+        make_chunk("key_c", vector_at(0.0), collection=PROFILE_COLLECTION),
+        make_chunk("key_d", vector_at(0.0), collection=PROFILE_COLLECTION),
+    ])
+    await postgres_session.commit()
+
+    async def by_key(tenant: str, greenhouse: Optional[str], limit: int) -> list[tuple[str, str]]:
+        rows = await fetch_kb_chunks_by_key(
+            postgres_session, tenant_id=tenant, greenhouse_id=greenhouse,
+            collection=PROFILE_COLLECTION, filters=KbFilters(), limit=limit,
+        )
+        return [(row.chunk_id, row.scope_key) for row in rows]
+
+    assert await by_key("tenant_a", "gh_1", 3) == [
+        ("key_a", "t:tenant_a|g:gh_1"), ("key_b", "t:tenant_a"), ("key_c", "shared"),
+    ]
+    assert await by_key("tenant_a", "gh_2", 1) == [("key_a", "t:tenant_a")]
+    assert await by_key("tenant_a", None, 1) == [("key_a", "t:tenant_a")]
+    assert await by_key("tenant_b", None, 1) == [("key_a", "shared")]
+
+    # By vector, in the vector collection: the profile rows above are not compared.
+    postgres_session.add_all([
+        make_chunk("dup", vector_at(0.0)),
+        make_chunk("dup", vector_at(60.0), tenant_id="tenant_a"),
+        make_chunk("at_30", vector_at(30.0)),
+        make_chunk("at_90", vector_at(90.0)),
+    ])
+    await postgres_session.commit()
+
+    async def by_vector(tenant: str) -> list[tuple[str, str, float]]:
+        pairs = await find_kb_chunks(
+            postgres_session, tenant_id=tenant, greenhouse_id=None, embedding=vector_at(0.0),
+            embedding_model=MODEL, collections=[COLLECTION], filters=KbFilters(), k=2,
+        )
+        return [(chunk.chunk_id, chunk.scope_key, distance) for chunk, distance in pairs]
+
+    for_a = await by_vector("tenant_a")
+    assert [(chunk_id, scope) for chunk_id, scope, _ in for_a] == [
+        ("at_30", "shared"), ("dup", "t:tenant_a"),
+    ]
+    assert [distance for _, _, distance in for_a] == pytest.approx(
+        [1 - math.cos(math.radians(30)), 0.5], abs=1e-5
+    )
+    for_b = await by_vector("tenant_b")
+    assert [(chunk_id, scope) for chunk_id, scope, _ in for_b] == [
+        ("dup", "shared"), ("at_30", "shared"),
+    ]
+
+
+async def test_pgvector_detector_rows_first_by_key(postgres_session: AsyncSession):
+    assert is_postgres_session(postgres_session)
+    generic = [f"a_generic_{n}" for n in range(5)]
+    postgres_session.add_all([
+        *(make_chunk(chunk_id, vector_at(0.0)) for chunk_id in generic),
+        make_chunk("z_flatline", vector_at(0.0), detector="flatline"),
+    ])
+    await postgres_session.commit()
+
+    rows = await fetch_kb_chunks_by_key(
+        postgres_session, tenant_id="tenant_a", greenhouse_id=None, collection=COLLECTION,
+        filters=KbFilters(detector="flatline"), limit=4,
+    )
+    assert [row.chunk_id for row in rows] == ["z_flatline", *generic[:3]]

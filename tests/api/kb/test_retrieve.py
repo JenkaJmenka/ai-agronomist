@@ -63,6 +63,9 @@ def chunk(
     embedding: Optional[list[float]] = None,
     version: int = 1,
     updated_day: int = 1,
+    body: Optional[str] = None,
+    review_status: str = "reviewed",
+    licence_status: str = "checked",
 ) -> KbChunk:
     if tenant_id is None:
         scope_key = "shared"
@@ -72,10 +75,13 @@ def chunk(
         scope_key = f"t:{tenant_id}|g:{greenhouse_id}"
     return KbChunk(
         scope_key=scope_key, chunk_id=chunk_id, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-        collection=collection, title=f"title {chunk_id}", body=f"PRIVATE body of {chunk_id}",
-        source="test fixture", licence="own", licence_status="checked", text_origin="own",
+        collection=collection, title=f"title {chunk_id}",
+        body=body if body is not None else f"PRIVATE body of {chunk_id}",
+        source="test fixture", licence="own", licence_status=licence_status, text_origin="own",
         language="en", detector=detector, sensor_type=sensor_type, version=version,
-        review_status="reviewed", reviewed_by="reviewer", review_date=datetime.date(2026, 12, 1),
+        review_status=review_status,
+        reviewed_by="reviewer" if review_status == "reviewed" else None,
+        review_date=datetime.date(2026, 12, 1) if review_status == "reviewed" else None,
         stale_review=False, content_hash=f"{version:064d}", text_hash="0" * 64,
         embedding=embedding, embedding_model="hash-test" if embedding is not None else None,
         updated_at=datetime.datetime(2026, 12, updated_day, tzinfo=datetime.timezone.utc),
@@ -269,3 +275,92 @@ async def test_retrieve_with_hash_test_embedder_runs(db_session):
                             embedder=HashTestEmbedder())
     assert ids(result) == ["sensor_relations/r#1"]
     assert result.items[0].distance is not None
+
+
+# ADR-067 D1, D2 and D5: detector playbook first, greenhouse row wins, both switches reach every step.
+
+
+async def test_detector_playbook_kept_among_five_generic_playbooks(db_session):
+    generic = [f"alert_playbooks/a_generic#{i}" for i in range(5)]
+    await add(
+        db_session,
+        *(chunk(chunk_id, "alert_playbooks") for chunk_id in generic),
+        chunk("alert_playbooks/z_humidity#rest", "alert_playbooks", detector=DETECTOR),
+    )
+    result = await retrieve(db_session, tenant_id=T_A, greenhouse_id=GH_1, query=QUERY,
+                            embedder=FixedEmbedder())
+    assert ids(result, "alert_playbooks") == ["alert_playbooks/z_humidity#rest", *generic[:3]]
+
+
+async def test_greenhouse_profile_row_wins_over_tenant_wide_row(db_session):
+    profile_id = "greenhouse_profile/house#heating"
+    await add(
+        db_session,
+        chunk(profile_id, "greenhouse_profile", tenant_id=T_A, body="tenant-wide heating"),
+        chunk(profile_id, "greenhouse_profile", tenant_id=T_A, greenhouse_id=GH_1,
+              body="greenhouse 1 heating"),
+    )
+
+    async def profile_items(greenhouse_id: Optional[str], **limits):
+        result = await retrieve(db_session, tenant_id=T_A, greenhouse_id=greenhouse_id,
+                                query=QUERY, embedder=FixedEmbedder(), **limits)
+        return [item for item in result.items if item.collection == "greenhouse_profile"]
+
+    with_greenhouse = await profile_items(GH_1)
+    assert [(item.chunk_id, item.body) for item in with_greenhouse] == [
+        (profile_id, "greenhouse 1 heating")
+    ]
+    without_greenhouse = await profile_items(None)
+    assert [(item.chunk_id, item.body) for item in without_greenhouse] == [
+        (profile_id, "tenant-wide heating")
+    ]
+
+    await add(
+        db_session,
+        chunk("greenhouse_profile/house#lighting", "greenhouse_profile", tenant_id=T_A),
+        chunk("greenhouse_profile/house#screens", "greenhouse_profile", tenant_id=T_A,
+              greenhouse_id=GH_1),
+    )
+    limited = await profile_items(GH_1, max_profile=2)
+    assert [(item.chunk_id, item.body) for item in limited] == [
+        (profile_id, "greenhouse 1 heating"),
+        ("greenhouse_profile/house#lighting", "PRIVATE body of greenhouse_profile/house#lighting"),
+    ]
+
+
+async def test_switches_reach_every_step_independently(db_session):
+    steps = {
+        "alert_playbooks": {"detector": DETECTOR},
+        "greenhouse_profile": {"tenant_id": T_A, "greenhouse_id": GH_1},
+        "operator_verdicts": {"tenant_id": T_A, "greenhouse_id": GH_1, "detector": DETECTOR,
+                              "sensor_type": "relative_humidity"},
+        "crop_climate": {"embedding": axis(0)},
+    }
+    unchecked_licence: set[str] = set()
+    unreviewed: set[str] = set()
+    controls: set[str] = set()
+    rows = []
+    for collection, fields in steps.items():
+        control = f"{collection}/control"
+        licence = f"{collection}/licence_unchecked"
+        review = f"{collection}/unreviewed"
+        rows += [
+            chunk(control, collection, **fields),
+            chunk(licence, collection, licence_status="unchecked", **fields),
+            chunk(review, collection, review_status="unreviewed", **fields),
+        ]
+        controls.add(control)
+        unchecked_licence.add(licence)
+        unreviewed.add(review)
+    await add(db_session, *rows)
+
+    async def found(**switches) -> set[str]:
+        result = await retrieve(db_session, tenant_id=T_A, greenhouse_id=GH_1, query=QUERY,
+                                embedder=FixedEmbedder(), **switches)
+        return set(ids(result))
+
+    # The control rows show that each of the four steps ran and returned rows.
+    assert await found() == controls
+    assert await found(include_unchecked_licence=True) == controls | unchecked_licence
+    assert await found(include_unreviewed=True) == controls | unreviewed
+    assert len(unchecked_licence) == len(unreviewed) == 4
