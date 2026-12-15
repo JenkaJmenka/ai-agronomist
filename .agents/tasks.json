@@ -5800,8 +5800,8 @@
       "notes": "Effort: M. Plan of 2026-12-15, ADR-071 sections 1, 2 and 6. One owner: every path is backend-engineer's (src/api/, docs/handoff/) and the test file is the test of this task's own change; all four are paths of KB-7's files_scope (Eugene's brief: KB-7r stays in the KB-7 file set). Stacked on agent/KB-7 so that it joins KB-7's pull request: never merge agent/KB-7r into agent/KB-7 before this task's verifier PASS (lessons.md, T3). Shares no file with KB-8r; the two may run in parallel. DECISIONS THAT GO BEYOND OR AGAINST THE LETTER OF THE REVIEW, all in ADR-071: S-1 trims the key and refuses a malformed one instead of treating it as unset (A1); C-3 is applied now, not 'when that path is built', and a closed embedder refuses calls with a clean error, but the two callers are not changed because they are outside the file set (A4); C-4: Retry-After in seconds is honoured with a 60 s cap typed in code, and JITTER IS DECIDED AGAINST (A5: one client, single replica) - tell Eugene, it is the one part of a note that is not applied; a 302 test is added although no note asks for it (the review verified the behaviour by reading only). The three performance remarks ask for no change. NOT MEASURED OR READ by the architect (no shell, no web): any test; whether Voyage sends Retry-After; how httpx treats a header value with a newline; that an exception raised by a MockTransport handler reaches the client's caller unchanged for DecodingError (it does for ReadTimeout in the existing test; the spec gives a fallback); that the KB-7 worktree equals the pushed branch. No test count is briefed; the worker reports what it measures.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5833,8 +5833,8 @@
       "notes": "Effort: M. Plan of 2026-12-15, ADR-071 sections 3 to 6. One owner: kb/ is backend-engineer's row in CLAUDE.md, and the test file is the test of this task's own change; files_scope is kb/ and one file under tests/api/kb/ (Eugene's brief). Stacked on agent/KB-8 so that it joins KB-8's pull request: never merge agent/KB-8r into agent/KB-8 before this task's verifier PASS (lessons.md, T3). Shares no file with KB-7r; the two may run in parallel. THREE ITEMS WERE THE ARCHITECT'S and are decided in ADR-071, not by the worker: N6 (B6: `checked` is allowed for an external file once every external source it names is of kind open and a person has signed its register row; the cell is empty or `<name>, <YYYY-MM-DD>`), N7 (B7: the prefix says `one year`, the wording of the result file's own limits line; ADR-069 D5 is amended), and the figure '194 more false' in ADR-048 section 9.1 and ADR-061 section 4, which the architect corrected in docs/architecture/ itself (the table gives 194 more episodes, 145 of them false); no chunk quoted the wrong figure. N3 is applied by adding the codes to `source` after reading the places, not by rewording (B3), and a fifth chunk beyond the review's four is named (outdoor-drives-indoor-temperature, ADR-055). N5 is a test, not only a README sentence (B5). N2: the second ADR-061 file is named in kb/SOURCES.md; neither file is renamed (ADR-071 section 7 item 3, Eugene's call). WHAT NO TEST HOLDS: that a person and not an agent fills `Licence checked by`; this task's acceptance checks that every cell is still empty. The count of measured lines and of chunks is not briefed; the acceptance compares with the base. NOT MEASURED OR READ by the architect (no shell): any test; ADR-016 section 4.2, ADR-055 section 4, ADR-061 section 11 and ADR-065 section 1 (the worker reads them and removes what they do not support); that the phrases of test (i) are character for character in the chunks (read on 2026-12-15: 'lasted 4 h', 'at least 4 clean weeks', the four hard limits, 'relative humidity at 100', 'humidity deficit at 0'); how load_directory reports a file's path (the test uses what the existing test uses, source_path); the awk command of the acceptance; that the KB-8 worktree equals the pushed branch.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
