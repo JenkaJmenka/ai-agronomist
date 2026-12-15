@@ -1,7 +1,8 @@
 # ADR-066: Agronomist knowledge base for retrieval (RAG): collections, chunk format, pgvector hosting, ingest, retrieval with citations, and an A/B keep-gate
 
-- Status: **Accepted for build on 2026-12-15: gate `KB-G0` is recorded in §13** (Eugene's answers to §12, as
-  relayed in the architect's goal of that day). `KB-1` to `KB-4` may be dispatched once the gate has its
+- Status: **Accepted for build on 2026-12-15: gate `KB-G0` is recorded in §13** (Eugene's answers to §12: five
+  confirmed with the word 'Yes' at 13:10 Lisbon time, the others given in his own words earlier that day).
+  `KB-1` to `KB-4` may be dispatched once the gate has its
   verifier PASS; the review function (`KB-5`, `KB-5a`, `KB-6a`, `KB-6`, §15) is planned in the same pass.
   Still design only: this update changes no code. Open items are listed in §17.
 - Date: 2026-12-15 (first version and this update)
@@ -25,6 +26,9 @@
   in §6.3; the decision under the table of §7; steps 1 and 5 of §8; rule 3a in §9.1; M3 in §10; §11; §13; three
   risks in §14; the new §15, §16, §17. §0, §1, §3, §5 and §12 are unchanged and describe the state before the
   answers.
+- **Correction of 2026-12-15 (pull request 309), record only:** §13 now says for each answer how Eugene gave
+  it; the Status item above and item 6 of §17 follow it. No decision, no design section and no task other than
+  `KB-G0` changed.
 
 ## 0. What was read, what was not run
 
@@ -635,51 +639,62 @@ Answered on 2026-12-15; the answers are in §13. The table is kept as it was ask
 
 ## 13. Answers (gate `KB-G0`)
 
-Recorded by the architect on 2026-12-15, from the goal brief of that day. **The answers reached the architect
-as the orchestrator's relay, not as a `--decision` text; each cell below gives them as closely as the brief
-worded them, and is a relay, not a quotation.**
+Recorded by the architect on 2026-12-15; corrected the same day (pull request 309) so that each cell says how
+Eugene gave the answer. The numbers are those of §12. There are two kinds of answer:
 
-**Numbering.** The brief numbered the answers by its own list (Q1 reviewer, Q2 crop, Q3 embeddings, Q4 licence,
-Q5 what the agent sees, Q6 to Q10 "accept the ADR recommendations", with the owner row, the search command, no
-free text and the go named in brackets). The table below uses the numbers of §12 and maps each answer by its
-subject: the brief's Q2 is §12 Q3, its Q3 is §12 Q5, its Q4 is §12 Q8, its Q5 is the second half of §12 Q7.
-The mapping is the architect's.
+- **Confirmed with the word 'Yes'.** In the thread, on 2026-12-15 at 13:10 Lisbon time, Eugene answered 'Yes'
+  to a list of five items: Q6 (the profile of tenant_1 is written by Eugene with the grower), Q7 (the search
+  command only), Q9 (no operator free text), the owner row for `kb/` (backend-engineer until the agent exists;
+  §12 Q2), and Q10 (go for `KB-1` to `KB-4`). The word is his; the wording of each item is the list's.
+- **Answered in his own words**, earlier the same day: the reviewer (Q1), the crop (Q3), the embedding provider
+  (Q5), the Wageningen text (Q8) and what the agent sees (the second half of Q7). The cells give what he said
+  in substance.
+
+The architect has both through its goal briefs of that day and did not read the thread, so nothing below
+except 'Yes' is in quotation marks.
 
 | # | Answer | Who, when |
 |---|---|---|
-| Q1 | None exists yet. Build the review function and a UI so a reviewer can check and sign chunks later. Until a reviewer signs, chunks stay unreviewed; the rule that unreviewed chunks are not shown to operators is kept. | Eugene, 2026-12-15 |
-| Q2 | Recommendation accepted: backend-engineer owns `kb/` until the agronomist agent exists. | Eugene, 2026-12-15 |
-| Q3 | Unknown. Use crop-agnostic content; the crop field is null. | Eugene, 2026-12-15 |
-| Q4 | open: no answer was given under this subject. With Q3 every chunk has an empty crop and stage, so version 1 reads neither from anywhere (the architect's reading, see the lines below). | Eugene, 2026-12-15 |
-| Q5 | Hosted API, option A: public text and enumerated alert fields only. | Eugene, 2026-12-15 |
-| Q6 | Recommendation accepted (the profile of tenant_1 may be written, by Eugene with the grower). | Eugene, 2026-12-15 |
-| Q7 | The search command only. The agent sees alert cards and enumerated fields only; no raw data, no operator free text. | Eugene, 2026-12-15 |
-| Q8 | Use the Wageningen text as is and check the licence later. Recorded as Eugene's decision. Such chunks are marked `licence_status=unchecked` (a new field), any customer-facing use of unchecked chunks is forbidden until the licence is checked, and the ADR carries a reminder for the licence check. | Eugene, 2026-12-15 |
-| Q9 | Recommendation accepted: no operator free text is shown to the agent. | Eugene, 2026-12-15 |
-| Q10 | Go for `KB-1` to `KB-4` after this update. | Eugene, 2026-12-15 |
+| Q1 | In his own words: none yet; build the review function and a UI. | Eugene, 2026-12-15 |
+| Q2 | 'Yes' to the listed item: backend-engineer owns `kb/` until the agronomist agent exists. | Eugene, 2026-12-15 |
+| Q3 | In his own words: the crop is unknown. | Eugene, 2026-12-15 |
+| Q4 | open | Eugene, 2026-12-15 |
+| Q5 | In his own words: a hosted embedding API. | Eugene, 2026-12-15 |
+| Q6 | 'Yes' to the listed item: the profile of tenant_1 is written by Eugene with the grower. | Eugene, 2026-12-15 |
+| Q7 | Two answers. 'Yes' to the listed item: the search command only. In his own words: the agent sees alert cards only. | Eugene, 2026-12-15 |
+| Q8 | In his own words: the Wageningen text as is; the licence check comes later. | Eugene, 2026-12-15 |
+| Q9 | 'Yes' to the listed item: no operator free text. | Eugene, 2026-12-15 |
+| Q10 | 'Yes' to the listed item: go for `KB-1` to `KB-4`. | Eugene, 2026-12-15 |
 
 Owner of kb/: backend-engineer, until the agronomist agent exists. The orchestrator adds the row to CLAUDE.md (the architect cannot edit CLAUDE.md)
 
 None of the other three consequence lines of the gate applies: Q5 chose an embedding API, no model of another
 vector size was named, and Q10 is a yes.
 
-What the architect made of the answers, so that a reader can tell the answer from its reading:
+What the architect made of the answers. Everything in this list is design, not Eugene's words:
 
-- **Q1** became the review function of §15 and the tasks `KB-5`, `KB-5a`, `KB-6a`, `KB-6`. The first hours
-  recommended for a reviewer in §12 Q1 have nobody to spend them.
-- **Q3 and Q4.** No stage list and no crop id is defined. `crop_climate` holds only statements that are true
-  for greenhouse crops in general, with `crop` and `stage` empty. By §8 step 2 such chunks are returned for
-  every site, and a chunk that someone later writes for one crop is returned for no site until a site's crop
-  is known. Nothing in `KB-1` to `KB-4` changes for this.
-- **Q5** names no provider and no model (§7).
-- **Q6 and Q7 together.** The profile of a house is text that Eugene writes with the grower. It is not an
-  operator note typed into the product, so the architect reads "no operator free text" as not forbidding it.
-  It is still free text about one customer that the agent would read. **This reading is the architect's and
-  is to be confirmed before the first per-site ingest (§17 item 6).** No task of this plan ingests a profile.
-- **Q8 overrides the recommendation of §12 Q8** ("never `verbatim` unless the licence clearly allows
-  commercial reuse"), although the brief also says Q6 to Q10 accept the recommendations: the explicit answer
-  is taken, not the general one. The architect cannot give legal advice and has not read the licence. §16
-  holds the controls and §17 item 1 the reminder.
+- **Q1** became the review function of §15 and the tasks `KB-5`, `KB-5a`, `KB-6a`, `KB-6`. Until a reviewer
+  signs, chunks stay `unreviewed` and are not shown to operators: that is the rule of §4.3, unchanged. The
+  first hours recommended for a reviewer in §12 Q1 have nobody to spend them.
+- **Q3 and Q4.** Q4 (where a site's crop and stage come from) has no answer in either group, and with Q3 it
+  needs none in version 1: no stage list and no crop id is defined. `crop_climate` holds only statements that
+  are true for greenhouse crops in general, with `crop` and `stage` empty. By §8 step 2 such chunks are
+  returned for every site, and a chunk that someone later writes for one crop is returned for no site until a
+  site's crop is known. Nothing in `KB-1` to `KB-4` changes for this.
+- **Q5** names no provider and no model (§7). The limit "public text and enumerated alert fields only" is the
+  recommendation of §12 Q5 and the rule of §7 ("What may be embedded"); it is the narrower use of the approval
+  and is kept.
+- **Q6, Q7 and Q9**, each read against its own question of §12. Q9 asks about operators' free-text verdict
+  notes; they are not shown to the agent (§3: enumerated verdict fields only). Q6 allows the profile of
+  tenant_1, written by Eugene with the grower; it is a `greenhouse_profile` chunk, fetched by key (§8 step 3).
+  Q7 gives the agent the search command and alert cards, no raw data. The first version of this section put
+  "no operator free text" under Q7 and therefore asked whether it forbids the profile; with that answer under
+  Q9, where the list has it, the question does not arise (§17 item 6, closed). No task of this plan ingests a
+  profile.
+- **Q8 sets aside the recommendation of §12 Q8** ("never `verbatim` unless the licence clearly allows
+  commercial reuse"). Q8 is not one of the five items confirmed with 'Yes', so no other answer contradicts it.
+  The field `licence_status`, the ban on customer-facing use of unchecked chunks and the reminder are the
+  controls of §16 and §17 item 1. The architect cannot give legal advice and has not read the licence.
 
 ## 14. Risks and limits
 
@@ -882,5 +897,5 @@ the state visible and keep such text away from customers until someone has check
 | 3 | Before the review page is used: create an API credential with the scope `kb_review`, set `KB_REVIEW_API_KEY` on the web service, apply the `auth.kb_reviewers` statement of `schema.sql`, add the reviewer's email. A runbook entry for this (devops-lead, `docs/runbooks/`) | Eugene; architect plans the runbook task with the first deploy | Use of the page. Until then it answers 503 or 403 |
 | 4 | Name the embedding provider and model for option A; read its vector size and price from the provider's page; then the architect plans the embedder task and, if the size is not 1024, a migration | Eugene, then architect | Real retrieval; the evaluation run |
 | 5 | Decide what the seed content is and put the source text on disk; then the architect plans the seed task | Eugene, then architect | The evaluation run |
-| 6 | Confirm that a site's profile text (written by Eugene with the grower) may be read by the agent, given "no operator free text" (§13, reading of Q6 and Q7) | Eugene | The first per-site ingest |
+| 6 | Closed 2026-12-15. It asked whether "no operator free text" forbids a site's profile text. That answer belongs to Q9 (verdict notes), and Q6 is confirmed: the profile of tenant_1 is written by Eugene with the grower (§13) | — | nothing |
 | 7 | Find a reviewer | Eugene | Anything an operator sees (§4.3) |
