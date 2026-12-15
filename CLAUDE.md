@@ -26,6 +26,7 @@ Eugene (goal, approval)
   -> verifier       dispatch.sh verifier <id>            -> PASS / FAIL with evidence
   -> gates          hooks: lint per edit, affected tests at Stop; CI full suite
   -> code-reviewer  dispatch.sh code-reviewer --target <branch>
+  -> agronomist     dispatch.sh agronomist --target <topic> --brief <abs file>  -> docs/agronomy/<topic>.md (AI review, signal agronomist-<topic>)
   -> PR -> CI green -> Eugene merges -> main -> Railway
 ```
 

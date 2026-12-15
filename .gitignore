@@ -36,6 +36,7 @@ docs/*
 # of the single-worker invariant, so it has to be readable from a clean clone.
 # It was written 2026-07-19 and silently ignored by docs/* until 2026-10-17:
 # AGENT_MEMORY.md:2045 recorded it as existing, which was true only locally.
+!docs/agronomy/
 !docs/live_scada_connectors.md
 !docs/anomaly_framework_spec.md
 !docs/USER_GUIDE.md

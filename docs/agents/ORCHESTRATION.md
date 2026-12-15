@@ -25,6 +25,7 @@ Shared state in git: .agents/tasks.json, progress.md, lessons.md, ADRs
 | Verifier | `.claude/agents/verifier.md` | spec, acceptance, diff | its verdict file only | PASS / FAIL |
 | Code reviewer | `.claude/agents/code-reviewer.md` | branch diff, guardrails | `docs/review/` | PASS / NOTES / NEEDS FIXES |
 | Tech lead | `.claude/agents/tech-lead.md` | working code | `docs/refactor/` | refactor proposals |
+| Agronomist | `.claude/agents/agronomist.md` | brief, episodes, catalogue, ADRs | `docs/agronomy/` | fault / normal / unclear per item (AI review, never a human agronomist) |
 
 The verifier never sees the worker's report or reasoning. This is the fix for
 three past failure modes: "green" reports with red tests, vacuous tests, and
