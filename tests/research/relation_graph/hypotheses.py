@@ -24,7 +24,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -36,6 +36,10 @@ from tests.research.f2_mapping.harness import opaque_keys
 
 Source = Literal["catalogue", "control", "llm"]
 Variant = Literal["named", "opaque"]
+# The value sets of relation_catalogue.SIGNS / CONDITIONS / KINDS: the loader rejects unknown values too.
+Sign = Literal["positive", "negative", "either"]
+Condition = Literal["always", "day", "night"]
+Kind = Literal["physical", "control", "identity"]
 NOVEL = "novel"
 CONTROL_LAG_MAX = max(RELATION_GRAPH_LAG_GRID_MINUTES)
 
@@ -135,11 +139,11 @@ class Edge(_Closed):
     driver: str
     response: str
     relation_id: str | None
-    sign: str
+    sign: Sign
     lag_min_minutes: int
     lag_max_minutes: int
-    condition: str
-    kind: str
+    condition: Condition
+    kind: Kind
     source: Source
     confidence: str | None = None  # llm only
 
@@ -316,7 +320,20 @@ def file_sha256(path: str | Path) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def edge_key(e: Any) -> tuple[str, str, str]:
+class EdgeLike(Protocol):
+    """What ``edge_key`` reads: a ``Hypothesis`` and a file ``Edge`` both qualify."""
+
+    @property
+    def driver(self) -> str: ...
+
+    @property
+    def response(self) -> str: ...
+
+    @property
+    def relation_id(self) -> str | None: ...
+
+
+def edge_key(e: EdgeLike) -> tuple[str, str, str]:
     """(driver, response, relation_id or 'novel') of a Hypothesis or a file Edge."""
     return (e.driver, e.response, e.relation_id if e.relation_id is not None else NOVEL)
 
@@ -328,7 +345,7 @@ def _jaccard(a: set[tuple[str, str, str]], b: set[tuple[str, str, str]]) -> floa
     return len(a & b) / len(union)
 
 
-def agreement(edge_sets: Sequence[Iterable[Any]], labels: Sequence[int] | None = None) -> Agreement:
+def agreement(edge_sets: Sequence[Iterable[EdgeLike]], labels: Sequence[int] | None = None) -> Agreement:
     """Jaccard index per pair of answers over (driver, response, relation_id or 'novel'); edges in all.
 
     ``labels`` names the answers (1-based answer numbers); by default 1..len(edge_sets).
