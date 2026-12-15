@@ -32,6 +32,9 @@
 - **Amendment of 2026-12-15 (`KB-5` blocked), one paragraph:** §6.2 gained the paragraph "Column set in the
   test of `KB-1`"; task `KB-5` may change that one test file by two lines (Eugene, decision card, 16:06 Lisbon).
   No other section and no other task changed.
+- **Amended by ADR-067 (2026-12-15, review notes of `KB-3`):** one paragraph under the steps of §8 (two added
+  rules: detector rows first by key; the most specific scope wins and limits count distinct ids) and item 8
+  of §17. No other section changed.
 
 ## 0. What was read, what was not run
 
@@ -458,6 +461,13 @@ Input: `tenant_id`, `greenhouse_id`, a `KbQuery`, and the site's crop and stage 
 
 The limits 4, 12, 5 and 6 are typed defaults and arguments of the function. No distance cut-off in version 1:
 a cut-off chosen without data would be a guess, and the evaluation reports the distances (§10).
+
+**Amended 2026-12-15 by ADR-067 (task `KB-3r`), two rules the steps above left open.** (a) Step 1: among the
+rows that pass every condition of a query, at most one row per `chunk_id` is returned, the one of the most
+specific scope (greenhouse over tenant over shared); the limits count rows after this choice; a row that the
+filters exclude hides nothing (ADR-067 D2). (b) Step 3: by key, a chunk whose `detector` is the alert's comes
+before a chunk whose `detector` is null, then by `chunk_id`; the verdicts stay newest first (ADR-067 D1).
+A limit below 1 is an error (ADR-067 D3).
 
 | Option | For | Against | Choice |
 |---|---|---|---|
@@ -913,3 +923,4 @@ the state visible and keep such text away from customers until someone has check
 | 5 | Decide what the seed content is and put the source text on disk; then the architect plans the seed task | Eugene, then architect | The evaluation run |
 | 6 | Closed 2026-12-15. It asked whether "no operator free text" forbids a site's profile text. That answer belongs to Q9 (verdict notes), and Q6 is confirmed: the profile of tenant_1 is written by Eugene with the grower (§13) | — | nothing |
 | 7 | Find a reviewer | Eugene | Anything an operator sees (§4.3) |
+| 8 | When the agronomist agent's tools are decided (§12 Q7): the tenant and greenhouse given to the search come from the alert, never from model output. The search command isolates against the tenant its caller names and cannot check that name (ADR-067 D7) | the thread that defines the agent; architect when it is wired | Wiring the agent to the search |
