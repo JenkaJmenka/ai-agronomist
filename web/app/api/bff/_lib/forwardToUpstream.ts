@@ -27,6 +27,8 @@ export interface UpstreamForwardRequest {
   readonly duplex?: boolean;
   /** PROFILE phase name, e.g. "bff.proxy" or "bff.upload". */
   readonly profilePhase: string;
+  /** Overrides the module's `API_KEY` for X-API-Key (e.g. the kb_review key). */
+  readonly apiKey?: string;
 }
 
 /** Forwards a request to the FastAPI upstream and relays its response verbatim. */
@@ -35,7 +37,8 @@ export async function forwardToUpstream(request: UpstreamForwardRequest): Promis
   if (request.search) target.search = request.search;
 
   const headers = new Headers(request.headers);
-  if (API_KEY) headers.set("X-API-Key", API_KEY);
+  const apiKey = request.apiKey ?? API_KEY;
+  if (apiKey) headers.set("X-API-Key", apiKey);
   headers.set("X-Tenant-Id", request.tenantId);
 
   const start = performance.now();

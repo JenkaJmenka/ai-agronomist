@@ -114,3 +114,55 @@ describe("BFF catch-all proxy — tenant overwrite", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("BFF catch-all proxy: review paths are fenced off", () => {
+  const REVIEW_PATHS = [
+    ["kb", "review", "chunks"],
+    ["kb", "review"],
+    ["kb/review/chunks"],
+    ["kb%2Freview", "chunks"],
+    ["x", "..", "kb", "review", "chunks"],
+    ["KB", "Review", "chunks"],
+  ];
+  const CASES: [string, string[]][] = [
+    ...REVIEW_PATHS.map((path): [string, string[]] => ["GET", path]),
+    ["POST", ["kb", "review", "chunks"]],
+  ];
+
+  it.each(
+    CASES,
+  )("refuses kb/review paths with 404 and never calls fetch: %s %j", async (method, path) => {
+    const fetchMock = stubUpstreamFetch();
+    const req =
+      method === "POST"
+        ? new NextRequest("http://localhost/api/bff/x", {
+            method: "POST",
+            headers: { "x-tenant-id": "tenant_2", "content-type": "application/json" },
+            body: JSON.stringify({ decision: "approve" }),
+          })
+        : new NextRequest("http://localhost/api/bff/x", { headers: { "x-tenant-id": "tenant_2" } });
+    const handler = method === "POST" ? POST : GET;
+
+    const res = await handler(req, { params: Promise.resolve({ path }) });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ detail: "Not found" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [["kb", "reviewers"], "/api/kb/reviewers"],
+    [["kb", "search"], "/api/kb/search"],
+  ])("still forwards kb paths that are not review paths: %j", async (path, pathname) => {
+    const fetchMock = stubUpstreamFetch();
+    const req = new NextRequest("http://localhost/api/bff/x", {
+      headers: { "x-tenant-id": "tenant_2" },
+    });
+
+    await GET(req, { params: Promise.resolve({ path }) });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [target] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(new URL(target.toString()).pathname).toBe(pathname);
+  });
+});
