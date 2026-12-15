@@ -107,6 +107,9 @@ A new module `src/api/services/kb/settings.py` (not `src/config.py`, which is ml
   account has a low request-rate limit.
 - 30 s and 2 retries are operational values typed here, as `LLM_TIMEOUT_SECONDS` and `LLM_MAX_RETRIES` were;
   no latency of the provider was measured.
+- **Added on 2026-12-15 by ADR-071 A1 (review note S-1):** whitespace around `VOYAGE_API_KEY` is removed, a
+  blank value counts as unset, and a key with any character outside printable ASCII without spaces is a
+  configuration error that names the variable only.
 - **The endpoint is a constant in code, not a variable.** A configurable base URL would be a way to send
   chunk text and the key to any host by changing one variable.
 - **Which service.** Ingest and search are commands (`python -m src.api.services.kb.ingest`, `.search`), run
@@ -128,7 +131,9 @@ lazy import; `hash-test` stays as it is.
   vector of the call is returned. Ingest is one transaction and rolls back on an error
   (`ingest.py:342-344`), so a failed batch stores nothing.
 - Retries with a growing pause (1 s, 2 s, ...; the pause function is injectable for tests): timeout,
-  connection error, 429, 5xx. Never 400, 401, 403 or any other 4xx.
+  connection error, 429, 5xx. Never 400, 401, 403 or any other 4xx. **Added on 2026-12-15 by ADR-071 A5
+  (review note C-4):** a `Retry-After` header given in seconds lengthens the pause, up to 60 s; no jitter.
+  ADR-071 A4 (note C-3) makes the embedder a context manager.
 - **Synchronous.** The protocol is synchronous and both callers are commands. `ingest_directory` and
   `retrieve` are `async` and call the embedder inline (`ingest.py:329`, `retrieve.py:194`), so a call blocks
   the event loop for its duration. That is harmless in a command and **not acceptable inside the API
