@@ -5392,8 +5392,8 @@
       "notes": "AMENDED 2026-12-15 after gate KB-G0 (ADR-066 section 13 Q8 and Q1): the file key licence_status with two error rules, the licence value `unknown`, the function text_hash, the report count unchecked_licence and five tests; nothing else changed. The file keys review_status, reviewed_by, review_date and reviewed_sha256 stay as specified: signing in a file remains one of two ways (ADR-066 section 4.3); how a decision made on the review page survives an ingest is KB-5's change to ingest.py, not this task's. Whether a fixture needs the Wageningen text: no, fixtures are written for the tests and hold no handbook text. Effort: L. Stacked on agent/KB-1 so that no merge into main is needed between the three backend tasks. The directory kb/ of ADR-066 section 6.1 has no owner row in CLAUDE.md on 2026-12-15: this task writes no file there and its tests use their own fixtures. The real embedder, its settings and the runbook are planned by the architect after gate KB-G0 (ADR-066 section 11). The tests under tests/api/kb/ are the tests of this task's own change (CLAUDE.md, file ownership).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5424,8 +5424,8 @@
       "notes": "AMENDED 2026-12-15 after gate KB-G0 (ADR-066 section 13 Q8): the licence gate. A chunk with licence_status unchecked is not returned by default and a citation of one turns the answer into cannot_tell; one new keyword on the three search functions and on retrieve(), one new validator rule and keyword, one command flag, licence_status in the result items, three tests and one acceptance line. Nothing else changed: Q7 and Q9 (alert cards and enumerated fields only, no operator free text) are what KbQuery already enforces. The pull request of this stack now also carries KB-5 and KB-5a. Effort: L. Stacked on agent/KB-2; one pull request for KB-1 to KB-3 after the code review and a green CI full suite. Nothing in the product calls the search in this task: the agronomist agent (another thread's file under .claude/agents/) reaches it through the command of item (4), and its wiring is not planned here. The limits 6, 4, 12 and 5 are typed defaults of ADR-066 section 8, not measured values. The test files are the tests of this task's own change (CLAUDE.md, file ownership).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5487,7 +5487,7 @@
       "notes": "Effort: L. Stacked on agent/KB-3; it joins the pull request of KB-1 to KB-3, together with KB-5a (the OpenAPI snapshot, without which the openapi-drift check is red). One owner (backend-engineer: alembic/, src/db/, src/api/); the test files are the tests of this task's own change (CLAUDE.md, file ownership). files_scope names the prefix alembic/versions/ because the revision number is not known until STEP 0; the acceptance limits the diff to one added file there. files_scope names the prefix src/api/services/kb/ for review.py and ingest.py; the acceptance and DO NOT CHANGE keep the other files of that package untouched. WHO IS THE REVIEWER: the API cannot verify a person. It requires the credential scope kb_review and records the X-Reviewer-Id header that the BFF route of KB-6a sets from the web session's email; the trust is the same as for X-Tenant-Id from the BFF (src/api/auth.py:7-10). The production credential with that scope and the web variable KB_REVIEW_API_KEY are set by Eugene (ADR-066 section 17 item 3); until then every call through the web gets 503 from the BFF. An email address is stored in kb_chunk_reviews.reviewer_id and in kb_chunks.reviewed_by; it is returned only by these three routes. Not measured by the architect (no shell): alembic heads; whether op.drop_column works without batch mode on the CI's SQLite; the status code of a tenant mismatch for a web credential (the test compares with an existing route instead of pinning it); that register_test_api_key and register_test_web_api_key accept `scopes` as used here was read in src/api/auth.py:254-292.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
