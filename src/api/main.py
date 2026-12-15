@@ -54,6 +54,7 @@ from src.api.routes import (
     inference,
     inference_integrated,
     jobs,
+    kb_review,
     learning,
     live,
     models,
@@ -451,6 +452,7 @@ app.include_router(learning.router)
 app.include_router(feedback.router)
 app.include_router(feedback_integrated.router)
 app.include_router(review_queue.router)
+app.include_router(kb_review.router)
 app.include_router(monitoring.router)
 app.include_router(gas_anomalies.router)
 app.include_router(jobs.router)
