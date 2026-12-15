@@ -8,8 +8,10 @@ The register of every source code that a file under `kb/` may name in its `sourc
   or whose terms were not seen: no reuse right is known).
 - **Licence as the source states it:** what the source page itself shows, copied by the writer; `not stated`
   when the page shows none; `not seen` when the page could not be opened.
-- **Licence checked by:** the name of the person who read the licence, and the date. **Empty in every row:
-  no person has checked a licence yet** (ADR-069 §4 item 1). An agent never fills this column.
+- **Licence checked by:** the name of the person who read the licence, and the date, in the form
+  `<name>, <YYYY-MM-DD>` (for example `A. Person, 2027-01-10`). **Empty in every row: no person has checked a
+  licence yet** (ADR-069 §4 item 1). An agent never fills this column. The steps are in `README.md`, section
+  "Licence check by a person".
 - Written on 2026-12-15 by the backend-engineer agent (task `KB-8`). In that session the network allowed none
   of the external hosts below except `library.oapen.org`, which answered with an automated bot-check page and
   no book text. So no external source was read, and no chunk rests on one.
@@ -18,10 +20,10 @@ The register of every source code that a file under `kb/` may name in its `sourc
 
 | Code | Title | Address or repository path | Kind | Licence as the source states it | Opened by the writer | Licence checked by | Used by |
 |---|---|---|---|---|---|---|---|
-| ADR-016 | ADR-016: detection from available sensors | `docs/architecture/ADR-016-detection-from-available-sensors.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/pair-air-canopy.md` |
+| ADR-016 | ADR-016: detection from available sensors | `docs/architecture/ADR-016-detection-from-available-sensors.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/pair-air-canopy.md`, `sensor_relations/temperature.md`, `sensor_relations/ventilation.md` |
 | ADR-030 | ADR-030: detection product plan | `docs/architecture/ADR-030-detection-product-plan.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/stuck-tolerant.md`, `alert_playbooks/pair-air-canopy.md`, `fault_patterns/sensor-faults.md` |
-| ADR-048 | ADR-048: site detectors use the operational config | `docs/architecture/ADR-048-site-detectors-use-the-operational-config.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/stuck-tolerant.md`, `alert_playbooks/stuck-tolerant-relative-humidity.md`, `alert_playbooks/pair-air-canopy.md`, `fault_patterns/sensor-faults.md` |
-| ADR-055 | ADR-055: site detector noise backlog, LSTM switch and pipe heating rest | `docs/architecture/ADR-055-site-detector-noise-backlog-lstm-switch-and-pipe-heating-rest.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/stuck-tolerant.md`, `fault_patterns/sensor-faults.md` |
+| ADR-048 | ADR-048: site detectors use the operational config | `docs/architecture/ADR-048-site-detectors-use-the-operational-config.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/stuck-tolerant.md`, `alert_playbooks/stuck-tolerant-relative-humidity.md`, `alert_playbooks/pair-air-canopy.md`, `fault_patterns/sensor-faults.md`, `sensor_relations/temperature.md` |
+| ADR-055 | ADR-055: site detector noise backlog, LSTM switch and pipe heating rest | `docs/architecture/ADR-055-site-detector-noise-backlog-lstm-switch-and-pipe-heating-rest.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/stuck-tolerant.md`, `fault_patterns/sensor-faults.md`, `sensor_relations/temperature.md` |
 | ADR-061 | ADR-061: limit rest without explanation and minimum duration for `stuck_tolerant` | `docs/architecture/ADR-061-backlog-36-limit-rest-without-explanation-and-minimum-duration-for-stuck-tolerant.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/stuck-tolerant.md`, `alert_playbooks/stuck-tolerant-relative-humidity.md` |
 | ADR-064 | ADR-064: sensor relation discovery, catalogue, validation on site data | `docs/architecture/ADR-064-sensor-relation-discovery-catalogue-llm-hypotheses-and-validation-on-site-data.md` | own | own (Grovsen) | yes, 2026-12-15 | | `sensor_relations/temperature.md`, `sensor_relations/humidity.md`, `sensor_relations/ventilation.md`, `sensor_relations/light.md`, `alert_playbooks/stuck-tolerant-relative-humidity.md`, `fault_patterns/sensor-faults.md` |
 | ADR-065 | ADR-065: humidity false alarms, three ideas before any build | `docs/architecture/ADR-065-humidity-false-alarms-three-ideas-before-any-build.md` | own | own (Grovsen) | yes, 2026-12-15 | | `alert_playbooks/stuck-tolerant.md`, `alert_playbooks/stuck-tolerant-relative-humidity.md` |
@@ -47,6 +49,11 @@ The register of every source code that a file under `kb/` may name in its `sourc
 The external rows are kind `cited-only` because nothing about their terms was seen: no reuse right is known.
 That is not a finding that they are paid. A person who opens a source may move its row to `open` and record
 the licence the page shows; ADR-069 D3 prefers open-access CC BY sources.
+
+The code ADR-061 means only
+`docs/architecture/ADR-061-backlog-36-limit-rest-without-explanation-and-minimum-duration-for-stuck-tolerant.md`.
+A second file carries the number 061, `docs/architecture/ADR-061-sdx-3-review-notes-n1-n5-applied-in-the-same-pr.md`;
+it is not a source of any chunk. A reviewer who looks up a place such as "ADR-061 §3" opens the first file.
 
 ## Left out
 
@@ -100,3 +107,5 @@ Fault patterns:
   failure) and Parts 4 to 6: outside the scope of Part 1 that the task names.
 - Detector parameters and measured detection rates of Part 1 (window lengths, thresholds, counts): they
   describe Grovsen's detectors, which change, and belong to the detector's owner, not to a fault pattern.
+  The hard limits of `docs/ANOMALY_CATALOG.md` Part 1 §2 are quoted in the chunk `out-of-bounds` and are tied
+  to `OOB_LIMITS` of `src/config.py` by the test `test_detector_figures_in_chunks_match_config`.

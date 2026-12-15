@@ -1,6 +1,6 @@
 ---
 collection: alert_playbooks
-source: ADR-030 §6; ADR-030 §9 (item 3); ADR-048 D5; ADR-048 §9.1; ADR-048 §9.2; ADR-055 §4.1; ADR-055 §4.2; ADR-055 §4.4; ADR-055 §4.5; ADR-061 §2 (finding 3); ADR-061 §3 (D1); ADR-061 §5; ADR-061 §11.2; ADR-061 §11.3; ADR-065 §1 (point 4)
+source: ADR-030 §6; ADR-030 §9 (item 3); ADR-048 D5; ADR-048 §9.1; ADR-048 §9.2; ADR-055 §4.1; ADR-055 §4.2; ADR-055 §4.4; ADR-055 §4.5; ADR-061 §1; ADR-061 §2 (finding 3); ADR-061 §3 (D1); ADR-061 §5; ADR-061 §11.1; ADR-061 §11.2; ADR-061 §11.3; ADR-065 §1 (point 4)
 licence: own
 licence_status: checked
 text_origin: own
@@ -18,13 +18,13 @@ reviewed_sha256:
 
 ## What a stuck_tolerant alert means {#what-the-alert-means}
 
-The alert says that one channel has stayed flatter than is usual for it. Over a trailing wall-clock window, the robust spread of the channel's samples was at or below a tolerance. Both the window length and the tolerance are learned per channel from that channel's own clean weeks: the tolerance as a multiple of the channel's noise floor, the pair as the most sensitive one whose clean weeks stay within the alert budget. No number is typed per quantity or per vendor.
+The alert says that one channel has stayed flatter than is usual for it. Over a trailing wall-clock window, the robust spread of the channel's samples was at or below a tolerance. Both the window length and the tolerance are learned per channel from that channel's own clean weeks: the tolerance as a multiple of the channel's noise floor, the pair as the most sensitive one whose clean weeks stay within the alert budget. Window and tolerance are learned, not typed per quantity or vendor; the exceptions are the saturation levels (ADR-048 D5) and the minimum duration on humidity deficit (ADR-061 §11.2).
 
 The detector is built to catch a frozen probe that still reports a little jitter, as well as an exact freeze, with one statistic. It runs on every channel with a scorable role and status measured or suspect, one binding per channel, and writes nothing before it is calibrated.
 
 An alert row from this detector carries the fault type stuck_fault. No alert row is written when an existing exact-freeze (stuck_fault) episode on the same channel overlaps it.
 
-Basis: ADR-030 §6 (test, learned parameters, before calibration); ADR-030 §9 item 3 (alert rows).
+Basis: ADR-030 §6 (test, learned parameters, before calibration); ADR-030 §9 item 3 (alert rows); ADR-048 D5 (the saturation level per quantity); ADR-061 §11.2 (the minimum duration on humidity deficit).
 
 ## Learned rest levels are not faults {#learned-rest-levels-are-not-faults}
 
@@ -62,11 +62,11 @@ Basis: ADR-055 §4.5 (what it can and cannot do); ADR-055 §4.4 (the other circu
 
 ## Episode length does not separate a fault from a rest {#duration-does-not-separate}
 
-At the one site measured, the length of a flat episode did not separate true from false episodes in any channel class: all 8 true humidity episodes and 127 of the 150 false ones were shorter than 4 h; all 9 true air-temperature episodes were shorter than 4 h; on one pipe channel 7 of 11 true and 14 of 21 false episodes were shorter than 4 h. A minimum duration therefore removes short episodes, true and false alike.
+At the one site measured, the length of a flat episode did not separate true from false episodes in any channel class: all 8 true humidity episodes and 127 of the 150 false ones were shorter than 4 h; all 9 true air-temperature episodes were shorter than 4 h; on one pipe channel 7 of 11 true and 14 of 21 false episodes were shorter than 4 h. These counts are of the run made on 2026-12-11, before the rule of ADR-061 D1: the run whose result ADR-061 §1 reads as the evidence for that rule, and which ADR-061 §11.1 compares with the run of D1 alone. A minimum duration therefore removes short episodes, true and false alike.
 
 "True" and "false" here are the verdicts of Grovsen's recheck rules, not a person's confirmation of a fault.
 
-Basis: ADR-061 §2 finding 3 (with the duration table of ADR-061 §1); ADR-065 §1 point 4 (what the verdicts mean).
+Basis: ADR-061 §2 finding 3 (with the duration table of ADR-061 §1); ADR-061 §1 (the run, 2026-12-11); ADR-061 §11.1 (that run against the run of D1 alone); ADR-065 §1 point 4 (what the verdicts mean).
 
 ## A minimum duration of 4 hours on humidity deficit {#deficit-minimum-duration}
 

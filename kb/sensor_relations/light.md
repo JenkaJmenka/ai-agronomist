@@ -24,7 +24,7 @@ The catalogue's unverified values: sign positive, lag 0 to 120 minutes, at night
 
 Repository support: none. No Grovsen document states this link.
 
-Grovsen measurement (one greenhouse, one season, 2026): not confirmed (below the day-shift null: the correlation was not above every one of the 14 values with the driver shifted by whole days), r 0.185 at lag 30 min. This is one site and not a general rule.
+Grovsen measurement (one greenhouse, one year, 2026): not confirmed (below the day-shift null: the correlation was not above every one of the 14 values with the driver shifted by whole days), r 0.185 at lag 30 min. This is one site and not a general rule.
 
 Basis: ADR-064 §3 (row screen keeps heat at night), §5 item 5 (reasons), §15.2 row 20; RG-8 table "Source catalogue", row of this relation.
 
@@ -36,7 +36,7 @@ The catalogue's unverified values: sign negative, lag 0 to 60 minutes, by day on
 
 Tension with a Grovsen document (Grovsen's unreviewed reading): the over-heating rule of the anomaly catalogue names screens stuck shut as a cause of too-warm air, so a screen closed by day can warm as well as shade, depending on the screen.
 
-Grovsen measurement (one greenhouse, one season, 2026): not confirmed (opposite sign: the correlation was positive where a negative one was expected), r 0.097 at lag 30 min. This is one site and not a general rule.
+Grovsen measurement (one greenhouse, one year, 2026): not confirmed (opposite sign: the correlation was positive where a negative one was expected), r 0.097 at lag 30 min. This is one site and not a general rule.
 
 Basis: ADR-064 §3 (row screen shades canopy), §5 item 5 (reasons), §15.2 row 21; RG-8 table "Source catalogue", row of this relation.
 
@@ -48,6 +48,6 @@ The catalogue's unverified values: sign either, lag 0 to 60 minutes, by day only
 
 Repository support: none for the existence of the link; with sign "either" no support is needed for a direction.
 
-Grovsen measurement (one greenhouse, one season, 2026): not confirmed (below the day-shift null: the correlation was not above every one of the 14 values with the driver shifted by whole days), r -0.017 at lag 30 min. This is one site and not a general rule.
+Grovsen measurement (one greenhouse, one year, 2026): not confirmed (below the day-shift null: the correlation was not above every one of the 14 values with the driver shifted by whole days), r -0.017 at lag 30 min. This is one site and not a general rule.
 
 Basis: ADR-064 §3 (row radiation moves screen), §5 item 5 (reasons), §15.2 row 22; RG-8 table "Source catalogue", row of this relation.
