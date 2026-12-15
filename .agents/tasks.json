@@ -5181,8 +5181,8 @@
       "notes": "AMENDED 2026-12-14 (fifth pass, ADR-064 section 17.7), after the code review of RG-3: one STEP 0 check (RG-3's second pass is on agent/RG-7), the frame check as the first command of STEP 2 (F4: the cadence is checked by code on the file itself, not by eye and not from a line count), the powered counts beside k and the frame line in the report, one acceptance criterion; files_scope and dependencies unchanged (RG-7 already depends on RG-3). A blocked frame check is a result to report, never something to work around. Effort: S for the person (five commands, two checks, one commit); the wall time of the runs is not known and is reported. PLAN ONLY until Eugene has reviewed ADR-064. AMENDED 2026-12-14 (third pass, ADR-064 sections 11 and 15.3): depends on RG-0 as well, so that the wind channel has its quantity and catalogue entry 18 can bind; dispatch.sh therefore needs agent/RG-0 to be an ancestor of agent/RG-7 (it is, when RG-0 was merged into main before RG-1 started; otherwise the orchestrator merges agent/RG-0 into agent/RG-7 after both passed). One STEP 0 check, one reported item and one acceptance criterion were added; nothing else of the task changed. OWNER OF THE FILES: tests/research/results/ is qa-engineer's, so the assignee is qa-engineer; THE RUNNER IS A PERSON ON THE MAC (the SN-6 and SN-11 pattern). The runs are made in a detached worktree at agent/RG-7 so that meta.commit is that branch whatever the RG-8 worktree holds. SHADOW ONLY: nothing here touches production, a detector that runs today or the alerting switch. THE RESULT IS WHATEVER THE RUNS GIVE: no acceptance criterion holds a count. Known ways it can come out, stated so that none is a surprise (ADR-064 section 12): most windows not testable; the control pairs confirming as often as the catalogue; the false humidity episodes reading broken because the climate control held the humidity flat while the temperature moved. Each is a result for gate RG-G1. THE PULL REQUEST for RG-1 to RG-8 follows the verifier PASS, the code review and a green CI full suite; THE MERGE NEEDS EUGENE'S APPROVAL.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5236,9 +5236,9 @@
       "notes": "STATE 2026-12-15: the record is WRITTEN by the architect in the pass of that day (ADR-064 Status line and section 14: decision `stop`, Eugene, 2026-12-15; the four lines all not met; LLM run: not made; catalogue adr-064.1 UNVERIFIED). Status is `in_review`, passes false: only a verifier PASS through dispatch.sh sets `done` and passes (CLAUDE.md rule 4). AMENDED the same day, because the task as first written could not pass as recorded: (1) the record was written on the branch that holds the six RG-8 result files, before that branch is on origin/main, so the acceptance reads the files and the diff on that branch; (2) the same commit edits this file (this task and the note of RG-9), as the goal asked, so the criterion `tasks.json unchanged` became `only RG-9 and RG-G1 changed`; (3) no `--decision` brief exists: the decision reached the architect in the goal of 2026-12-15, in paraphrase, and the row says so; (4) the goal also asked for what may and may not be claimed and for five options for later, so section 14 holds more than items (a) to (h) of the spec; (5) section 14 copies the four lines as the Markdown reports print them, with the figures of the JSON `lines` objects, which hold no sentence to copy. OPEN FOR THE ORCHESTRATOR: RG-8 is still `todo` with passes false in this file although its six files are committed; dispatch.sh will refuse a verifier for RG-G1 until RG-8 has its PASS. The architect did not touch RG-8's status. Earlier note: Effort: S. Gate task, the PR-G1 pattern: it passes with any recorded decision that is Eugene's; the four lines inform him, they do not decide for him. Lands on main after the RG-1 to RG-8 pull request is merged (dispatch.sh needs agent/RG-8 to be an ancestor of origin/main). Does not wait for RG-9. After go-label or go-detector the architect writes the stage 2 plan (ADR-064 section 9: storage of the per-site graph, the on-demand LLM run with a daily-cap slot, the coverage page, the runbook line for LLM_RELATIONS_ENABLED), still shadow only; alerting stays a separate gate.",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "in_review",
-      "passes": false,
-      "attempts": 0
+      "status": "done",
+      "passes": true,
+      "attempts": 1
     }
   ]
 }
