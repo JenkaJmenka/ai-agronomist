@@ -1,7 +1,8 @@
 # ADR-072: The KB keep-gate A/B run: retrieval on a scratch store, the labelling runner, the keep / hold / retire rule fixed before the run, and the cost (tasks `KB-9` to `KB-13`, gate `KB-G1`)
 
-- Status: **Proposed for build (2026-12-15). Design only: this ADR changes no code and makes no call.**
-  **No paid call is made before gate `KB-G1` has a row in §9.**
+- Status: **Gate `KB-G1` recorded on 2026-12-15: go, ceiling USD 60 (§9). The price in the row was not read
+  by Eugene in the Anthropic console; it is read there before step 7 of `KB-13`.** Design only: this ADR
+  changes no code and makes no call. The paid steps of §3 are made by `KB-13`, on reviewed code on main.
 - Date: 2026-12-15
 - Deciders: Eugene (go for the paid run, the thresholds of §5, the cost ceiling of §6, every merge);
   architect (everything else below)
@@ -398,7 +399,45 @@ Not planned: agent wiring, any F1 or F2 use, a site profile, a change of the def
 
 ## 9. Gate record (`KB-G1`)
 
-No decision is recorded yet. **No paid step of §3 runs before a row with the word `go` is here.**
+| Gate | Decision | Who, when | Price read (input / output per million tokens) | Ceiling (USD) | Words |
+|---|---|---|---|---|---|
+| KB-G1 | go | Eugene, 2026-12-15 | not read by Eugene; USD 4 / 20 for `claude-opus-5-5`, read by the orchestrator on public secondary pricing pages, not in the Anthropic console; unverified | 60 (the ceiling the orchestrator proposed; accepted with the go, Eugene named no figure of his own) | 'Go for it' (21:26 UTC, relayed by the coordinator, verbatim) |
+
+**No paid step of §3 runs before a row with the word `go` is here.** The row above is such a row.
+
+What the row rests on, and what it does not say (recorded by the architect on 2026-12-15; nothing was run):
+
+- **The words and their context are from the goal brief.** By the brief, Eugene wrote 'Go for it' right
+  after the orchestrator's message that listed the 190 calls, the estimate of USD 19 to 58 and the proposed
+  ceiling of USD 60, and that said no paid step starts before his go. The architect saw neither message.
+- **The estimate he saw is the one before ADR-073.** USD 19 to 58 are the figures of §6 before the
+  amendment; the amended figures are about USD 20 and 59 (about 3 % higher, ADR-073 §6 item 3). Whether
+  Eugene was told the amended figures is not known to the architect. No threshold of §5 and no number of
+  §6 was asked to change.
+- **The price was not read by Eugene.** §6 and §10 row 1 asked him to read it in the console; he gave no
+  price. USD 4 / 20 is the orchestrator's reading of secondary pages and is unverified.
+
+  | Option for the price cell | For | Against | Choice |
+  |---|---|---|---|
+  | `not read` only | Nothing in the row that Eugene did not say | `KB-13` step 4 multiplies its estimate by the price of the row; with no price there is no check against the ceiling, only the caps of §6 | no |
+  | USD 4 / 20 as the price read | Step 4 can compute | It would record as Eugene's reading what he did not read | no |
+  | `not read by Eugene`, then the orchestrator's price with its source, and a console check before step 7 (chosen) | The row is true; steps 4 and 6 can compute; the large paid step waits for the real price | The pilot (step 6, 12 calls, about USD 1 at this price) is paid before the price is verified | **yes** |
+
+  **Before step 7 of `KB-13`, Eugene reads the input and output price of the run's model in the Anthropic
+  console.** If it differs from the row, the cost is computed again with the console price; above the
+  ceiling the run stops before step 7. Without that reading step 7 does not start. `KB-13` carries this.
+- **The ceiling is USD 60 and stays.** The upper bound of §6 (as amended by ADR-073 §4) at USD 4 / 20:
+  input 1.976 million x 4 = 7.90, output 0.389 million x 20 = 7.78, **about USD 15.7 for step 7 and about
+  USD 16.7 with the pilot** (x 202 / 190). Arithmetic on the assumptions of §6, nothing measured; the goal
+  brief says "about USD 15 to 16". That is a bit more than a quarter of the ceiling: the upper bound with
+  the pilot reaches USD 60 at about 3.6 times this price. §6 itself is not changed.
+- `passes` of `KB-G1` is not set by the architect: only `dispatch.sh` sets it, after a verifier PASS
+  (`.agents/README.md`).
+- **The task was amended in this pass**, because the brief asked for two edits the task did not allow:
+  rows 1 to 3 of §10, and the console check in `KB-13` (its spec and notes; a task note alone is not part
+  of a rendered brief). The acceptance of `KB-G1` now names exactly these. The verifier therefore checks
+  this record against criteria that changed in the same commit; the diff of `.agents/tasks.json` shows the
+  change.
 
 Row form, written by task `KB-G1`: `| KB-G1 | <go, change or no-go> | Eugene, <date> | <price per million
 tokens, input / output, as he read it> | <ceiling in USD> | <his words> |`. `change` means that Eugene
@@ -409,8 +448,8 @@ later row with `go`. The newest row holds.
 
 | # | To-do | Who |
 |---|---|---|
-| 1 | Read the price of the agronomist's model in the Anthropic console; say go or no-go on §5 and §6 (`KB-G1`) | Eugene |
-| 2 | Have `VOYAGE_API_KEY`, `ANTHROPIC_API_KEY` and the site's two real ids at hand on the Mac, typed with `read -s`, never written to a file | Eugene |
+| 1 | **Done on 2026-12-15 (§9):** go on §5 and §6, ceiling USD 60; the row holds USD 4 / 20, read by the orchestrator on secondary pages. **Still open:** read the price of the agronomist's model in the Anthropic console before step 7 of `KB-13` | Eugene |
+| 2 | Have `VOYAGE_API_KEY`, `ANTHROPIC_API_KEY` and the site's two real ids at hand on the Mac, typed with `read -s`, never written to a file. The orchestrator starts the remote session on the Mac on Eugene's typed words | Eugene |
 | 3 | M5: read 20 claims against their chunks (step 9) | Eugene, recorded as such |
 | 4 | `docs/handoff/kb-embedder.md` §9 still says the Voyage facts are unverified, while the brief says pull request 317 verified a real call | orchestrator, to backend-engineer |
 | 5 | The product default `max_playbook = 4` against 12 playbook chunks for one detector | architect, after the gate reading |
