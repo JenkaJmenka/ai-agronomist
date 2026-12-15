@@ -45,7 +45,15 @@ def site_frame(path: str | Path) -> pd.DataFrame:
     number of dropped rows is in ``frame.attrs['duplicate_rows_dropped']`` (a
     count, never a level).
     """
-    raw = corpus.read_raw_csv(path)
+    return levels_from_raw(corpus.read_raw_csv(path))
+
+
+def levels_from_raw(raw: pd.DataFrame) -> pd.DataFrame:
+    """``site_frame`` on a raw frame already read (``corpus.read_raw_csv``): the same columns, order and drops.
+
+    The detector of RG-7 converts every frame RR-1's ``evaluate`` hands it with this function, so a scored
+    frame is built exactly as the clean one was.
+    """
     mapping = corpus.channel_columns(raw)
     ts = corpus.timestamps(raw)
     data = {key: raw[col].to_numpy(dtype="float64") for key, col in mapping.items()}
