@@ -18,7 +18,7 @@ reviewed_sha256:
 
 ## What a pair_air_canopy alert means {#what-the-alert-means}
 
-The detector follows the gap between canopy temperature and air temperature at one location (canopy minus air). It standardises the gap by a normal value and spread learned per hour of day from out-of-fold clean weeks, and raises an episode when the standardised gap stays at or beyond a level k in a share of a window. k is the smallest level that keeps the clean weeks within the alert budget.
+The detector follows the gap between canopy temperature and air temperature (canopy minus air). It standardises the gap by a normal value and spread learned per hour of day from out-of-fold clean weeks, and raises an episode when the standardised gap stays at or beyond a level k in a share of a window. k is the smallest level that keeps the clean weeks within the alert budget.
 
 It needs an indoor air temperature and an indoor canopy temperature channel with status measured; without either it is inactive. ADR-016 lists this pair as the relation to build first and records that an earlier study found air against canopy temperature to be the only relationship tight enough.
 

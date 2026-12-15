@@ -1,6 +1,6 @@
 ---
 collection: alert_playbooks
-source: ADR-030 §6; ADR-030 §9 (item 3); ADR-048 D5; ADR-048 §9.1; ADR-048 §9.2; ADR-055 §4.1; ADR-055 §4.2; ADR-055 §4.4; ADR-055 §4.5; ADR-061 §2 (finding 3); ADR-061 §3 (D1); ADR-061 §5; ADR-061 §11.2; ADR-065 §1 (point 4)
+source: ADR-030 §6; ADR-030 §9 (item 3); ADR-048 D5; ADR-048 §9.1; ADR-048 §9.2; ADR-055 §4.1; ADR-055 §4.2; ADR-055 §4.4; ADR-055 §4.5; ADR-061 §2 (finding 3); ADR-061 §3 (D1); ADR-061 §5; ADR-061 §11.2; ADR-061 §11.3; ADR-065 §1 (point 4)
 licence: own
 licence_status: checked
 text_origin: own
@@ -72,13 +72,13 @@ Basis: ADR-061 §2 finding 3 (with the duration table of ADR-061 §1); ADR-065 �
 
 On a channel of quantity humidity deficit, a flat run is reported only after it has lasted 4 h from its onset. A freeze shorter than 4 h is never reported by stuck_tolerant there, and a longer one is reported 4 h after onset. Relative humidity has no such minimum.
 
-The 4 h value was chosen on the same one-site file it was then measured on, and on that file the deficit channel had no true episode of any length. It therefore says nothing about how long a real deficit fault lasts.
+The 4 h value, and the choice of which quantity gets a minimum, were made on the same one-site file that the follow-up run then measured. On that file the deficit channel had no true episode of any length, so the value says nothing about how long a real deficit fault lasts.
 
-Basis: ADR-061 §11.2 (the decision and what the narrowed rule still loses).
+Basis: ADR-061 §11.2 (the decision and what the narrowed rule still loses); ADR-061 §11.3 (the estimate is in-sample).
 
 ## One calibration for all seasons {#one-calibration-for-all-seasons}
 
-stuck_tolerant is calibrated once, as one pool over the clean weeks it is given, and it does not read the site's season map. A per-season calibration was measured at the one site and made it worse: 194 more false episodes than the first recheck, only in the runs with a season map. It was removed.
+stuck_tolerant is calibrated once, as one pool over the clean weeks it is given, and it does not read the site's season map. A per-season calibration was measured at the one site and made this detector worse. In the runs with a season map, where every binding was calibrated on 16 clean weeks instead of 8, it gave more episodes in total and more false ones than the run before the change (REAL-1): 612 against 418 in total, 509 against 364 false. The runs without a season map did not rise. The per-season calibration was then dropped for this detector.
 
 The consequence, stated by Grovsen: an episode in a season the site has never seen clean is not forced to shadow, and a season map saved by the operator does not recalibrate this detector.
 
