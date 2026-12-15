@@ -1,6 +1,9 @@
 # ADR-064: Sensor relation discovery — a relation catalogue, an LLM hypothesis graph per greenhouse, validation on the site's own data, and "broken relation" as the anomaly
 
-- Status: Proposed (architect, 2026-12-14). **Plan only.** No task is dispatched before Eugene's go.
+- Status: **Stage 1 measured; stage 2 stopped (gate `RG-G1`: stop, Eugene, 2026-12-15).** The four lines of §7
+  all read `not met`; the method could not judge one humidity episode. No LLM run was made (`RG-9` not run). The
+  outcome, what may and may not be claimed, and five options for later are in §14. First proposed by the
+  architect on 2026-12-14; the amendments below are the history of the plan and are unchanged.
 - **Amended 2026-12-14 (second pass, same day):** Eugene answered §13 (recorded there as decided). The catalogue
   of §3 is **UNVERIFIED**: no agronomist has read it. It gets a review status per entry, a review sheet and a
   return path (§3.1). The four lines of §7 and the 26 entries were checked against the repository's documents
@@ -798,7 +801,201 @@ Open after these answers: who reviews the catalogue and when (§3.1); Eugene's g
 
 ## 14. Outcome
 
-Empty until gate `RG-G1`.
+Recorded by gate `RG-G1` on 2026-12-15, from the six result files of `RG-8` under `tests/research/results/`.
+Figures are copied from the files. Nothing was adjusted, and no rule, constant or catalogue row was changed after
+the numbers were seen.
+
+### 14.1 The decision
+
+| Gate | Decision | Who, when | Words |
+|---|---|---|---|
+| RG-G1 | stop | Eugene, 2026-12-15 | Stage 2 stops. No LLM run: `RG-9` is not run and stays `todo` with a note. The catalogue stays unreviewed; the agronomist review sheet and the UI evaluation of §9.1 stay as a record. Nothing in `src/` is a product caller. (As given in the architect's goal of 2026-12-15; a paraphrase, not a verbatim quote.) |
+
+What "stop" covers here: no stage-2 plan is written (no label on `stuck_tolerant` episodes, no detector kind
+`relation_graph`, no stored per-site graph, no relation UI). §9 and §9.1 are kept as they are, as a record of
+what was considered. No line of §7 that a go would rest on was met, so the decision and the lines agree.
+
+### 14.2 The runs
+
+- Both reports: commit `35c562bbb0f48b263b5d70ad71410d2d4d0dd48d` (commit date 2026-12-15T07:01:22Z), tracked
+  changes at run: no. `relation_graph.json` run started 2026-12-15T08:53:33+00:00; `relation_graph_breaks.json`
+  run started 2026-12-15T08:53:57+00:00 (20.7 s). Run on Eugene's Mac.
+- Tenant file sha256 `92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267`, 105121 data lines.
+- Frame check: interval 5 min, 105120 rows, 0 missing, 0 off grid, 24 samples per window, one dense window
+  array 20.2 MB.
+- Calibration weeks 0, 1, 4, 5, 6, 8, 13, 16, 18, 20, 21, 23, 24 (13); test weeks 25, 26, 27, 28, 29, 30, 33,
+  34, 35, 37, 41, 42 (12). Light channel: `light` (exogenous_weather).
+- LLM run: not made. `tests/research/results/relation_graph_llm.json` does not exist.
+- Catalogue `adr-064.1`: **UNVERIFIED**. Review counts: unreviewed 26, confirmed 0, changed 0, struck 0
+  (`reviewed_on` null). Review sheet: `docs/architecture/relation-catalogue-review.md`.
+
+### 14.3 The four lines (all `not met`)
+
+Text as the two Markdown reports print it; the figures equal the `lines` objects of the two JSON files.
+
+1. `prior_informative`: **not met** — catalogue (kind not identity) 4 of 19 confirmed, Wilson 95 %
+   [0.085, 0.433]; control_other 15 of 92 confirmed, Wilson 95 % [0.101, 0.252]. Shown, not read by the line:
+   catalogue identity 2 of 2 confirmed; control_reverse 5 of 19 confirmed.
+2. `humidity_link_stable`: **not met** — 0 of 2 confirmed links touching a relative_humidity node are
+   non-identity, powered and stable on the test weeks (non-identity 1, powered 0) (no non-identity humidity link
+   is powered at k).
+3. `separates_humidity_episodes`: **not met** — true 0 of 8 broken, Wilson 95 % [0.000, 0.324]; false 0 of 136
+   broken, Wilson 95 % [0.000, 0.027]; unclear 0 of 11 broken (shown, not read).
+4. `budget`: **not met** — episodes per clean test week median 0.000 (<= 1.000), p90 0.000 (<= 3.000), max 0
+   over 12 weeks; k —, links powered at k 0 of 4, channels with a powered link 0 of 6 (the graph is unusable
+   (no_powered_link_at_k)).
+
+Reading note for line 4: the median and p90 are inside the budget only because the graph raised nothing at all.
+The tool reads the line as not met because the graph is unusable, and that is the reading recorded here.
+
+### 14.4 Not testable (M3), k and power
+
+- The one `relative_humidity` channel is `humidity`. Share of not-testable windows on the clean test weeks:
+  **1.000** of 24192 windows, reason `no_powered_link` 1.000 (driver_still 0.000, coverage 0.000, broken 0.000).
+  Calibration weeks: 1.000 of 26208, the same reason.
+- The same holds for all six scored channels (`humidity`, `light`, `measured_hd`, `measured_leeward_vent_2`,
+  `measured_plant_temp`, `temperature`): 1.000 not testable, `no_powered_link`, on both splits.
+- k: none (null). Usable: **no**, reason `no_powered_link_at_k`. First k on both checks 3.0 (all weeks 3.0,
+  forward 2.5). Links powered at k: 0 of 4 voting links. Channels with a powered link: 0 of 6.
+- Powered links per grid value: k 2.0: 3; k 2.5: 2; k 3.0 to 12.0: 0 each.
+- Per link (gain windows against the minimum of 288):
+
+| driver | response | relation id | state | power reason | gain windows | test weeks: driver_still | test weeks: coverage |
+|---|---|---|---|---|---|---|---|
+| humidity | measured_hd | rh_defines_deficit | identity_excluded | — | 0 | 0.000 | 0.000 |
+| temperature | measured_hd | air_temperature_raises_deficit | identity_excluded | — | 0 | 0.000 | 0.000 |
+| light | measured_plant_temp | radiation_heats_canopy | unpowered | graph_has_no_k | 1033 | 0.547 | 0.425 |
+| light | temperature | radiation_heats_air | unpowered | graph_has_no_k | 918 | 0.546 | 0.425 |
+| measured_leeward_vent_2 | humidity | vent_lowers_rh | unpowered | graph_has_no_k | 957 | 0.967 | 0.000 |
+| temperature | measured_plant_temp | canopy_follows_air | unpowered | graph_has_no_k | 9855 | 0.674 | 0.000 |
+
+  The only non-identity link into `humidity` has the vent as its driver, and the vent was still in 0.967 of the
+  test-week windows (0.931 on calibration weeks).
+- Nodes without a confirmed link (not scored): `calculated_heating_temp`, `measured_pipe_1_temp`,
+  `measured_pipe_2_temp`, `measured_screen_1`, `outdoor_temp`, `wind_speed`.
+- Graph episodes on the clean frame: 0 over 12 test weeks, 0 over 13 calibration weeks.
+
+### 14.5 The graph (M1, M2)
+
+| source | hypotheses | confirmed | rejected | untestable | wrong_sign | below_null | weak | unstable | confirmed and stable on test weeks |
+|---|---|---|---|---|---|---|---|---|---|
+| catalogue | 21 | 6 | 15 | 0 | 3 | 5 | 6 | 1 | 6 of 6 |
+| control (all) | 111 | 20 | 91 | 0 | 0 | 34 | 55 | 2 | 8 of 20 |
+| control_reverse | 19 | 5 | 14 | 0 | 0 | 8 | 6 | 0 | — |
+| control_other | 92 | 15 | 77 | 0 | 0 | 26 | 49 | 2 | — |
+
+The six confirmed catalogue links (18 of the 26 entries gave at least one hypothesis at this site):
+
+| driver | response | relation id | kind | lag (min) | r | sign share | margin over null |
+|---|---|---|---|---|---|---|---|
+| humidity | measured_hd | rh_defines_deficit | identity | 0 | -0.910 | 1.000 | 0.569 |
+| temperature | measured_hd | air_temperature_raises_deficit | identity | 5 | 0.478 | 1.000 | 0.271 |
+| temperature | measured_plant_temp | canopy_follows_air | physical | 0 | 0.769 | 1.000 | 0.522 |
+| light | temperature | radiation_heats_air | physical | 0 | 0.436 | 0.846 | 0.210 |
+| light | measured_plant_temp | radiation_heats_canopy | physical | 0 | 0.410 | 0.846 | 0.207 |
+| measured_leeward_vent_2 | humidity | vent_lowers_rh | physical | 10 | -0.337 | 0.846 | 0.148 |
+
+Rejected, as asked for in the `RG-8` report list:
+
+- `wind_cools_air` (`wind_speed` → `temperature`): the wind channel is a node with quantity `wind_speed`
+  (`RG-0`), the entry gave one hypothesis, and it was **rejected, `below_null`** (lag 60 min, r -0.107, sign
+  share 0.692, margin -0.015).
+- The contradicting pair: `vent_cools_air` was rejected `wrong_sign` (r 0.404 at lag 0, sign share 1.000);
+  `air_temperature_opens_vent` was rejected `weak` (r 0.278). Neither was confirmed.
+- `rh_defines_deficit` reads r -0.910 at lag 0 and is confirmed as `identity`; identity links do not vote.
+- `pipe_heats_air`, `pipe_dries_air`, `heating_setpoint_drives_pipe`, `heating_setpoint_lifts_air`,
+  `outdoor_drives_indoor_temperature`, `air_temperature_lowers_rh`, `radiation_moves_screen`,
+  `screen_shades_canopy` and `screen_keeps_heat_at_night` were all rejected; the reasons per hypothesis are in
+  `relation_graph.md`.
+
+### 14.6 The humidity episodes (M5)
+
+`stuck_tolerant` episodes on `humidity`, arm `full`, from
+`tests/research/results/real_data_recheck_deficit_min_duration.json` (commit
+`e250d1672b0eaf0d7967bc0ceaf3760605edec20`):
+
+| verdict | broken | holds | not_testable: driver_still | not_testable: coverage | not_testable: no_powered_link | total |
+|---|---|---|---|---|---|---|
+| true | 0 | 0 | 0 | 0 | 8 | 8 |
+| false | 0 | 0 | 0 | 0 | 136 | 136 |
+| unclear | 0 | 0 | 0 | 0 | 11 | 11 |
+
+All 155 episodes read `not_testable`, reason `no_powered_link`, with 0 testable windows each.
+
+### 14.7 Injected faults (M4)
+
+The graph found **0 of 24** events in every one of the 22 family variants on the test weeks, and 0 of 26 in
+every one on the calibration weeks (Wilson 95 % [0.000, 0.138] and [0.000, 0.129]). Its clean coincidence is
+0 of 24 and 0 of 26 as well: it raised nothing anywhere. The rules' and RR-8's figures on the same events are in
+`relation_graph_breaks.md`; for example, on the test weeks the rules found 16 to 21 of 24 of the 24-hour
+`humidity_stuck` variants.
+
+### 14.8 Markdown against JSON
+
+Compared by the architect: the four lines, the k and power block, the catalogue block, the run meta. No
+difference was found beyond the rounding to three decimals in the Markdown. The per-hypothesis rows, the episode
+rows and the M4 table were read from the Markdown reports and were not compared cell by cell with the JSON;
+`check_report` (run in `RG-8`) recomputes the lines from the JSON. The architect could not run it in this
+session.
+
+### 14.9 What may be claimed, and what may not
+
+May be claimed:
+
+- With the rules fixed in §5 and §6 before any run, on this one site, one vendor and one year, the relation
+  graph could not judge any of the 155 `stuck_tolerant` humidity episodes: not one window was testable.
+- The graph was unusable: no link was powered at any k that passed both calibration checks.
+- The catalogue's non-identity entries were not confirmed more often than arbitrary channel pairs (4 of 19
+  against 15 of 92; the intervals overlap). Six catalogue links were confirmed, and all six held on the test
+  weeks.
+- The graph detected none of the injected faults.
+
+May not be claimed:
+
+- That the 136 false episodes are false, or that the 8 true ones are true, by this method. It said nothing
+  about either group. The verdicts stay what they were: the rules of REAL-1, not ground truth.
+- That relations between sensors are useless for this problem. A more sensitive method, other fixed levels or
+  more data (a second site, more weeks with moving drivers) were not measured. This result is about this
+  method with these typed levels.
+- That the catalogue is wrong, or right. It is still unreviewed; a lag range that is too narrow rejects a true
+  link as `weak` or `below_null` (§12). 4 of 19 is also a small sample.
+- That the "budget" was kept. Zero episodes from a graph that cannot raise one is not a kept budget.
+- Anything about the LLM as a source of hypotheses. It was never called.
+
+### 14.10 What stays, what does not happen
+
+- `RG-9` is not run. It stays `todo` in `.agents/tasks.json` with a note that says do not dispatch. Eugene's yes
+  of 2026-12-14 to the data leaving (§13 answer 1) is not used; a later run needs a new go.
+- The catalogue stays `adr-064.1`, UNVERIFIED. No agronomist review is asked for now. The review sheet and
+  §3.1 stay as a record, as do §9 and §9.1.
+- The relation modules under `src/models/site_detection/` (`relation_catalogue`, `relation_validation`,
+  `relation_breaks`) and `src/api/services/llm/relations.py` have no caller in `src/` outside themselves
+  (checked by search on the branch on 2026-12-15). `LLM_RELATIONS_ENABLED` stays false. Whether this code is
+  merged, kept on its branch or removed is not decided here.
+- `RG-0` (the wind channel's quantity) is a product data change that is independent of this outcome. This
+  record does not undo it.
+- Alerting is unchanged. `SITE_DETECTOR_ALERTING_FORCE_OFF` stays as it is (BACKLOG-36).
+- `PR-19` (ADR-033) was held until `RG-8` (§13 answer 7). `RG-8` has run; whether `PR-19` starts is Eugene's
+  separate decision and is not taken here.
+
+### 14.11 What to try next for the 136 false humidity episodes (for Eugene to choose later; no tasks)
+
+Each line is an option, not a plan. None is measured.
+
+1. **Read the same graph with the power band separated from k.** k does two jobs (§17.1); at k 2.0 three links
+   were powered, at 3.0 none. Cheap, but it is a rule changed after the numbers, so it is an in-sample result.
+   And the vent was still in 0.967 of the test windows, so most episodes may stay not testable anyway.
+2. **Ask whether `measured_hd` is measured or calculated from the humidity sensor.** It follows humidity with
+   r -0.910. If it is an independent measurement, "humidity flat while the deficit moves" is a check that needs
+   no moving driver. If it is calculated, it adds nothing. One question to the vendor or an agronomist.
+3. **Get a person's verdict on a sample of the 136.** The true and false labels are rule-made. The review queue
+   and `episode_verdicts` exist (ADR-040). This also answers ADR-061 §9 Q3 (where the `inside` episodes rest).
+4. **Compare a flat run with what is usual for this house at that hour.** By their UTC onset times many of the
+   episodes start at night or early morning (not counted here), when the climate control may hold humidity flat. A per-site profile of flat-run length by
+   hour, from clean weeks, could mark those as normal. A new detector rule, so it needs its own plan and gate.
+5. **Leave it: keep `stuck_tolerant` silent on relative humidity.** Alerting is off today. Long humidity stuck
+   faults are found by the rules (§14.7). The cost is the 8 true episodes of 2.0 to 3.92 hours (ADR-061 §11),
+   which would stay unseen. A minimum duration cannot separate them (ADR-061 §11).
 
 ## 15. Check against the repository's research and documents (2026-12-14)
 
