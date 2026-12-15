@@ -7,6 +7,7 @@ import uuid
 from typing import Any, ClassVar, Dict, List, Optional
 from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func, text
 from sqlalchemy import ForeignKeyConstraint
+from sqlalchemy.sql import expression as sa_expression
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from src.config import LATENT_DIM
@@ -1792,4 +1793,145 @@ class SiteDetectorEpisode(Base):
             f" greenhouse_id={self.greenhouse_id!r},"
             f" detector_id={self.detector_id!r},"
             f" binding_key={self.binding_key!r}, mode={self.mode!r})>"
+        )
+
+
+# Dimension of the knowledge-base embedding (ADR-066 section 7). A module
+# constant, not in src/config.py: it describes this table's column, and the
+# migration 042_kb_chunks.py hard-codes the same value.
+KB_EMBEDDING_DIM = 1024
+
+
+class KbChunk(Base):
+    """One chunk of the agronomist knowledge base (ADR-066 section 6.2).
+
+    Shared chunks have tenant_id and greenhouse_id NULL; per-site chunks carry
+    both or the tenant only (no greenhouse without a tenant). ``scope_key`` is
+    derived by ingest ('shared', 't:<tenant>' or 't:<tenant>|g:<greenhouse>')
+    and is unique together with ``chunk_id``: a unique index over the nullable
+    tenant columns would let two shared rows share a chunk_id. ``embedding``
+    is pgvector Vector(KB_EMBEDDING_DIM) on PostgreSQL, JSON elsewhere, and
+    may be NULL. No vector index: search is exact (ADR-066 section 5.3).
+
+    Migration: 042_kb_chunks.py
+    """
+
+    __tablename__ = "kb_chunks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_generate_uuid)
+    scope_key: Mapped[str] = mapped_column(String(520), nullable=False)
+    chunk_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    tenant_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    greenhouse_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    collection: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    licence: Mapped[str] = mapped_column(String(64), nullable=False)
+    licence_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, doc="unchecked | checked")
+    text_origin: Mapped[str] = mapped_column(String(16), nullable=False)
+    language: Mapped[str] = mapped_column(String(8), nullable=False)
+    crop: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    stage: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    detector: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    sensor_type: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    review_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, doc="unreviewed | reviewed | rejected")
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    review_date: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
+    stale_review: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_expression.false())
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    text_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    reviewed_text_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True,
+        doc="text_hash a review-page decision was made on (migration 043_kb_chunk_reviews.py)")
+    embedding: Mapped[Optional[List[float]]] = mapped_column(
+        EmbeddingType(KB_EMBEDDING_DIM), nullable=True)
+    embedding_model: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    source_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    retired_at: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now())
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now(),
+        onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "review_status IN ('unreviewed', 'reviewed', 'rejected')",
+            name="ck_kb_chunks_review_status",
+        ),
+        CheckConstraint(
+            "review_status <> 'reviewed' OR (reviewed_by IS NOT NULL AND review_date IS NOT NULL)",
+            name="ck_kb_chunks_reviewed_has_reviewer",
+        ),
+        CheckConstraint("length(source) > 0", name="ck_kb_chunks_source_not_empty"),
+        CheckConstraint(
+            "licence_status IN ('unchecked', 'checked')",
+            name="ck_kb_chunks_licence_status",
+        ),
+        CheckConstraint(
+            "greenhouse_id IS NULL OR tenant_id IS NOT NULL",
+            name="ck_kb_chunks_greenhouse_needs_tenant",
+        ),
+        Index("uq_kb_chunks_scope_chunk", "scope_key", "chunk_id", unique=True),
+        Index("ix_kb_chunks_collection_detector", "collection", "detector"),
+        Index("ix_kb_chunks_tenant_gh", "tenant_id", "greenhouse_id"),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<KbChunk(id={self.id!r}, scope_key={self.scope_key!r},"
+            f" chunk_id={self.chunk_id!r}, review_status={self.review_status!r})>"
+        )
+
+
+class KbChunkReview(Base):
+    """One review decision on a knowledge-base chunk (ADR-066 section 15.3).
+
+    Append-only: one row per approve or reject made on the review page and per
+    ``ingest_reset`` an ingest makes when a decided text changed (section 15.4).
+    No code updates or deletes a row of this table. ``chunk_row_id`` points at
+    ``kb_chunks.id`` without an ON DELETE action: kb_chunks rows are retired,
+    never deleted.
+
+    Migration: 043_kb_chunk_reviews.py
+    """
+
+    __tablename__ = "kb_chunk_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_generate_uuid)
+    chunk_row_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("kb_chunks.id"), nullable=False)
+    scope_key: Mapped[str] = mapped_column(String(520), nullable=False)
+    chunk_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    chunk_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    text_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(
+        String(16), nullable=False, doc="approve | reject | ingest_reset")
+    previous_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    new_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    reviewer_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_key_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    credential_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('approve', 'reject', 'ingest_reset')",
+            name="ck_kb_chunk_reviews_action",
+        ),
+        Index("ix_kb_chunk_reviews_chunk", "chunk_row_id", "created_at"),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<KbChunkReview(id={self.id!r}, chunk_row_id={self.chunk_row_id!r},"
+            f" action={self.action!r}, reviewer_id={self.reviewer_id!r})>"
         )

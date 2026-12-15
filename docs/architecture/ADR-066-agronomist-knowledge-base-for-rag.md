@@ -29,6 +29,18 @@
 - **Correction of 2026-12-15 (pull request 309), record only:** §13 now says for each answer how Eugene gave
   it; the Status item above and item 6 of §17 follow it. No decision, no design section and no task other than
   `KB-G0` changed.
+- **Amendment of 2026-12-15 (`KB-5` blocked), one paragraph:** §6.2 gained the paragraph "Column set in the
+  test of `KB-1`"; task `KB-5` may change that one test file by two lines (Eugene, decision card, 16:06 Lisbon).
+  No other section and no other task changed.
+- **Amended by ADR-067 (2026-12-15, review notes of `KB-3`):** one paragraph under the steps of §8 (two added
+  rules: detector rows first by key; the most specific scope wins and limits count distinct ids) and item 8
+  of §17. No other section changed.
+- **Amended by ADR-068 and ADR-069 (2026-12-15, tasks `KB-7`, `KB-8`), pointers only:** Eugene named Voyage AI
+  as the embedding provider (17:10 Lisbon); ADR-068 is the embedder and closes §17 item 4. ADR-069 is the seed
+  content and closes §17 item 5; it **replaces §13 Q8 and the verbatim case of §16** (the Wageningen book is a
+  paid textbook per Eugene's coordinator: none of its text is copied, its chunks are `cited-only`) and
+  **narrows the first rule of §3** (a shared relation chunk may carry one labelled, anonymous line with
+  Grovsen's own committed measurement; ADR-069 D5). Rows 1, 4 and 5 of §17 follow. No other section changed.
 
 ## 0. What was read, what was not run
 
@@ -327,6 +339,17 @@ sources with licence and who checked it).
 Indexes: unique `(scope_key, chunk_id)`; `(collection, detector)`; `(tenant_id, greenhouse_id)`. No vector
 index (§5.3).
 
+**Column set in the test of `KB-1` (added 2026-12-15).** `tests/db/test_kb_chunks_migration.py` compares the
+columns of `kb_chunks`, at the migration head and in the ORM, with a fixed set (`_COLUMNS`, and `_NULLABLE` for
+the nullable ones) by equality. The table above is that set **including `reviewed_text_hash`** once `KB-5` is
+on the branch: the first worker run of `KB-5` wrote blocked because the file was outside its scope and three
+tests failed on the new column. Options: (a) `KB-5` adds the name to both sets; (b) the test of `KB-1` pins
+itself to the `kb_chunks` revision instead of the head; (c) the comparison becomes "at least these columns".
+**Choice (a), Eugene, 2026-12-15 16:06 Lisbon.** The test keeps catching any column that appears or disappears
+without a task saying so; (b) would stop comparing the ORM with the real head, and (c) would let an unplanned
+column pass. Cost of (a): every later task that adds a column to `kb_chunks` must have this file in its
+`files_scope` and update the two sets, and the architect writes that into the task.
+
 Why `scope_key`: a unique constraint over nullable `tenant_id` and `greenhouse_id` does not prevent two shared
 rows with the same `chunk_id` (nulls are distinct in a unique index), and partial unique indexes behave
 differently on SQLite. One derived, non-null column works on both.
@@ -444,6 +467,13 @@ Input: `tenant_id`, `greenhouse_id`, a `KbQuery`, and the site's crop and stage 
 
 The limits 4, 12, 5 and 6 are typed defaults and arguments of the function. No distance cut-off in version 1:
 a cut-off chosen without data would be a guess, and the evaluation reports the distances (§10).
+
+**Amended 2026-12-15 by ADR-067 (task `KB-3r`), two rules the steps above left open.** (a) Step 1: among the
+rows that pass every condition of a query, at most one row per `chunk_id` is returned, the one of the most
+specific scope (greenhouse over tenant over shared); the limits count rows after this choice; a row that the
+filters exclude hides nothing (ADR-067 D2). (b) Step 3: by key, a chunk whose `detector` is the alert's comes
+before a chunk whose `detector` is null, then by `chunk_id`; the verdicts stay newest first (ADR-067 D1).
+A limit below 1 is an error (ADR-067 D3).
 
 | Option | For | Against | Choice |
 |---|---|---|---|
@@ -892,10 +922,11 @@ the state visible and keep such text away from customers until someone has check
 
 | # | To-do | Who | Blocks |
 |---|---|---|---|
-| 1 | **Licence check of the Wageningen book "Greenhouse Horticulture"** (and of every other source with `licence_status: unchecked`): read the licence, record it in `kb/SOURCES.md`, set the files to `checked` or rewrite or remove the chunks (§16). Eugene's words of 2026-12-15: check the licence later | Eugene, or a person he names | **Any customer-facing use of those chunks.** Also to be done before the reviewer role is given to anyone outside Grovsen |
+| 1 | **Licence check of the Wageningen book "Greenhouse Horticulture"** (and of every other source with `licence_status: unchecked`): read the licence, record it in `kb/SOURCES.md`, set the files to `checked` or rewrite or remove the chunks (§16). Eugene's words of 2026-12-15: check the licence later. Since ADR-069 (same day): no text of the book is copied; the check now covers every external source the seed content cites (ADR-069 §4 items 1 and 2) | Eugene, or a person he names | **Any customer-facing use of those chunks.** Also to be done before the reviewer role is given to anyone outside Grovsen |
 | 2 | Add the row for `kb/` (backend-engineer, until the agronomist agent exists) to the ownership table of `CLAUDE.md` | orchestrator | Any task that writes under `kb/` |
 | 3 | Before the review page is used: create an API credential with the scope `kb_review`, set `KB_REVIEW_API_KEY` on the web service, apply the `auth.kb_reviewers` statement of `schema.sql`, add the reviewer's email. A runbook entry for this (devops-lead, `docs/runbooks/`) | Eugene; architect plans the runbook task with the first deploy | Use of the page. Until then it answers 503 or 403 |
-| 4 | Name the embedding provider and model for option A; read its vector size and price from the provider's page; then the architect plans the embedder task and, if the size is not 1024, a migration | Eugene, then architect | Real retrieval; the evaluation run |
-| 5 | Decide what the seed content is and put the source text on disk; then the architect plans the seed task | Eugene, then architect | The evaluation run |
+| 4 | Closed 2026-12-15 by ADR-068 (task `KB-7`): Voyage AI, Eugene, 17:10 Lisbon. Still open there: the provider's page was not read by the architect (no web tool), so the model name and the API shape are from memory until a person or the first real run confirms them (ADR-068 §5 items 1 and 2) | Eugene or the orchestrator | Real retrieval; the evaluation run |
+| 5 | Closed 2026-12-15 by ADR-069 (task `KB-8`): 30 to 60 crop-agnostic chunks in our own words; no source text on disk is needed because none is copied | — | The evaluation run |
 | 6 | Closed 2026-12-15. It asked whether "no operator free text" forbids a site's profile text. That answer belongs to Q9 (verdict notes), and Q6 is confirmed: the profile of tenant_1 is written by Eugene with the grower (§13) | — | nothing |
 | 7 | Find a reviewer | Eugene | Anything an operator sees (§4.3) |
+| 8 | When the agronomist agent's tools are decided (§12 Q7): the tenant and greenhouse given to the search come from the alert, never from model output. The search command isolates against the tenant its caller names and cannot check that name (ADR-067 D7) | the thread that defines the agent; architect when it is wired | Wiring the agent to the search |
