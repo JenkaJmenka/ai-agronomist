@@ -88,7 +88,9 @@ UNPOWERED: str = "unpowered"
 # Why a link is unpowered at k, in the order they are checked (ADR-064 §6.5, §17.2).
 TOO_FEW_WINDOWS: str = "too_few_windows"
 BAND_HOLDS_ZERO: str = "band_holds_zero"
-POWER_REASONS: Tuple[str, ...] = (NOT_FITTED, TOO_FEW_WINDOWS, BAND_HOLDS_ZERO)
+# An unusable graph has no k, so no link is powered (§17.3); a link with a scale reads this (review N1).
+GRAPH_HAS_NO_K: str = "graph_has_no_k"
+POWER_REASONS: Tuple[str, ...] = (NOT_FITTED, TOO_FEW_WINDOWS, BAND_HOLDS_ZERO, GRAPH_HAS_NO_K)
 
 # Window reasons.
 COVERAGE: str = "coverage"
@@ -153,7 +155,9 @@ class GainScale:
     ``windows``: the testable windows the scale rests on; ``min_windows``: the
     minimum it was built against (``min_scale_windows``). Below the minimum,
     ``median`` and ``spread`` are None (ADR-064 §17.2). ``reason_counts`` is
-    stored read-only and left out of the hash, as RG-2 did for its stability.
+    stored read-only and left out of the hash, as RG-2 did for its stability;
+    a ``mappingproxy`` cannot be deep-copied or pickled, so serialise a graph
+    through ``summary_json``, not ``dataclasses.asdict`` (review N4).
     """
 
     median: Optional[float]
@@ -203,20 +207,27 @@ class GraphLink:
         return k is not None and self.power_ratio() > k
 
 
-def power_reason(graph_link: GraphLink, k: float) -> Optional[str]:
+def power_reason(graph_link: GraphLink, k: Optional[float]) -> Optional[str]:
     """Why ``graph_link`` is unpowered at ``k`` (ADR-064 §6.5, §17.2); None when powered or identity.
 
     The first that applies of ``not_fitted`` (no fit or no scale),
     ``too_few_windows`` (the scale rests on fewer windows than
-    ``min_scale_windows``) and ``band_holds_zero`` (the band median +- k x spread
-    holds g = 0, also a scale whose spread is zero).
+    ``min_scale_windows``), ``band_holds_zero`` for a scale whose spread is
+    zero, ``graph_has_no_k`` when k is None (an unusable graph: no link is
+    powered, ADR-064 §17.3, review N1), and ``band_holds_zero`` (the band
+    median +- k x spread holds g = 0).
     """
     if not graph_link.voting or graph_link.powered(k):
         return None
-    if not graph_link.link.fitted or graph_link.scale is None:
+    scale = graph_link.scale
+    if not graph_link.link.fitted or scale is None:
         return NOT_FITTED
-    if graph_link.scale.too_few_windows:
+    if scale.too_few_windows:
         return TOO_FEW_WINDOWS
+    if scale.spread is None or not scale.spread > 0:
+        return BAND_HOLDS_ZERO
+    if k is None:
+        return GRAPH_HAS_NO_K
     return BAND_HOLDS_ZERO
 
 
@@ -274,8 +285,12 @@ class GraphScore:
     """Per-window results of a graph on one anomaly frame.
 
     ``links``: one DataFrame per link (columns ``reason``, ``g``, ``z``,
-    ``shift``, ``shifted``, ``broken``); ``status`` and ``reason``: one column
-    per channel. Index: the anomaly frame's index.
+    ``shift``, ``shifted``, ``broken``, ``powered``); ``status`` and
+    ``reason``: one column per channel. Index: the anomaly frame's index. A
+    link frame's ``reason`` is the window's testability, not the link's vote:
+    only rows of a link whose constant ``powered`` column is True (powered at
+    the graph's k; False for every link of an unusable graph) take part in a
+    channel status or reason (ADR-064 §17.3, review N2).
     """
 
     index: pd.DatetimeIndex
@@ -1098,7 +1113,15 @@ def _link_frame(
         reason = np.full(n, IDENTITY_EXCLUDED if gl.link.kind == IDENTITY_KIND else NO_POWERED_LINK, dtype=object)
         nan = np.full(n, np.nan)
         return pd.DataFrame(
-            {"reason": reason, "g": nan, "z": nan, "shift": nan, "shifted": np.zeros(n, bool), "broken": np.zeros(n, bool)}
+            {
+                "reason": reason,
+                "g": nan,
+                "z": nan,
+                "shift": nan,
+                "shifted": np.zeros(n, bool),
+                "broken": np.zeros(n, bool),
+                "powered": np.zeros(n, bool),
+            }
         )
     reason = np.asarray(WINDOW_REASONS, dtype=object)[code]
     z = (g - gl.scale.median) / gl.scale.spread if gl.scale.spread else np.full(n, np.nan)
@@ -1106,10 +1129,21 @@ def _link_frame(
     keep = code != _C_COVERAGE
     shift[keep] = _window_shift(data, rows[keep], gl.link)
     q99 = gl.scale.shift_q99
+    powered = gl.powered(k)
     with np.errstate(invalid="ignore"):
         shifted = np.abs(shift) > q99 if q99 is not None else np.zeros(n, bool)
-        broken = (code == _C_TESTABLE) & (np.abs(z) >= k) if gl.powered(k) else np.zeros(n, bool)
-    return pd.DataFrame({"reason": reason, "g": g, "z": z, "shift": shift, "shifted": shifted, "broken": broken})
+        broken = (code == _C_TESTABLE) & (np.abs(z) >= k) if powered else np.zeros(n, bool)
+    return pd.DataFrame(
+        {
+            "reason": reason,
+            "g": g,
+            "z": z,
+            "shift": shift,
+            "shifted": shifted,
+            "broken": broken,
+            "powered": np.full(n, powered, dtype=bool),
+        }
+    )
 
 
 def channel_status(score: GraphScore, channel: str, t: Any) -> Tuple[str, Optional[str]]:
@@ -1204,21 +1238,24 @@ def summary_json(graph_model: GraphModel) -> Dict[str, Any]:
     """Counts, shares, gain RATIOS and k only (ADR-064 §7, §17.1, ADR-047 D5).
 
     Per link: ``state`` (``confirmed_powered``, ``unpowered`` or
-    ``identity_excluded``; power is judged at k, or at the first grid value for
-    an unusable graph), ``power_reason`` (None when powered or identity), the
+    ``identity_excluded``; power is judged at k, and at k None for an unusable
+    graph, as ``score_graph`` judges it: no link is powered, every voting link
+    is ``unpowered`` and every channel is without a powered link, review N1,
+    ADR-064 §17.3), ``power_reason`` (None when powered or identity), the
     share of leave-one-week-out calibration windows per testability reason,
     ``gain_windows`` (the testable windows the gain scale rests on) and the
     median and spread of the gain ratio g. Graph: k, usable, reason, the first
     k of each check and of both, ``gain_windows_min`` (``min_scale_windows`` of
     the calibration) and a block ``power`` that reports the powered links
-    beside k (§17.1): ``judged_at_k``, ``links`` (voting links),
+    beside k (§17.1): ``judged_at_k`` (k; None for an unusable graph), ``links`` (voting links),
     ``links_powered``, ``channels`` (ends of confirmed links),
     ``channels_with_powered_link``, ``channels_without_powered_link`` (sorted
     keys; these channels can never read broken) and ``powered_links_by_k``
     from the calibration. No slope in channel units, no s, no level, no series.
     """
     cal = graph_model.calibration
-    k_eval = graph_model.k if graph_model.usable else float(RELATION_GRAPH_K_GRID[0])
+    # The same k as score_graph: None for an unusable graph, where nothing is powered (review N1).
+    k_eval = graph_model.k if graph_model.usable else None
     links: List[Dict[str, Any]] = []
     for gl in graph_model.links:
         entry: Dict[str, Any] = {

@@ -24,7 +24,7 @@ import dataclasses
 import inspect
 import json
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -40,6 +40,7 @@ from src.config import (
 )
 from src.models.site_detection import relation_breaks as rb
 from src.models.site_detection.budget import budget_stats, meets_budget
+from src.models.site_detection.contracts import Episode
 from src.models.site_detection.relation_validation import EdgeResult, anomalies
 
 CADENCE = pd.Timedelta(minutes=5)
@@ -149,7 +150,12 @@ DRIFT = np.array([1.0] * 5 + [0.6] * 5 + [1.0] * 3)  # weeks 5-9: the c1 -> c2 g
 
 
 class Site:
-    def __init__(self, frame: pd.DataFrame, edges: List[EdgeResult] = EDGES, weeks=CAL_WEEKS) -> None:
+    def __init__(
+        self,
+        frame: pd.DataFrame,
+        edges: List[EdgeResult] = EDGES,
+        weeks: Dict[str, Tuple[pd.Timestamp, pd.Timestamp]] = CAL_WEEKS,
+    ) -> None:
         self.frame = frame
         self.anom = anomalies(frame)
         self.masks = {"day": day_mask(frame)}
@@ -167,7 +173,21 @@ def site() -> Site:
     return Site(build_site())
 
 
-def freeze(frame: pd.DataFrame, channel: str, day: int, hour: float, hours: float = 3.0, jitter: float = 0.02):
+@pytest.fixture(scope="module")
+def drift_site() -> Site:
+    """Later clean weeks drift: the budget's k fails the forward check at first_all (test_k_needs_both_checks)."""
+    return Site(build_site(gain_drift=DRIFT))
+
+
+@pytest.fixture(scope="module")
+def no_k_site() -> Site:
+    """A tight c1 -> c2 link that stops following its driver in 2-hour blocks of every clean week."""
+    return Site(build_site(response_noise=0.05, decouple_blocks_per_week=3))
+
+
+def freeze(
+    frame: pd.DataFrame, channel: str, day: int, hour: float, hours: float = 3.0, jitter: float = 0.02
+) -> Tuple[pd.DataFrame, pd.Timestamp, pd.Timestamp]:
     """``channel`` holds its value plus small noise for ``hours`` from ``day``/``hour`` (UTC)."""
     out = frame.copy()
     t0 = START + pd.Timedelta(days=day, hours=hour)
@@ -190,11 +210,11 @@ def link_frame(score: rb.GraphScore, driver: str, response: str) -> pd.DataFrame
     raise KeyError((driver, response))
 
 
-def overlapping(episodes, channel: str, t0: pd.Timestamp, t1: pd.Timestamp):
+def overlapping(episodes: Sequence[Episode], channel: str, t0: pd.Timestamp, t1: pd.Timestamp) -> List[Episode]:
     return [e for e in episodes if e.channel == channel and e.onset < t1 + WINDOW and e.end >= t0]
 
 
-def meets(counts) -> bool:
+def meets(counts: Iterable[int]) -> bool:
     return meets_budget(budget_stats(list(counts)))
 
 
@@ -286,8 +306,8 @@ def test_clean_calibration_weeks_meet_the_budget_at_k(site):
     assert all(not (a and f) for k, a, f in cal.checks if k < cal.k)
 
 
-def test_k_needs_both_checks():
-    drift = Site(build_site(gain_drift=DRIFT))
+def test_k_needs_both_checks(drift_site):
+    drift = drift_site
     cal = drift.model.calibration
     fit, later = rb.forward_split(CAL_WEEKS)
     fit_weeks = {w: CAL_WEEKS[w] for w in fit}
@@ -309,13 +329,12 @@ def test_k_needs_both_checks():
     between = [k for k in RELATION_GRAPH_K_GRID if first_all < k < both]
     assert all(not (all_ok(k) and fwd_ok(k)) for k in between)
     assert cal.first_k_all_weeks == first_all
-    # first_all is never returned. The returned k is the budget's k when a link is powered at it, else
-    # none (ADR-064 §17.1); which of the two holds is decided by the rule, not by this test.
+    # first_all is never returned. On this seeded, deterministic site no link is powered at the budget's
+    # k (measured: 0 powered links from k 6.0 on), so the graph is unusable (ADR-064 §17.1, review N3).
+    # The usable branch of the rule is pinned by test_clean_calibration_weeks_meet_the_budget_at_k.
     assert cal.k != first_all
-    if cal.powered_at(both):
-        assert cal.k == both and cal.usable and cal.reason is None
-    else:
-        assert cal.k is None and not cal.usable and cal.reason == rb.NO_POWERED_LINK_AT_K
+    assert cal.powered_at(both) == 0
+    assert cal.k is None and not cal.usable and cal.reason == rb.NO_POWERED_LINK_AT_K
 
 
 def test_forward_split_is_first_half_in_time_order(site):
@@ -342,9 +361,9 @@ def test_forward_split_is_first_half_in_time_order(site):
     assert fwd == list(cal.forward_counts)
 
 
-def test_no_k_gives_unusable_graph_with_reason():
+def test_no_k_gives_unusable_graph_with_reason(no_k_site):
     # A tight c1 -> c2 link that stops following its driver in 2-hour blocks of every clean week.
-    bad = Site(build_site(response_noise=0.05, decouple_blocks_per_week=3))
+    bad = no_k_site
     cal = bad.model.calibration
     assert bad.model.usable is False and cal.usable is False
     assert bad.model.k is None and cal.k is None
@@ -355,6 +374,8 @@ def test_no_k_gives_unusable_graph_with_reason():
     summary = rb.summary_json(bad.model)
     assert summary["usable"] is False and summary["k"] is None and summary["reason"] == rb.NO_K_REASON
     assert "first_k_all_weeks" in summary and "first_k_forward" in summary
+    # No k, no powered link (review N1): the power block says what score_graph does.
+    assert summary["power"]["judged_at_k"] is None and summary["power"]["links_powered"] == 0
     assert rb.graph_alerts(bad.anom, bad.model, bad.masks) == []
 
 
@@ -749,6 +770,56 @@ def test_summary_reports_powered_links_beside_k(site):
     without = set(power["channels_without_powered_link"])
     for channel in site.clean.reason.columns:
         assert ((site.clean.reason[channel] == rb.NO_POWERED_LINK).any()) == (channel in without), channel
+    # Every link frame says whether its link is powered at k (review N2): a constant column.
+    for gl, frame in site.clean.links:
+        assert frame["powered"].dtype == bool
+        assert set(frame["powered"]) == {gl in powered}
+    # A fitted, unpowered link still reports its windows' testability; its powered column says it takes no part.
+    unpowered_testable = link_frame(site.clean, "c4", "c3")
+    assert not graph_link(model, "c4", "c3").powered(k)
+    assert (unpowered_testable["reason"] == rb.TESTABLE).any() and not unpowered_testable["powered"].any()
+
+
+def test_summary_power_agrees_with_score_on_an_unusable_graph(site, no_k_site, drift_site):
+    """An unusable graph has no k: summary_json judges power as score_graph does (review N1, ADR-064 §17.3)."""
+    weak = next(e for e in EDGES if (e.driver, e.response) == ("c1", "c6"))
+    identity = next(e for e in EDGES if e.kind == "identity")
+    cases = [
+        (no_k_site.anom, no_k_site.model, no_k_site.masks, rb.NO_K_REASON),
+        (drift_site.anom, drift_site.model, drift_site.masks, rb.NO_POWERED_LINK_AT_K),
+    ]
+    for edges in ([weak], [identity], []):
+        cases.append((site.anom, rb.build_graph(site.anom, edges, None, CAL_WEEKS), None, rb.NO_POWERED_LINK_AT_K))
+    for anom, model, masks, reason in cases:
+        cal = model.calibration
+        assert not model.usable and model.k is None and cal.reason == reason
+        summary = rb.summary_json(model)
+        json.dumps(summary)
+        power = summary["power"]
+        score = rb.score_graph(anom, model, masks)
+        # What score_graph does: every channel reads no_powered_link in every window, and no link frame is powered.
+        silent = [c for c in score.reason.columns if set(score.reason[c]) == {rb.NO_POWERED_LINK}]
+        assert silent == list(score.reason.columns) == list(model.channels())
+        assert all(not frame["powered"].any() for _, frame in score.links)
+        # The summary says the same.
+        assert power["judged_at_k"] is None
+        assert power["links"] == cal.voting_links
+        assert power["links_powered"] == 0 and power["channels_with_powered_link"] == 0
+        assert power["channels"] == len(silent)
+        assert power["channels_without_powered_link"] == silent
+        for entry in summary["links"]:
+            if entry["kind"] == "identity":
+                assert entry["state"] == rb.IDENTITY_EXCLUDED and entry["power_reason"] is None
+            else:
+                assert entry["state"] == rb.UNPOWERED and entry["power_reason"] in rb.POWER_REASONS
+        # The per-grid counts stay those of the calibration.
+        assert [(i["k"], i["links_powered"]) for i in power["powered_links_by_k"]] == list(cal.powered_links)
+    # Set-up: on the first two graphs a link is powered at some grid value, so judging power at a grid
+    # value instead of at k None would report powered links that score_graph does not use.
+    for _, model, _, _ in cases[:2]:
+        assert any(n > 0 for _, n in model.calibration.powered_links)
+        fitted_ok = [gl for gl in model.links if gl.voting and gl.scale is not None and gl.scale.spread]
+        assert any(rb.power_reason(gl, None) == rb.GRAPH_HAS_NO_K for gl in fitted_ok)
 
 
 def test_missing_samples_score_like_nan_filled_samples(site):
