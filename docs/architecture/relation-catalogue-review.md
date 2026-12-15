@@ -76,6 +76,21 @@ For each line choose one:
 | 25 | Sun radiation -> CO2 (the crop uses CO2 in light) | Minus. Lag 0-2 h. Day | No project document supports it. With dosing by day the direction may turn | |
 | 26 | CO2 setpoint -> CO2 (control) | Plus. Lag 0-1 h. Day | | |
 
+## Day and night (added 2026-12-14, ADR-064 §16.5)
+
+Some lines above are tested only by "Day" or only by "Night". The software decides this from a light sensor: the
+outdoor one if the greenhouse has one, otherwise an indoor one. "Night" means the sensor reads dark; the dark
+level is learned from the sensor's own readings (its lowest tenth plus its noise), so no light value is typed in.
+The architect chose this without an agronomist. Please answer:
+
+| # | Question | Your answer |
+|---|---|---|
+| A1 | Lines 5, 7, 11 and 20 are tested at "Night". Is "it is dark outside" the right condition? Or should it be "heating is on" (5, 7, 11) and "the screen is closed" (20)? | |
+| A2 | Should dusk and dawn count as night for these lines? Up to what light level would you call the greenhouse dark? | |
+| A3 | In a greenhouse with assimilation lamps: for the crop lines tested by "Day" (2, 19, 21, 25, 26), is "day" the sun or the lamps? The software uses the sun. | |
+| A4 | If a greenhouse has only an indoor light sensor (under screens and lamps), may it be used to tell day from night? | |
+| A5 | Some greenhouses record a value only every 15 minutes or slower. Do the lag ranges above still make sense there? | |
+
 ## Not tested yet (the software has no sensor type for it): irrigation
 
 Irrigation -> substrate wetness; irrigation -> drain; radiation -> irrigation; irrigation -> substrate EC.

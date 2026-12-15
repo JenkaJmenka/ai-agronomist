@@ -3203,3 +3203,46 @@ SITE_HEATING_REST_MIN_COVERAGE: float = 0.5
 # the window's samples with demand data are not demanded (0.5 meaning "most"),
 # not a value tuned on data.
 SITE_HEATING_REST_SHARE: float = 0.5
+
+# -----------------------------------------------------------------------------
+# Relation graph validation (ADR-064 section 5). Read by
+# src/models/site_detection/relation_validation.py. These are the PRE-REGISTERED
+# values of ADR-064 section 5, fixed in the ADR before any measurement on real
+# data. They are NOT tuned values and have NO environment override; changing one
+# after a run is a new, in-sample decision (ADR-064 section 12).
+# -----------------------------------------------------------------------------
+# Trailing days of the time-of-day profile; the current day is excluded.
+RELATION_GRAPH_PROFILE_DAYS: int = 7
+# Fewest of those days with a finite value in the bin for an anomaly to exist.
+RELATION_GRAPH_PROFILE_MIN_DAYS: int = 3
+# Lags tried, in minutes, each rounded to the frame's sample interval.
+RELATION_GRAPH_LAG_GRID_MINUTES: Tuple[int, ...] = (0, 5, 10, 15, 30, 45, 60, 90, 120, 180)
+# A week counts only with at least this many hours of samples that meet the condition.
+RELATION_GRAPH_MIN_WEEK_HOURS: float = 24.0
+# Whole-day shifts of the driver for the null, each applied with + and - (14 values).
+RELATION_GRAPH_NULL_SHIFT_DAYS: Tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)
+# Smallest |r(lag*)| of a confirmed link.
+RELATION_GRAPH_MIN_ABS_CORRELATION: float = 0.3
+# Smallest share of counting weeks whose correlation has the sign of r(lag*).
+RELATION_GRAPH_SIGN_CONSISTENCY: float = 0.8
+
+# Broken relation (ADR-064 section 6). Read by
+# src/models/site_detection/relation_breaks.py. PRE-REGISTERED values of
+# ADR-064 section 6, fixed in the ADR before any measurement on real data; NOT
+# tuned and with NO environment override.
+# Window that ends at each sample: the true humidity episodes last 2.0-3.9 h (ADR-061 section 1).
+RELATION_GRAPH_WINDOW_MINUTES: int = 120
+# Smallest share of the window's expected samples that must be valid pairs.
+RELATION_GRAPH_MIN_WINDOW_FILL: float = 0.5
+# Testable only when |b| x (p90 - p10 of the driver anomaly in the window) >= this many s.
+RELATION_GRAPH_EXCITATION_MIN: float = 2.0
+# Levels k tried for the one k of the graph, ascending: 2.0 to 12.0 in steps of 0.5.
+RELATION_GRAPH_K_GRID: Tuple[float, ...] = tuple(2.0 + 0.5 * i for i in range(21))
+# A gain scale (median and spread of g) exists only with at least this many
+# hours of testable leave-one-week-out windows, counted as window ends at the
+# frame's cadence (288 at 5 minutes); with fewer, the link is unpowered at every
+# k (ADR-064 sections 6.4 and 17.2). The value is the length of a counting week
+# of ADR-064 section 5.3 (RELATION_GRAPH_MIN_WEEK_HOURS) on purpose, kept as its
+# own constant so that the two meanings cannot change together. PRE-REGISTERED,
+# NOT tuned, NO environment override.
+RELATION_GRAPH_MIN_SCALE_HOURS: float = 24.0
