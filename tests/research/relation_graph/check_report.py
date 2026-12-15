@@ -5,8 +5,11 @@
 The report kind is read from the file (``report_kind``); RG-7 adds a second kind to ``CHECKERS``. For a
 ``relation_graph`` report it checks: the top-level keys against ``graph.REPORT_KEYS``; that
 ``graph.forbidden_keys`` is empty; that ``catalogue.unverified`` follows its review counts; that every count,
-stratum, stability count, confirmed-edge list and llm comparison equals what the listed hypotheses give; and
-it recomputes every line. Exit 0 when all agree, else exit 1 with one line per difference.
+stratum, stability count, confirmed-edge list, ``answer_read``, ``strata_note`` and llm comparison equals what
+the listed hypotheses give; that each row's ``kind`` (catalogue source), ``group`` and ``review_status``
+follow from its ``relation_id`` when the file's catalogue version is the module's (review N3); and it
+recomputes every line. A file that is not JSON or lacks a field is one line, not a traceback (review N4).
+Exit 0 when all agree, else exit 1 with one line per difference.
 """
 
 from __future__ import annotations
@@ -17,10 +20,13 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from src.models.site_detection import relation_catalogue as rc
 from tests.research.relation_graph import graph
 
 EXIT_OK = 0
 EXIT_DIFFERENT = 1
+BLOCK_FIELDS: tuple[str, ...] = ("source", "hypotheses")
+ROW_FIELDS: tuple[str, ...] = ("driver", "response", "relation_id", "kind", "status")
 
 
 def diff(expected: Any, found: Any, path: str) -> list[str]:
@@ -57,6 +63,9 @@ def check_relation_graph(report: Mapping[str, Any]) -> list[str]:
         problems.append(f"{p}: forbidden key (a level or a series)")
     if problems:
         return problems
+    problems += _structure(report)
+    if problems:
+        return problems
 
     cat = report["catalogue"]
     unverified = cat.get("review_counts", {}).get("unreviewed", 0) > 0
@@ -65,9 +74,14 @@ def check_relation_graph(report: Mapping[str, Any]) -> list[str]:
     sources = report["sources"]
     cat_rows = sources.get(graph.CATALOGUE_LABEL, {}).get("hypotheses")
     pairs = {(h["driver"], h["response"]) for h in cat_rows} if cat_rows is not None else set()
+    strata_note = None if cat_rows is not None else graph.NO_CATALOGUE_NOTE
+    same_catalogue = cat.get("version") == rc.CATALOGUE_VERSION
     for label, block in sources.items():
         rows = block["hypotheses"]
         at = f"$.sources.{label}"
+        problems += diff(1, block.get("answer_read"), f"{at}.answer_read")
+        if same_catalogue:
+            problems += _catalogue_fields(rows, block["source"], at)
         problems += diff(graph.source_counts(rows), block.get("counts"), f"{at}.counts")
         problems += diff(graph.stability_counts(rows), block.get("stability"), f"{at}.stability")
         problems += diff(graph.confirmed_edges(rows), block.get("confirmed_edges"), f"{at}.confirmed_edges")
@@ -76,10 +90,65 @@ def check_relation_graph(report: Mapping[str, Any]) -> list[str]:
                 problems += diff(graph.stratum_of(h["driver"], h["response"], pairs), h.get("stratum"),
                                  f"{at}.hypotheses[{i}].stratum")
             problems += diff(graph.strata_counts(rows), block.get("strata"), f"{at}.strata")
+            problems += diff(strata_note, block.get("strata_note"), f"{at}.strata_note")
         if block["source"] == graph.LLM_SOURCE:
-            problems += diff(graph.llm_comparison(rows, cat_rows), block.get("comparison"), f"{at}.comparison")
+            if not isinstance(block.get("first_answer"), Mapping):
+                problems.append(f"{at}.first_answer: missing in an llm source")
+                continue
+            problems += diff(graph.llm_comparison(rows, cat_rows, block["first_answer"]), block.get("comparison"),
+                             f"{at}.comparison")
     problems += diff(graph.lines_of(sources), report["lines"], "$.lines")
     return problems
+
+
+def _structure(report: Mapping[str, Any]) -> list[str]:
+    """One line per missing or mistyped field the checks below read."""
+    out: list[str] = []
+    if not isinstance(report["catalogue"], Mapping):
+        out.append("$.catalogue: not an object")
+    if not isinstance(report["sources"], Mapping):
+        return out + ["$.sources: not an object"]
+    for label, block in report["sources"].items():
+        at = f"$.sources.{label}"
+        if not isinstance(block, Mapping):
+            out.append(f"{at}: not an object")
+            continue
+        out += [f"{at}.{k}: missing" for k in BLOCK_FIELDS if k not in block]
+        rows = block.get("hypotheses")
+        if not isinstance(rows, list):
+            if "hypotheses" in block:
+                out.append(f"{at}.hypotheses: not a list")
+            continue
+        for i, h in enumerate(rows):
+            if not isinstance(h, Mapping):
+                out.append(f"{at}.hypotheses[{i}]: not an object")
+                continue
+            out += [f"{at}.hypotheses[{i}].{k}: missing" for k in ROW_FIELDS if k not in h]
+            if h.get("status") not in graph.STATUSES:
+                out.append(f"{at}.hypotheses[{i}].status: {h.get('status')!r} is not a status")
+            if h.get("reason") is not None and h.get("reason") not in graph.REASONS:
+                out.append(f"{at}.hypotheses[{i}].reason: {h.get('reason')!r} is not a reason")
+    return out
+
+
+def _catalogue_fields(rows: list[Mapping[str, Any]], source: str, at: str) -> list[str]:
+    """Each row's group and review status, and for the catalogue source its kind, against its entry (N3)."""
+    out: list[str] = []
+    for i, h in enumerate(rows):
+        rid = h.get("relation_id")
+        try:
+            entry = rc.entry_by_id(rid) if rid is not None else None
+        except KeyError:
+            entry = None
+        if rid is not None and entry is None and source == graph.CATALOGUE_LABEL:
+            out.append(f"{at}.hypotheses[{i}].relation_id: {rid!r} is not an entry of {rc.CATALOGUE_VERSION}")
+            continue
+        out += diff(entry.group if entry else None, h.get("group"), f"{at}.hypotheses[{i}].group")
+        out += diff(entry.review_status if entry else None, h.get("review_status"),
+                    f"{at}.hypotheses[{i}].review_status")
+        if source == graph.CATALOGUE_LABEL and entry is not None:
+            out += diff(entry.kind, h.get("kind"), f"{at}.hypotheses[{i}].kind")
+    return out
 
 
 CHECKERS: dict[str, Callable[[Mapping[str, Any]], list[str]]] = {
@@ -101,8 +170,16 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1:
         print("usage: check_report FILE", file=sys.stderr)
         return 2
-    report = json.loads(Path(args[0]).read_text(encoding="utf-8"))
-    problems = check(report)
+    try:
+        report = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        print(f"{args[0]}: not a readable JSON report ({type(exc).__name__}: {exc})")
+        return EXIT_DIFFERENT
+    try:
+        problems = check(report)
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        print(f"{args[0]}: malformed report ({type(exc).__name__}: {exc})")
+        return EXIT_DIFFERENT
     for line in problems:
         print(line)
     if problems:

@@ -2,7 +2,8 @@
 
 Order, fixed: line ``prior_informative`` with its counts; directly under it the catalogue line
 (``catalogue adr-064.1: UNVERIFIED, 26 of 26 entries unreviewed (review sheet: ...)``, from the report's
-catalogue block); the groups the line does not read; then per source the table of hypotheses; counts per
+catalogue block); the groups the line does not read; one line per llm source whose first answer is not
+usable (review N1); then per source the table of hypotheses; counts per
 catalogue entry and per control stratum; stability; the llm comparison; the limits of ADR-064 §12 that apply.
 Every figure is taken from the report; nothing is computed here that the JSON does not hold.
 """
@@ -73,6 +74,18 @@ def not_read_line(report: Mapping[str, Any]) -> str:
     )
 
 
+def unusable_lines(report: Mapping[str, Any]) -> list[str]:
+    """One line per llm source whose first answer is not usable (its comparison note says why)."""
+    out = []
+    for label, block in report["sources"].items():
+        comp = block.get("comparison") or {}
+        note = comp.get("note")
+        if note and note.startswith("first answer not usable"):
+            out.append(f"Source {label}: {note}; its graph is empty for that reason, not because no edge was "
+                       "proposed, and it is not compared with the catalogue.")
+    return out
+
+
 def _label_cell(h: Mapping[str, Any]) -> str:
     if h.get("stratum") is not None:
         return h["stratum"]
@@ -133,6 +146,9 @@ def limits(report: Mapping[str, Any]) -> list[str]:
 def render_markdown(report: Mapping[str, Any]) -> str:
     meta = report["meta"]
     out: list[str] = [prior_line(report), catalogue_line(report), "", not_read_line(report), ""]
+    unusable = unusable_lines(report)
+    if unusable:
+        out.extend(unusable + [""])
     out.append(f"# Relation graph ({report['report_kind']})")
     out.append("")
     light = meta.get("light_channel")
@@ -149,6 +165,11 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     for label, block in report["sources"].items():
         out.append(f"## Source {label}")
         out.append("")
+        first = block.get("first_answer")
+        if first is not None:
+            out.append(f"First answer read: error {fmt(first.get('error'))}, rule {fmt(first.get('rule'))}, "
+                       f"output at cap {fmt(first.get('output_at_cap'))}.")
+            out.append("")
         out.append(TABLE_HEADER)
         out.append("|" + "---|" * len(TABLE_HEADER.strip("|").split("|")))
         for h in block["hypotheses"]:
