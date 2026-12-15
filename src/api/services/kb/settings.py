@@ -2,9 +2,14 @@
 
 Read from the environment in this module only, in the style of
 ``src/api/services/llm/settings.py``; not in ``src/config.py`` (ml-engineer's).
-An empty value counts as unset. ``from_env`` does not require the key; the
-embedder does, when it is built. The key never appears in a ``repr`` or in an
-error message.
+An empty value counts as unset. ``VOYAGE_API_KEY`` goes through
+``normalise_api_key`` (ADR-071 A1): surrounding whitespace is removed, a key
+that is then blank counts as unset, and a key with any other character than
+printable ASCII without the space (a space, a control character or a non-ASCII
+character inside) is refused with an error that names the variable only.
+``from_env`` does not require the key; the embedder does, when it is built. The
+key never appears in a ``repr`` or in an error message, not even in part or as
+a length.
 """
 
 from __future__ import annotations
@@ -33,11 +38,31 @@ def _raw(env: Mapping[str, str], name: str) -> str | None:
     return value if value not in (None, "") else None
 
 
+def normalise_api_key(raw: str | None) -> str | None:
+    """The key without surrounding whitespace, or None when unset or blank.
+
+    Raises ``KbConfigError`` when a character of the stripped key lies outside
+    0x21 to 0x7E; the message is fixed words and holds nothing of the value.
+    """
+    if raw is None:
+        return None
+    key = raw.strip()
+    if not key:
+        return None
+    if not all(0x21 <= ord(char) <= 0x7E for char in key):
+        raise KbConfigError(
+            "VOYAGE_API_KEY must be printable ASCII with no space, control character "
+            "or non-ASCII character inside (whitespace around it is removed)"
+        )
+    return key
+
+
 def _int_in_range(env: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
     raw = _raw(env, name)
     if raw is None:
         return default
     allowed = f"{name} must be an integer from {low} to {high}"
+    value: int | None
     try:
         value = int(raw.strip())
     except ValueError:
@@ -52,6 +77,7 @@ def _timeout(env: Mapping[str, str], name: str) -> float:
     if raw is None:
         return DEFAULT_TIMEOUT_SECONDS
     allowed = f"{name} must be a number above 0 and at most {MAX_TIMEOUT_SECONDS:g}"
+    value: float | None
     try:
         value = float(raw.strip())
     except ValueError:
@@ -84,7 +110,7 @@ class KbEmbedderSettings:
     def from_env(cls, env: Mapping[str, str] | None = None) -> "KbEmbedderSettings":
         e = os.environ if env is None else env
         return cls(
-            voyage_api_key=_raw(e, "VOYAGE_API_KEY"),
+            voyage_api_key=normalise_api_key(e.get("VOYAGE_API_KEY")),
             voyage_model=_model(e, "KB_VOYAGE_MODEL"),
             timeout_seconds=_timeout(e, "KB_VOYAGE_TIMEOUT_SECONDS"),
             max_retries=_int_in_range(

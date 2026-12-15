@@ -29,16 +29,26 @@ worker calls it. It is synchronous: a call blocks an event loop while it runs,
 so it must not be called from a route or a worker before the async path of
 ADR-068 D5 exists.
 
+`VoyageEmbedder` is a context manager (`with` closes its HTTP client;
+`close()` may be called twice). The two commands do not close it, because their
+process ends right after the call. A long-lived caller must use `with` or call
+`close()`. After `close()` every call fails with `voyage: embedder is closed`
+and sends nothing.
+
 ## 2. The five variables
 
 All five are set on the **Railway API service** (`ai-agronomist-api`), the
 environment the ingest and search commands run in. An empty value counts as
 unset. A value that is not a number or lies outside its range stops the command
 with one line that names the variable and the allowed range (never the key).
+For `VOYAGE_API_KEY`: whitespace around the key (a pasted space or newline) is
+removed; a key that is blank after that counts as unset; a key with a space, a
+control character or a non-ASCII character inside stops the command with a
+line that names the variable (never the key, a part of it or its length).
 
 | Variable | Default | Allowed values | Secret |
 |---|---|---|---|
-| `VOYAGE_API_KEY` | none (unset) | any non-empty value | **yes** |
+| `VOYAGE_API_KEY` | none (unset) | printable ASCII with no space inside; whitespace around it is removed | **yes** |
 | `KB_VOYAGE_MODEL` | `voyage-3.5` | 1 to 100 characters of letters, digits, `.`, `_`, `-` | no |
 | `KB_VOYAGE_TIMEOUT_SECONDS` | `30.0` | a number above 0 and at most 120 | no |
 | `KB_VOYAGE_MAX_RETRIES` | `2` | an integer from 0 to 5 | no |
@@ -46,7 +56,10 @@ with one line that names the variable and the allowed range (never the key).
 
 - `KB_VOYAGE_MAX_RETRIES` counts retries after the first attempt, for a timeout,
   a connection error, HTTP 429 and HTTP 5xx only. The pauses are 1 s, 2 s, 4 s
-  and so on. No other answer is retried.
+  and so on. When a retried 429 or 5xx carries a `Retry-After` header in whole
+  seconds (1 to 6 digits), the pause is the larger of that number and the
+  backoff, capped at 60 s (`MAX_RETRY_AFTER_SECONDS` in `voyage.py`); any other
+  form of the header (a date, text) is ignored. No other answer is retried.
 - `KB_VOYAGE_BATCH_SIZE` is the number of texts per request at ingest. A search
   sends one text.
 - **The key is set by a person in the Railway dashboard**, on the API service's
@@ -146,6 +159,7 @@ and exits 1; the run is one transaction and stores nothing.
 | Printed line | Meaning | What to do |
 |---|---|---|
 | `error: VOYAGE_API_KEY is not set: the voyage embedder needs it (...)` | The key is missing or empty in this environment | Set it on the API service (§2) |
+| `error: VOYAGE_API_KEY must be printable ASCII with no space, control character or non-ASCII character inside (whitespace around it is removed)` | The key holds a space, a control character or a non-ASCII character inside | Set the key again on the API service (§2), pasting only the key |
 | `error: KB_VOYAGE_BATCH_SIZE must be an integer from 1 to 128` (and the like) | A variable is out of range | Fix the named variable |
 | `error: voyage: HTTP 401` | The key was refused | Check the key; rotate it (§6) |
 | `error: voyage: HTTP 400` | The request was refused: an unknown model name, or a request field the API does not accept (ADR-068 §1 is unverified, §9) | Check `KB_VOYAGE_MODEL`; if the model is right, report to the architect: the request shape may be wrong |
@@ -155,6 +169,8 @@ and exits 1; the run is one transaction and stores nothing.
 | `error: voyage: connection error after 3 attempts` | The host could not be reached | Check the service's outbound network |
 | `error: voyage: HTTP 429 after 3 attempts` / `HTTP 503 after 3 attempts` | Rate limit or provider outage on every attempt | Retry later; lower `KB_VOYAGE_BATCH_SIZE` for a low rate limit |
 | `error: voyage: HTTP 403` (or another 4xx) | Refused for another reason; not retried | Check the account |
+| `error: voyage: HTTP 3xx` (e.g. `HTTP 302`) | The provider answered with a redirect; it is never followed and not retried | Report it to the architect with the line |
+| `error: voyage: request failed (<class>)` | An `httpx` error that is neither a timeout nor a connection error (the class name, e.g. `DecodingError`); not retried | Report it with the class name |
 | `error: kb egress violation: <rule>` | A text broke a rule of §3; nothing was sent | A chunk file is wrong, or a caller passed text it must not; report it |
 
 ## 5. A search
@@ -209,9 +225,10 @@ kb embed provider=voyage model=<model> input_type=<document|query> texts=<n> tot
 | `texts` | texts in the batch |
 | `total_tokens` | `usage.total_tokens` of the answer, `None` when absent or on failure |
 | `latency_ms` | time of the batch, retries and pauses included |
-| `outcome` | `ok`, or e.g. `http_401`, `timeout`, `connection_error`, `http_503`, `bad_response_vector_length` |
+| `outcome` | `ok`, or e.g. `http_401`, `timeout`, `connection_error`, `http_503`, `bad_response_vector_length`, `request_failed_<class>` (e.g. `request_failed_DecodingError`) |
 
-One WARNING line per retry: `kb embed retry provider=voyage model=<model> attempt=<n> of <n> reason=<reason>`.
+One WARNING line per retry: `kb embed retry provider=voyage model=<model> attempt=<n> of <n> reason=<reason> pause_s=<n>`,
+where `pause_s` is the pause in seconds before the next attempt (§2).
 No line holds a text, the key, a header or a response body. The provider's own
 bill is the authority on cost.
 

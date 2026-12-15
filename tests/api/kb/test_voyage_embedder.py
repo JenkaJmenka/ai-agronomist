@@ -533,3 +533,291 @@ async def test_retrieve_with_voyage_sends_only_the_rendered_query_text(db_sessio
     assert "greenhouse_profile/house#a1" in by_id
     nearest = by_id["crop_climate/tomato#night"]
     assert nearest.distance is not None and math.isclose(nearest.distance, 0.0, abs_tol=1e-9)
+
+
+# --- review notes of KB-7 (ADR-071, task KB-7r) ----------------------------------------------
+
+
+def info_lines(caplog) -> list[str]:
+    return [
+        r.getMessage() for r in caplog.records if r.name == "kb.embedder" and r.levelno == logging.INFO
+    ]
+
+
+def warning_lines(caplog) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "kb.embedder" and r.levelno == logging.WARNING
+    ]
+
+
+def capture_all_loggers(caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    for name in ("kb.embedder", "httpx", "httpcore"):
+        caplog.set_level(logging.DEBUG, logger=name)
+
+
+@pytest.mark.parametrize(
+    "answer,check",
+    [
+        (lambda: httpx.Response(200, text="not json"), "not_json"),
+        (lambda: httpx.Response(200, json=[1, 2]), "not_object"),
+        (lambda: httpx.Response(200, json={"data": "x"}), "data"),
+        (lambda: httpx.Response(200, json={}), "data"),
+        (lambda: httpx.Response(200, json={"data": ["x"]}), "item"),
+    ],
+    ids=["not_json", "not_object", "data_string", "data_missing", "item"],
+)
+def test_answer_shape_checks_name_the_failed_check(caplog, answer, check):
+    caplog.set_level(logging.DEBUG, logger="kb.embedder")
+    embedder, recorder, sleeps = make(lambda request, body: answer(), max_retries=5)
+    with pytest.raises(KbEmbedderError) as info:
+        embedder.embed_documents(["Title\n\nBody one."])
+    assert str(info.value) == f"voyage: bad response ({check})"
+    assert len(recorder.requests) == 1
+    assert sleeps == []
+    lines = info_lines(caplog)
+    assert len(lines) == 1
+    assert lines[0].endswith(f"outcome=bad_response_{check}")
+
+
+@pytest.mark.parametrize("sign", ["", "-"])
+def test_oversized_integer_value_is_a_bad_response(caplog, sign):
+    digits = sign + "1" + "0" * 400
+
+    def answer(request, body):
+        vector = json.dumps([0.1] * KB_EMBEDDING_DIM)
+        # The integer goes into the content as JSON digits, at position 0 of the embedding.
+        vector = "[" + digits + vector[len("[0.1") :]
+        content = '{"data": [{"embedding": ' + vector + ', "index": 0}]}'
+        assert digits + ", 0.1" in content
+        assert len(json.loads(content)["data"][0]["embedding"]) == KB_EMBEDDING_DIM
+        return httpx.Response(200, content=content, headers={"content-type": "application/json"})
+
+    caplog.set_level(logging.DEBUG, logger="kb.embedder")
+    embedder, recorder, sleeps = make(answer, max_retries=5)
+    with pytest.raises(KbEmbedderError) as info:
+        embedder.embed_documents(["Title\n\nBody one."])
+    exc = info.value
+    assert str(exc) == "voyage: bad response (vector_value)"
+    assert len(recorder.requests) == 1
+    assert sleeps == []
+    assert exc.__cause__ is None and exc.__context__ is None
+    lines = info_lines(caplog)
+    assert len(lines) == 1
+    assert lines[0].endswith("outcome=bad_response_vector_value")
+
+
+@pytest.mark.parametrize("recovers", [False, True], ids=["exhausted", "recovers"])
+def test_connection_error_is_retried_then_reported(caplog, recovers):
+    failures = [0]
+
+    def refuse(request, body):
+        if recovers and failures[0] >= 1:
+            return ok_answer(body["input"])
+        failures[0] += 1
+        raise httpx.ConnectError("SECRET-HOST-TEXT could not connect", request=request)
+
+    capture_all_loggers(caplog)
+    embedder, recorder, sleeps = make(refuse, max_retries=2)
+    texts = ["Title\n\nBody one."]
+    if recovers:
+        assert embedder.embed_documents(texts) == [fake_vector(texts[0])]
+        assert len(recorder.requests) == 2
+        assert sleeps == [1]
+    else:
+        with pytest.raises(KbEmbedderError) as info:
+            embedder.embed_documents(texts)
+        exc = info.value
+        assert len(recorder.requests) == 3
+        assert sleeps == [1, 2]
+        assert str(exc) == "voyage: connection error after 3 attempts"
+        assert exc.__cause__ is None and exc.__context__ is None
+        assert "SECRET-HOST-TEXT" not in repr(exc)
+    assert caplog.records
+    for record in caplog.records:
+        assert "SECRET-HOST-TEXT" not in record.getMessage()
+    assert "SECRET-HOST-TEXT" not in caplog.text
+
+
+def test_request_failed_names_the_error_class_and_is_not_retried(caplog):
+    def broken(request, body):
+        raise httpx.DecodingError(f"BODY-ECHO could not decode; key {TEST_KEY}", request=request)
+
+    capture_all_loggers(caplog)
+    embedder, recorder, sleeps = make(broken, max_retries=5)
+    with pytest.raises(KbEmbedderError) as info:
+        embedder.embed_documents(["Title\n\nBody one."])
+    exc = info.value
+    assert len(recorder.requests) == 1
+    assert sleeps == []
+    assert str(exc) == "voyage: request failed (DecodingError)"
+    lines = info_lines(caplog)
+    assert len(lines) == 1
+    assert lines[0].endswith("outcome=request_failed_DecodingError")
+    assert exc.__cause__ is None and exc.__context__ is None
+    places = [str(exc), repr(exc), caplog.text, *(r.getMessage() for r in caplog.records)]
+    for place in places:
+        assert TEST_KEY not in place
+        assert "BODY-ECHO" not in place
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_http_status_exhaustion_message(status):
+    embedder, recorder, sleeps = make(lambda request, body: httpx.Response(status), max_retries=2)
+    with pytest.raises(KbEmbedderError) as info:
+        embedder.embed_documents(["Title\n\nBody one."])
+    assert len(recorder.requests) == 3
+    assert sleeps == [1, 2]
+    assert str(info.value) == f"voyage: HTTP {status} after 3 attempts"
+
+
+def test_retry_warning_line_and_later_error_hold_no_secret(caplog):
+    input_text = "Private greenhouse note 4711\n\nOperator wrote about house seven."
+    body_text = f"BODY-ECHO key {TEST_KEY}; you sent: {input_text}"
+    statuses = [503, 401]
+
+    def answer(request, body):
+        response = httpx.Response(statuses.pop(0), text=body_text)
+        assert "retry-after" not in response.headers
+        return response
+
+    capture_all_loggers(caplog)
+    embedder, recorder, sleeps = make(answer, max_retries=2)
+    with pytest.raises(KbEmbedderError) as info:
+        embedder.embed_documents([input_text])
+    exc = info.value
+
+    assert len(recorder.requests) == 2
+    for request in recorder.requests:
+        assert request["headers"]["authorization"] == f"Bearer {TEST_KEY}"
+        assert request["body"]["input"] == [input_text]
+    assert sleeps == [1]
+    assert str(exc) == "voyage: HTTP 401"
+
+    warnings = warning_lines(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith(
+        "kb embed retry provider=voyage model=voyage-3.5 attempt=1 of 3 reason=http_503"
+    )
+    assert "pause_s=1" in warnings[0]
+
+    secrets = [TEST_KEY, input_text, "Private greenhouse note", "house seven", "BODY-ECHO"]
+    places = [str(exc), repr(exc), caplog.text, *(r.getMessage() for r in caplog.records)]
+    for place in places:
+        for secret in secrets:
+            assert secret not in place
+
+
+def test_redirect_is_reported_and_not_followed():
+    def redirect(request, body):
+        if request.url.host != "api.voyageai.com":
+            return ok_answer(body["input"])
+        return httpx.Response(302, headers={"Location": "https://other.example/v1/embeddings"})
+
+    embedder, recorder, sleeps = make(redirect, max_retries=5)
+    with pytest.raises(KbEmbedderError) as info:
+        embedder.embed_documents(["Title\n\nBody one."])
+    assert len(recorder.requests) == 1
+    assert recorder.requests[0]["url"] == VOYAGE_EMBEDDINGS_URL
+    assert sleeps == []
+    assert str(info.value) == "voyage: HTTP 302"
+
+
+def test_key_whitespace_is_stripped_and_blank_counts_as_unset(monkeypatch):
+    settings = KbEmbedderSettings.from_env({"VOYAGE_API_KEY": "  " + TEST_KEY + "\n"})
+    assert settings.voyage_api_key == TEST_KEY
+    recorder = Recorder()
+    embedder = VoyageEmbedder(settings, transport=httpx.MockTransport(recorder), sleep=lambda s: None)
+    embedder.embed_documents(["Title\n\nBody."])
+    assert recorder.requests[0]["headers"]["authorization"] == "Bearer test-key-not-real"
+
+    assert KbEmbedderSettings.from_env({"VOYAGE_API_KEY": "    "}).voyage_api_key is None
+    assert KbEmbedderSettings.from_env({"VOYAGE_API_KEY": "\n\t"}).voyage_api_key is None
+
+    for name in VOYAGE_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VOYAGE_API_KEY", "   ")
+    with pytest.raises(KbConfigError) as info:
+        get_embedder("voyage")
+    assert "VOYAGE_API_KEY" in str(info.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["abc def", "abc\ndef", "abc\x00def", "abcédef"],
+    ids=["inner_space", "inner_newline", "nul", "non_ascii"],
+)
+def test_malformed_key_is_a_config_error_naming_only_the_variable(value):
+    with pytest.raises(KbConfigError) as info:
+        KbEmbedderSettings.from_env({"VOYAGE_API_KEY": value})
+    message = str(info.value)
+    assert "VOYAGE_API_KEY" in message
+    assert "abc" not in message and "def" not in message
+
+    recorder = Recorder()
+    with pytest.raises(KbConfigError) as info:
+        VoyageEmbedder(
+            KbEmbedderSettings(voyage_api_key=value),
+            transport=httpx.MockTransport(recorder),
+            sleep=lambda s: None,
+        )
+    message = str(info.value)
+    assert "VOYAGE_API_KEY" in message
+    assert "abc" not in message and "def" not in message
+    assert recorder.requests == []
+
+
+def test_context_manager_closes_and_a_closed_embedder_refuses():
+    embedder, recorder, _ = make()
+    text = "Title\n\nBody one."
+    with embedder as entered:
+        assert entered is embedder
+        assert entered.embed_documents([text]) == [fake_vector(text)]
+    assert embedder._client.is_closed
+    count = len(recorder.requests)
+    assert count == 1
+
+    with pytest.raises(KbEmbedderError) as info:
+        embedder.embed_documents([text])
+    assert str(info.value) == "voyage: embedder is closed"
+    with pytest.raises(KbEmbedderError) as info:
+        embedder.embed_query(render_query_text(QUERY))
+    assert str(info.value) == "voyage: embedder is closed"
+    assert len(recorder.requests) == count
+    embedder.close()
+
+
+RETRY_AFTER_IGNORED = ["Wed, 21 Oct 2026 07:28:00 GMT", "-5", "abc", "", "1.5"]
+
+
+@pytest.mark.parametrize(
+    "answers,expected_sleeps",
+    [
+        ([(429, "7"), (503, "100000")], [7, 60]),
+        ([(503, None), (429, "1")], [1, 2]),
+        *[([(429, value), (503, value)], [1, 2]) for value in RETRY_AFTER_IGNORED],
+    ],
+    ids=["seconds_then_cap", "below_backoff", *[f"ignored_{v!r}" for v in RETRY_AFTER_IGNORED]],
+)
+def test_retry_after_seconds_lengthen_the_pause_up_to_the_cap(caplog, answers, expected_sleeps):
+    pending = list(answers)
+
+    def answer(request, body):
+        if not pending:
+            return ok_answer(body["input"])
+        status, retry_after = pending.pop(0)
+        headers = {} if retry_after is None else {"Retry-After": retry_after}
+        return httpx.Response(status, headers=headers)
+
+    caplog.set_level(logging.DEBUG, logger="kb.embedder")
+    embedder, recorder, sleeps = make(answer, max_retries=2)
+    texts = ["Title\n\nBody one."]
+    assert embedder.embed_documents(texts) == [fake_vector(texts[0])]
+    assert len(recorder.requests) == 3
+    assert sleeps == expected_sleeps
+    warnings = warning_lines(caplog)
+    assert len(warnings) == 2
+    assert warnings[0].endswith(f"pause_s={expected_sleeps[0]}")
+    assert warnings[1].endswith(f"pause_s={expected_sleeps[1]}")
