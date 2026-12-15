@@ -29,6 +29,9 @@
 - **Correction of 2026-12-15 (pull request 309), record only:** §13 now says for each answer how Eugene gave
   it; the Status item above and item 6 of §17 follow it. No decision, no design section and no task other than
   `KB-G0` changed.
+- **Amendment of 2026-12-15 (`KB-5` blocked), one paragraph:** §6.2 gained the paragraph "Column set in the
+  test of `KB-1`"; task `KB-5` may change that one test file by two lines (Eugene, decision card, 16:06 Lisbon).
+  No other section and no other task changed.
 
 ## 0. What was read, what was not run
 
@@ -326,6 +329,17 @@ sources with licence and who checked it).
 
 Indexes: unique `(scope_key, chunk_id)`; `(collection, detector)`; `(tenant_id, greenhouse_id)`. No vector
 index (§5.3).
+
+**Column set in the test of `KB-1` (added 2026-12-15).** `tests/db/test_kb_chunks_migration.py` compares the
+columns of `kb_chunks`, at the migration head and in the ORM, with a fixed set (`_COLUMNS`, and `_NULLABLE` for
+the nullable ones) by equality. The table above is that set **including `reviewed_text_hash`** once `KB-5` is
+on the branch: the first worker run of `KB-5` wrote blocked because the file was outside its scope and three
+tests failed on the new column. Options: (a) `KB-5` adds the name to both sets; (b) the test of `KB-1` pins
+itself to the `kb_chunks` revision instead of the head; (c) the comparison becomes "at least these columns".
+**Choice (a), Eugene, 2026-12-15 16:06 Lisbon.** The test keeps catching any column that appears or disappears
+without a task saying so; (b) would stop comparing the ORM with the real head, and (c) would let an unplanned
+column pass. Cost of (a): every later task that adds a column to `kb_chunks` must have this file in its
+`files_scope` and update the two sets, and the architect writes that into the task.
 
 Why `scope_key`: a unique constraint over nullable `tenant_id` and `greenhouse_id` does not prevent two shared
 rows with the same `chunk_id` (nulls are distinct in a unique index), and partial unique indexes behave
