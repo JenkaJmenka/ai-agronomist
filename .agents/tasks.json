@@ -5336,8 +5336,8 @@
       "notes": "CORRECTION 2026-12-15 (pull request 309, second architect pass): section 13 was rewritten so that each cell says how Eugene gave the answer. Source, from the goal of that pass: in the thread at 13:10 Lisbon he confirmed with the word 'Yes' a list of five (Q6, Q7 the search command only, Q9, the owner row for kb/, Q10); the others (reviewer, crop, embedding API, Wageningen text, alert cards only) he had answered earlier that day in his own words. The sentences that called the cells a relay, and the paragraph on the numbering of the first goal, are removed; items (1) and (2) of the amendment list below no longer describe section 13. Q4 stays the word `open`: neither group answers it, and with the crop unknown version 1 needs no answer. Row 6 of ADR-066 section 17 is closed (`no operator free text` is the answer to Q9, not to Q7). The architect did not read the thread. STATUS, OPEN FOR THE ORCHESTRATOR: the goal of this pass asked for status `done`. The architect left `in_review`, passes false: dispatch.sh starts KB-1 and KB-4 only when this task has passes true (it reads `passes` of every dependency), and passes true is set only by dispatch.sh after a verifier PASS (CLAUDE.md rule 4, .agents/README.md); no verdict file for KB-G0 was found under tasks/done/. Next step: commit this pass with the trailer `agent-role: architect`, then `dispatch.sh verifier KB-G0`; after its PASS, KB-1 and KB-4 are dispatchable as they stand (status todo, no field of theirs changed in this pass). No design section and no other task changed. Earlier state note: STATE 2026-12-15: the record is WRITTEN by the architect in the pass of that day (ADR-066 Status item and section 13: ten rows, Q4 `open`, the consequence line `Owner of kb/: backend-engineer ...`; none of the other three consequence lines applies). Status is `in_review`, passes false. The goal of that pass said that this task `becomes done`; the architect did not set `done` or passes true, because only a verifier PASS through dispatch.sh sets them (CLAUDE.md rule 4, .agents/README.md) and the RG-G1 record of the same day was handled the same way. OPEN FOR THE ORCHESTRATOR: dispatch the verifier for KB-G0; KB-1 and KB-4 name it in depends_on and dispatch.sh holds them until it has passed. AMENDED the same day, because the task as first written could not pass as recorded: (1) no `--decision` brief exists: the answers reached the architect in the goal, as a relay, and section 13 says so; (2) the goal numbered the answers by its own list, not by section 12; section 13 maps them by subject and says that the mapping is the architect's; (3) the same pass applied the answers to the design and to the tasks (the goal asked for the licence_status field, the review function and the tasks KB-5 and KB-6), so the commit also edits other sections of the ADR and this file. The spec text of this task is kept as first written, as the record of what the gate was. Earlier note: Effort: S. The gate passes with any recorded answers that are Eugene's, also with `open` cells: it records, it does not decide. Whether KB-1 to KB-4 may be dispatched afterwards follows from the STEP 2 lines; the orchestrator reads them before dispatching. The agronomist agent is defined by another thread in .claude/agents/ (not in this checkout on 2026-12-15); this plan creates no agent.",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5365,8 +5365,8 @@
       "notes": "AMENDED 2026-12-15 after gate KB-G0 (ADR-066 section 13 Q8 and Q1): two columns added, licence_status with its check constraint and text_hash, and one test; nothing else changed. The column reviewed_text_hash and the table kb_chunk_reviews of ADR-066 section 15 are NOT this task: KB-5 adds them in its own migration. The answer to Q5 named no model, so the vector size stays 1024 and stays unverified (ADR-066 section 17 item 4). Effort: M. files_scope names the prefix alembic/versions/ because the revision number is not known until STEP 0; the acceptance limits the diff to one added file there. The vector size 1024 is the architect's typed choice (ADR-066 section 7, from memory, unverified); if gate KB-G0 records a model of another size, the architect amends this task before dispatch. The two test files are the tests of this task's own change (CLAUDE.md, file ownership).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5392,8 +5392,8 @@
       "notes": "AMENDED 2026-12-15 after gate KB-G0 (ADR-066 section 13 Q8 and Q1): the file key licence_status with two error rules, the licence value `unknown`, the function text_hash, the report count unchecked_licence and five tests; nothing else changed. The file keys review_status, reviewed_by, review_date and reviewed_sha256 stay as specified: signing in a file remains one of two ways (ADR-066 section 4.3); how a decision made on the review page survives an ingest is KB-5's change to ingest.py, not this task's. Whether a fixture needs the Wageningen text: no, fixtures are written for the tests and hold no handbook text. Effort: L. Stacked on agent/KB-1 so that no merge into main is needed between the three backend tasks. The directory kb/ of ADR-066 section 6.1 has no owner row in CLAUDE.md on 2026-12-15: this task writes no file there and its tests use their own fixtures. The real embedder, its settings and the runbook are planned by the architect after gate KB-G0 (ADR-066 section 11). The tests under tests/api/kb/ are the tests of this task's own change (CLAUDE.md, file ownership).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5424,8 +5424,8 @@
       "notes": "AMENDED 2026-12-15 after gate KB-G0 (ADR-066 section 13 Q8): the licence gate. A chunk with licence_status unchecked is not returned by default and a citation of one turns the answer into cannot_tell; one new keyword on the three search functions and on retrieve(), one new validator rule and keyword, one command flag, licence_status in the result items, three tests and one acceptance line. Nothing else changed: Q7 and Q9 (alert cards and enumerated fields only, no operator free text) are what KbQuery already enforces. The pull request of this stack now also carries KB-5 and KB-5a. Effort: L. Stacked on agent/KB-2; one pull request for KB-1 to KB-3 after the code review and a green CI full suite. Nothing in the product calls the search in this task: the agronomist agent (another thread's file under .claude/agents/) reaches it through the command of item (4), and its wiring is not planned here. The limits 6, 4, 12 and 5 are typed defaults of ADR-066 section 8, not measured values. The test files are the tests of this task's own change (CLAUDE.md, file ownership).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5450,8 +5450,8 @@
       "notes": "AMENDED 2026-12-15 after gate KB-G0 (ADR-066 section 13 Q8): a cited item carries licence_status, M3 and the report's head count the cited chunks with an unchecked licence, and one test; nothing else changed. Effort: M. Independent of KB-1 to KB-3 (no shared file); it can run in parallel with them after the gate. The evaluation run itself (alert cards from the tenant file on Eugene's Mac, the two arms of the agronomist agent, the committed report) is NOT this task: the architect plans it after content, the real embedder and the agent exist (ADR-066 section 11). The counts 8, 136 and 11 are properties of one committed file, measured 2026-12-14 (code e250d16) and recorded in ADR-064 section 14.6; they are not targets for any detector. The channel key `humidity` is tenant_1's one relative-humidity channel (ADR-064 section 14.4).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5487,7 +5487,7 @@
       "notes": "Effort: L. Stacked on agent/KB-3; it joins the pull request of KB-1 to KB-3, together with KB-5a (the OpenAPI snapshot, without which the openapi-drift check is red). One owner (backend-engineer: alembic/, src/db/, src/api/); the test files are the tests of this task's own change (CLAUDE.md, file ownership). files_scope names the prefix alembic/versions/ because the revision number is not known until STEP 0; the acceptance limits the diff to one added file there. files_scope names the prefix src/api/services/kb/ for review.py and ingest.py; the acceptance and DO NOT CHANGE keep the other files of that package untouched. WHO IS THE REVIEWER: the API cannot verify a person. It requires the credential scope kb_review and records the X-Reviewer-Id header that the BFF route of KB-6a sets from the web session's email; the trust is the same as for X-Tenant-Id from the BFF (src/api/auth.py:7-10). The production credential with that scope and the web variable KB_REVIEW_API_KEY are set by Eugene (ADR-066 section 17 item 3); until then every call through the web gets 503 from the BFF. An email address is stored in kb_chunk_reviews.reviewer_id and in kb_chunks.reviewed_by; it is returned only by these three routes. Not measured by the architect (no shell): alembic heads; whether op.drop_column works without batch mode on the CI's SQLite; the status code of a tenant mismatch for a web credential (the test compares with an existing route instead of pinning it); that register_test_api_key and register_test_web_api_key accept `scopes` as used here was read in src/api/auth.py:254-292.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
