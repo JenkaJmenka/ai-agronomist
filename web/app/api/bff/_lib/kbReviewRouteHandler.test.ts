@@ -202,6 +202,114 @@ describe("createKbReviewHandler", () => {
     }
     expect(forward).not.toHaveBeenCalled();
   });
+
+  it("encoded separators and dot forms are refused and nothing is forwarded", async () => {
+    const { handler, forward } = buildHandler();
+    for (const path of [
+      ["../../health"],
+      ["chunks", "..\\..\\x"],
+      ["%2e%2e", "admin"],
+      ["chunks", ".\n."],
+      ["chunks", "a.b"],
+    ]) {
+      const res = await handler(request("x"), path);
+      expect(res.status).toBe(404);
+    }
+    expect(forward).not.toHaveBeenCalled();
+  });
+
+  it("the default review key comes from KB_REVIEW_API_KEY and never from API_KEY", async () => {
+    const recorder = recordingForward();
+    // No `reviewApiKey` key at all: the module's default dependency runs.
+    const handler = createKbReviewHandler({
+      getSession: async () => ({ user: { tenantId: SESSION_TENANT, email: SESSION_EMAIL } }),
+      isReviewer: async () => true,
+      forward: recorder.forward,
+    });
+
+    vi.stubEnv("API_KEY", GENERAL_KEY);
+    vi.stubEnv("KB_REVIEW_API_KEY", "");
+    const missing = await handler(request("chunks"), ["chunks"]);
+    expect(missing.status).toBe(503);
+    expect(await missing.json()).toEqual({ detail: "Knowledge-base review is not configured" });
+    expect(recorder.forward).not.toHaveBeenCalled();
+
+    vi.stubEnv("KB_REVIEW_API_KEY", REVIEW_KEY);
+    const res = await handler(request("chunks"), ["chunks"]);
+    expect(res.status).toBe(200);
+    expect(recorder.forward).toHaveBeenCalledTimes(1);
+    expect(recorder.calls[0].apiKey).toBe(REVIEW_KEY);
+    expect(recorder.calls[0].apiKey).not.toBe(GENERAL_KEY);
+  });
+
+  it("a failed reviewer lookup logs the error name and code and no secret", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const connection = "postgres://user:s3cret@db.internal/auth";
+      const thrown = Object.assign(
+        new Error(`lookup of ${SESSION_EMAIL.trim()} / ${REVIEWER_ID} failed on ${connection}`),
+        { code: "42P01", input: connection },
+      );
+      const { handler, forward } = buildHandler({
+        isReviewer: async () => {
+          throw thrown;
+        },
+      });
+      const res = await handler(request("chunks"), ["chunks"]);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ detail: "Reviewer lookup unavailable" });
+      expect(forward).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+
+      const args = errorSpy.mock.calls[0];
+      const text = args.map((arg) => `${String(arg)} ${JSON.stringify(arg)}`).join(" ");
+      expect(text).toContain("kbReview: reviewer lookup failed");
+      expect(text).toContain("Error");
+      expect(text).toContain("42P01");
+      for (const secret of [
+        "s3cret",
+        "postgres://",
+        "db.internal",
+        REVIEWER_ID,
+        "Reviewer@Example.COM",
+      ]) {
+        expect(text).not.toContain(secret);
+      }
+      for (const arg of args) {
+        expect(arg).not.toBeInstanceOf(Error);
+      }
+
+      errorSpy.mockClear();
+      const badCode = buildHandler({
+        isReviewer: async () => {
+          throw Object.assign(new Error("x"), { code: "bad code; drop" });
+        },
+      });
+      const second = await badCode.handler(request("chunks"), ["chunks"]);
+      expect(second.status).toBe(503);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const secondText = errorSpy.mock.calls[0]
+        .map((arg) => `${String(arg)} ${JSON.stringify(arg)}`)
+        .join(" ");
+      expect(secondText).toContain("kbReview: reviewer lookup failed");
+      expect(secondText).not.toContain("bad code; drop");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("a successful review call logs no error", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { handler, calls } = buildHandler();
+      const res = await handler(request("chunks"), ["chunks"]);
+      expect(res.status).toBe(200);
+      expect(calls).toHaveLength(1);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });
 
 describe("forwardToUpstream", () => {

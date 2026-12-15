@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { overwriteTenantIdInJsonBody } from "@/lib/auth/tenantBodyRewrite";
 
 import { forwardToUpstream } from "../_lib/forwardToUpstream";
+import { isKbReviewUpstreamPath } from "../_lib/kbReviewPath";
 
 /**
  * BFF proxy (plan §3, §5-G8): the browser only ever talks to this handler.
@@ -21,6 +22,13 @@ async function proxy(req: NextRequest, path: string[]): Promise<NextResponse> {
   const tenantId = req.headers.get("x-tenant-id");
   if (!tenantId) {
     return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
+  }
+
+  // Review calls go only through the dedicated kb/review route, which checks
+  // the person against auth.kb_reviewers (ADR-066 section 15.5, ADR-070 D5);
+  // a path here that resolves to the review API is refused, nothing forwarded.
+  if (isKbReviewUpstreamPath(path.join("/"))) {
+    return NextResponse.json({ detail: "Not found" }, { status: 404 });
   }
 
   // The client has no business choosing a tenant — overwrite the session's

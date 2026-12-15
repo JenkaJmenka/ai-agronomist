@@ -13,7 +13,12 @@ export function ChunkHistory({ history }: ChunkHistoryProps) {
       </p>
     );
   }
-  const sorted = [...history].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const sorted = [...history].sort((a, b) => {
+    const ta = Date.parse(a.created_at);
+    const tb = Date.parse(b.created_at);
+    if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) return tb - ta;
+    return b.created_at.localeCompare(a.created_at);
+  });
   return (
     <ol className="space-y-2" data-testid="kb-history">
       {sorted.map((event) => (

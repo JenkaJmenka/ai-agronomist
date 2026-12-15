@@ -6,6 +6,7 @@ import { isKbReviewer } from "@/lib/auth/db";
 import { overwriteTenantIdInJsonBody } from "@/lib/auth/tenantBodyRewrite";
 
 import { forwardToUpstream, type UpstreamForwardRequest } from "./forwardToUpstream";
+import { kbReviewApiPath } from "./kbReviewPath";
 
 /**
  * Guarded BFF handler for the knowledge-base review API (ADR-066 section 15.5).
@@ -21,6 +22,9 @@ import { forwardToUpstream, type UpstreamForwardRequest } from "./forwardToUpstr
  * copied from the request, and `X-Reviewer-Id` is always the session's
  * email — a browser can never choose its own reviewer id, API key or tenant.
  * The review key never falls back to the general `API_KEY`.
+ *
+ * A path is forwarded only when every segment matches the allow-list
+ * `^[A-Za-z0-9_-]{1,128}$` (`kbReviewApiPath`, ADR-070 D1); anything else is 404.
  */
 
 interface KbReviewSession {
@@ -44,8 +48,19 @@ const defaultDeps: KbReviewHandlerDeps = {
   forward: forwardToUpstream,
 };
 
-function isUnsafeSegment(segment: string): boolean {
-  return segment === "" || segment === "." || segment === "..";
+const LOG_CODE_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
+
+/**
+ * The only facts a failed lookup may log (ADR-070 D3): the error's name and a
+ * short code such as SQLSTATE `42P01`. Never the message, the stack or the
+ * object itself: a driver error can carry the connection URL with its password.
+ */
+function describeLookupError(err: unknown): { name: string; code: string | undefined } {
+  const name = err instanceof Error ? err.name : typeof err;
+  const rawCode =
+    typeof err === "object" && err !== null ? (err as { code?: unknown }).code : undefined;
+  const code = typeof rawCode === "string" && LOG_CODE_PATTERN.test(rawCode) ? rawCode : undefined;
+  return { name, code };
 }
 
 export function createKbReviewHandler(deps: Partial<KbReviewHandlerDeps> = {}) {
@@ -81,14 +96,16 @@ export function createKbReviewHandler(deps: Partial<KbReviewHandlerDeps> = {}) {
     let allowed: boolean;
     try {
       allowed = await isReviewer(reviewerId);
-    } catch {
+    } catch (err) {
+      console.error("kbReview: reviewer lookup failed", describeLookupError(err));
       return NextResponse.json({ detail: "Reviewer lookup unavailable" }, { status: 503 });
     }
     if (!allowed) {
       return NextResponse.json({ detail: "Reviewer role required" }, { status: 403 });
     }
 
-    if (path.length === 0 || path.some(isUnsafeSegment)) {
+    const apiPath = kbReviewApiPath(path);
+    if (apiPath === null) {
       return NextResponse.json({ detail: "Not found" }, { status: 404 });
     }
 
@@ -113,7 +130,7 @@ export function createKbReviewHandler(deps: Partial<KbReviewHandlerDeps> = {}) {
 
     return forward({
       method: req.method,
-      apiPath: `kb/review/${path.join("/")}`,
+      apiPath,
       search: `?${searchParams.toString()}`,
       tenantId,
       headers,

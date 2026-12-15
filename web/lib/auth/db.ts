@@ -61,10 +61,13 @@ export async function getTenantIdForEmail(email: string): Promise<string | null>
  * (ADR-066 section 15.5). Looked up per call — never cached in the session —
  * so a row removed from `auth.kb_reviewers` stops working at once. A query
  * error propagates: callers must fail closed on it, never treat it as "yes".
+ * Both sides are trimmed and lowercased (ADR-070 D4), so a row stored with
+ * capitals or surrounding spaces still matches.
  */
 export async function isKbReviewer(email: string): Promise<boolean> {
-  const result = await getPool().query("select 1 from auth.kb_reviewers where email = $1", [
-    email.trim().toLowerCase(),
-  ]);
+  const result = await getPool().query(
+    "select 1 from auth.kb_reviewers where lower(btrim(email)) = $1",
+    [email.trim().toLowerCase()],
+  );
   return result.rows.length > 0;
 }
