@@ -37,6 +37,13 @@
   `lag_out_of_range` (N5). §4.2 and §4.3 were edited in place; the decisions and their trade-offs are in §18.
   `RG-4` is reopened for a second pass in the same pull request (N1 to N8); `RG-5` was amended (§18.7). Eugene
   asked the architect to decide these points.
+- **Amended 2026-12-15 (seventh pass), after the second code review of `RG-3`** (`docs/review/agent-RG-3.md`,
+  note N1) **and the verifier FAIL on commit `035b7f2`.** One point is decided, **before any run on real data**:
+  an unusable graph has no k, so `summary_json` judges power at k None exactly as `score_graph` does
+  (`judged_at_k` None, no link powered), and a link that has a usable gain scale then carries a fourth power
+  reason, `graph_has_no_k`. §6.5 and §17.1 were edited in place; the decision and its trade-offs are in §17.8.
+  The code of `035b7f2` is the specified behaviour; `RG-3` goes back to the verifier with no worker change.
+  Eugene asked the architect to decide this point.
 - Deciders: Eugene (the approach in three steps, the answers of §13, every merge, gate `RG-G1`); architect
   (design, the fixed rules of §5–§7, tasks); an agronomist, not yet named (the content of the catalogue, §3.1)
 - Related: ADR-029 (relation spike; §2.4 response test, §9A.5 forward check, §10 outcome), ADR-033 (relation
@@ -433,7 +440,9 @@ For a confirmed link that is not `identity`:
 5. **Powered.** A link whose clean band at k contains g = 0 cannot show a response that stopped. It is marked
    `unpowered` and takes no part in any channel status **and in no not-testable reason: it is silent** (§17.3).
    A link without a gain scale (item 4) or without a fit is unpowered at every k. Each unpowered link carries
-   its reason: `not_fitted`, `too_few_windows` or `band_holds_zero`.
+   its reason: `not_fitted`, `too_few_windows` or `band_holds_zero`; and, when the graph is unusable and so has
+   no k, `graph_has_no_k` for a link whose gain scale has a positive spread. *(Amended 2026-12-15, seventh pass,
+   §17.8. The first wording had three reasons and did not say at which k an unusable graph is judged.)*
 6. **One k for the whole graph**, from clean data only: the smallest value of the grid 2.0 … 12.0 (step 0.5) at
    which the episodes of §6.7 meet the budget (`SITE_DETECTOR_BUDGET_MEDIAN`, `SITE_DETECTOR_BUDGET_P90`,
    `src/config.py:3011-3012`) on both checks ADR-029 §9A.5 introduced: all calibration weeks out of fold, and
@@ -1206,7 +1215,9 @@ is stopped, and it could outvote a powered link that reads `broken`.
 2. **The powered count is a first-class figure.** Wherever k is reported, these are reported beside it: the
    number of voting links (confirmed, not identity), the number of them that are powered at k, the number of
    channels of the graph, the number with at least one powered link, and the keys of the channels without one
-   ("can never read broken"). `summary_json` carries them in a block `power`.
+   ("can never read broken"). `summary_json` carries them in a block `power`. *(Amended 2026-12-15, §17.8: for
+   an unusable graph "at k" means at k None. The block then reads `judged_at_k` None, no powered link and every
+   channel without one.)*
 3. **The count per grid value is reported** (`powered_links_by_k`: for every k of the grid, the number of links
    powered at it when fitted on all calibration weeks). It shows whether the budget was met by a higher level or
    by fewer voters.
@@ -1371,6 +1382,62 @@ consequences for the line, because `agent/RG-3` now moves while later tasks sit 
 Alternative rejected: a new task `RG-3b` after `RG-4`. It would not move a base under a running task, but the
 review's notes belong to the same three files, Eugene asked for the same pull request, and `RG-7` would need a
 new dependency.
+
+### 17.8 Review N1 (seventh pass, 2026-12-15): an unusable graph is judged at k None, in the summary as in the score
+
+**Read on 2026-12-15:** `docs/review/agent-RG-3.md` (second round, N1); `tasks/done/verifier-RG-3.json` (FAIL
+on `035b7f2`); in the worktree `.claude/worktrees/RG-3`: `relation_breaks.py:89-93`, `:180-266`, `:1247-1293`
+and `tests/models/test_site_detection_relation_breaks.py:364-379`, `:783-822`; the `RG-3` record. **Not run:**
+any command (the architect has no shell). The figures quoted below are the verifier's.
+
+**What was open.** §17.1 says "the number of powered links at k". For an unusable graph k is None, and §17.1
+did not say what the number then is. The `RG-3` spec filled the gap with "the first grid value" (items (d) and
+(j)). The second pass built that, and the reviewer found the consequence (N1): on a graph with the reason
+`no_k_meets_budget_on_both_checks`, `summary_json` could report powered links and `confirmed_powered` states
+while `score_graph`, which uses k None, lets no link vote and reads `no_powered_link` on every channel (§17.3).
+The worker's third pass (`035b7f2`) made the summary agree with the score. The verifier found all eight
+acceptance criteria met and failed the task only because that behaviour was not the written one.
+
+**Decision. The code of `035b7f2` is right, and the spec's "first grid value" was the architect's error.**
+
+1. **An unusable graph has no k, and at k None no link is powered.** `summary_json` judges power at the same k
+   as `score_graph`. For an unusable graph of either reason (`no_k_meets_budget_on_both_checks`,
+   `no_powered_link_at_k`): `power.judged_at_k` is None, `links_powered` and `channels_with_powered_link` are 0,
+   `channels_without_powered_link` holds every channel, and every voting link has the state `unpowered`.
+2. **A fourth power reason, `graph_has_no_k`.** `power_reason(link, None)` returns, in this order: `not_fitted`;
+   `too_few_windows`; `band_holds_zero` for a scale whose spread is absent or zero (true at every k);
+   `graph_has_no_k` for a link whose scale has a positive spread. The link-level reasons come first because they
+   say more: they hold at every k. `graph_has_no_k` occurs only at k None. The set of four is closed
+   (`POWER_REASONS`).
+3. **Nothing is lost.** `powered_links_by_k` is unchanged and still gives the number of powered links at every
+   grid value, the first one included, with `first_k_all_weeks`, `first_k_forward` and `first_k_both_checks`
+   beside it. A reader who wants "what would be powered at 2.0" reads it there, labelled with its k.
+4. **Pinned by tests:** `test_summary_power_agrees_with_score_on_an_unusable_graph` and the added assertion in
+   `test_no_k_gives_unusable_graph_with_reason`; one mutation check (judging at the first grid value again must
+   fail the first of these).
+
+One reading to know: on a graph with the reason `no_powered_link_at_k`, a link with a positive spread reads
+`graph_has_no_k`, although it is also true that its band holds zero at `first_k_both_checks`. The graph's own
+reason and `powered_links_by_k` say that; the link reason says only why the link is unpowered at the graph's k.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Judge at k None; `judged_at_k` None; fourth reason `graph_has_no_k` (chosen; the code of `035b7f2`) | One k in the summary and in the score. The report cannot read "k None, 2 of 4 powered" beside channels that all read `no_powered_link`. It is the logic by which §17.1 already rejected "power at a fixed level" | One more reason value; a reader of the per-link table must know that it is a statement about the graph | **yes** |
+| Keep the first grid value and have `RG-7` print `judged_at_k` beside the counts (the spec as it was) | No code change after the second pass; link states stay informative | Two k in one report. `confirmed_powered` for a link that votes nowhere. 2.0 is an arbitrary stand-in, and `powered_links_by_k` already holds its count | no |
+| Judge at k None and report `band_holds_zero` for every link | Three reasons stay | False: there is no band at k None, and the link's band may exclude zero at every grid value | no |
+| Judge at k None with state `unpowered` and reason None | No new value | Breaks §6.5, "each unpowered link carries its reason" | no |
+| Judge at `first_k_both_checks` when it exists | A real k of the graph | It does not exist for `no_k_meets_budget_on_both_checks`, so two rules; and by §17.1 it is exactly the k that was rejected | no |
+
+**Tasks.** Only `RG-3` changes, and only in text: spec items (d) and (j), the second acceptance criterion (the
+two tests) and the mutation criterion (one check). No `files_scope`, owner, dependency or base changed. The
+worker changes nothing: `status` is `in_review` and `passes` false, so that the verifier runs again on
+`035b7f2`. `attempts` stays 1: the architect was asked to set status and passes only. The FAIL came from a gap
+in the spec, not from the work, so the orchestrator may treat that verdict as void under `.agents/README.md`.
+
+**Seen and not changed (outside this pass):** the `RG-7` spec lists the per-link `power_reason` values in a
+parenthesis that starts `not_fitted, too_few_windows`. `RG-7` copies the reasons from `summary_json`, so it
+needs no code rule for the fourth value, but a closed list in its harness or its tests would have to hold
+`graph_has_no_k`. To be checked when `RG-7` is next amended or dispatched.
 
 ## 18. Amendment after the code review of `RG-4` (sixth pass, 2026-12-14)
 
