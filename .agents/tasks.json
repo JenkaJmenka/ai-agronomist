@@ -5764,9 +5764,9 @@
       "notes": "Effort: M. Plan of 2026-12-15, ADR-070. One owner: every path is under web/ (frontend-engineer, CLAUDE.md ownership table); no src/ file is needed, so there is no backend task. Stacked on agent/KB-6 so that it joins PR 315 (KB-6a + KB-6): never merge agent/KB-6r into agent/KB-6 before this task's verifier PASS (lessons.md, T3). The merge order of PR 315 after the backend pull request (notes of KB-6a) is unchanged. DECISIONS THAT GO BEYOND THE LETTER OF THE REVIEW, all in ADR-070: N1 is an allow-list of characters, not encodeURIComponent plus a deny-list (the URL parser also strips tab and newline and reads %2e%2e as dots); N3 logs the error name and code only, not the error object the review suggests (an invalid AUTH_DATABASE_URL error carries the URL with the password); N4 is done in the query and in the create-table statement; N5 is FENCED, which lifts the sentence `Do not edit the generic route` of KB-6a for one check; the 404 fence is in the route every page uses, so its six existing tests must stay untouched and green. NOT in this task (ADR-070 section 4, for Eugene): the generic route still forwards a path that resolves outside /api/ with the general key (older than this PR); auth.user_tenants matches emails as stored; if auth.kb_reviewers already exists in production the new check constraint is not there (the query normalises anyway); the runbook entry of ADR-066 section 17 item 3 is still no task and now carries two more rules. NOT MEASURED OR READ by the architect (no shell): any test or build; how Next 16 decodes catch-all parameters (the worker reads the docs and reports); how the API server decodes an encoded slash; that vitest's jsdom environment lets `pg` be mocked the way T3 sketches (the worker may choose another way to record the query, as long as no socket is opened and the assertions of T3 hold); web/proxy.ts and the e2e spec; that the KB-6 worktree equals the pushed branch. No test count is briefed; the worker reports what it measures.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
-      "attempts": 0
+      "status": "done",
+      "passes": true,
+      "attempts": 1
     }
   ]
 }
