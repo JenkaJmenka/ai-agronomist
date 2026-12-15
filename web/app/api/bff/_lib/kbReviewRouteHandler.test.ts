@@ -234,6 +234,16 @@ describe("createKbReviewHandler", () => {
     expect(await missing.json()).toEqual({ detail: "Knowledge-base review is not configured" });
     expect(recorder.forward).not.toHaveBeenCalled();
 
+    // Unset (not just empty): the one state where a `??` fallback would hand
+    // the general API_KEY to the review API.
+    vi.stubEnv("KB_REVIEW_API_KEY", undefined);
+    expect(process.env.KB_REVIEW_API_KEY).toBeUndefined();
+    expect("KB_REVIEW_API_KEY" in process.env).toBe(false);
+    const unset = await handler(request("chunks"), ["chunks"]);
+    expect(unset.status).toBe(503);
+    expect(await unset.json()).toEqual({ detail: "Knowledge-base review is not configured" });
+    expect(recorder.forward).not.toHaveBeenCalled();
+
     vi.stubEnv("KB_REVIEW_API_KEY", REVIEW_KEY);
     const res = await handler(request("chunks"), ["chunks"]);
     expect(res.status).toBe(200);
