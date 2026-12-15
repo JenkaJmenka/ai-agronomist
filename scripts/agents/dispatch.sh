@@ -7,6 +7,7 @@
 #   scripts/agents/dispatch.sh architect     --goal "text"  [--dry-run]
 #   scripts/agents/dispatch.sh code-reviewer --target NAME  [--dry-run]
 #   scripts/agents/dispatch.sh tech-lead     --target NAME --brief FILE [--dry-run]
+#   scripts/agents/dispatch.sh agronomist    --target NAME --brief FILE [--dry-run]
 #
 # Environment:
 #   AGENT_BASE_REF  base ref when the task has no base_ref field (default
@@ -183,7 +184,7 @@ The schema is in .agents/README.md; dispatch.sh validates your tasks.json after 
 When done, write {\"agent\":\"architect\",\"status\":\"done\",\"tasks\":[ids],\"adrs\":[paths]} to $DONE_FILE.
 If blocked, write {\"agent\":\"architect\",\"status\":\"blocked\",\"reason\":\"...\"} there."
     ;;
-  code-reviewer|tech-lead)
+  code-reviewer|tech-lead|agronomist)
     [[ -n "$TARGET" ]] || die "$ROLE needs --target"
     AGENT="$ROLE"; MODEL="${MODEL_OVERRIDE:-$(agent_field "$ROLE" model)}"
     SAFE_TARGET="${TARGET//[^A-Za-z0-9._-]/-}"
@@ -194,6 +195,14 @@ If blocked, write {\"agent\":\"architect\",\"status\":\"blocked\",\"reason\":\".
       $DRY_RUN || git diff "$BASE_REF...$TARGET" > "$REVIEW_DIFF"
       BRIEF="Review the change on branch $TARGET. The full diff against $BASE_REF is in $REVIEW_DIFF (read it; read any file it touches). Write docs/review/$SAFE_TARGET.md.
 Then write {\"agent\":\"code-reviewer\",\"status\":\"done\",\"verdict\":\"PASS|PASS WITH NOTES|NEEDS FIXES\",\"output\":\"docs/review/$SAFE_TARGET.md\"} to $DONE_FILE."
+    elif [[ "$ROLE" == "agronomist" ]]; then
+      # Review role in the main checkout: one report under docs/agronomy/ only.
+      [[ -n "$BRIEF_FILE" && -f "$BRIEF_FILE" ]] || die "agronomist needs --brief FILE"
+      SCOPE="docs/agronomy/:$DONE_FILE"
+      BRIEF="$(cat "$BRIEF_FILE")
+
+Write your one report to docs/agronomy/$SAFE_TARGET.md.
+When done, write {\"agent\":\"agronomist\",\"status\":\"done\",\"output\":\"docs/agronomy/$SAFE_TARGET.md\"} to $DONE_FILE."
     else
       [[ -n "$BRIEF_FILE" && -f "$BRIEF_FILE" ]] || die "tech-lead needs --brief FILE"
       SCOPE="docs/refactor/:$DONE_FILE"
@@ -202,7 +211,7 @@ Then write {\"agent\":\"code-reviewer\",\"status\":\"done\",\"verdict\":\"PASS|P
 When done, write {\"agent\":\"tech-lead\",\"status\":\"done\",\"output\":\"docs/refactor/...\"} to $DONE_FILE."
     fi
     ;;
-  *) die "unknown role $ROLE (worker|verifier|architect|code-reviewer|tech-lead)" ;;
+  *) die "unknown role $ROLE (worker|verifier|architect|code-reviewer|tech-lead|agronomist)" ;;
 esac
 
 [[ -n "$MODEL" ]] || die "no model for $AGENT"
