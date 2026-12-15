@@ -1,21 +1,27 @@
 """LLM relation hypotheses: switch, pack, guard, prompt, validator, one-call proposer (ADR-064 §4.2, §4.3, §8)."""
 from __future__ import annotations
 
+import dataclasses
+import itertools
 import json
 import logging
 from types import SimpleNamespace
 
 import pytest
 
-from src.api.services.llm.errors import EgressViolation, LlmDisabled
+from src.api.services.llm.errors import EgressViolation, LlmDisabled, LlmHttpError
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.guard import check_egress
 from src.api.services.llm.relations import (
+    EDGE_RULES,
+    PROMPT_EXAMPLE_ANSWER,
     PROMPT_VERSION,
     RELATIONS_SYSTEM_PROMPT,
     RelationAnswer,
+    RelationResult,
     build_relation_pack,
     propose_relations,
+    render_system_prompt,
     validate_relations,
 )
 from src.api.services.llm.settings import LlmSettings
@@ -28,6 +34,7 @@ from src.api.services.llm.types import (
 )
 from src.config import RELATION_GRAPH_LAG_GRID_MINUTES
 from src.models.site_detection import relation_catalogue
+from src.models.site_detection.contracts import ChannelBinding
 from tests.api.llm.conftest import GREENHOUSE, TENANT, FakeProvider
 
 LAG_MAX = max(RELATION_GRAPH_LAG_GRID_MINUTES)
@@ -77,10 +84,10 @@ def _validate(raw, pack=None, *, max_edges=60, max_novel=10):
     return validate_relations(raw, pack or _pack(), max_edges=max_edges, max_novel=max_novel)
 
 
-def _resp(raw_text: str) -> LlmResponse:
+def _resp(raw_text: str, output_tokens: int = 22) -> LlmResponse:
     return LlmResponse(
         parsed=None, raw_text=raw_text, provider="anthropic", model="m-rel",
-        input_tokens=11, output_tokens=22, latency_ms=1, finish_reason="end_turn",
+        input_tokens=11, output_tokens=output_tokens, latency_ms=1, finish_reason="end_turn",
     )
 
 
@@ -121,7 +128,12 @@ def test_relations_switch_defaults_off():
     s = LlmSettings()
     assert s.relations_enabled is False
     assert (s.relations_max_output_tokens, s.relations_max_channels, s.relations_max_edges,
-            s.relations_max_novel) == (4096, 40, 60, 10)
+            s.relations_max_novel) == (8192, 40, 60, 10)
+    assert s.relations_timeout_seconds == 180.0
+    assert LlmSettings.from_env({}).relations_timeout_seconds == 180.0
+    timed = LlmSettings.from_env({"LLM_RELATIONS_TIMEOUT_SECONDS": "45"})
+    assert timed.relations_timeout_seconds == 45.0
+    assert timed.timeout_seconds == LlmSettings().timeout_seconds == 30.0
     assert LlmSettings.from_env({}).relations_enabled is False
     for raw in ("1", "true", "TRUE", "yes", "on", " On ", "0", "false", "no", "", "maybe"):
         rel = LlmSettings.from_env({"LLM_RELATIONS_ENABLED": raw}).relations_enabled
@@ -160,7 +172,10 @@ async def test_propose_raises_disabled_before_any_provider_work(enabled, relatio
 
 
 async def test_propose_makes_exactly_one_call():
-    s = _on(relations_max_output_tokens=2222, timeout_seconds=12.5)
+    s = _on(relations_max_output_tokens=2222, timeout_seconds=12.5, relations_timeout_seconds=77.0,
+            relations_max_edges=17, relations_max_novel=4)
+    assert (s.relations_max_edges, s.relations_max_novel) != (
+        LlmSettings().relations_max_edges, LlmSettings().relations_max_novel)
     raw = _answer(
         _edge("ev1", "ev3", "radiation_heats_air", lag=(0, 60), condition="day"),
         _edge("ev3", "ev4", None, sign="negative", lag=(0, 15)),
@@ -173,15 +188,18 @@ async def test_propose_makes_exactly_one_call():
     req = gw.requests[0]
     assert req.task == "relation_hypotheses"
     assert req.max_output_tokens == s.relations_max_output_tokens == 2222
-    assert req.timeout_s == 12.5
-    assert req.system == RELATIONS_SYSTEM_PROMPT
+    assert req.timeout_s == s.relations_timeout_seconds == 77.0
+    assert req.timeout_s != s.timeout_seconds
+    assert req.system == render_system_prompt(17, 4)
+    assert req.system != RELATIONS_SYSTEM_PROMPT
     assert req.output_schema is RelationAnswer
     assert req.evidence is pack
     assert fake.payloads == [pack.to_json()]
     assert result.status == "done" and result.rule is None
     assert len(result.edges) == 2
     assert (result.provider, result.model, result.input_tokens, result.output_tokens) == ("anthropic", "m-rel", 11, 22)
-    assert result.prompt_version == PROMPT_VERSION == "relations-2026-12-14.1"
+    assert result.prompt_version == PROMPT_VERSION == "relations-2026-12-14.2"
+    assert result.max_output_tokens == 2222
     assert result.raw_text == raw
 
 
@@ -329,6 +347,7 @@ def test_prompt_holds_every_catalogue_id_and_marks_reserved():
     _answer(_edge("ev1", "ev3", rationale="x" * 256)),
     _answer(_edge("ev1", "ev3", sign="up")),
     '{"edges": [], "extra": 1}',
+    _answer({**_edge("ev1", "ev3"), "weight": 0.5}),
     {"edges": "nope"},
     None,
 ])
@@ -472,3 +491,251 @@ def test_channel_keys_come_from_refs_never_from_text():
     assert [c.ref for c in other.channels] == ["ev1", "ev2", "ev3"]
     (edge2,) = _validate(raw, other).edges
     assert (edge2.hypothesis.driver, edge2.hypothesis.response) == ("x_rad", "x_air")
+
+
+# --- second pass (ADR-064 §18, review notes N1 to N8) -----------------------------------
+
+
+def _located_rows():
+    """A site with compartments: radiation at meteo, air and RH in compartment A and B, three pipes."""
+    return [
+        _row("k_rad", "exogenous_weather", "global_radiation", location="meteo"),
+        _row("k_air_A", "indoor_sensor", "air_temperature", location="compartment:A"),
+        _row("k_rh_A", "indoor_sensor", "relative_humidity", location="compartment:A"),
+        _row("k_air_B", "indoor_sensor", "air_temperature", location="compartment:B"),
+        _row("k_rh_B", "indoor_sensor", "relative_humidity", location="compartment:B"),
+        _row("k_pipe_A", "heating_circuit", "pipe_temperature", location="compartment:A"),
+        _row("k_pipe_c1", "heating_circuit", "pipe_temperature", location="circuit:1"),
+        _row("k_pipe_none", "heating_circuit", "pipe_temperature", location=None),
+    ]
+
+
+def _located_pack() -> RelationEvidencePack:
+    return build_relation_pack(_located_rows(), 40).pack
+
+
+def _ref(pack: RelationEvidencePack, key: str) -> str:
+    (ref,) = [c.ref for c in pack.channels if c.channel_key == key]
+    return ref
+
+
+def _bindings(pack: RelationEvidencePack) -> list[ChannelBinding]:
+    return [
+        ChannelBinding(c.channel_key, c.role or "", c.quantity or "", c.unit or "", c.location or "", c.status or "")
+        for c in pack.channels
+    ]
+
+
+def _bindable_ids() -> set[str]:
+    return {e.id for e in relation_catalogue.CATALOGUE if e.bindable and e.review_status != "struck"}
+
+
+def test_prompt_example_is_valid_json_with_a_null_literal():
+    assert PROMPT_EXAMPLE_ANSWER in RELATIONS_SYSTEM_PROMPT
+    parsed = RelationAnswer.model_validate_json(PROMPT_EXAMPLE_ANSWER)
+    assert len(parsed.edges) == 2
+    first, second = parsed.edges
+    assert first.relation_id in _bindable_ids()
+    assert second.relation_id is None
+    loaded = json.loads(PROMPT_EXAMPLE_ANSWER)
+    assert loaded["edges"][1]["relation_id"] is None
+    assert isinstance(loaded["edges"][0]["relation_id"], str)
+    assert "<id or null>" not in RELATIONS_SYSTEM_PROMPT
+
+
+def test_string_null_is_not_a_novel_edge():
+    result = _validate(_answer(
+        _edge("ev3", "ev4", "null", lag=(0, 15)),
+        _edge("ev3", "ev4", "", lag=(0, 15)),
+        _edge("ev3", "ev4", None, lag=(0, 15)),
+    ))
+    assert result.status == "done"
+    assert result.rejections_by_rule["catalogue_mismatch"] == 2
+    assert [(h.driver, h.response, h.relation_id) for h in result.hypotheses] == [("k_air_in", "k_rh_in", None)]
+
+
+def test_prompt_states_the_caps_the_lag_grid_and_the_compartment_rule():
+    assert render_system_prompt(7, 3) != render_system_prompt(8, 3)
+    assert render_system_prompt(7, 3) != render_system_prompt(7, 4)
+    d = LlmSettings()
+    assert RELATIONS_SYSTEM_PROMPT == render_system_prompt(d.relations_max_edges, d.relations_max_novel)
+    grid = "[" + ", ".join(str(v) for v in RELATION_GRAPH_LAG_GRID_MINUTES) + "]"
+    assert grid in RELATIONS_SYSTEM_PROMPT
+    assert "compartment:" in RELATIONS_SYSTEM_PROMPT
+    assert "At most 7 edges" in render_system_prompt(7, 3)
+    assert "at most 3 novel edges" in render_system_prompt(7, 3)
+
+
+def test_catalogue_edge_across_compartments_is_a_mismatch():
+    pack = _located_pack()
+    r = lambda key: _ref(pack, key)  # noqa: E731
+    pipe_lag = (15, 180)
+
+    def one(driver, response, relation_id="pipe_heats_air"):
+        return _validate(_answer(_edge(r(driver), r(response), relation_id, lag=pipe_lag, condition="night")), pack)
+
+    across = one("k_pipe_A", "k_air_B")
+    assert across.edges == () and across.rejections_by_rule["catalogue_mismatch"] == 1
+    assert len(one("k_pipe_A", "k_air_A").edges) == 1
+    for pipe in ("k_pipe_c1", "k_pipe_none"):
+        for air in ("k_air_A", "k_air_B"):
+            res = one(pipe, air)
+            assert len(res.edges) == 1, (pipe, air)
+            assert res.rejections_by_rule["catalogue_mismatch"] == 0
+    novel = one("k_pipe_A", "k_air_B", None)
+    assert [(h.driver, h.response, h.relation_id) for h in novel.hypotheses] == [("k_pipe_A", "k_air_B", None)]
+
+
+def test_accepted_catalogue_edges_equal_the_catalogue_source():
+    pack = _located_pack()
+    entries = [e for e in relation_catalogue.CATALOGUE if e.bindable and e.review_status != "struck"]
+    pairs = [(a, b) for a, b in itertools.permutations(pack.channels, 2)]
+    edges = [
+        _edge(a.ref, b.ref, e.id, sign=e.sign, lag=(e.lag_min_minutes, e.lag_max_minutes), condition=e.condition)
+        for e in entries for a, b in pairs
+    ]
+    result = _validate(_answer(*edges), pack, max_edges=len(edges) + 1)
+    accepted = {(h.driver, h.response, h.relation_id) for h in result.hypotheses}
+    expected = {(h.driver, h.response, h.relation_id) for h in relation_catalogue.expand_catalogue(_bindings(pack))}
+    assert expected
+    assert accepted == expected
+    assert result.rejections_by_rule["catalogue_mismatch"] == len(edges) - len(expected)
+    assert result.rejections_by_rule["lag_out_of_range"] == 0
+    # At least one edge fails only because of the compartments: its roles and quantities fit the entry.
+    by_key = {b.channel_key: b for b in _bindings(pack)}
+    entry = relation_catalogue.entry_by_id("pipe_heats_air")
+    pipe_a, air_b = by_key["k_pipe_A"], by_key["k_air_B"]
+    assert entry.driver.matches(pipe_a) and entry.response.matches(air_b)
+    assert (pipe_a.location, air_b.location) == ("compartment:A", "compartment:B")
+    assert ("k_pipe_A", "k_air_B", "pipe_heats_air") not in accepted
+
+
+def test_struck_entry_is_a_catalogue_mismatch(monkeypatch):
+    raw = _answer(_edge("ev1", "ev3", "radiation_heats_air", lag=(0, 60), condition="day"))
+    before = _validate(raw)
+    assert [h.relation_id for h in before.hypotheses] == ["radiation_heats_air"]
+    struck = tuple(
+        dataclasses.replace(e, review_status="struck") if e.id == "radiation_heats_air" else e
+        for e in relation_catalogue.CATALOGUE
+    )
+    assert relation_catalogue.entry_by_id("radiation_heats_air", struck).bindable
+    monkeypatch.setattr(relation_catalogue, "CATALOGUE", struck)
+    after = _validate(raw)
+    assert after.edges == ()
+    assert after.rejections_by_rule["catalogue_mismatch"] == 1
+
+
+def test_rejected_edge_does_not_block_a_later_valid_duplicate():
+    result = _validate(_answer(
+        _edge("ev1", "ev3", "radiation_heats_air", lag=(0, 150), condition="day"),
+        _edge("ev1", "ev3", "radiation_heats_air", lag=(0, 60), condition="day"),
+        _edge("ev1", "ev3", "radiation_heats_air", lag=(0, 60), condition="day"),
+    ))
+    assert result.rejections_by_rule["lag_out_of_range"] == 1
+    assert result.rejections_by_rule["duplicate_edge"] == 1
+    assert [(h.relation_id, h.lag_max_minutes) for h in result.hypotheses] == [("radiation_heats_air", 60)]
+
+
+def test_lag_range_without_a_grid_value_is_out_of_range():
+    pack = _located_pack()
+    r = lambda key: _ref(pack, key)  # noqa: E731
+    off_grid = [(20, 25), (61, 89), (121, 179)]
+    for lo, hi in off_grid:
+        assert not any(lo <= g <= hi for g in RELATION_GRAPH_LAG_GRID_MINUTES), (lo, hi)
+    rejected = _validate(_answer(
+        _edge(r("k_rad"), r("k_rh_A"), None, lag=off_grid[0]),
+        _edge(r("k_rad"), r("k_rh_B"), None, lag=off_grid[1]),
+        _edge(r("k_air_A"), r("k_air_B"), None, lag=off_grid[2]),
+        _edge(r("k_pipe_A"), r("k_air_A"), "pipe_heats_air", lag=(20, 25), condition="night"),
+    ), pack)
+    assert rejected.edges == ()
+    assert rejected.rejections_by_rule["lag_out_of_range"] == 4
+    accepted = _validate(_answer(
+        _edge(r("k_rad"), r("k_rh_A"), None, lag=(20, 30)),
+        _edge(r("k_rad"), r("k_rh_B"), None, lag=(5, 5)),
+    ), pack)
+    assert [(h.lag_min_minutes, h.lag_max_minutes) for h in accepted.hypotheses] == [(20, 30), (5, 5)]
+    assert accepted.rejections_by_rule["lag_out_of_range"] == 0
+
+
+async def test_result_reports_output_tokens_against_the_cap():
+    good = _answer(_edge("ev1", "ev3", "radiation_heats_air", lag=(0, 60), condition="day"))
+    bad = '{"edges": [{"driver_ref": "ev1"'  # as if cut off
+    for raw, status in ((good, "done"), (bad, "rejected")):
+        at = _on(relations_max_output_tokens=22)
+        res = await _propose(_gateway(at, FakeProvider([_resp(raw, output_tokens=22)])), at)
+        assert res.status == status and res.rule == (None if status == "done" else "schema")
+        assert (res.output_tokens, res.max_output_tokens, res.output_at_cap) == (22, 22, True)
+        below = _on(relations_max_output_tokens=23)
+        res = await _propose(_gateway(below, FakeProvider([_resp(raw, output_tokens=22)])), below)
+        assert res.status == status
+        assert (res.output_tokens, res.max_output_tokens, res.output_at_cap) == (22, 23, False)
+    alone = _validate(good)
+    assert alone.max_output_tokens is None and alone.output_at_cap is False
+
+
+def test_rejected_result_has_every_edge_rule_at_zero():
+    done = _validate(_answer(_edge("ev3", "ev4", None, lag=(0, 15))))
+    assert done.status == "done"
+    for raw, rule in (("not json", "schema"), (_answer(_edge("ev1", "ev99")), "unknown_ref")):
+        res = _validate(raw)
+        assert (res.status, res.rule) == ("rejected", rule)
+        assert dict(res.rejections_by_rule) == {name: 0 for name in EDGE_RULES}
+        assert set(res.rejections_by_rule) == set(done.rejections_by_rule) == set(EDGE_RULES)
+
+
+def test_validate_relations_accepts_a_dict_and_a_parsed_answer():
+    raw = _answer(
+        _edge("ev1", "ev3", "radiation_heats_air", lag=(0, 60), condition="day"),
+        _edge("ev3", "ev3", None),  # self_edge, so the counts are not all zero
+        _edge("ev3", "ev4", None, lag=(0, 15)),
+    )
+    as_str = _validate(raw)
+    as_dict = _validate(json.loads(raw))
+    as_model = _validate(RelationAnswer.model_validate_json(raw))
+    assert as_str.status == as_dict.status == as_model.status == "done"
+    assert len(as_str.hypotheses) == 2
+    assert as_str.hypotheses == as_dict.hypotheses == as_model.hypotheses
+    assert dict(as_str.rejections_by_rule) == dict(as_dict.rejections_by_rule) == dict(as_model.rejections_by_rule)
+    assert as_str.rejections_by_rule["self_edge"] == 1
+
+
+async def test_non_schema_gateway_errors_propagate():
+    s = _on()
+    rows = _site_rows()
+    rows[0] = _row("k_vent_a", "actuator_state", "vent_position", vendor_field=f"Vent {GREENHOUSE} %")
+    leaky = build_relation_pack(rows, 40).pack
+    fake = FakeProvider([_resp(_answer())])
+    returned = None
+    with pytest.raises(EgressViolation):
+        returned = await _propose(_gateway(s, fake), s, leaky)
+    assert fake.calls == 0 and returned is None
+    failing = FakeProvider([LlmHttpError(400)])
+    with pytest.raises(LlmHttpError):
+        returned = await _propose(_gateway(s, failing), s)
+    assert failing.calls == 1 and returned is None
+
+
+async def test_proposer_writes_its_own_log_line(caplog):
+    s = _on()
+    raw = _answer(
+        _edge("ev1", "ev3", "radiation_heats_air", lag=(0, 60), condition="day"),
+        _edge("ev3", "ev3", None),
+        _edge("ev3", "ev4", "no_such_relation", lag=(0, 15)),
+    )
+    with caplog.at_level(logging.INFO, logger="src.api.services.llm.relations"):
+        result = await _propose(_gateway(s, FakeProvider([_resp(raw)])), s)
+    assert len(result.edges) == 1 and sum(result.rejections_by_rule.values()) == 2
+    own = [rec for rec in caplog.records if rec.name == "src.api.services.llm.relations"]
+    assert len(own) == 1
+    msg = own[0].getMessage()
+    assert "accepted=1" in msg and "rejected=2" in msg
+
+
+def test_result_is_hashable_and_its_counts_read_only():
+    result = _validate(_answer(_edge("ev3", "ev4", None, lag=(0, 15))))
+    assert isinstance(hash(result), int)
+    assert isinstance(dict(result.rejections_by_rule), dict)
+    with pytest.raises(TypeError):
+        result.rejections_by_rule["self_edge"] = 5  # type: ignore[index]
+    assert isinstance(result, RelationResult)
