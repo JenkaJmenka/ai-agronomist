@@ -167,6 +167,9 @@ def enforce_tenant_access(auth_tenant: Optional[str], requested_tenant: str) -> 
 ADMIN_SCOPE = "admin"
 """Credential scope that proves admin rights (e.g. drift-watch alert toggles)."""
 
+KB_REVIEW_SCOPE = "kb_review"
+"""Credential scope for the knowledge-base review routes (ADR-066 section 15.3)."""
+
 
 @dataclasses.dataclass(frozen=True)
 class CallerIdentity:

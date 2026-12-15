@@ -41,11 +41,15 @@ from src.api.services.kb.chunk_format import (
     validate,
 )
 from src.api.services.kb.embedder import Embedder, KbConfigError, get_embedder
-from src.db.models import KB_EMBEDDING_DIM, KbChunk
+from src.db.models import KB_EMBEDDING_DIM, KbChunk, KbChunkReview
 
 # Files in a knowledge-base directory that describe it and hold no chunks.
 SKIPPED_FILE_NAMES: frozenset[str] = frozenset({"README.md", "SOURCES.md"})
 SHARED_SCOPE_KEY = "shared"
+# A page decision reset by ingest is recorded under this reviewer (ADR-066 section 15.4).
+INGEST_REVIEWER_ID = "ingest"
+INGEST_RESET_ACTION = "ingest_reset"
+UNREVIEWED = "unreviewed"
 
 
 @dataclass
@@ -60,6 +64,7 @@ class IngestReport:
     unreviewed: int = 0
     stale_reviews: int = 0
     unchecked_licence: int = 0
+    reviews_reset: int = 0
     dry_run: bool = False
 
     def render(self) -> str:
@@ -159,6 +164,57 @@ def _write_content(
     row.updated_at = now
 
 
+def _rewrite_changed(
+    session: AsyncSession,
+    row: KbChunk,
+    chunk: Chunk,
+    c_hash: str,
+    source_path: str,
+    now: datetime.datetime,
+) -> bool:
+    """Rewrite a row whose content_hash differs; honour a page decision (ADR-066 section 15.4).
+
+    - ``reviewed_text_hash`` NULL: the file's state applies, as KB-2 built it.
+    - ``reviewed_text_hash`` equal to the new text_hash: every content column is
+      rewritten from the file except the review columns, which keep their values.
+    - ``reviewed_text_hash`` different: the file's state applies, the page decision
+      is dropped (``reviewed_text_hash`` NULL, ``stale_review`` set when the result
+      is unreviewed) and one ``ingest_reset`` record is inserted in the run's
+      transaction. Returns True only in this case.
+    """
+    decided_on = row.reviewed_text_hash
+    new_text_hash = text_hash(chunk)
+    if decided_on is None:
+        _write_content(row, chunk, c_hash, source_path, now)
+        return False
+    if decided_on == new_text_hash:
+        kept = (row.review_status, row.reviewed_by, row.review_date, row.stale_review)
+        _write_content(row, chunk, c_hash, source_path, now)
+        row.review_status, row.reviewed_by, row.review_date, row.stale_review = kept
+        row.reviewed_text_hash = decided_on
+        return False
+    previous_status = row.review_status
+    _write_content(row, chunk, c_hash, source_path, now)
+    row.reviewed_text_hash = None
+    if row.review_status == UNREVIEWED:
+        row.stale_review = True
+    session.add(
+        KbChunkReview(
+            chunk_row_id=row.id,
+            scope_key=row.scope_key,
+            chunk_id=row.chunk_id,
+            chunk_version=row.version,
+            text_hash=new_text_hash,
+            action=INGEST_RESET_ACTION,
+            previous_status=previous_status,
+            new_status=row.review_status,
+            reviewer_id=INGEST_REVIEWER_ID,
+            created_at=now,
+        )
+    )
+    return True
+
+
 async def ingest_directory(
     session: AsyncSession,
     source_dir: Path | str,
@@ -235,7 +291,8 @@ async def ingest_directory(
                     else:
                         report.unchanged += 1
                 else:
-                    _write_content(row, chunk, c_hash, loaded.source_path, now)
+                    if _rewrite_changed(session, row, chunk, c_hash, loaded.source_path, now):
+                        report.reviews_reset += 1
                     report.changed += 1
 
                 if per_site:

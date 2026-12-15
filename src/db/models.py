@@ -1845,6 +1845,9 @@ class KbChunk(Base):
         Boolean, nullable=False, default=False, server_default=sa_expression.false())
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     text_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    reviewed_text_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True,
+        doc="text_hash a review-page decision was made on (migration 043_kb_chunk_reviews.py)")
     embedding: Mapped[Optional[List[float]]] = mapped_column(
         EmbeddingType(KB_EMBEDDING_DIM), nullable=True)
     embedding_model: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
@@ -1884,4 +1887,51 @@ class KbChunk(Base):
         return (
             f"<KbChunk(id={self.id!r}, scope_key={self.scope_key!r},"
             f" chunk_id={self.chunk_id!r}, review_status={self.review_status!r})>"
+        )
+
+
+class KbChunkReview(Base):
+    """One review decision on a knowledge-base chunk (ADR-066 section 15.3).
+
+    Append-only: one row per approve or reject made on the review page and per
+    ``ingest_reset`` an ingest makes when a decided text changed (section 15.4).
+    No code updates or deletes a row of this table. ``chunk_row_id`` points at
+    ``kb_chunks.id`` without an ON DELETE action: kb_chunks rows are retired,
+    never deleted.
+
+    Migration: 043_kb_chunk_reviews.py
+    """
+
+    __tablename__ = "kb_chunk_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_generate_uuid)
+    chunk_row_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("kb_chunks.id"), nullable=False)
+    scope_key: Mapped[str] = mapped_column(String(520), nullable=False)
+    chunk_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    chunk_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    text_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(
+        String(16), nullable=False, doc="approve | reject | ingest_reset")
+    previous_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    new_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    reviewer_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_key_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    credential_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('approve', 'reject', 'ingest_reset')",
+            name="ck_kb_chunk_reviews_action",
+        ),
+        Index("ix_kb_chunk_reviews_chunk", "chunk_row_id", "created_at"),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<KbChunkReview(id={self.id!r}, chunk_row_id={self.chunk_row_id!r},"
+            f" action={self.action!r}, reviewer_id={self.reviewer_id!r})>"
         )
