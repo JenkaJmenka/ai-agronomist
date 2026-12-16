@@ -10,6 +10,7 @@ import { EpisodeCalendarHeatmap } from "@/features/anomalies/components/EpisodeC
 import { EpisodesPerDayChart } from "@/features/anomalies/components/EpisodesPerDayChart";
 import { ReviewStatusBar } from "@/features/anomalies/components/ReviewStatusBar";
 import { useEpisodeSpans } from "@/features/anomalies/hooks/useEpisodeSpans";
+import { useOverviewPin } from "@/features/anomalies/hooks/useOverviewPin";
 import {
   detectorLabel,
   detectorWeekMatrix,
@@ -26,8 +27,6 @@ interface EpisodeOverviewCardProps {
   readonly windowEnd: string | null;
   readonly threshold: number;
   readonly enabled: boolean;
-  /** Narrows the page window to `[from, to)` — one UTC day. */
-  readonly onShowDay: (from: Date, to: Date) => void;
 }
 
 type OverviewView = "per-day" | "calendar" | "detector-week";
@@ -39,8 +38,6 @@ const VIEW_LABELS: Readonly<Record<OverviewView, string>> = {
 };
 
 const VIEWS = ["per-day", "calendar", "detector-week"] as const;
-
-const DAY_MS = 86_400_000;
 
 function verdictLabel(verdict: EpisodeSpan["verdict"]): string {
   if (verdict === "confirmed_anomaly") return "Real";
@@ -55,21 +52,26 @@ function verdictLabel(verdict: EpisodeSpan["verdict"]): string {
  * selected day with "Show this day". Errors stay inside the card.
  */
 export function EpisodeOverviewCard({
-  windowStart,
-  windowEnd,
+  windowStart: propsStart,
+  windowEnd: propsEnd,
   threshold,
   enabled,
-  onShowDay,
 }: EpisodeOverviewCardProps) {
+  // While pinned (ADR-093 D2) the card keeps the period, not the page day.
+  const { pin, showDay, showPeriod } = useOverviewPin();
+  const windowStart = pin?.windowStart ?? propsStart;
+  const windowEnd = pin?.windowEnd ?? propsEnd;
   const state = useEpisodeSpans({ windowStart, windowEnd, threshold, enabled });
   const { spans } = state;
   const [view, setView] = useState<OverviewView>("per-day");
 
-  // The selected day belongs to one window + threshold; a change clears it.
-  const selectionKey = `${windowStart ?? ""}|${windowEnd ?? ""}|${threshold}`;
-  const [selection, setSelection] = useState<{ key: string; day: string } | null>(null);
-  const selectedDay = selection?.key === selectionKey ? selection.day : null;
+  // A local selection belongs to one window + threshold + page day; a change
+  // drops it. Without one, the pinned page day is the selected day.
+  const selectionKey = `${windowStart ?? ""}|${windowEnd ?? ""}|${threshold}|${pin?.day ?? ""}`;
+  const [selection, setSelection] = useState<{ key: string; day: string | null } | null>(null);
+  const selectedDay = selection?.key === selectionKey ? selection.day : (pin?.day ?? null);
   const onSelectDay = (day: string) => setSelection({ key: selectionKey, day });
+  const onClearDay = () => setSelection({ key: selectionKey, day: null });
 
   const days = useMemo(
     () =>
@@ -174,17 +176,39 @@ export function EpisodeOverviewCard({
               <h3 className="text-sm font-medium tabular-nums">
                 {selectedDay} · {daySpans.length} episodes (UTC)
               </h3>
-              <button
-                type="button"
-                data-testid="episode-show-day"
-                onClick={() => {
-                  const from = new Date(`${selectedDay}T00:00:00Z`);
-                  onShowDay(from, new Date(from.getTime() + DAY_MS));
-                }}
-                className="rounded-[var(--radius-control)] border border-accent px-3 py-1 text-sm font-medium text-accent"
-              >
-                Show this day
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  data-testid="episode-show-day"
+                  onClick={() => {
+                    if (windowStart !== null && windowEnd !== null) {
+                      showDay(selectedDay, windowStart, windowEnd);
+                    }
+                  }}
+                  className="rounded-[var(--radius-control)] border border-accent px-3 py-1 text-sm font-medium text-accent"
+                >
+                  Show this day
+                </button>
+                {pin !== null ? (
+                  <button
+                    type="button"
+                    data-testid="episode-show-period"
+                    onClick={showPeriod}
+                    className="rounded-[var(--radius-control)] border border-border px-3 py-1 text-sm text-text-muted hover:text-text"
+                  >
+                    Show whole period
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="episode-clear-day"
+                    onClick={onClearDay}
+                    className="rounded-[var(--radius-control)] border border-border px-3 py-1 text-sm text-text-muted hover:text-text"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
             <ul className="space-y-1 text-sm">
               {daySpans.map((span) => (

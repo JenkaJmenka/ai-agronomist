@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EpisodeSpan } from "@/features/anomalies/api/episodeSpans";
@@ -65,19 +67,44 @@ const SPANS: EpisodeSpan[] = [
   }),
 ];
 
-function renderCard(state: Partial<EpisodeSpansState> = {}, onShowDay = vi.fn()) {
+const PERIOD_URL = "?from=2026-12-01T00:00:00.000Z&to=2026-12-05T12:00:00.000Z";
+
+function renderCard(state: Partial<EpisodeSpansState> = {}, searchParams = PERIOD_URL) {
   mocks.spans.mockReturnValue({ ...BASE, ...state });
+  const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
+  function wrapper({ children }: { readonly children: ReactNode }) {
+    return (
+      <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
+        {children}
+      </NuqsTestingAdapter>
+    );
+  }
   const utils = render(
     <EpisodeOverviewCard
       windowStart={WINDOW_START}
       windowEnd={WINDOW_END}
       threshold={0.5}
       enabled
-      onShowDay={onShowDay}
     />,
+    { wrapper },
   );
-  return { ...utils, onShowDay };
+  return { ...utils, onUrlUpdate };
 }
+
+function lastUrl(onUrlUpdate: ReturnType<typeof renderCard>["onUrlUpdate"]): URLSearchParams {
+  const event = onUrlUpdate.mock.calls.at(-1)?.[0];
+  if (event === undefined) throw new Error("no URL update");
+  return event.searchParams;
+}
+
+/** Let the nuqs update queue flush and the card re-read the URL. */
+async function flushUrl(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
+const DAYS = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"];
 
 function tab(name: string): HTMLElement {
   return within(screen.getByRole("tablist", { name: "Episode view" })).getByRole("tab", { name });
@@ -158,8 +185,8 @@ describe("EpisodeOverviewCard", () => {
     expect(note).toMatch(/narrow/i);
   });
 
-  it("lists the spans of a selected day and shows that UTC day", () => {
-    const { onShowDay } = renderCard({ spans: SPANS });
+  it("lists the spans of a selected day and shows that UTC day", async () => {
+    const { onUrlUpdate } = renderCard({ spans: SPANS });
     expect(screen.queryByTestId("episode-day-list")).toBeNull();
 
     fireEvent.click(screen.getByTestId("episodes-day-2026-12-02"));
@@ -169,14 +196,17 @@ describe("EpisodeOverviewCard", () => {
     expect(items[1]?.textContent).toBe("beta twosensor_b09:15–10:45False");
 
     fireEvent.click(screen.getByRole("button", { name: "Show this day" }));
-    expect(onShowDay).toHaveBeenCalledTimes(1);
-    const [from, to] = onShowDay.mock.calls[0] as [Date, Date];
-    expect(from.toISOString()).toBe("2026-12-02T00:00:00.000Z");
-    expect(to.toISOString()).toBe("2026-12-03T00:00:00.000Z");
+    await flushUrl();
+    expect(onUrlUpdate).toHaveBeenCalledTimes(1);
+    const url = lastUrl(onUrlUpdate);
+    expect(url.get("from")).toBe("2026-12-02T00:00:00.000Z");
+    expect(url.get("to")).toBe("2026-12-03T00:00:00.000Z");
+    expect(url.get("overviewFrom")).toBe(WINDOW_START);
+    expect(url.get("overviewTo")).toBe(WINDOW_END);
   });
 
   it("clears the selected day when the threshold changes", () => {
-    const { rerender, onShowDay } = renderCard({ spans: SPANS });
+    const { rerender } = renderCard({ spans: SPANS });
     fireEvent.click(screen.getByTestId("episodes-day-2026-12-04"));
     expect(screen.getAllByTestId("episode-day-item")).toHaveLength(1);
 
@@ -186,7 +216,6 @@ describe("EpisodeOverviewCard", () => {
         windowEnd={WINDOW_END}
         threshold={0.7}
         enabled
-        onShowDay={onShowDay}
       />,
     );
     expect(screen.queryByTestId("episode-day-list")).toBeNull();
@@ -214,5 +243,88 @@ describe("EpisodeOverviewCard", () => {
     fireEvent.click(tab("Detector x week"));
     const row = screen.getByTestId("detector-week-matrix-row");
     expect(row.textContent).toContain("quantum flux probe");
+  });
+
+  it("keeps every day of the period after Show this day (pinned)", async () => {
+    const { rerender, onUrlUpdate } = renderCard({ spans: SPANS });
+    fireEvent.click(screen.getByTestId("episodes-day-2026-12-03"));
+    fireEvent.click(screen.getByTestId("episode-show-day"));
+    await flushUrl();
+    expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-03T00:00:00.000Z");
+
+    // The page window narrows to the day and its readings refetch.
+    rerender(
+      <EpisodeOverviewCard
+        windowStart="2026-12-03T00:00:00Z"
+        windowEnd="2026-12-03T23:00:00Z"
+        threshold={0.5}
+        enabled={false}
+      />,
+    );
+    expect(mocks.spans).toHaveBeenLastCalledWith({
+      windowStart: WINDOW_START,
+      windowEnd: WINDOW_END,
+      threshold: 0.5,
+      enabled: false,
+    });
+    for (const day of DAYS) {
+      expect(screen.getByTestId(`episodes-day-${day}`)).toBeTruthy();
+    }
+    expect(screen.getByTestId("episodes-day-2026-12-03").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("episodes-day-2026-12-02").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(screen.getByTestId("episode-day-list")).toBeTruthy();
+    expect(screen.queryByTestId("episode-overview-loading")).toBeNull();
+    expect(screen.queryByTestId("episode-overview-empty")).toBeNull();
+    expect(screen.queryByTestId("episode-clear-day")).toBeNull();
+    expect(screen.getByTestId("episode-show-period")).toBeTruthy();
+  });
+
+  it("selects the URL day when opened with a pin", () => {
+    renderCard(
+      { spans: SPANS },
+      `?from=2026-12-04T00:00:00.000Z&to=2026-12-05T00:00:00.000Z&overviewFrom=${encodeURIComponent(
+        WINDOW_START,
+      )}&overviewTo=${encodeURIComponent(WINDOW_END)}`,
+    );
+    expect(screen.getByTestId("episodes-day-2026-12-04").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByTestId("episode-day-item")).toHaveLength(1);
+
+    // Another day can be picked locally while pinned.
+    fireEvent.click(screen.getByTestId("episodes-day-2026-12-02"));
+    expect(screen.getByTestId("episodes-day-2026-12-02").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByTestId("episode-day-item")).toHaveLength(2);
+  });
+
+  it("Show whole period writes the period and removes the pin", async () => {
+    const { onUrlUpdate } = renderCard(
+      { spans: SPANS },
+      `?from=2026-12-04T00:00:00.000Z&to=2026-12-05T00:00:00.000Z&overviewFrom=${encodeURIComponent(
+        WINDOW_START,
+      )}&overviewTo=${encodeURIComponent(WINDOW_END)}`,
+    );
+    fireEvent.click(screen.getByTestId("episode-show-period"));
+    await flushUrl();
+    const url = lastUrl(onUrlUpdate);
+    expect(url.get("from")).toBe("2026-12-01T00:00:00.000Z");
+    expect(url.get("to")).toBe("2026-12-05T12:00:00.000Z");
+    expect(url.has("overviewFrom")).toBe(false);
+    expect(url.has("overviewTo")).toBe(false);
+  });
+
+  it("Clear unselects the day when not pinned", async () => {
+    const { onUrlUpdate } = renderCard({ spans: SPANS });
+    fireEvent.click(screen.getByTestId("episodes-day-2026-12-02"));
+    expect(screen.getByTestId("episode-day-list")).toBeTruthy();
+    expect(screen.queryByTestId("episode-show-period")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("episode-clear-day"));
+    expect(screen.queryByTestId("episode-day-list")).toBeNull();
+    expect(screen.getByTestId("episodes-day-2026-12-02").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    await flushUrl();
+    expect(onUrlUpdate).not.toHaveBeenCalled();
   });
 });
