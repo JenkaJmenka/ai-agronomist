@@ -86,11 +86,11 @@ cd web && corepack pnpm exec playwright test            # e2e (needs a build)
    the CO₂ enrichment flag, review setpoint bands. Do this *before* uploading.
 2. **Upload & Operations** — upload a CSV with *Ingest data + train model*.
 3. **Job Monitoring** — wait for `completed`. Cold-start training takes minutes.
-4. **Thresholds** — tune the cutoff against the score distribution.
-5. **Anomaly Detection** — review findings.
-6. **Operator Feedback** — label incidents to drive retraining.
+4. **Anomaly Detection** — tune the cutoff with the threshold slider, then
+   review findings.
+5. **Operator Feedback** — label incidents to drive retraining.
 
-Full walkthrough: **[User Guide § First-run checklist](docs/USER_GUIDE.md#19-first-run-checklist)**.
+Full walkthrough: **[User Guide § First-run checklist](docs/USER_GUIDE.md#18-first-run-checklist)**.
 
 ---
 
@@ -170,8 +170,7 @@ runs, and the first-fired rule takes fault-type precedence. Details:
 | **Climate Data** | Temperature / humidity only |
 | **Gas Monitoring** | Gas channels (exact match — never climate CO₂) |
 | **Anomaly Detection** | Score timeline, top/all anomalies, server- or client-side grouping |
-| **Thresholds** | Preview flagged-count impact before committing a cutoff |
-| **System Metrics** | Detection counters, FP rate, pattern distribution |
+| **System Metrics** | Detection counters, FP rate, pattern distribution. Not in the sidebar: open it by URL (`/metrics`) |
 | **Configuration** | Crop profile, day/night window, CO₂ flag, setpoint bands, season map |
 | **Upload & Operations** | CSV upload, model registry, synthetic anomalies, data wipes |
 | **Job Monitoring** | Background job progress (SSE with polling fallback) |
