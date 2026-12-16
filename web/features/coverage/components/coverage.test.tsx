@@ -103,6 +103,63 @@ describe("ChannelRow", () => {
   });
 });
 
+describe("ChannelsSection location column", () => {
+  function renderSection(rows: SiteChannel[]) {
+    render(
+      <ChannelsSection
+        channels={rows}
+        isLoading={false}
+        error={null}
+        openKey={null}
+        onOpen={vi.fn()}
+      />,
+    );
+    return screen.getByTestId("channels-table");
+  }
+
+  it("hides the column when every located channel shares one location", () => {
+    const table = renderSection([
+      channel({ channel_key: "a", location: "compartment:1" }),
+      channel({ channel_key: "b", location: "compartment:1" }),
+      channel({ channel_key: "c", role: "unclassified", location: null }),
+    ]);
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["Channel", "Role", "Quantity", "Unit", "Status", "Last seen"]);
+    expect(within(table).queryByTestId("channel-location")).toBeNull();
+    expect(within(screen.getByTestId("channel-row-a")).getAllByRole("cell")).toHaveLength(6);
+  });
+
+  it("hides the column when no channel has a location", () => {
+    const table = renderSection([
+      channel({ channel_key: "a", location: null }),
+      channel({ channel_key: "b", location: null }),
+    ]);
+    expect(within(table).queryByRole("columnheader", { name: "Location" })).toBeNull();
+    expect(within(table).queryByTestId("channel-location")).toBeNull();
+  });
+
+  it("shows the column when two or more distinct locations exist", () => {
+    const table = renderSection([
+      channel({ channel_key: "a", location: "compartment:1" }),
+      channel({ channel_key: "b", location: "meteo" }),
+      channel({ channel_key: "c", location: null }),
+    ]);
+    expect(within(table).getByRole("columnheader", { name: "Location" })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("channel-row-a")).getByTestId("channel-location"),
+    ).toHaveTextContent("compartment:1");
+    expect(
+      within(screen.getByTestId("channel-row-b")).getByTestId("channel-location"),
+    ).toHaveTextContent("meteo");
+    expect(
+      within(screen.getByTestId("channel-row-c")).getByTestId("channel-location"),
+    ).toHaveTextContent("—");
+  });
+});
+
 describe("empty states", () => {
   it("channels section shows the explicit empty text", () => {
     render(

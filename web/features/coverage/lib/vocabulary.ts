@@ -60,3 +60,16 @@ export function sortChannels(channels: readonly SiteChannel[]): SiteChannel[] {
     return a.channel_key.localeCompare(b.channel_key);
   });
 }
+
+/**
+ * The Location column only tells channels apart when they sit in two or more
+ * places: one shared location (or none at all) adds nothing to the table.
+ */
+export function hasDistinctLocations(channels: readonly SiteChannel[]): boolean {
+  const locations = new Set<string>();
+  for (const c of channels) {
+    if (c.location != null) locations.add(c.location);
+    if (locations.size > 1) return true;
+  }
+  return false;
+}

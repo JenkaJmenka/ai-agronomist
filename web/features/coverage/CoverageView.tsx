@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense } from "react";
 
 import { SIDE_PANEL_RESERVE_CLASS } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -35,7 +35,6 @@ function CoverageBody() {
         (p.status === "proposed" || p.status === "unknown"),
     );
   const waitingForProposal = proposalId !== null && runs.isPending;
-  const [operatorId, setOperatorId] = useState("");
   // A suggestion named in the URL that cannot be edited: say so, never fall back to the declaration form.
   let notice: string | undefined;
   if (proposalId !== null && !runs.isPending && !editing) {
@@ -89,8 +88,6 @@ function CoverageBody() {
         tenant={tenant}
         gh={gh}
         channels={channels.data}
-        operatorId={operatorId}
-        onOperatorChange={setOperatorId}
         onEdit={(p) => {
           setProposalId(p.id);
           setOpenKey(p.channel_key);
@@ -123,7 +120,6 @@ function CoverageBody() {
               : undefined
           }
           onSave={editing ? saveProposal : undefined}
-          operatorId={operatorId}
           notice={notice}
         />
       ) : null}

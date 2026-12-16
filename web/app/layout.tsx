@@ -37,13 +37,15 @@ export default async function RootLayout({
   // null session here only happens on public routes like /login.
   const session = await auth();
   const tenantId = session?.user?.tenantId ?? null;
+  // Recorded as operator_id on committing actions (Sensors & coverage).
+  const operatorEmail = session?.user?.email ?? null;
 
   return (
     <html lang="en" className={`${inter.variable} h-full antialiased`}>
       <body className="min-h-full">
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static theme-restore literal */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-        <Providers tenantId={tenantId}>
+        <Providers tenantId={tenantId} operatorEmail={operatorEmail}>
           <AppShell>{children}</AppShell>
         </Providers>
       </body>

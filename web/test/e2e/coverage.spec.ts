@@ -2,6 +2,9 @@ import { expect, type Page, test } from "@playwright/test";
 
 /** Sensors & coverage page (ADR-041 §3.3): channel list, detectors, edit sheet. BFF mocked. */
 
+/** The e2e session's email (global-setup.ts): committing actions send it as operator_id. */
+const OPERATOR_ID = "e2e@ai-agronomist.test";
+
 const CHANNELS = [
   {
     channel_key: "Kas_1_Temp",
@@ -168,6 +171,14 @@ test("lists channels with unclassified first and detectors", async ({ page }) =>
   await mockBff(page);
   await page.goto("/coverage");
 
+  // Three distinct locations (compartment:1, compartment:2, meteo): the column shows.
+  await expect(page.getByTestId("channels-table").getByRole("columnheader")).toContainText([
+    "Location",
+  ]);
+  await expect(
+    page.getByTestId("channel-row-Weather_Wind").getByTestId("channel-location"),
+  ).toHaveText("meteo");
+
   const rows = page.locator('[data-testid^="channel-row-"]');
   await expect(rows).toHaveCount(4);
   await expect(rows.first()).toHaveAttribute("data-testid", "channel-row-Zone_extra");
@@ -207,7 +218,6 @@ test("declare posts the chosen descriptor after two-step confirm", async ({ page
   await page.getByTestId("edit-quantity").selectOption("air_temperature");
   await page.getByTestId("edit-unit").selectOption("°C");
   await page.getByTestId("edit-location").fill("compartment:3");
-  await page.getByTestId("edit-operator").fill("op-anna");
 
   const getsBefore = mocks.channelGets;
   await page.getByTestId("action-declare-trigger").click();
@@ -228,7 +238,7 @@ test("declare posts the chosen descriptor after two-step confirm", async ({ page
     {
       tenant_id: "tenant_1",
       channel_key: "Zone_extra",
-      operator_id: "op-anna",
+      operator_id: OPERATOR_ID,
       action: "declare",
       role: "indoor_sensor",
       quantity: "air_temperature",
@@ -247,10 +257,11 @@ test("reset is shown only for operator rows and posts action reset", async ({ pa
   await openSheet(page, "Kas_1_Temp");
   await expect(page.getByTestId("action-declare-trigger")).toBeVisible();
   await expect(page.getByTestId("action-reset-trigger")).toHaveCount(0);
+  // The operator id comes from the session: no field to fill.
+  await expect(page.getByTestId("edit-operator")).toHaveCount(0);
 
   await openSheet(page, "Weather_Wind");
   await expect(page.getByTestId("channel-edit-sheet")).toContainText("Weather Wind");
-  await page.getByTestId("edit-operator").fill("op-ben");
   await page.getByTestId("action-reset-trigger").click();
   await expectNoPutIssued(page, mocks);
   await page.getByTestId("action-reset-confirm").click();
@@ -260,7 +271,7 @@ test("reset is shown only for operator rows and posts action reset", async ({ pa
     {
       tenant_id: "tenant_1",
       channel_key: "Weather_Wind",
-      operator_id: "op-ben",
+      operator_id: OPERATOR_ID,
       action: "reset",
       role: null,
       quantity: null,
@@ -284,7 +295,6 @@ test("confirm removal only for suspect channels", async ({ page }) => {
   await expect(page.getByTestId("action-confirm-absent-trigger")).toHaveText(
     "Confirm sensor removed",
   );
-  await page.getByTestId("edit-operator").fill("op-cara");
   await page.getByTestId("action-confirm-absent-trigger").click();
   await expectNoPutIssued(page, mocks);
   await page.getByTestId("action-confirm-absent-confirm").click();
@@ -293,7 +303,7 @@ test("confirm removal only for suspect channels", async ({ page }) => {
   expect(mocks.puts).toHaveLength(1);
   expect(mocks.puts[0]).toMatchObject({
     channel_key: "Kas_2_RH",
-    operator_id: "op-cara",
+    operator_id: OPERATOR_ID,
     action: "confirm_absent",
     role: null,
   });
@@ -305,7 +315,6 @@ test("server 422 shows its detail", async ({ page }) => {
   });
   await page.goto("/coverage");
   await openSheet(page, "Kas_1_Temp");
-  await page.getByTestId("edit-operator").fill("op-dan");
   await page.getByTestId("action-declare-trigger").click();
   await page.getByTestId("action-declare-confirm").click();
 
@@ -363,7 +372,6 @@ test("after reset the form shows the automatic descriptor", async ({ page }) => 
   await openSheet(page, "Weather_Wind");
   await expect(page.getByTestId("edit-quantity")).toHaveValue("wind_speed");
 
-  await page.getByTestId("edit-operator").fill("op-ben");
   await page.getByTestId("action-reset-trigger").click();
   await page.getByTestId("action-reset-confirm").click();
 
@@ -376,9 +384,8 @@ test("an armed save does not send once the fields became invalid", async ({ page
   const mocks = await mockBff(page);
   await page.goto("/coverage");
   await openSheet(page, "Kas_1_Temp");
-  await page.getByTestId("edit-operator").fill("op-eva");
   await page.getByTestId("action-declare-trigger").click();
-  await page.getByTestId("edit-operator").fill("");
+  await page.getByTestId("edit-location").fill("room 5");
   await page.getByTestId("action-declare-confirm").click();
   await expectNoPutIssued(page, mocks);
 });
@@ -387,7 +394,6 @@ test("an invalid location shows its rule and blocks saving", async ({ page }) =>
   await mockBff(page);
   await page.goto("/coverage");
   await openSheet(page, "Kas_1_Temp");
-  await page.getByTestId("edit-operator").fill("op-eva");
   await expect(page.getByTestId("action-declare-trigger")).toBeEnabled();
 
   await page.getByTestId("edit-location").fill("room 5");

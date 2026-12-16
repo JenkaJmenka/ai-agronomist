@@ -2,7 +2,7 @@ import { Card } from "@/components/ui/Card";
 import type { SiteChannel } from "@/features/coverage/api/coverage";
 import { ChannelRow } from "@/features/coverage/components/ChannelRow";
 import { SectionState } from "@/features/coverage/components/SectionState";
-import { sortChannels } from "@/features/coverage/lib/vocabulary";
+import { hasDistinctLocations, sortChannels } from "@/features/coverage/lib/vocabulary";
 
 export const CHANNELS_EMPTY_TEXT =
   "No channels known for this greenhouse yet. Upload data or connect a live source.";
@@ -17,7 +17,11 @@ interface ChannelsSectionProps {
 
 const HEADERS = ["Channel", "Role", "Quantity", "Unit", "Location", "Status", "Last seen"];
 
-/** Every channel of the greenhouse, unclassified ones first. */
+/**
+ * Every channel of the greenhouse, unclassified ones first. The Location
+ * column shows only when the channels sit in two or more distinct places;
+ * it stays editable in the edit panel either way.
+ */
 export function ChannelsSection({
   channels,
   isLoading,
@@ -26,6 +30,8 @@ export function ChannelsSection({
   onOpen,
 }: ChannelsSectionProps) {
   const rows = sortChannels(channels ?? []);
+  const showLocation = hasDistinctLocations(rows);
+  const headers = showLocation ? HEADERS : HEADERS.filter((h) => h !== "Location");
   return (
     <Card title="Channels">
       <SectionState
@@ -40,7 +46,7 @@ export function ChannelsSection({
           <table className="w-full text-left" data-testid="channels-table">
             <thead>
               <tr className="border-b border-border">
-                {HEADERS.map((h) => (
+                {headers.map((h) => (
                   <th
                     key={h}
                     className="pb-2 pr-4 text-xs font-semibold uppercase tracking-wide text-text-muted"
@@ -57,6 +63,7 @@ export function ChannelsSection({
                   channel={channel}
                   isOpen={channel.channel_key === openKey}
                   onOpen={onOpen}
+                  showLocation={showLocation}
                 />
               ))}
             </tbody>

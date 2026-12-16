@@ -25,8 +25,6 @@ interface ChannelEditSheetProps {
   readonly prefill?: Partial<Pick<SiteChannel, "role" | "quantity" | "unit" | "location">>;
   /** When given, saving calls this instead of the declaration endpoint. */
   readonly onSave?: (input: DescriptorSave) => Promise<unknown>;
-  /** Initial operator id for the overriding save's form. */
-  readonly operatorId?: string;
   /** When given, shown instead of any form (e.g. the suggestion was already decided). */
   readonly notice?: string;
 }
@@ -41,7 +39,6 @@ export function ChannelEditSheet({
   onClose,
   prefill,
   onSave,
-  operatorId,
   notice,
 }: ChannelEditSheetProps) {
   const vocabulary = useVocabulary(gh);
@@ -80,7 +77,6 @@ export function ChannelEditSheet({
         channel={{ ...channel, ...prefill }}
         vocabulary={vocabulary.data}
         onSave={onSave}
-        initialOperatorId={operatorId}
       />
     );
   } else {

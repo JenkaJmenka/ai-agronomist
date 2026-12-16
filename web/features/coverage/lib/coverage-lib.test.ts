@@ -8,6 +8,7 @@ import {
   initialDescriptor,
 } from "@/features/coverage/lib/descriptor";
 import {
+  hasDistinctLocations,
   isLocationValid,
   sortChannels,
   UNKNOWN_UNIT,
@@ -146,5 +147,21 @@ describe("initialDescriptor", () => {
 
   it("drops a stored unit the quantity does not offer", () => {
     expect(initialDescriptor(VOCABULARY, row({ unit: "°F" })).unit).toBe(UNKNOWN_UNIT);
+  });
+});
+
+describe("hasDistinctLocations", () => {
+  const at = (channel_key: string, location: string | null) => row({ channel_key, location });
+
+  it("is false for no channels, no locations, or one shared location", () => {
+    expect(hasDistinctLocations([])).toBe(false);
+    expect(hasDistinctLocations([at("a", null), at("b", null)])).toBe(false);
+    expect(hasDistinctLocations([at("a", "meteo"), at("b", null), at("c", "meteo")])).toBe(false);
+  });
+
+  it("is true once two distinct locations exist", () => {
+    expect(hasDistinctLocations([at("a", "compartment:1"), at("b", null), at("c", "meteo")])).toBe(
+      true,
+    );
   });
 });
