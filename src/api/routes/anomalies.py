@@ -6,6 +6,7 @@ from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi_cache.decorator import cache
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auth import enforce_tenant_access, require_api_key
@@ -13,6 +14,7 @@ from src.api.query_params import parse_iso_param
 from src.api.schemas.anomaly_episodes import (
     AnomalyEpisodeSpansResponse,
     AnomalyEpisodesResponse,
+    EpisodeRepeatsResponse,
 )
 from src.api.schemas.episode_explanations import EpisodeExplanationResponse
 from src.api.services import episode_explanation_service, readings_service
@@ -26,6 +28,12 @@ from src.api.services.anomaly_group_service import (
     _enrich_samples_fast,
     fetch_anomaly_groups,
 )
+from src.api.services.episode_repeats import (
+    REPEAT_WINDOW_DAYS,
+    RepeatCountFacts,
+    compute_repeat_facts,
+)
+from src.api.services.sample_enrichment import _iso
 from src.config import (
     ANOMALY_ENRICHED_DEFAULT_LIMIT,
     ANOMALY_ENRICHED_MAX_LIMIT,
@@ -33,6 +41,7 @@ from src.config import (
     CANONICAL_ANOMALY_THRESHOLD,
     REDIS_CACHE_EXPIRE_SECONDS,
 )
+from src.db.models import AnomalyEpisodeRecord
 from src.db.session import get_db
 
 router = APIRouter(prefix="/api/anomalies", tags=["Anomalies"])
@@ -263,6 +272,62 @@ async def get_episode_explanation(
     if row is None:
         raise HTTPException(status_code=404, detail="Explanation not found")
     return row
+
+
+def _repeat_counts(c: RepeatCountFacts | None) -> dict[str, Any] | None:
+    if c is None:
+        return None
+    return {
+        "count": c.count,
+        "earlier_count": c.earlier_count,
+        "first_onset": _iso(c.first_onset),
+        "last_onset": _iso(c.last_onset),
+    }
+
+
+@router.get("/episodes/{episode_id}/repeats", response_model=EpisodeRepeatsResponse)
+async def get_episode_repeats(
+    episode_id: str,
+    tenant_id: str = Query(..., min_length=1),
+    greenhouse_id: str = Query(default="default"),
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Any:
+    """The repeat facts of one persisted episode (ADR-085 §3.1, §4).
+
+    Deliberately not cached: the counts change as episodes arrive. 404 when
+    the tenant and greenhouse have no such ``anomaly_episodes`` row.
+    """
+    enforce_tenant_access(auth_tenant, tenant_id)
+    record = (
+        await db.execute(
+            select(AnomalyEpisodeRecord).where(
+                AnomalyEpisodeRecord.id == episode_id,
+                AnomalyEpisodeRecord.tenant_id == tenant_id,
+                AnomalyEpisodeRecord.greenhouse_id == greenhouse_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    f = await compute_repeat_facts(
+        db, record=record, tenant_id=tenant_id, greenhouse_id=greenhouse_id
+    )
+    return {
+        "episode_id": record.id,
+        "detector_id": f.detector_id,
+        "channel": f.channel,
+        "window_days": REPEAT_WINDOW_DAYS,
+        "window_start": _iso(f.window_start),
+        "window_end": _iso(f.window_end),
+        "source": f.source,
+        "includes_shadow": f.includes_shadow,
+        "same_detector": _repeat_counts(f.same_detector),
+        "same_level": _repeat_counts(f.same_level),
+        "level_rule": f.level_rule,
+        "no_level_reason": f.no_level_reason,
+        "others_without_level": f.others_without_level,
+    }
 
 
 @router.get("/enriched")
