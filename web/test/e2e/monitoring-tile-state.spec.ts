@@ -169,3 +169,39 @@ test("measured_hd anomaly: measured_hd tile is red with badge; humidity is amber
   await expect(page.getByTestId("sensor-tile-related-humidity")).toBeVisible();
   await expect(humidity).toHaveAttribute("data-related-anomaly", "measured_hd");
 });
+
+/**
+ * Reported 2026-12-16: opening a humidity anomaly also showed a red
+ * "13 anomalies" badge on Air Temp. Those were other detector hits in the same
+ * window, unrelated to the opened anomaly. After a `channel=` jump only the
+ * anomaly's own channel may carry a badge. Tiles and checkboxes share labels.
+ */
+test("humidity jump badges humidity only; tiles and checkboxes share labels", async ({ page }) => {
+  const rows = makeRows(48);
+  await page.route("**/api/bff/readings/window**", (route) =>
+    route.fulfill({ json: { rows, count: rows.length } }),
+  );
+  const hit = (h: number, sensors: string[]) => ({
+    timestamp: rows[h].timestamp,
+    anomaly_score: 0.9,
+    fault_type: "spike_fault",
+    affected_sensors: sensors,
+  });
+  const enriched = [hit(40, ["humidity"]), hit(10, ["temperature"]), hit(11, ["temperature"])];
+  await page.route("**/api/bff/anomalies/enriched**", (route) =>
+    route.fulfill({
+      json: { rows: enriched, count: enriched.length, anomaly_count: enriched.length },
+    }),
+  );
+  await page.goto(`/monitoring?${WINDOW}&channel=humidity`);
+
+  await expect(page.getByTestId("sensor-tile-humidity")).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId("sensor-tile-anomaly-humidity")).toHaveText("1 anomaly");
+  await expect(page.getByTestId("sensor-tile-anomaly-temperature")).toHaveCount(0);
+
+  const toggles = page.getByTestId("channel-toggles");
+  await expect(toggles.getByRole("checkbox", { name: "Humidity" })).toBeChecked();
+  await expect(toggles.getByRole("checkbox", { name: "Air Temp" })).not.toBeChecked();
+  await expect(page.getByTestId("sensor-tile-heating_temp")).toContainText("Heating Temp");
+  await expect(toggles.getByRole("checkbox", { name: "Heating Temp" })).toBeVisible();
+});
