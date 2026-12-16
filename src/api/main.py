@@ -41,6 +41,7 @@ from src.db.jobs import fail_stale_preparing_jobs
 from src.db.session import AsyncSessionLocal, engine, get_db, init_db
 from src.mq.connection import close_mq
 from src.api.routes import (
+    ai_review,
     anomalies,
     backfill,
     bootstrap,
@@ -63,7 +64,6 @@ from src.api.routes import (
     operational_config,
     readings,
     review_queue,
-    ai_review,
     seasonal_baselines,
     site_channels,
     upload,

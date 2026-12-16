@@ -161,22 +161,24 @@ async def test_consumer_without_row_does_nothing(factory):
     assert await _row(factory) is None
 
 
-@pytest.mark.parametrize("episode_kw", [{"path": "drift_watch"}, {"id": "ep-elsewhere"}])
-async def test_consumer_drops_not_found_and_not_reviewable_without_write(factory, caplog, episode_kw):
+@pytest.mark.parametrize("case", ["not_reviewable", "not_found"])
+async def test_consumer_marks_dropped_message_failed_not_reviewable(factory, caplog, case):
     # A pending row whose episode is not an alert card, or whose episode is gone for this greenhouse.
-    if "id" in episode_kw:
-        await seed(factory, episode(id=EID, greenhouse_id="gh_other"), _review())
+    if case == "not_reviewable":
+        await _seed(factory, _review(), path="drift_watch")
     else:
-        await _seed(factory, _review(), **episode_kw)
-    before = _snapshot(await _row(factory))
+        await seed(factory, episode(id=EID, greenhouse_id="gh_other"), _review())
+    assert (await _row(factory)).status == "pending"
     provider = RecordingProvider(json.dumps(ANSWER))
     with caplog.at_level(logging.WARNING, logger="worker.llm_ai_review"):
         await _handle(factory, _msg(), _gateway(provider))  # does not raise: no retry
     assert provider.calls == 0
-    assert _snapshot(await _row(factory)) == before
+    assert await _calls(factory) == 0
+    row = await _row(factory)
+    assert (row.status, row.error) == ("failed", "not_reviewable")
     lines = [r.getMessage() for r in caplog.records if r.name == "worker.llm_ai_review"]
     assert len(lines) == 1 and EID in lines[0]
-    assert ("AiReviewNotReviewable" if "path" in episode_kw else "AiReviewNotFound") in lines[0]
+    assert ("AiReviewNotReviewable" if case == "not_reviewable" else "AiReviewNotFound") in lines[0]
 
 
 async def test_consumer_transient_error_propagates_and_keeps_the_unit(factory):
