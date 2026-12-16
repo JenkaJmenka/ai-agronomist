@@ -6703,8 +6703,8 @@
       "notes": "Effort: XS. Plan of 2026-12-16, ADR-081 (CI fix for PR 334). One owner: frontend-engineer (web/). STACKED ON agent/EV-11; never merge agent/EV-11 into its base before this task's verifier PASS (lessons.md, T3). After the verifier PASS agent/EV-12 is the head of the EV stack. DECISION ON THE CARD (ADR-081 §4): the spec-only fix is enough; EpisodeOverviewCard and Skeleton are not changed, so there is no vitest change. The skeleton is not endless (retry: 1, then a static error line); the fault was the test's document-wide animation wait, which the mock alone would only hide (ADR-081 §3 D2). OTHER SPECS (ADR-081 §3 D4): anomalies-deferred, anomalies-setpoint, anomaly-episodes, monitoring-anomaly-jump, perf and smoke open /anomalies without a correct spans mock, none waits on animations, and they pass on PR 334 by the goal brief; not changed here. Known gap for Eugene, not planned: in those six specs the overview card renders its error state. Not run by the architect: any command; the CI log was not read, only the brief's summary of it. No test count is briefed; the worker and the verifier report what they measure.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
