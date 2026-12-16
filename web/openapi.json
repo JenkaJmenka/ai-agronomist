@@ -7338,6 +7338,101 @@
         }
       }
     },
+    "/api/anomalies/episodes/{episode_id}/repeats": {
+      "get": {
+        "tags": [
+          "Anomalies"
+        ],
+        "summary": "Get Episode Repeats",
+        "description": "The repeat facts of one persisted episode (ADR-085 \u00a73.1, \u00a74).\n\nDeliberately not cached: the counts change as episodes arrive. 404 when\nthe tenant and greenhouse have no such ``anomaly_episodes`` row.",
+        "operationId": "get_episode_repeats_api_anomalies_episodes__episode_id__repeats_get",
+        "parameters": [
+          {
+            "name": "episode_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Episode Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "default",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeRepeatsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/anomalies/enriched": {
       "get": {
         "tags": [
@@ -12879,6 +12974,125 @@
         "title": "EpisodeExplanationResponse",
         "description": "The ``episode_explanations`` row without ``raw_output``."
       },
+      "EpisodeRepeatsResponse": {
+        "properties": {
+          "episode_id": {
+            "type": "string",
+            "title": "Episode Id",
+            "description": "The persisted anomaly_episodes.id the facts are for."
+          },
+          "detector_id": {
+            "type": "string",
+            "title": "Detector Id",
+            "description": "The episode's detector."
+          },
+          "channel": {
+            "type": "string",
+            "title": "Channel",
+            "description": "The episode's sensor channel."
+          },
+          "window_days": {
+            "type": "integer",
+            "title": "Window Days",
+            "description": "Half-width of the window in days, either side of the onset."
+          },
+          "window_start": {
+            "type": "string",
+            "title": "Window Start",
+            "description": "ISO-8601 UTC start of the window (onset minus window_days)."
+          },
+          "window_end": {
+            "type": "string",
+            "title": "Window End",
+            "description": "ISO-8601 UTC end of the window (onset plus window_days)."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "site_detector_episodes",
+              "anomaly_episodes"
+            ],
+            "title": "Source",
+            "description": "Table the other episodes are counted in (ADR-085 \u00a73.2)."
+          },
+          "includes_shadow": {
+            "type": "boolean",
+            "title": "Includes Shadow",
+            "description": "True when shadow-mode episodes are counted (site source)."
+          },
+          "same_detector": {
+            "$ref": "#/components/schemas/RepeatCountSummary",
+            "description": "Other episodes of this detector on this channel in the window."
+          },
+          "same_level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepeatCountSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those, the ones at this episode's level; null when not comparable."
+          },
+          "level_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rule",
+            "description": "The sameness rule used when same_level is set, else null."
+          },
+          "no_level_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "detector_gives_no_level",
+                  "level_missing",
+                  "width_missing",
+                  "too_many_episodes"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Level Reason",
+            "description": "Why same_level is null; null when same_level is set."
+          },
+          "others_without_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Others Without Level",
+            "description": "Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null."
+          }
+        },
+        "type": "object",
+        "required": [
+          "episode_id",
+          "detector_id",
+          "channel",
+          "window_days",
+          "window_start",
+          "window_end",
+          "source",
+          "includes_shadow",
+          "same_detector"
+        ],
+        "title": "EpisodeRepeatsResponse",
+        "description": "Response body for GET /api/anomalies/episodes/{episode_id}/repeats.\n\nThe repeat facts of one persisted episode (ADR-085 \u00a73.1). The list\nendpoint GET /api/anomalies/episodes does not carry these fields: its\nstatement count is pinned (ADR-021)."
+      },
       "EpisodeSpan": {
         "properties": {
           "episode_id": {
@@ -15774,6 +15988,51 @@
         ],
         "title": "RecurringIssue",
         "description": "A root cause that keeps re-occurring for a tenant."
+      },
+      "RepeatCountSummary": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "Other episodes (distinct onset times) with onset in the window."
+          },
+          "earlier_count": {
+            "type": "integer",
+            "title": "Earlier Count",
+            "description": "Of those, the ones with onset before this episode's onset."
+          },
+          "first_onset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Onset",
+            "description": "ISO-8601 UTC earliest counted onset; null when count is 0."
+          },
+          "last_onset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Onset",
+            "description": "ISO-8601 UTC latest counted onset; null when count is 0."
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "earlier_count"
+        ],
+        "title": "RepeatCountSummary",
+        "description": "Counts of other episodes in the repeat window (ADR-085 \u00a73.1)."
       },
       "ReviewQueueItem": {
         "properties": {

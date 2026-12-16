@@ -255,3 +255,78 @@ class AnomalyEpisodesResponse(BaseModel):
             "Not counted in anomaly_count or episode_count."
         ),
     )
+
+
+class RepeatCountSummary(BaseModel):
+    """Counts of other episodes in the repeat window (ADR-085 §3.1)."""
+
+    count: int = Field(
+        description="Other episodes (distinct onset times) with onset in the window."
+    )
+    earlier_count: int = Field(
+        description="Of those, the ones with onset before this episode's onset."
+    )
+    first_onset: Optional[str] = Field(
+        default=None,
+        description="ISO-8601 UTC earliest counted onset; null when count is 0.",
+    )
+    last_onset: Optional[str] = Field(
+        default=None,
+        description="ISO-8601 UTC latest counted onset; null when count is 0.",
+    )
+
+
+class EpisodeRepeatsResponse(BaseModel):
+    """Response body for GET /api/anomalies/episodes/{episode_id}/repeats.
+
+    The repeat facts of one persisted episode (ADR-085 §3.1). The list
+    endpoint GET /api/anomalies/episodes does not carry these fields: its
+    statement count is pinned (ADR-021).
+    """
+
+    episode_id: str = Field(
+        description="The persisted anomaly_episodes.id the facts are for."
+    )
+    detector_id: str = Field(description="The episode's detector.")
+    channel: str = Field(description="The episode's sensor channel.")
+    window_days: int = Field(
+        description="Half-width of the window in days, either side of the onset."
+    )
+    window_start: str = Field(
+        description="ISO-8601 UTC start of the window (onset minus window_days)."
+    )
+    window_end: str = Field(
+        description="ISO-8601 UTC end of the window (onset plus window_days)."
+    )
+    source: Literal["site_detector_episodes", "anomaly_episodes"] = Field(
+        description="Table the other episodes are counted in (ADR-085 §3.2)."
+    )
+    includes_shadow: bool = Field(
+        description="True when shadow-mode episodes are counted (site source)."
+    )
+    same_detector: RepeatCountSummary = Field(
+        description="Other episodes of this detector on this channel in the window."
+    )
+    same_level: Optional[RepeatCountSummary] = Field(
+        default=None,
+        description="Of those, the ones at this episode's level; null when not comparable.",
+    )
+    level_rule: Optional[str] = Field(
+        default=None,
+        description="The sameness rule used when same_level is set, else null.",
+    )
+    no_level_reason: Optional[
+        Literal[
+            "detector_gives_no_level",
+            "level_missing",
+            "width_missing",
+            "too_many_episodes",
+        ]
+    ] = Field(
+        default=None,
+        description="Why same_level is null; null when same_level is set.",
+    )
+    others_without_level: Optional[int] = Field(
+        default=None,
+        description="Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null.",
+    )
