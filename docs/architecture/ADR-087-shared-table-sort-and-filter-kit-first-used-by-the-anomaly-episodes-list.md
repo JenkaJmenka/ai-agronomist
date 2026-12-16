@@ -6,7 +6,8 @@
 - Date: 2026-12-16
 - Deciders: Eugene (goal, "unified UI: one shared component", "options derived from the episodes, never a sensor
   list", one PR); architect (everything else)
-- Tasks: TSF-1 .. TSF-5 in `.agents/tasks.json`, one linear stack, one pull request (§8)
+- Tasks: TSF-1 .. TSF-5 in `.agents/tasks.json`, one linear stack, one pull request (§8); TSF-6 applies the
+  code-review notes in the same pull request (§7.1)
 - Related: ADR-077 (the `verdict` field on `/episodes`, D2; the hard rule "no dependence on specific sensors"),
   ADR-046 (record-backed episodes carry placeholder count and score), ADR-025 §5.1 (the explanation panel is
   independent of the list state)
@@ -266,6 +267,42 @@ dropped and nothing else changes (open point 4).
    one-line change in the episodes config.
 4. **CSV columns (D8).** `detector`, `severity`, `verdict` appended. Drop them if the export must stay as is.
 
+### 7.1 Review notes applied (2026-12-16, task TSF-6)
+
+Source: `docs/review/claude-project-thread-gqnydf.md` (code-reviewer, PASS WITH NOTES). Eugene asked for every note
+to be applied in the same pull request. No decision of §3 is reversed, so there is no ADR-088; the points below
+sharpen D2, D7 and D9 and are binding for TSF-6.
+
+| Note | Applied as | Refines |
+|---|---|---|
+| N3 | `isTableViewFiltered(state, config)` and `tableViewKey(state, config)` take the config and use the same rule as `applyTableView`: a filter key with no definition is ignored; the search counts only when `config.searchText` is set; a sort whose key has no sort option counts as no sort. `setFilter` stays as it is. | D2 contract |
+| N4 | While the sort is `null` the disabled direction button is named "Sort direction: none" and its visible text names no direction (glyph `↕` and the word "Direction"). The two named states for a set sort are unchanged. | D9 |
+| N5 | `TableViewBar` gets an optional prop `hideClear` (default `false`). `EpisodeTable` passes `hideClear={view.rows.length === 0}`, so in the filtered-empty state only the empty state's "Clear filters" exists. | D7 (the toolbar stays; its clear button does not) |
+| N6 | The filtered-empty branch sits inside the same `RefetchingBlock` as the rows and the pager. | D7 |
+| N7 | The page index is derived during render from a reset key (window start, window end, threshold, `viewKey`); the reset `useEffect` is removed, so no frame shows the old page of a new list. Window and threshold changes still return to page 1. | D7 |
+| T1 | The e2e sort test uses its own payload of three episodes whose server order differs from both start orders, and checks the full order at every step. | §4 |
+
+**N3 — why the config goes to the helpers, not a guard in `setFilter`.** The rule then lives in the pure module,
+next to `applyTableView`, and holds for any source of a `TableViewState`, including the URL-backed hook of §6,
+which would parse arbitrary query keys. A guard in `setFilter` would protect only the hook. Cost: both exported
+helpers change their signature; the only callers are `useTableView.ts` and the tests (`web/components/ui/index.ts`
+re-exports the names and needs no edit).
+
+**N5 — why a prop and not a rule inside the bar.** The bar cannot know whether its adopter renders a filtered-empty
+state with its own clear control; an adopter without one must keep the toolbar's button. The adopter decides.
+
+**Not applied by design** (for the pull-request body; Eugene decides):
+
+- **N1** — the table state is not in the URL. D5 and open point 2 above; it deviates from `web/AGENTS.md` "URL is the
+  state", so Eugene accepts it explicitly or asks for the URL-backed hook.
+- **N2** — this ADR stays **Proposed** until Eugene answers open points 1–4. D8 (three CSV columns) changes an
+  external output.
+- **N8** — CSV formula injection in `web/lib/exportCsv.ts:3-10` (cells starting with `=`, `+`, `-`, `@` are not
+  neutralised). Pre-existing and outside this change. Follow-up: a separate task for `web/lib/exportCsv.ts`
+  (frontend-engineer). It is not entered in `docs/BACKLOG.md`: that file is a top-level `docs/*.md` file owned by
+  backend-engineer, and the architect owns no backlog file. The orchestrator adds it there or asks Eugene.
+- **T3** — `EpisodeRow` has no direct test; covered through `EpisodeTable.test.tsx`, optional by TSF-4.
+
 ## 8. Task plan (one stack, one pull request)
 
 | Id | Owner | What | Base |
@@ -275,6 +312,16 @@ dropped and nothing else changes (open point 4).
 | TSF-3 | frontend-engineer | Episodes config `lib/episodeTableView.ts` with vitest | agent/TSF-2 |
 | TSF-4 | frontend-engineer | Wire into `EpisodeTable` (extract `EpisodeRow`), page reset, filtered-empty state, CSV; vitest | agent/TSF-3 |
 | TSF-5 | frontend-engineer | e2e scenarios in `anomaly-episodes.spec.ts`; the affected specs still pass | agent/TSF-4 |
+| TSF-6 | frontend-engineer | Review notes N3–N7 and T1 (§7.1) | claude/project-thread-gqnydf (local) |
+
+**TSF-6 base.** The local branch `claude/project-thread-gqnydf`, as ADR-083 D1 chose for EV-14. `dispatch.sh` takes a
+task's `base_ref` as given (`scripts/agents/dispatch.sh:96-106`), fetches only refs that start with `origin/`
+(`:244-246`) and creates `agent/TSF-6` from it (`:250`). The dependency check is
+`git merge-base --is-ancestor agent/TSF-5 claude/project-thread-gqnydf` (`:143`); `.git/logs/HEAD` (read 2026-12-16)
+shows `merge agent/TSF-5` (`4b83c8a`) and then `merge origin/main` (`cfa2e65`) on that branch, and the local branch and
+`origin/claude/project-thread-gqnydf` both stand at `cfa2e65`. The local branch is chosen over the `origin/` ref
+because it carries the plan commit of TSF-6 before any push. The orchestrator merges `agent/TSF-6` into it only after
+the verifier PASS (lessons, T3).
 
 Linear on purpose: the pull request is the head of the stack (agent/TSF-5). The orchestrator merges nothing into
 a base before that task's verifier PASS (lessons.md, T3). Nothing here adds a background job, a writer or a
