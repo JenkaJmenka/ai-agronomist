@@ -7379,8 +7379,8 @@
       "notes": "Effort: S. AG4-R (architect, 2026-12-16): every note of the AG4-1 review in the same PR (Eugene). Decisions in ADR-093; pointer added to ADR-085's status. Stacked on agent/AG4-1 with no depends_on (AG2-5 / AG1-4 precedent); the orchestrator merges agent/AG4-2 into the PR 351 branch only after its verifier PASS (lessons.md, T3). One owner: frontend-engineer (web/). Deviations from the goal's file list, same owner: AiReviewDetail.tsx is added because the status branches of note 3 and the remount that would hide note 1's message are there (ADR-093 section 2); ReviewQueue.test.tsx is ReviewQueue.tsx's own test file (note 2). useAiReview.ts is not listed: the key helper does not need it and aiReviewRefetchInterval already handles a null status. Not planned: the accessibility nit on EpisodeQueueRow.tsx (not in the goal; open for Eugene, ADR-093 section 3) and the process note (orchestrator). The review's line numbers are diff lines; those in the spec were read from the files on 2026-12-16.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
