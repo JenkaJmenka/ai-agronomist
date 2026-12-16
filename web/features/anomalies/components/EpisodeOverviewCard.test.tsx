@@ -220,6 +220,24 @@ describe("EpisodeOverviewCard", () => {
     expect(screen.queryByTestId("episode-day-list")).toBeNull();
   });
 
+  it("does not revive the selected day when the threshold changes back", () => {
+    const { rerender } = renderCard({ spans: SPANS });
+    fireEvent.click(screen.getByTestId("episodes-day-2026-12-04"));
+    expect(screen.getByTestId("episode-day-list")).toBeTruthy();
+
+    for (const threshold of [0.7, 0.5]) {
+      rerender(
+        <EpisodeOverviewCard
+          windowStart={WINDOW_START}
+          windowEnd={WINDOW_END}
+          threshold={threshold}
+          enabled
+        />,
+      );
+      expect(screen.queryByTestId("episode-day-list")).toBeNull();
+    }
+  });
+
   it("renders a detector name it has never seen with no code change", () => {
     const unknown = span({
       episode_id: "e9",
@@ -308,6 +326,37 @@ describe("EpisodeOverviewCard", () => {
     expect(url.get("to")).toBe("2026-12-05T12:00:00.000Z");
     expect(url.has("overviewFrom")).toBe(false);
     expect(url.has("overviewTo")).toBe(false);
+  });
+
+  it("Show whole period after a local pick and Show this day leaves no day selected", async () => {
+    const { rerender, onUrlUpdate } = renderCard({ spans: SPANS });
+    fireEvent.click(screen.getByTestId("episodes-day-2026-12-03"));
+    fireEvent.click(screen.getByTestId("episode-show-day"));
+    await waitFor(() => expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-03T00:00:00.000Z"));
+
+    // The page window narrows to the pinned day, as AnomaliesView would.
+    rerender(
+      <EpisodeOverviewCard
+        windowStart="2026-12-03T00:00:00Z"
+        windowEnd="2026-12-04T00:00:00Z"
+        threshold={0.5}
+        enabled
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("episode-show-period"));
+    await waitFor(() => expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-01T00:00:00.000Z"));
+
+    // The page window returns to the period: the pre-pin key is back.
+    rerender(
+      <EpisodeOverviewCard
+        windowStart={WINDOW_START}
+        windowEnd={WINDOW_END}
+        threshold={0.5}
+        enabled
+      />,
+    );
+    await waitFor(() => expect(screen.queryByTestId("episode-day-list")).toBeNull());
+    expect(screen.queryByTestId("episode-show-period")).toBeNull();
   });
 
   it("Clear unselects the day when not pinned", async () => {
