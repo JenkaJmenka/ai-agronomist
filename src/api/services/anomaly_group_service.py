@@ -43,9 +43,9 @@ from src.api.services.sample_enrichment import (  # noqa: F401
     _build_sorted_incidents as _build_sorted_incidents,
     _enrich_sample_fast as _enrich_sample_fast,
     _enrich_samples_fast as _enrich_samples_fast,
-    _iso,
     _nearest_incident_fast,
     _row_dict_from_minimal as _row_dict_from_minimal,
+    iso_or_none,
 )
 
 # Type alias for bucket items in type/sensor grouping.
@@ -68,7 +68,7 @@ def _bucket_rows_by_group(
     trigger_by_ts: dict[str, dict[str, Any]] = {}
 
     for r in minimal_rows:
-        ts_iso = _iso(r.timestamp) or ""
+        ts_iso = iso_or_none(r.timestamp) or ""
         score = float(r.anomaly_score) if r.anomaly_score is not None else 0.0
         temp = r.temperature
         hum = r.humidity

@@ -90,8 +90,8 @@ from src.api.services.sample_enrichment import (
     _build_sample,
     _build_sorted_incidents,
     _enrich_samples_fast,
-    _iso,
     _row_dict_from_minimal,
+    iso_or_none,
 )
 from src.config import (
     DRIFT_WATCH_QUIET_HOURS,
@@ -580,7 +580,7 @@ def _augment_stuck_fault_episode(
     # the boundary and the duration can never describe different spans
     # (episode_grouper.py design decision 5 -- end_ts - start_ts ==
     # duration_seconds holds for every episode, every detector).
-    episode["end_ts"] = _iso(_as_utc(record.end_ts))
+    episode["end_ts"] = iso_or_none(_as_utc(record.end_ts))
     episode["duration_seconds"] = (
         float(record.duration_seconds) if record.duration_seconds is not None else None
     )
@@ -671,13 +671,13 @@ def _drift_episode_dict(
         "detector": _DRIFT_WATCH_DETECTOR,
         # A drift alert is not a band breach, so no drop/spike direction.
         "direction": None,
-        "start_ts": _iso(first),
-        "end_ts": _iso(last),
+        "start_ts": iso_or_none(first),
+        "end_ts": iso_or_none(last),
         "duration_seconds": (last - first).total_seconds(),
         "sample_count": 0,
         # No detector score exists for a drift alert; 0.0, not a fabricated one.
         "peak_score": 0.0,
-        "peak_ts": _iso(first),
+        "peak_ts": iso_or_none(first),
         "severity": record.severity,
         "first_value": None,
         "last_value": None,
@@ -706,7 +706,7 @@ def _apply_drift_fields(
     """Fill the drift fields from one matched row triple, in place."""
     offset = float(record.trigger_value) if record.trigger_value is not None else None
     episode["drift_offset"] = offset
-    episode["drift_first_detected_ts"] = _iso(_as_utc(record.detected_ts))
+    episode["drift_first_detected_ts"] = iso_or_none(_as_utc(record.detected_ts))
     if dw_ep is None or dw_input is None:
         return
     episode["drift_input_id"] = dw_ep.input_id
@@ -783,13 +783,13 @@ def _site_detector_episode_dict(record: AnomalyEpisodeRecord) -> dict[str, Any]:
         "is_ongoing": bool(record.is_ongoing),
         # A site-detector alert is not a band breach, so no drop/spike direction.
         "direction": None,
-        "start_ts": _iso(first),
-        "end_ts": _iso(last),
+        "start_ts": iso_or_none(first),
+        "end_ts": iso_or_none(last),
         "duration_seconds": (last - first).total_seconds(),
         "sample_count": 0,
         # No score exists for a site-detector alert; 0.0, not a fabricated one.
         "peak_score": 0.0,
-        "peak_ts": _iso(first),
+        "peak_ts": iso_or_none(first),
         "severity": record.severity,
         "first_value": None,
         "last_value": None,
@@ -1060,7 +1060,7 @@ def _drift_info_dict(
     delta_hours = abs((upd - last).total_seconds()) / 3600.0
     ongoing = delta_hours <= DRIFT_WATCH_QUIET_HOURS
 
-    first_iso = _iso(_as_utc(dw_ep.first_detected_ts))
+    first_iso = iso_or_none(_as_utc(dw_ep.first_detected_ts))
     drift_watch_link = build_drift_watch_link(
         tenant_id, greenhouse_id,
         input_id=dw_ep.input_id, episode=first_iso, direction=dw_ep.direction,
@@ -1073,7 +1073,7 @@ def _drift_info_dict(
         "target_channel": target_channel,
         "direction": dw_ep.direction,
         "first_detected_ts": first_iso,
-        "last_confirmed_ts": _iso(last),
+        "last_confirmed_ts": iso_or_none(last),
         "ongoing": ongoing,
         "offset_robust": dw_ep.offset_robust,
         "input_status": dw_input.status,

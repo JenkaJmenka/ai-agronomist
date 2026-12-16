@@ -26,7 +26,7 @@ _INCIDENT_WINDOW_MINUTES: int = 15
 # ─── helpers ─────────────────────────────────────────────────────────────────
 
 
-def _iso(value: Any) -> str | None:
+def iso_or_none(value: Any) -> str | None:
     """Convert datetime/date to ISO string, pass through strings unchanged."""
     if value is None:
         return None
@@ -96,7 +96,7 @@ def _row_dict_from_minimal(
 ) -> dict[str, Any]:
     """Build a row dict suitable for enrich_anomaly_rows from column values."""
     return {
-        "timestamp": _iso(timestamp),
+        "timestamp": iso_or_none(timestamp),
         "anomaly_score": anomaly_score,
         "temperature": temperature,
         "humidity": humidity,
