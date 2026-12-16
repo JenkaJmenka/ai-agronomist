@@ -7,9 +7,9 @@ import { RefetchingBlock } from "@/components/ui/RefetchingBlock";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SERVER_GROUPING_THRESHOLD } from "@/features/anomalies/api/flaggedWindow";
 import { AnomalyTable } from "@/features/anomalies/components/AnomalyTable";
+import { EpisodeOverviewCard } from "@/features/anomalies/components/EpisodeOverviewCard";
 import { EpisodeTable } from "@/features/anomalies/components/EpisodeTable";
 import { GroupedAnomalies } from "@/features/anomalies/components/GroupedAnomalies";
-import { ScoreTimeline } from "@/features/anomalies/components/ScoreTimeline";
 import { SetpointExcursionsSection } from "@/features/anomalies/components/SetpointExcursionsSection";
 import { ThresholdControl } from "@/features/anomalies/components/ThresholdControl";
 import { useAnomalies } from "@/features/anomalies/hooks/useAnomalies";
@@ -29,7 +29,6 @@ import { SharedViewControls } from "@/features/shell/SharedViewControls";
 import { useChartRangeSelect } from "@/lib/useChartRangeSelect";
 import { useChartViewWindow } from "@/lib/useChartViewWindow";
 import { useDateRange } from "@/lib/useDateRange";
-import { useScope } from "@/lib/useScope";
 
 const TABLE_MODE_LABELS: Readonly<Record<TableMode, string>> = {
   episodes: "Episodes",
@@ -60,7 +59,6 @@ function AnomaliesBody() {
   const [chartMode, setChartMode] = useState<ChartMode>("episodes");
   const [, setOpenRecordId] = useOpenExplanation();
   const [{ from, to }] = useDateRange();
-  const { tenant, gh } = useScope();
   const { setpoints, updateSetpoint, resetToDefaults } = useSetpoints();
   const channels = useMemo(() => discoverChannels(rows), [rows]);
 
@@ -115,10 +113,7 @@ function AnomaliesBody() {
 
   // Dim + debounced URL write for chart drag-select / scroll-zoom.
   const { isDimmed, onChartRangeSelect } = useChartRangeSelect({ isReadingsBusy: isRefetching });
-  const { chartViewWindow, onTableRowSelect } = useChartViewWindow({ from, to });
-
-  // Scope key ties the chart baseline to this page + tenant + greenhouse.
-  const scopeKey = `anomalies:${tenant}:${gh}`;
+  const { onTableRowSelect } = useChartViewWindow({ from, to });
 
   if (isError) {
     throw error ?? new Error("Failed to load anomalies");
@@ -197,17 +192,13 @@ function AnomaliesBody() {
         </Card>
       ) : view === "graphical" ? (
         <RefetchingBlock isRefetching={isDimmed} className="space-y-6">
-          <Card title="Anomaly score timeline">
-            <ScoreTimeline
-              rows={rows}
-              threshold={threshold}
-              // Drag-selecting a span narrows the URL window, so the anomaly
-              // tables below filter to the same range — and the Period control.
-              onRangeSelect={onChartRangeSelect}
-              viewWindow={chartViewWindow}
-              scopeKey={scopeKey}
-            />
-          </Card>
+          <EpisodeOverviewCard
+            windowStart={windowStart}
+            windowEnd={windowEnd}
+            threshold={threshold}
+            enabled={rows.length > 0 && !isRefetching}
+            onShowDay={onChartRangeSelect}
+          />
           <Card title={chartMode === "episodes" ? "Anomaly episodes" : "Top anomalies"}>
             <div
               className="mb-3 flex flex-wrap items-center gap-2 text-sm"
