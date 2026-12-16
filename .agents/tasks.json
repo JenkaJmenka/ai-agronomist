@@ -7010,8 +7010,8 @@
       "notes": "Effort: S-M. Plan of 2026-12-16, ADR-087 section 7.1 (review notes) and section 8 (base). One owner: frontend-engineer. BASE: the LOCAL branch claude/project-thread-gqnydf (ADR-083 D1 precedent): dispatch.sh uses base_ref as given (:96-106), fetches only origin/ refs (:244-246), checks `git merge-base --is-ancestor agent/TSF-5 claude/project-thread-gqnydf` (:143); .git/logs/HEAD shows merge agent/TSF-5 (4b83c8a) then merge origin/main (cfa2e65) on it, local and origin both at cfa2e65 on 2026-12-16. The plan commit of this task must be on that local branch before dispatch. Never merge agent/TSF-6 into claude/project-thread-gqnydf before this task's verifier PASS (lessons T3). DECISIONS THE WORKER DOES NOT REOPEN: N3 is fixed by passing config to the two helpers, not by a guard in setFilter (ADR-087 7.1); N5 by a hideClear prop decided by the adopter; N7 by deriving the page during render, no effect. NOT IN THIS TASK, for the PR body (orchestrator): N1 (state not in the URL, ADR-087 D5 and open point 2; Eugene accepts or asks for a URL-backed hook), N2 (ADR-087 stays Proposed until Eugene answers open points 1-4 of section 7; D8 changes the CSV header), N8 (pre-existing CSV formula injection in web/lib/exportCsv.ts:3-10; follow-up task; docs/BACKLOG.md is backend-engineer's, so the orchestrator files it there or asks Eugene), T3 (no direct EpisodeRow test, accepted by TSF-4). Not run by the architect: any command, any browser; ancestry was read from .git/logs/HEAD, not checked with git. No test count is briefed; report what you measure.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
