@@ -1,13 +1,14 @@
-# ADR-076: Anomaly Detection page — episode views and a review-status bar replace the score timeline
+# ADR-077: Anomaly Detection page — episode views and a review-status bar replace the score timeline
 
 - Status: Proposed (plan only, 2026-12-16). Eugene decided the page design on 2026-12-16 (goal brief, quoted in §1).
   Two points of this ADR go beyond that brief and need his yes with the plan: the third verdict `unclear` (D3) and
   removing `ScoreTimeline` (D6).
 - Date: 2026-12-16
 - Deciders: Eugene (views A/B/D, bar C, hard rule, one PR); architect (data path, verdict, timeline, tasks)
-- Tasks: EV-1 .. EV-7 in `.agents/tasks.json`, one stack, one pull request (§8)
+- Tasks: EV-1 .. EV-7 in `.agents/tasks.json`, one stack, one pull request (§8); EV-8, EV-9 (ADR-079)
 - Related: ADR-040 (episode verdicts, review queue), ADR-046 (site-detector episodes in the list), ADR-021 (list
   query budget), ADR-018 §7.2 (record/explanation join), ADR-030/ADR-055 (LSTM-VAE kept as a score, may be switched off)
+- Amended by: ADR-078 (EV-4 scope), ADR-079 (renumbered from ADR-076, 2026-12-16)
 
 ## 1. Goal (Eugene, 2026-12-16)
 
@@ -243,6 +244,9 @@ Nothing here adds a background job, a writer of live readings or a second replic
 | EV-5 | frontend-engineer | Spans fetch + hook, `verdict` on the episode schema, pure bucketing lib; vitest | agent/EV-4 |
 | EV-6 | frontend-engineer | Components: review-status bar, views A, B, D; vitest | agent/EV-5 |
 | EV-7 | frontend-engineer | `EpisodeOverviewCard` with toggle and day list; wire into `AnomaliesView`; delete `ScoreTimeline`; vitest | agent/EV-6 |
+| EV-8 | backend-engineer | Renumber the ADR references under `src/`, `alembic/`, `tests/` of the stack (ADR-079) | agent/EV-7 |
+| EV-9 | frontend-engineer | Renumber the ADR references under `web/` of the stack; regenerate the OpenAPI snapshot (ADR-079) | agent/EV-8 |
 
 Linear on purpose: each step builds on the previous branch so the pull request is the head of the stack. The
-orchestrator merges nothing into a base before that task's verifier PASS (lessons.md, T3).
+orchestrator merges nothing into a base before that task's verifier PASS (lessons.md, T3). Since ADR-079 the head of
+the stack is EV-9.

@@ -1,15 +1,16 @@
-# ADR-077: EV-4's scope includes the Operator Feedback e2e spec
+# ADR-078: EV-4's scope includes the Operator Feedback e2e spec
 
 - Status: Accepted (plan amendment, 2026-12-16)
 - Date: 2026-12-16
 - Deciders: architect (after the verifier FAIL of EV-4)
-- Amends: ADR-076 §8 (task EV-4) and §5 (the e2e specs were grepped for the score timeline only)
+- Amends: ADR-077 §8 (task EV-4) and §5 (the e2e specs were grepped for the score timeline only)
 - Tasks: EV-4 in `.agents/tasks.json` (amended). No other task changes.
+- Renumbered from ADR-077 by ADR-079 (2026-12-16); the ADR it amends was ADR-076 before the same renumbering.
 
 ## Context
 
 The verifier FAILED EV-4 with `tests_red` (`tasks/done/verifier-EV-4.json`). EV-4 makes the episode verdict request
-send `verdict` and never `is_true_anomaly` (ADR-076 D3). The Playwright spec
+send `verdict` and never `is_true_anomaly` (ADR-077 D3). The Playwright spec
 `web/test/e2e/feedback.spec.ts:178` still asserts
 `expect(episodeBody).toMatchObject({ episode_id: "ep-7", is_true_anomaly: false })`. CI runs the whole Playwright
 suite (`.github/workflows/web-ci.yml:112`, `pnpm exec playwright test`), so the web-ci job would go red. EV-4's
