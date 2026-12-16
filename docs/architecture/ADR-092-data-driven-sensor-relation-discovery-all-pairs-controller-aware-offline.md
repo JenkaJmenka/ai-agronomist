@@ -518,3 +518,39 @@ switch is one word in `SRD-2`'s acceptance.
 - `SRD-7` has no synthetic lag check.
 
 None is amended. Only `SRD-2`'s spec and acceptance change. Its `status`, `passes` and `attempts` stay untouched.
+
+## 13. Amendment, 2026-12-16: the mediator of light → humidity on the simulated site (SRD-4)
+
+**What happened.** The `SRD-4` worker stopped (`blocked`, its report `tasks/done/worker-SRD-4.json`, commit
+`51ca3e0c` on `agent/SRD-4`) on `test_mediator_of_light_humidity_is_temperature`. It computed `diagnostics` as §4.3
+defines it: the z that lowers |r| most. On the simulated site, seed 0, that channel is `vent`. Vent removes a share of
+0.630 of |r| over the 70-day period and temperature 0.375. In the two 35-day halves vent removes 0.698 and 0.572,
+temperature 0.428 and 0.364. Every other criterion held. The worker did not write the test, because passing it would
+have meant changing the code or the expected value.
+
+**Decision (Eugene, 2026-12-16).** The test accepts **temperature or vent** as the mediator. `synthetic.py`, `params.py`
+and the definition of `diagnostics` in §4.3 stay unchanged.
+
+**Why both are right.** The simulator plants two paths from light to humidity. Light heats the air, and temperature
+lowers humidity (lag 0). Light heats the air, warm air opens the vent, and the vent lowers humidity (15 min later).
+`truth`'s phrase "indirect, through temperature" names only the first path. The vent is the last channel before
+humidity on the second path, and it is a clipped, held function of temperature. So holding the vent fixed removes
+more of the light–humidity link than holding temperature fixed. The mediator §4.3 reports is the **single strongest**
+third channel. It is not "the" mechanism, and on a chain it can be a channel downstream of the one a reader expects.
+Accepting either channel on a planted path checks what `diagnostics` defines. The test still fails when the mediator
+is a channel with no planted path, in particular an uncoupled one (`daily_only`, `noise_only`). A made-up single
+chain (x → m → y plus an unrelated z, the worker's `test_mediator_is_reported_on_a_made_up_chain`) keeps an exact
+check: there the mediator must be m.
+
+**What this means for the report (a limit added to §9).** The `mediator` column of §6 names the one third channel
+that removes the most of |r|. Where a link runs through several measured channels, such as a controller loop, that
+can be the channel nearest the response rather than the first step. Read it as "a channel on the path", not as "the
+path". This changes no pre-registered value. The figure came from the simulated site, and no tenant figure exists.
+
+**Other tasks checked for the same assumption.**
+- `SRD-5` asserts no mediator. Its synthetic checks are heating_sp → pipe and made-up series.
+- `SRD-6` asserts only that each planted **direct** link is found and that the uncoupled pair is not. Light → humidity
+  is indirect, and its report lists grade, direction and label, not the mediator.
+- `SRD-7` fills `diagnostics` and checks that the Markdown matches the JSON. It asserts no mediator value.
+
+None is amended. Only `SRD-4`'s spec and acceptance change. Its `status`, `passes` and `attempts` stay untouched.
