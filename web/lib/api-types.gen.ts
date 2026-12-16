@@ -1768,6 +1768,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/anomalies/episodes/spans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Anomaly Episode Spans
+         * @description The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-076 D1).
+         *
+         *     Same parameters, threshold default and tenant check as ``/episodes``.
+         *     Same episodes, built by the same code, but each source is cut at
+         *     ``EPISODE_SPAN_MAX`` instead of ``ANOMALY_EPISODE_MAX`` (``truncated``
+         *     says when), without samples, and with the verdict of the linked row.
+         */
+        get: operations["get_anomaly_episode_spans_api_anomalies_episodes_spans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/anomalies/episodes/{episode_id}/explanation": {
         parameters: {
             query?: never;
@@ -2372,6 +2397,24 @@ export interface components {
             raw_slot_count?: number | null;
         };
         /**
+         * AnomalyEpisodeSpansResponse
+         * @description Response body for GET /api/anomalies/episodes/spans (ADR-076 D1).
+         *
+         *     ``spans`` sorted by ``start_ts`` then ``episode_id``; ``truncated`` is True
+         *     when any source (reading, drift-watch, site-detector episodes) had more
+         *     than ``EPISODE_SPAN_MAX`` episodes and was cut.
+         */
+        AnomalyEpisodeSpansResponse: {
+            /** Spans */
+            spans: components["schemas"]["EpisodeSpan"][];
+            /** Span Count */
+            span_count: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Threshold */
+            threshold: number;
+        };
+        /**
          * AnomalyEpisodeSummary
          * @description One contiguous anomaly event, merged from 5-minute flagged rows.
          */
@@ -2464,6 +2507,8 @@ export interface components {
             likely_cause_label?: string | null;
             /** Explanation Confidence */
             explanation_confidence?: ("low" | "medium" | "high") | null;
+            /** Verdict */
+            verdict?: ("confirmed_anomaly" | "false_positive" | "unclear") | null;
         };
         /**
          * AnomalyEpisodesResponse
@@ -3591,16 +3636,50 @@ export interface components {
             updated_at: string;
         };
         /**
+         * EpisodeSpan
+         * @description One episode of the merged list as a compact span (ADR-076 D1).
+         *
+         *     The same episodes as ``AnomalyEpisodeSummary`` on ``/episodes``, without
+         *     samples or detail; ``verdict`` as in ADR-076 D2.
+         */
+        EpisodeSpan: {
+            /** Episode Id */
+            episode_id: string;
+            /** Record Id */
+            record_id?: string | null;
+            /** Channel */
+            channel: string;
+            /** Detector */
+            detector: string;
+            /** Start Ts */
+            start_ts: string;
+            /** End Ts */
+            end_ts: string;
+            /** Verdict */
+            verdict?: ("confirmed_anomaly" | "false_positive" | "unclear") | null;
+        };
+        /**
          * EpisodeVerdictRequest
          * @description Operator verdict on one upload episode row.
+         *
+         *     Exactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-076 D3);
+         *     both or neither is a validation error, so the route answers 422.
          */
         EpisodeVerdictRequest: {
             /** Tenant Id */
             tenant_id: string;
             /** Episode Id */
             episode_id: string;
-            /** Is True Anomaly */
-            is_true_anomaly: boolean;
+            /**
+             * Verdict
+             * @description The verdict to store, including 'unclear' (ADR-076 D3). Give this or is_true_anomaly, never both: only one may be given, so neither wins over the other.
+             */
+            verdict?: ("confirmed_anomaly" | "false_positive" | "unclear") | null;
+            /**
+             * Is True Anomaly
+             * @description Kept for existing clients: true stores 'confirmed_anomaly', false stores 'false_positive'. Give this or verdict, never both.
+             */
+            is_true_anomaly?: boolean | null;
             /** Operator Id */
             operator_id: string;
             /**
@@ -3629,7 +3708,7 @@ export interface components {
              * Verdict
              * @enum {string}
              */
-            verdict: "confirmed_anomaly" | "false_positive";
+            verdict: "confirmed_anomaly" | "false_positive" | "unclear";
             /** Operator Id */
             operator_id: string;
             /**
@@ -8580,6 +8659,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnomalyEpisodesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_anomaly_episode_spans_api_anomalies_episodes_spans_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id?: string;
+                start: string;
+                end: string;
+                threshold?: number | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnomalyEpisodeSpansResponse"];
                 };
             };
             /** @description Validation Error */

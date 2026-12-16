@@ -7121,6 +7121,128 @@
         }
       }
     },
+    "/api/anomalies/episodes/spans": {
+      "get": {
+        "tags": [
+          "Anomalies"
+        ],
+        "summary": "Get Anomaly Episode Spans",
+        "description": "The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-076 D1).\n\nSame parameters, threshold default and tenant check as ``/episodes``.\nSame episodes, built by the same code, but each source is cut at\n``EPISODE_SPAN_MAX`` instead of ``ANOMALY_EPISODE_MAX`` (``truncated``\nsays when), without samples, and with the verdict of the linked row.",
+        "operationId": "get_anomaly_episode_spans_api_anomalies_episodes_spans_get",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "default",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "End"
+            }
+          },
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Threshold"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalyEpisodeSpansResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/anomalies/episodes/{episode_id}/explanation": {
       "get": {
         "tags": [
@@ -9580,6 +9702,38 @@
         "title": "AnomalyEpisodeSchema",
         "description": "One continuous anomaly event on a single channel (Task 5)."
       },
+      "AnomalyEpisodeSpansResponse": {
+        "properties": {
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/EpisodeSpan"
+            },
+            "type": "array",
+            "title": "Spans"
+          },
+          "span_count": {
+            "type": "integer",
+            "title": "Span Count"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spans",
+          "span_count",
+          "truncated",
+          "threshold"
+        ],
+        "title": "AnomalyEpisodeSpansResponse",
+        "description": "Response body for GET /api/anomalies/episodes/spans (ADR-076 D1).\n\n``spans`` sorted by ``start_ts`` then ``episode_id``; ``truncated`` is True\nwhen any source (reading, drift-watch, site-detector episodes) had more\nthan ``EPISODE_SPAN_MAX`` episodes and was cut."
+      },
       "AnomalyEpisodeSummary": {
         "properties": {
           "episode_id": {
@@ -9878,6 +10032,22 @@
               }
             ],
             "title": "Explanation Confidence"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "confirmed_anomaly",
+                  "false_positive",
+                  "unclear"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
           }
         },
         "type": "object",
@@ -12613,6 +12783,67 @@
         "title": "EpisodeExplanationResponse",
         "description": "The ``episode_explanations`` row without ``raw_output``."
       },
+      "EpisodeSpan": {
+        "properties": {
+          "episode_id": {
+            "type": "string",
+            "title": "Episode Id"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
+          "channel": {
+            "type": "string",
+            "title": "Channel"
+          },
+          "detector": {
+            "type": "string",
+            "title": "Detector"
+          },
+          "start_ts": {
+            "type": "string",
+            "title": "Start Ts"
+          },
+          "end_ts": {
+            "type": "string",
+            "title": "End Ts"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "confirmed_anomaly",
+                  "false_positive",
+                  "unclear"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "type": "object",
+        "required": [
+          "episode_id",
+          "channel",
+          "detector",
+          "start_ts",
+          "end_ts"
+        ],
+        "title": "EpisodeSpan",
+        "description": "One episode of the merged list as a compact span (ADR-076 D1).\n\nThe same episodes as ``AnomalyEpisodeSummary`` on ``/episodes``, without\nsamples or detail; ``verdict`` as in ADR-076 D2."
+      },
       "EpisodeVerdictRequest": {
         "properties": {
           "tenant_id": {
@@ -12625,9 +12856,34 @@
             "minLength": 1,
             "title": "Episode Id"
           },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "confirmed_anomaly",
+                  "false_positive",
+                  "unclear"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict",
+            "description": "The verdict to store, including 'unclear' (ADR-076 D3). Give this or is_true_anomaly, never both: only one may be given, so neither wins over the other."
+          },
           "is_true_anomaly": {
-            "type": "boolean",
-            "title": "Is True Anomaly"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is True Anomaly",
+            "description": "Kept for existing clients: true stores 'confirmed_anomaly', false stores 'false_positive'. Give this or verdict, never both."
           },
           "operator_id": {
             "type": "string",
@@ -12671,11 +12927,10 @@
         "required": [
           "tenant_id",
           "episode_id",
-          "is_true_anomaly",
           "operator_id"
         ],
         "title": "EpisodeVerdictRequest",
-        "description": "Operator verdict on one upload episode row."
+        "description": "Operator verdict on one upload episode row.\n\nExactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-076 D3);\nboth or neither is a validation error, so the route answers 422."
       },
       "EpisodeVerdictResponse": {
         "properties": {
@@ -12692,7 +12947,8 @@
             "type": "string",
             "enum": [
               "confirmed_anomaly",
-              "false_positive"
+              "false_positive",
+              "unclear"
             ],
             "title": "Verdict"
           },
