@@ -8,6 +8,8 @@
   Mac); the merge gate `HI-G2` needs both reads (§6 and §9). (2) `HI-7` is dropped and §4 is rewritten: the tenant
   file's dates are shifted on purpose. The beside count "without the episodes after the reference run start" of §6
   is removed with it. (3) §8 is updated. D1 to D6 and the rule of §6 are unchanged.
+- §9.3 written by `HI-8` on 2026-12-16 (method and pass rule of the fault check, before the build and before any
+  run); `HI-9` and `HI-10` rewritten to match.
 - Deciders: Eugene (the plan; the merge after the reads of §6 and §9).
 - Related: ADR-065 (§3 idea B, §5 the read, §9.2 column B, §12 gate `HI-G1`); ADR-048 D1, D4, §9.2, §9.3;
   ADR-030 §4 (params and evidence are JSON values); ADR-061 D1, D2; ADR-047 D5.
@@ -287,6 +289,10 @@ Open: gate `HI-G2` writes the word of §6 and the word of §9, their counts, and
 6. **The fault check can be inert on the harness as it stands** (§9.2 fact 3). If `HI-8` finds that the build
    cannot act inside the harness without a harness change, `HI-9` makes that change. If no faithful change
    exists, `HI-8` says so and the read of §9 gives `not readable`. Then the merge needs a new decision of Eugene.
+   **Settled by `HI-8`, 2026-12-16 (§9.3):** it is inert as it stands. The upload stores no `operational_config`
+   row. `HI-9` stores the code default season map in the scratch database, inside qa-engineer's paths; nothing
+   under `src/` changes. The remaining gap: the harness learns rest levels from 13 out-of-sample weeks, fewer than
+   production, so it is a lower bound for production's loss (§9.3 (b)).
 
 ## 9. The injected-fault check (planned 2026-12-16)
 
@@ -336,23 +342,343 @@ Fixed in this pass, before `HI-8` reads anything more:
 
 ### 9.3 Method and pass rule
 
-**Open: written by `HI-8` before `HI-3` is dispatched.** `HI-8` reads `run_product_stuck.py`,
-`site_run_detector.py`, `product_faults.py`, `tests/research/injection/` (`detector_api.py`, `faults.py`,
-`metrics.py`, `weeks.py`) and the committed `tests/research/results/product_stuck.json` and `.md`. It writes here:
+Written by `HI-8` on 2026-12-16, before `HI-3` was dispatched and before any run. Read with Read and Grep only (no
+shell, nothing run): `run_product_stuck.py`, `site_run_detector.py`, `product_faults.py`, `test_run_product_stuck.py`,
+`conftest.py` and `run_real_data_recheck.py:93-141` under `tests/research/product/`; `detector_api.py`, `faults.py`,
+`metrics.py`, `weeks.py` and `corpus.py` (names) under `tests/research/injection/`; `product_stuck.json` and `.md`
+(counts and settings only, used for nothing below); `site_context.py`; `site_detection_runner.py:223-310, 341-498`;
+`cold_run_upload.py` (Grep); `operational_config_service.py`; `operational_config_store.py:46-60, 140-192`;
+`src/config.py:2266-2287`; the task text of `HI-3` and `HI-4`. All arithmetic below is the architect's and was
+**not run**. `HI-9` runs it in a test and reports it.
 
-- (a) how the before arm runs without the build: for example the same commit with
-  `SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES` set to `()` in-process (D1 says this gives today's detector, and `HI-3`
-  tests it), or the code at the build's base. It gives the reason;
-- (b) how the harness gets a season map, and which weeks are the rest weeks (§9.2 facts 2 and 3). Which seasons
-  then get levels. Whether this matches production's D4 well enough to be a fair yardstick, and what differs;
-- (c) the events counted: families, variants, channels, test weeks; the expected number per arm, derived from the
-  fault specs and not taken from a result;
-- (d) **the pass rule**, with Wilson 95 % intervals: the word `met`, `not met` or `not readable`. It covers the
-  paired events (found before, missed after), the clean coincidence and budget of the after arm, and an inert
-  build. It states the smallest loss that the rule can detect with the expected number of events;
-- (e) the commands of `HI-10`, the result file names and the exit codes;
-- (f) what `HI-9` builds (exact paths, under qa-engineer's `tests/research/product/` or `tests/research/injection/`),
-  with named tests.
+**Finding first: the build would be inert in the harness as it stands, and a change inside qa-engineer's paths
+fixes that.** `run_cold_run_upload` writes no `operational_config` row (Grep for `operational_config` and `season`
+in `cold_run_upload.py`: nothing). Only the PUT route writes one (`upsert_operational_config`,
+`operational_config_service.py:173-189`). So in today's scratch database `_site_context` finds no row
+(`site_detection_runner.py:260-276`), `ctx.season_map` is `None`, D4 hands no rest weeks, and the after arm equals
+the before arm by construction. The research runners already store a document in a scratch database before the
+upload (`run_real_data_recheck.run_arm`, `:117-124`, with `db.add(OperationalConfig(...))`). `HI-9` gives
+`SiteRunDetector` the same option (f). Nothing under `src/` is needed. §8 point 6 is answered with this.
 
-`HI-8` then rewrites `spec`, `acceptance`, `files_scope` and `notes` of `HI-9` and `HI-10` to match. If no faithful
-method exists (§8 point 6), `HI-8` writes that here, sets nothing to pass, and the orchestrator reports to Eugene.
+#### (a) The before arm
+
+**Choice: the same commit and the same process code, with `stuck_tolerant.SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES`
+set to `()` for the whole arm** (prepare and every `alerts` call), restored afterwards. The after arm leaves the
+table at its default `("relative_humidity",)`.
+
+Why this is the detector without the build:
+
+- D1 says an empty table gives today's detector exactly, and `HI-3` pins that with
+  `test_empty_table_gives_todays_detector` (params, signature and episodes equal today's). `HI-3` PART 3 (d)
+  reads the table **at call time** from the module, so the patch acts.
+- With the empty table, `season_rest_levels` returns a copy equal to its input, so no `dwell_values_by_season` is
+  stored. The context signature has no season part (D5), and detection follows today's path (`HI-3` PART 3 (e)).
+  The runner's D4 path still runs (the union frame, the extra calls), but it only feeds `season_rest_levels`.
+- The run checks this rather than trusting it. The before arm records whether its humidity params hold
+  `dwell_values_by_season`; if they do, the read gives `not readable` (d). Both arms record a digest of the
+  pooled params; if the digests differ, the read gives `not readable` (D2 says the pooled part is untouched).
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Same commit, table emptied in-process (chosen) | Same harness code, including the stored season map of (b). Identical injected events, so the events can be paired. D1 and `HI-3`'s test pin the equality, and the run checks it | Relies on the switch of D1 | **yes** |
+| The code at the build's base | Does not rely on the switch | The base lacks `HI-9`'s harness change (b), which would have to be carried across. Two commits differ in more than the build | no |
+| The 2026-12-10 figure of `product_stuck.md` | No run | From before ADR-061, no stored season map, aggregates only (no pairing). §9.1 item 1 rules it out | no; shown beside only |
+
+#### (b) The season map, the rest weeks, and what differs from production
+
+- **Document.** Each arm stores **one** `operational_config` row in its scratch database **before the upload**, as
+  `run_real_data_recheck.run_arm` does. The document is
+  `real_data_recheck.config_arms(default_operational_config())["season_map_only"]`, that is
+  `{"season_map": <the code default map>}`. The code default map is `DEFAULT_SEASON_MAP`
+  (`src/config.py:2271-2287`): months 1-4 and 10-12 winter, 5-9 summer. Both arms store the same document.
+  `build_site_context` keeps each valid part on its own (`site_context.py:74-90`), so the context has a season map
+  and no day window and no setpoints. `get_operational_config_store().reset()` runs before and after each arm, as
+  in `run_real_data_recheck`.
+- **Rest weeks.** `prepare` calibrates with explicit `clean_weeks` = the 13 calibration weeks
+  (`site_run_detector.py:359-366`; `weeks.py:12`). With explicit weeks, D4 makes the rest weeks those same weeks.
+  The pooled weeks and `_check_frozen_calibration` (`:378-389`) are unchanged.
+- **Seasons of the rest weeks** (`week_season` = the month of week start + 3 days; week `k` starts
+  2026-01-01 + 7k days, `weeks.py:16-22`):
+  - **winter**: 8 weeks: 0, 1, 4, 5, 6, 8, 13, 16. Their Thursdays fall from 4 January to 26 April.
+  - **summer**: 5 weeks: 18, 20, 21, 23, 24. Their Thursdays fall from 10 May to 21 June.
+
+  So both seasons **can** get levels. A level needs 2 distinct weeks of its season (`_DWELL_MIN_WEEKS`). A season
+  with more than `SITE_DETECTOR_PARAMS_MAX_LIST` levels gets none (D3). How many each season gets is known only
+  after the run, and the after arm records it (counts only).
+- **Seasons of the test events** (onset month; the latest test event ends on 22 September or 27 October):
+  - weeks 25, 26, 27, 28, 29, 30, 33, 34, 35 and 37 fall from 27 June to 22 September, so **summer**;
+  - weeks 41 and 42 fall in October, so **winter**.
+
+  So the summer test events meet levels learned in May and June. The October events meet levels learned from
+  January to April.
+- **What differs from production's D4, and what that does to the yardstick:**
+  1. **Fewer rest weeks, all out of sample.** Production takes up to `SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON`
+     (52) of the newest selector clean weeks per season. On a year of history these include July to October and
+     the episode's own week (§3 item 1). The harness has 13 fixed weeks before the test period. Fewer weeks give
+     fewer levels, and fewer levels clear fewer bands. **The harness therefore understates the loss that
+     production's longer lists can cause.** A `met` here bounds the loss for levels learned out of sample from 13
+     weeks. It does not bound the loss on a site with a full year of history.
+  2. **The document holds only the season map.** `HI-6` reads arm `full` (day window and setpoints too). Both arms
+     here store the same document, so the comparison is fair. The harness is just not production's full context.
+  3. **The calibration is frozen on explicit weeks**, as in every product-harness run since PR-12.
+
+  It is a fair yardstick for the question of §9.1: do per-season rest levels, learned out of sample, hide
+  injected humidity freezes that the detector otherwise finds? It is a lower bound for production's loss.
+
+#### (c) The events counted, and the expected number per arm
+
+- **Family** `humidity_stuck` only (`faults.py:111-118`), every variant: hold the onset value for **8 h or 24 h**,
+  jitter **σ = 0, 0.1, 0.3, 0.5 %RH**, kind `hold`, `clip="oob"`. That is **8 variants**.
+- **Channel** `humidity`, the one channel of those specs. The counted alerts are those of the one
+  `stuck_tolerant` binding whose `channels` is `["humidity"]`.
+- **Not counted:** `temperature_stuck` and `channel_stuck`. D1 limits the build to `relative_humidity`. Their
+  channels are covered by the guard `other_channels_equal` of (d).
+- **Schedule** (`faults.py:163-175`): 2 events per clean week, on day 3 and day 5. Onsets rotate over
+  `ONSET_HOURS`. Seed `run_product_stuck.INJECTION_SEED` = 0.
+- **Read: the test weeks** `CLEAN_WEEKS_TEST` (`weeks.py:13`), 12 weeks. That gives 12 × 2 = **24 events per
+  variant** and 8 × 24 = **192 events per arm**: 160 in summer and 32 in winter (8 × 10 × 2 and 8 × 2 × 2).
+  These are 24 distinct onsets, shared by the 8 variants.
+- **Shown beside, not read: the calibration weeks**, 13 weeks. That gives 26 events per variant and 208 per arm.
+  They are in sample: the rest levels were learned from the clean data of those very weeks.
+- **Events outside the frame.** An event whose window holds no finite sample is left out
+  (`detector_api.py:97`). The frame and the seed are the same in both arms, so the kept events are the same.
+  The read uses the kept number and states it next to 192.
+- **Per event, per arm X** (`metrics.recall_and_coincidence` on the one event; the definitions of
+  `metrics.py:1-12`):
+  - `hit_X(e)`: an alert of the arm's fault run on the humidity channel in [onset, end + 60 min];
+  - `clean_X(e)`: the same window scored on the arm's clean run;
+  - `found_X(e) = hit_X(e) and not clean_X(e)`: found by the fault, not by an episode that is there anyway.
+  - Event identity is (variant, week, day), equal in both arms.
+- **Paired set** `P` = the test events with `clean_before(e)` false. An event the clean run already flags before
+  the build cannot show a loss. Clearing it is the build doing its job.
+- **Counts:**
+  - `F_X` = Σ over P of `found_X`;
+  - `L` = #{e in P: `found_before` and not `found_after`}: found before, missed after;
+  - `G` = #{e in P: not `found_before` and `found_after`}, shown beside. A split episode can start inside a window.
+  - `C_X` = Σ over all kept test events of `clean_X`.
+  - `B_X` = the sum over the test weeks of the arm's clean-run humidity episodes per week
+    (`run_product_stuck.channel_budget`, channel `humidity`, split `test`).
+
+#### (d) The pass rule
+
+Every interval is `tests.research.injection.metrics.wilson_interval` (95 %, `metrics.py:138`). The tolerance is
+**τ = 0.10**: the largest share of found freezes the plan accepts to lose for the cleared false episodes. It was
+set here, before the build exists. `m_min` is the smallest m with `wilson_interval(0, m)[1] ≤ τ`.
+
+**`not readable`** when **any** of the following holds. The read names each one that holds.
+1. `build_active` fails: the after arm's humidity params have no `dwell_values_by_season`, **or** every season in
+   it has an empty level list. This is the inert build of §9.1 item 3. **It is never `met`.**
+2. `before_without_build` fails: the before arm's humidity params hold `dwell_values_by_season`, or its recorded
+   table is not `()`. Or the after arm's recorded table does not hold `relative_humidity`.
+3. `same_run_inputs` fails: the arms differ in `meta.commit`, `meta.tenant_sha256`, `seed` or `season_map`. Or
+   either arm has `meta.tracked_changes_at_run` true.
+4. `same_events` fails: the event identities of the two arms differ, or no test event is kept.
+5. `pooled_params_equal` fails: the digests of the humidity params without `dwell_values_by_season` and without
+   `site_context_signature` differ.
+6. `other_channels_equal` fails: the digests of the clean-run alerts on every channel other than humidity differ.
+7. `one_humidity_binding` fails: either arm has no `stuck_tolerant` binding whose channels are `["humidity"]`, or
+   more than one.
+8. `enough_found_before` fails: `F_before < m_min`. Then even `L = 0` cannot meet condition `loss`.
+   - `m_min` = 35 at τ = 0.10. The upper Wilson limit of 0/35 is 3.8415 / 38.8415 = 0.0989. The limit of 0/34 is
+     0.1015.
+
+**`met`** when the read is readable and **all five** hold:
+- `loss`: the upper limit of `wilson_interval(L, F_before)` is at most τ;
+- `recall_intervals` (§9.1 item 2): the upper limit of `wilson_interval(F_after, |P|)` is **not** below the lower
+  limit of `wilson_interval(F_before, |P|)`;
+- `clean_coincidence`: `C_after ≤ C_before` (the build only clears);
+- `budget`: `B_after ≤ B_before`;
+- `variants_found`: every variant that `run_product_stuck.detected` calls found on the test weeks in the before
+  arm is found in the after arm. The rule is applied to the per-variant test block built from the arm's event
+  outcomes (all kept test events of the variant, `hits` = Σ `hit`, `clean_coincidence` = Σ `clean`).
+
+**`not met`** when the read is readable and **at least one** of the five fails. The read names each part that
+fails.
+
+**The smallest loss the rule detects** (architect's arithmetic, not run; `L*` is the smallest `L` whose upper
+Wilson limit over `F_before` exceeds τ; `not met` for every `L ≥ L*`):
+
+| `F_before` | `L*` | as a share | upper limit at `L* - 1` / at `L*` |
+|---|---|---|---|
+| 192 (every test event paired and found) | 12 | 6.3 % | 0.0997 / 0.1061 |
+| 144 | 8 | 5.6 % | 0.0969 / 0.1058 |
+| 96 | 4 | 4.2 % | 0.0879 / 0.1023 |
+| 35 (= `m_min`) | 1 | 2.9 % | 0.0989 / 0.1453 |
+| below 35 | not readable | | |
+
+At the expected 192 events, losing **12** found events gives `not met`. One onset lost in all 8 variants costs 8
+events. Two such onsets (16 events) give `not met`.
+
+**Limits of the rule:**
+- The 8 variants share their 24 onsets and hold the same onset value, so the 192 events are **not** 192
+  independent trials. The Wilson interval is narrower than the truth, which `variants_found` and the per-onset
+  table beside partly offset.
+- One site, one seed, out-of-sample levels from 13 weeks: a lower bound for production (b).
+- τ is a judgement, not a measured value.
+
+**Beside, not read:**
+- per variant and per arm: test and calibration events, hits, clean coincidences and `detected`;
+- per onset (week, day): lost in how many variants;
+- per season: paired events, `F_before`, `L`;
+- `G`;
+- the humidity binding's state and reason per arm;
+- per season of the after arm: weeks, `count`, `over_limit` and the number of levels (never a level);
+- `L*` at the measured `F_before`;
+- the 2026-12-10 figures of `product_stuck.json` (`humidity_stuck` test hits and events per variant), marked as
+  from before ADR-061.
+
+**What the word means** is §6's last paragraph and §9.1 item 5: `met` is necessary for the merge and not
+sufficient. `not met` or `not readable` means no merge without a new decision of Eugene.
+
+#### (e) The commands of `HI-10` (a person on Eugene's Mac, after `HI-6`, same session)
+
+**STEP 0**, in the main checkout:
+- `git fetch origin`; `git rev-parse origin/agent/HI-9` and `git rev-parse origin/agent/HI-6` each print a
+  commit id;
+- `TENANT="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv"`;
+- `shasum -a 256 "$TENANT"` prints the `meta.tenant.sha256` of `tests/research/results/real_data_check.json`;
+- `printenv SITE_DETECTOR_ALERTING_FORCE_OFF REAL_CHECK_OPERATIONAL_CONFIG DEFAULT_SEASON_MAP` prints nothing;
+- no full test suite and no other run is going on the machine.
+
+**STEP 1**, two worktrees:
+- `git worktree add --detach ../grovsen-hi10-run origin/agent/HI-9`. The arms run here, so their `meta.commit`
+  is `agent/HI-9`, the code `HI-6` measured.
+- `git worktree add -b agent/HI-10 ../grovsen-hi-10 origin/agent/HI-6`. If `dispatch.sh` made one, use that.
+- `WR="$(cd ../grovsen-hi10-run && pwd)"`; `W10="$(cd ../grovsen-hi-10 && pwd)"`;
+  `R="$W10/tests/research/results"`; both `git -C ... status --short` print nothing.
+- In `"$WR"`: `scripts/agents/venv-python.sh -c "from src.models.site_detection import stuck_tolerant as s;
+  print(s.SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES, s.StuckTolerantDetector.rest_levels_per_season)"` prints
+  `('relative_humidity',) True`. Anything else: stop.
+
+**STEP 2**, the two arms, in the foreground, **before first, then after**. One run each and no `--only`: the
+module has no selection option and always runs all 8 `humidity_stuck` variants.
+- `(cd "$WR" && env -u SITE_DETECTOR_ALERTING_FORCE_OFF -u REAL_CHECK_OPERATIONAL_CONFIG -u DEFAULT_SEASON_MAP
+  PASS1_TENANT_CSV="$TENANT" scripts/agents/venv-python.sh -m tests.research.product.run_season_rest_fault
+  --arm before --out "$R/season_rest_fault_before.json")`
+- the same with `--arm after --out "$R/season_rest_fault_after.json"`.
+
+Exit codes of each arm:
+- **0**: prints `wrote <path>` once;
+- **3**: a line `blocked: ...` (tenant file unset or missing). Stop and report the line;
+- **4**: a line `not the build: ...` (the table or `rest_levels_per_season` is missing). Stop and report;
+- **any other code**: an error, for example `_check_frozen_calibration`. Stop and report the last 20 lines.
+
+Nobody edits a fault spec, the seed, a week list, τ, the read or any code to get past an exit.
+
+**STEP 3**, the read, in `"$W10"`, with no tenant file:
+- `scripts/agents/venv-python.sh -m tests.research.product.run_season_rest_fault_read
+  --before tests/research/results/season_rest_fault_before.json
+  --after tests/research/results/season_rest_fault_after.json
+  --out tests/research/results/season_rest_fault_read.json`
+- Exit codes:
+  - **0**: whatever the word is; prints `wrote ...` twice (the JSON and `season_rest_fault_read.md`);
+  - **2**: an input is malformed;
+  - **3**: an input file is missing.
+
+**STEP 4**, in `"$W10"`:
+- `git add -f` the four files:
+  - `tests/research/results/season_rest_fault_before.json`
+  - `tests/research/results/season_rest_fault_after.json`
+  - `tests/research/results/season_rest_fault_read.json`
+  - `tests/research/results/season_rest_fault_read.md`
+- `git status --short` lists exactly these four as added;
+- commit `research: injected-fault check of the season rest levels, ADR-090 section 9 (HI-10)`;
+- `git push -u origin agent/HI-10`; `git worktree remove ../grovsen-hi10-run`.
+
+#### (f) What `HI-9` builds (qa-engineer's paths only; nothing under `src/`)
+
+1. **`tests/research/product/site_run_detector.py`** (changed). `SiteRunDetector.__init__` gets a keyword
+   `stored_config: Mapping[str, Any] | None = None`. When it is not `None`, `prepare` adds one
+   `OperationalConfig(tenant_id=TENANT_ID, greenhouse_id=GREENHOUSE_ID, config_json=<a deep copy>)` row and
+   commits it **before** `_upload` in the same `go()`. With `None`, `prepare` is today's, call for call. Every
+   existing caller passes nothing, including `real_data_check`, `run_product_stuck` and `run_product_pairs`.
+   Module docstring: one sentence citing ADR-090 §9.3.
+2. **`tests/research/product/season_rest_fault.py`** (new, pure: no database, no clock, no file read).
+   Constants:
+   - `FAMILY = "humidity_stuck"`, `TAU = 0.10`;
+   - `REPORT_KEYS` (the read) and `ARM_KEYS` (an arm file);
+   - `FORBIDDEN_KEYS = real_data_recheck.FORBIDDEN_KEYS | {"dwell_values_by_season", "levels"}`.
+
+   Functions:
+   - `min_found_before(tau) -> int`: `m_min` of (d);
+   - `smallest_detectable_loss(found_before, tau) -> int | None`: `L*` of (d);
+   - `event_outcomes(events, fault_alerts, clean_alerts, season_map) -> list[dict]`: one dict per event with
+     `key`, `variant`, `week`, `day`, `split`, `season`, `hit`, `clean`, through
+     `metrics.recall_and_coincidence([event], ...)`;
+   - `variant_blocks(outcomes, split) -> dict`: per variant, `events`, `hits`, `clean_coincidence`,
+     `clean_coincidence_rate`, `recall_wilson95` and `detected` (`run_product_stuck.detected`);
+   - `params_digest(params) -> str`: sha256 of the sorted-key JSON without `dwell_values_by_season` and
+     `site_context_signature`;
+   - `alerts_digest(alerts, exclude_channel) -> str`;
+   - `season_levels_view(params) -> dict`: `season_levels_present`, and per season `weeks`, `count`,
+     `over_limit`, `levels_count`. Never a level;
+   - `forbidden_keys(obj) -> list[str]`;
+   - `read(before, after, *, product_stuck=None) -> dict`: the rule of (d), exactly. Keys `REPORT_KEYS` =
+     `meta`, `word`, `reasons`, `readable` (the 8 checks), `counts` (`n_test_expected` derived as
+     len(variants) × len(`CLEAN_WEEKS_TEST`) × len(`EVENT_DAYS`), `n_test_kept`, `n_paired`, `F_before`,
+     `F_after`, `L`, `G`, `C_before`, `C_after`, `B_before`, `B_after`), `intervals` (`recall_before`,
+     `recall_after`, `loss`), `conditions` (the 5 of (d), each with `holds`), `build`, `beside`, `limits`.
+     It raises `RuntimeError` when its output holds a forbidden key;
+   - `render_markdown(report) -> str`: first the word and the reasons, then whether the build was active, the
+     counts and intervals, the conditions, the beside tables and the limits. No recommendation.
+3. **`tests/research/product/run_season_rest_fault.py`** (new, the arm CLI; `--arm {before,after}`,
+   `--out`; no `--only`, no seed option).
+   - `SEASON_DOCUMENT` = `real_data_recheck.config_arms(default_operational_config())["season_map_only"]`.
+   - `arm_table(arm)`: a context manager. For `before` it sets
+     `src.models.site_detection.stuck_tolerant.SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES` to `()` and restores it
+     in `finally`. It raises `NotTheBuild` when that attribute or `StuckTolerantDetector.rest_levels_per_season
+     is True` is missing.
+   - `run_arm(raw, arm, *, seed=INJECTION_SEED) -> dict`, inside `arm_table(arm)` with
+     `get_operational_config_store().reset()` before and after:
+     - `SiteRunDetector(["stuck_tolerant"], stored_config=SEASON_DOCUMENT)`, `prepare(raw)`;
+     - the clean run, then per `humidity_stuck` variant `schedule_events`, `inject(raw, ..., seed=seed)` and
+       `alerts`;
+     - `event_outcomes` for the kept events of the test and calibration weeks.
+
+     Output keys `ARM_KEYS`: `arm`, `seed`, `family`, `channel`, `season_map`, `rest_level_quantities`,
+     `humidity_bindings` (the number of stuck_tolerant bindings on `["humidity"]`), `humidity_binding`
+     (`binding_key`, `quantity` from `channel_rows`, `state`, `state_reason`, `season_levels_view`),
+     `pooled_params_digest`, `other_channels_clean_digest`, `events_scheduled`, `events_outside_frame`,
+     `events`, `budget_humidity` (`channel_budget` of the clean run, channel humidity), `meta`
+     (`run_product_stuck._meta`). It raises `RuntimeError` on a forbidden key.
+   - `main(argv=None, *, frame=None) -> int`, with exit codes 0, 3 and 4 as in (e).
+4. **`tests/research/product/run_season_rest_fault_read.py`** (new, the read CLI): `--before`, `--after`,
+   `--out`. It reads the two files and, when present, `tests/research/results/product_stuck.json` for the beside
+   figures. It calls `read`, then writes the JSON (`indent=1`, sorted keys) and the Markdown beside it. Exit codes
+   0, 2 and 3 as in (e). A second run gives byte-identical files.
+5. **`tests/research/product/test_season_rest_fault.py`** (new). The read is tested on small arm documents built
+   in the test; the harness on `conftest.product_frame()`. At least these tests:
+   - `test_inert_build_is_not_readable`: no `dwell_values_by_season`, and also every season empty; `L = 0` still
+     does not give `met`;
+   - `test_before_arm_with_season_levels_is_not_readable`;
+   - `test_arms_of_different_runs_are_not_readable`: commit, tenant hash, seed, season map, tracked changes;
+   - `test_different_event_sets_are_not_readable`;
+   - `test_changed_pooled_params_are_not_readable`;
+   - `test_changed_other_channels_are_not_readable`;
+   - `test_humidity_binding_must_be_unique`;
+   - `test_too_few_found_before_is_not_readable`: `m_min - 1` gives not readable; `m_min` with `L = 0` gives met;
+   - `test_min_found_before_follows_from_tau`;
+   - `test_no_loss_is_met`;
+   - `test_loss_rule_flips_at_smallest_detectable_loss`: `L* - 1` gives met, `L*` gives not met, at
+     `F_before` = the derived `n_test_expected`;
+   - `test_events_with_clean_coincidence_before_are_not_paired`;
+   - `test_found_after_only_through_a_clean_alert_counts_as_lost`;
+   - `test_more_clean_coincidence_after_is_not_met`;
+   - `test_higher_budget_after_is_not_met`;
+   - `test_variant_found_before_and_not_after_is_not_met`;
+   - `test_recall_intervals_apart_is_not_met`;
+   - `test_read_is_byte_identical_on_a_second_run`;
+   - `test_forbidden_key_raises`;
+   - `test_no_count_is_typed`: the module sources hold no literal 192, 24, 35 or 12 used as a count
+     (`inspect.getsource`);
+   - `test_event_outcomes_sum_to_evaluate_counts`: on a stub detector, the sums equal `detector_api.evaluate`'s
+     `hits` and `clean_coincidence` per split;
+   - `test_before_arm_patches_the_rest_level_table_and_restores_it`: also `NotTheBuild` when the attribute is
+     missing;
+   - `test_prepare_stores_the_season_map_only_when_given`: with `stored_config`, exactly one row, and
+     `build_site_context` of it has the season map and no day window; without it, no row;
+   - `test_season_document_is_the_default_documents_map`;
+   - `test_arm_on_synthetic_frame`: `main(..., frame=product_frame())` for both arms exits 0; keys equal
+     `ARM_KEYS`; the test events per variant = 2 × the test weeks of `conftest.PRODUCT_WEEKS`; no forbidden key;
+     the before arm has `season_levels_present` false;
+   - `test_without_tenant_file_arm_reports_blocked`.
