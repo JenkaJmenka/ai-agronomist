@@ -20,6 +20,10 @@
   §4.3 (answer cap 4096, timeout 240 s), §4.4 (the prompt gains an answer-format block, version
   `kb-eval-2026-12-16.1`), §4.6 (the second pilot and its pass rule) and §6 (cost, and the token cap counted
   at the measured factor 1.62). **§5 is not changed.** Task `KB-11p`; `KB-13` also depends on it.
+- **Amended by ADR-075 (2026-12-16, after the second pilot failed on form in arm `no_kb`; no test episode
+  was read):** §4.3 (the runner drops unknown keys of the items under `checks` before an answer is judged,
+  in both arms, and counts them) and §4.6 (a third pilot, same episodes, same pass rule). **§5 is not
+  changed.** Task `KB-11s`; `KB-13` also depends on it.
 - Tasks: `KB-9`, `KB-10`, `KB-11`, `KB-12` (qa-engineer, build, no paid call), `KB-G1` (architect, gate),
   `KB-13` (the run, by a person on Eugene's Mac). No agent wiring, no product code, no change under `src/`.
 - **Number.** 071 is the highest ADR in this checkout and no `ADR-072*` exists in it or in a worktree
@@ -197,6 +201,12 @@ gives `unknown_evidence_ref`; `plausible_fault` or `likely_false_alarm` without 
 An answer that does not parse is `schema` in both arms. Each of these stores `cannot_tell` with the
 reason. A call that fails (timeout, HTTP error) stores nothing and is made again with `--resume`.
 
+Amended on 2026-12-16 by ADR-075 §3: when the gateway rejects an answer on the schema, the runner removes
+every unknown key of the items under `checks` from the raw text; when at least one key was removed, the
+cleaned answer goes through the checks above, unchanged, in its arm. The removed value is thrown away:
+it is never a citation and never support for a claim. The raw answer is stored as the model wrote it. The
+run meta holds `answer_reading` and, per arm, `dropped_check_keys`.
+
 Added by ADR-073 C1 and C3: the run stops itself (exit 3, records kept) on an error that is not an
 `LlmError`, on a configuration error, on HTTP 401 or 403, and after 3 failed calls in a row. `--resume`
 refuses (exit 2) when the earlier run's meta is missing, unreadable or of another experiment.
@@ -274,6 +284,11 @@ to `schema`) and step 7 was not run. A second pilot runs on the same 6 developme
 prompt version. It passes when all 12 calls have a record and at most 1 of the 6 records of each arm is
 lost to form (the same fifth). The runner prints `pilot form check: PASS` or `FAIL`. It is a form check
 only and never a gate reading.
+
+Added on 2026-12-16 by ADR-075 §7: the second pilot passed in arm `kb` (0 of 6 lost) and failed in arm
+`no_kb` (6 of 6 lost to `schema`: `evidence_refs` on items of `checks`, against the prompt); step 7 was
+not run. A third pilot runs on the same 6 development episodes with the same prompt and the answer
+reading of ADR-075, under the same pass rule.
 
 ## 5. D7: keep, hold, retire (fixed here, before any run)
 
