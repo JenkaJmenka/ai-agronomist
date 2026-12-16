@@ -14,6 +14,8 @@
   reading.** Both ADRs carry pointers to this file.
 - Tasks: `KB-11s` (qa-engineer, new, on `origin/main`). `KB-13` (still `todo`) is amended: it depends on
   `KB-11s`, runs the third pilot and reports the dropped keys.
+  **Amended 2026-12-16, §10:** `KB-11t` (qa-engineer, stacked on `agent/KB-11s`) applies the three review
+  notes of `KB-11s`; `KB-13` also depends on it. §10 narrows §3.2 and replaces the "known edge" of `KB-11s`.
 - **Number.** 074 is the highest ADR in this checkout and no `ADR-075*` exists in it or in a worktree
   (Glob). `origin/main` was not listed (the architect has no shell). Before the commit the orchestrator
   runs `git fetch origin && git ls-tree --name-only origin/main docs/architecture/ | grep 'ADR-075'`; it
@@ -120,6 +122,8 @@ through `judge` (`run_ab.py:406-425`), which is unchanged: `validate_alert_check
 rules of ADR-072 §4.3 in arm `no_kb`. So the answer can still be `schema` (another fault), `uncited_claim`,
 `unknown_citation`, `unknown_evidence_ref` or `no_claim`. When nothing was dropped the record is `schema`,
 as today. An answer the gateway accepts is judged as today.
+**Narrowed on 2026-12-16 (§10.1):** the function runs only when the exception is the gateway's validation
+failure; an answer the provider returned as text outside the tool is always `schema`.
 
 - The raw answer goes to `--raw-out` **as the model wrote it**, never the cleaned text.
 - The record keeps the eight keys of `score.RECORD_KEYS`; `score.py` and `gate.py` are not touched.
@@ -246,6 +250,8 @@ Prices: USD 4 / 20 per million tokens, the row of ADR-072 §9, still not read in
 `test_answer_with_evidence_refs_under_checks_is_schema_in_both_arms` asserted the behaviour this ADR
 ends; it is replaced by a test of the new one.
 
+`KB-11t` and a further amendment of `KB-13` (the review notes of `KB-11s`): §10.5.
+
 `KB-13` (still `todo`, `attempts` 0), amended: it depends on `KB-11s`; step 0 checks that the function
 is on main; the cost sum names both pilots; step 6 is the third pilot with new file names; the report
 and one acceptance line carry `answer_reading` and `dropped_check_keys`.
@@ -263,6 +269,116 @@ and `.agents/tasks.json` with that trailer.
      adds a key the schema forbids in every answer of one arm. F1 use of `AlertCheck` would lose those
      answers. Whether `Check` should allow `evidence_refs`, or the provider should enforce the schema,
      is for the architect and backend-engineer after the gate reading.
+     Added 2026-12-16 (§10.1, review note N1): the product also has no signal that tells an answer
+     written as text outside the tool from a tool input that failed validation; both are
+     `LlmSchemaError`. A field on the exception would replace the runner's string match.
   2. The go of gate `KB-G1` was given on about USD 16 to 17; the sum is now at most about USD 33.8 under
      the same ceiling (ADR-074 §8 item 1 said 33). The architect wrote no gate row.
   3. The console price is still read by Eugene before step 7.
+
+## 10. Amendment of 2026-12-16: the review notes of `KB-11s` (task `KB-11t`)
+
+`docs/review/agent-KB-11s.md` is PASS WITH NOTES with three notes. Eugene's rule: every review note is
+applied in the same pull request. `KB-11t` applies all three, stacked on `agent/KB-11s`.
+
+**Read for this section** (2026-12-16, no shell: nothing was run and the architect made no commit): the
+review; in the worktree `.claude/worktrees/KB-11s`, `run_ab.py:425-476`, `:590-880`, `:1060-1208` and
+`test_run_ab.py:1-350`, `:660-705`, `:1345-1398`; `src/api/services/llm/providers/anthropic.py`,
+`errors.py` (whole), `gateway.py:46-137`; `tests/api/llm/test_anthropic_provider.py:1-175`. **All
+`file:line` references of this section and of `KB-11t` are of that worktree.**
+
+### 10.1 N1: the drop rule runs only on an answer the gateway's validation rejected
+
+`LlmSchemaError` has two origins: the gateway's validation of the tool input (`gateway.py:119-134`) and
+the provider, when the model wrote text and called no tool (`providers/anthropic.py:75-87`). `KB-11s`
+treated both alike (`run_ab.py:668-676`). So a text-only answer was judged when its text held an unknown
+key under `checks`, and stored as `schema` when it held none.
+
+**Decision: restrict.** The rule of §3 was decided for tool input that fails validation (§1, §3.2). A
+text-only answer breaks the product's contract one step earlier and the product never validates it. It
+is stored as `schema` whatever its text holds. This is what the runner did for that path before
+`KB-11s`.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| **Restrict: drop only when the exception is the gateway's validation failure; every other `LlmSchemaError` is `schema`** | The rule covers exactly what §1 analysed. An extra key no longer rescues an off-contract answer. Fails closed: an unknown origin is read strictly | The runner has to tell the origins apart (below) | **yes** |
+| Keep both paths and pin it with a test | No code change | Keeps the inconsistency the review names: only a text answer *with* an extra key is kept | no |
+| Judge every text-only answer, with or without an extra key | Consistent | The run would accept answers the product never accepts; a second tolerance, decided after two pilots | no |
+
+**How the runner tells the origins apart.** The exception has no field for it. The runner compares
+`str(exc)` with the gateway's message `answer does not match AlertCheck` (`gateway.py:127`; the runner
+asks for `AlertCheck`, `run_ab.py:662`). Only an exact match gets the drop rule.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| **Exact match on the gateway's message** | Inside `KB-11t`'s two files. `str(exc)` holds no model text (`errors.py:49-53`). A changed message turns the rule off and a test through the real gateway fails | Couples the runner to a string in `src/` | **yes** |
+| A field on `LlmSchemaError` | The clean signal | Product code (backend-engineer): a second owner and a second task before a paid run; outside the scope Eugene set | no; named as a product follow-up in §9 item 1 |
+| Match the provider's message instead | Same cost | Fails open: a new message or provider gets the drop rule | no |
+
+This replaces the sentence of `KB-11s`'s notes that the runner never reads the exception's text. The
+text is compared, never printed or stored.
+
+**The path is made visible and tested.** For each such answer the runner prints on stderr
+`not a validated tool answer: <episode_id> arm <arm> run <n>; stored as schema`. A test sends text-only
+answers through the real `AnthropicProvider` with a fake client, so the provider's real message is the
+one under test.
+
+**Effect on the counts of §3.3.** `dropped_check_keys` is computed from the raw file. A text-only answer
+whose text holds an unknown check key still counts under `records` and the key counts, and not under
+`not_schema`. `not_schema` keeps its meaning.
+
+**Not known:** whether the six `no_kb` answers of the second pilot were tool input or text. Both were
+stored as `schema` and the raw file does not say. If they were text, they stay `schema` and the third
+pilot fails. `KB-13` therefore gets a free check before the paid pilot: tool input is stored as
+`json.dumps` of a parsed object (`providers/anthropic.py:72`), so its raw text equals
+`json.dumps(json.loads(raw_text))`. This is the architect's reasoning, not run. An answer of the second
+pilot that fails this check stops `KB-13` before the pilot is paid.
+
+### 10.2 N2: a torn line in `--raw-out` never stops the meta write
+
+Since `KB-11s` the meta write reads the raw file with the strict `read_records` (`run_ab.py:1112`,
+`:597-609`). A raw line cut off by a kill or a full disk then refuses every `--resume` at the first meta
+write (`:1141`) and, in the `finally` (`:1163-1166`), replaces the error that was in flight.
+
+**Decision: skip and report.**
+
+- The raw file is read by a tolerant reader that skips a line that is not a JSON object and counts it.
+  The meta write and `m5_claims` (`run_ab.py:845`) use it. The verdict file stays strict.
+- Before a segment appends to a raw file that does not end in a newline, it writes the newline. Without
+  it the next answer would be glued to the torn line and lost too.
+- When lines were skipped, the runner prints `raw-out: skipped lines that are not JSON: <n>` on stderr.
+  A run without such a line prints nothing new.
+
+Why skipping loses no count: the raw line is written before the verdict line (`run_ab.py:703-716`), so a
+torn raw line has no record. `--resume` makes that call again and writes a whole line.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| **Skip, heal the line end, report on stderr** | The meta is always written; the real error stays visible; a resumed paid run needs no hand repair, the M5 sheet included | A hand-damaged raw line is skipped too; the stderr line is the only trace | **yes** |
+| Keep the refusal, explain it in `KB-13` (the review's proposal) | No code | Eugene's rule asks for the note to be applied; a paid run would stop on a file the reading does not need | no |
+| A count in the run meta | Committed with the run | A skipped line belongs to no record, so it would report a non-effect; one more meta key after two pilots | no |
+
+`m5_claims` is included by the architect although N2 names the meta write only: the same torn line would
+otherwise refuse the M5 sheet at the end of the resumed main run.
+
+### 10.3 N3: the test asserts on what the runner wrote
+
+`test_run_ab.py:1388` asserts on a string the test built itself. It is replaced by an assertion on the
+`raw_text` read back from the `--raw-out` file.
+
+### 10.4 What does not change
+
+Arms, prompt, `PROMPT_VERSION`, tool schema, caps, `drop_unknown_check_keys`, `judge`,
+`_dropped_summary`, the meta keys, `ANSWER_READING`, stdout, the form check and every threshold of
+ADR-072 §5. For an answer that came as tool input, `KB-11t` changes nothing.
+
+### 10.5 The tasks
+
+- `KB-11t`: qa-engineer, `base_ref` `agent/KB-11s`, depends on `KB-11s`, `files_scope`
+  `tests/research/kb_eval/run_ab.py` and `test_run_ab.py`. No paid call.
+- `KB-13` (still `todo`, `attempts` 0), amended: it depends on `KB-11t`; step 0 checks that the fix is on
+  main; step 6 gains the free check of §10.1 and the two new stderr lines; the report names them.
+- §9 item 1 gained the product side of N1 (no field on `LlmSchemaError` for the origin).
+
+**Not done by the architect:** the commit with the trailer `agent-role: architect` (no shell in this
+session). The orchestrator commits this file and `.agents/tasks.json` with that trailer.
