@@ -977,6 +977,69 @@ class EpisodeExplanation(Base):
         return f"<EpisodeExplanation(episode_id={self.episode_id!r}, status={self.status!r})>"
 
 
+class EpisodeAiReview(Base):
+    """Current AI review verdict of one persisted ``anomaly_episodes`` row (ADR-085 section 5.2).
+
+    One row per episode; a re-run overwrites it. Deleted with its episode.
+    ``raw_output`` is kept for review and is never returned by the API.
+    ``evidence_hash`` is the hash of the full pack sent, including ``repeats``.
+    """
+
+    __tablename__ = "episode_ai_reviews"
+
+    episode_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("anomaly_episodes.id", ondelete="CASCADE"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, doc="pending | reviewed | unknown | failed")
+    verdict: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    confidence: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    evidence_refs: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    evidence: Mapped[Optional[dict[str, Any]]] = mapped_column(
+        JSON, nullable=True, doc="The exact evidence pack sent (summaries only)")
+    evidence_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True,
+        doc="llm.types.evidence_hash(pack.to_json()), repeats included; skips a duplicate run")
+    raw_output: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True, doc="Raw model output kept when validation failed")
+    unknown_reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    provider: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    prompt_version: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    input_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    requested_at: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True, doc="When the operator last requested the review")
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), server_default=func.now(),
+        onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'reviewed', 'unknown', 'failed')",
+            name="ck_episode_ai_reviews_status",
+        ),
+        CheckConstraint(
+            "verdict IS NULL OR verdict IN ('plausible_fault', 'likely_false_alarm', 'cannot_tell')",
+            name="ck_episode_ai_reviews_verdict",
+        ),
+        CheckConstraint(
+            "confidence IS NULL OR confidence IN ('low', 'medium', 'high')",
+            name="ck_episode_ai_reviews_confidence",
+        ),
+        Index("ix_episode_ai_reviews_tenant_gh", "tenant_id", "greenhouse_id"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<EpisodeAiReview(episode_id={self.episode_id!r}, status={self.status!r})>"
+
+
 class EpisodeVerdict(Base):
     """Operator verdict on one persisted upload ``anomaly_episodes`` row (ADR-040 section 2.3).
 
