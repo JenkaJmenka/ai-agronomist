@@ -1,4 +1,4 @@
-# ADR-085: Humidity rest levels per season: the narrow build of idea B of ADR-065
+# ADR-090: Humidity rest levels per season: the narrow build of idea B of ADR-065
 
 - Status: **Proposed. Plan only.** Waits for Eugene's approval of the plan before any build task is dispatched
   (goal of 2026-12-16). Tasks `HI-3` to `HI-7` and gate `HI-G2` in `.agents/tasks.json`.
@@ -7,7 +7,7 @@
   ADR-030 §4 (params and evidence are JSON values); ADR-061 D1, D2; ADR-047 D5.
 - **Alerting stays off.** No task changes `SITE_DETECTOR_ALERTING_ENABLED`, `SITE_DETECTOR_ALERTING_FORCE_OFF` or a
   Railway variable.
-- **Number.** The highest ADR in this checkout is 084. The architect has no shell and did not list `origin/main`
+- **Number.** The highest ADR on origin was 089 on 2026-12-16 (renumbered from 085). The architect has no shell and did not list `origin/main`
   or other branches. The orchestrator renumbers if 085 is taken.
 
 ## 0. The decision this plan rests on, and what was read
