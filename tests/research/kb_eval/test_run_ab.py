@@ -13,6 +13,7 @@ import random
 import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -20,7 +21,7 @@ import pytest
 
 from src.api.services.kb.embedder import HASH_TEST_MODEL_ID
 from src.api.services.kb.retrieve import RetrievalResult, RetrievedItem
-from src.api.services.kb.citations import AlertCheck
+from src.api.services.kb.citations import AlertCheck, Check, Claim
 from src.api.services.llm import gateway as gateway_module
 from src.api.services.llm.errors import (
     EgressViolation,
@@ -39,7 +40,7 @@ from src.api.services.llm.types import (
     LlmResponse,
     WindowStats,
 )
-from tests.research.kb_eval import gitinfo, run_ab, score
+from tests.research.kb_eval import gate, gitinfo, run_ab, score
 from tests.research.product.run_real_data_recheck import inside_repository
 
 SEED = 4242
@@ -254,9 +255,17 @@ class FakeProvider:
 
     name = "fake"
 
-    def __init__(self: FakeProvider, respond: Responder | None = None, *, model: str = "fake-model-1") -> None:
+    def __init__(
+        self: FakeProvider,
+        respond: Responder | None = None,
+        *,
+        model: str = "fake-model-1",
+        output_tokens: Callable[[str, str], int] | None = None,
+    ) -> None:
         self.respond = respond or (lambda name, arm, req: good(name, arm))
         self.model = model
+        # The output_tokens of the answer for (episode name, arm); 50 unless the test chooses.
+        self.output_tokens = output_tokens or (lambda name, arm: 50)
         self.requests: list[LlmRequest] = []
         self.calls: list[tuple[str, str]] = []
 
@@ -274,7 +283,7 @@ class FakeProvider:
             raise out
         return LlmResponse(
             parsed=None, raw_text=out, provider="fake", model=self.model,
-            input_tokens=1000 + len(self.calls), output_tokens=50, latency_ms=3,
+            input_tokens=1000 + len(self.calls), output_tokens=self.output_tokens(name, arm), latency_ms=3,
         )
 
 
@@ -330,13 +339,16 @@ EXPECTED_PLAN = [
 
 
 def test_constants_are_the_adr_values() -> None:
-    assert run_ab.PROMPT_VERSION == "kb-eval-2026-12-15.1"
-    assert (run_ab.MAX_CALLS, run_ab.MAX_EST_INPUT_TOKENS, run_ab.CHARS_PER_TOKEN) == (210, 2000000, 4)
-    assert (run_ab.MAX_OUTPUT_TOKENS, run_ab.TIMEOUT_SECONDS, run_ab.MAX_RETRIES) == (2048, 120.0, 2)
+    assert run_ab.PROMPT_VERSION == "kb-eval-2026-12-16.1"
+    assert (run_ab.MAX_CALLS, run_ab.MAX_EST_INPUT_TOKENS, run_ab.CHARS_PER_TOKEN) == (210, 3300000, 4)
+    assert (run_ab.MAX_OUTPUT_TOKENS, run_ab.TIMEOUT_SECONDS, run_ab.MAX_RETRIES) == (4096, 240.0, 2)
+    assert run_ab.INPUT_TOKEN_FACTOR_PERCENT == 162
+    assert run_ab.FORM_LOST_MAX == gate.FORM_LOST_MAX == Fraction(1, 5)
     assert run_ab.FORM_REASONS == ("schema", "uncited_claim", "unknown_citation", "unknown_evidence_ref")
     assert run_ab.ID_ENV == ("KB_EVAL_TENANT_ID", "KB_EVAL_GREENHOUSE_ID")
     assert run_ab.BASE_PROMPT.startswith("You are an AI greenhouse agronomist.")
-    assert run_ab.BASE_PROMPT.endswith("knowledge you needed and did not have, or null.")
+    assert "4. `kb_gap` is one sentence on knowledge you needed and did not have, or null." in run_ab.BASE_PROMPT.splitlines()
+    assert run_ab.BASE_PROMPT.endswith("An answer with another key is rejected.")
 
 
 def test_prompts_are_base_plus_tail_and_only_kb_holds_chunks(world: World, live: None) -> None:
@@ -523,11 +535,11 @@ def test_model_is_read_from_the_agent_file(world: World, live: None, monkeypatch
     settings, provider = seen[0]
     assert provider is fake
     assert settings.anthropic_model == "test-agronomist-model-x9"
-    assert (settings.enabled, settings.timeout_seconds, settings.max_retries) == (True, 120.0, 2)
+    assert (settings.enabled, settings.timeout_seconds, settings.max_retries) == (True, 240.0, 2)
     assert settings.anthropic_api_key == KEY  # from the environment, never typed in run_ab.py
     assert json.loads(world.meta.read_text())["model"] == "test-agronomist-model-x9"
-    assert {r.max_output_tokens for r in fake.requests} == {2048}
-    assert {r.timeout_s for r in fake.requests} == {120.0}
+    assert {r.max_output_tokens for r in fake.requests} == {4096}
+    assert {r.timeout_s for r in fake.requests} == {240.0}
     assert {r.task for r in fake.requests} == {"f1_explain"}
 
 
@@ -786,7 +798,7 @@ def test_meta_holds_no_key_and_no_real_id(world: World, live: None, capsys) -> N
     for value in (KEY, TENANT, GREENHOUSE):
         assert value not in out.out and value not in out.err
     meta = json.loads(text)
-    assert meta["prompt_version"] == "kb-eval-2026-12-15.1"
+    assert meta["prompt_version"] == "kb-eval-2026-12-16.1"
     assert meta["pilot"] is False
     assert meta["embedder_model_id"] == "voyage:test"
     assert meta["limits"] == {"max_playbook": 16, "k": 6}
@@ -1152,13 +1164,16 @@ def test_estimate_counts_the_tool_schema_overhead(world: World, live: None, monk
         assert e["est_input_tokens"] == math.ceil(sum(sizes) / 4)
         assert e["tool_overhead_tokens"] == calls * per_call
         assert e["est_billed_input_tokens"] == e["est_input_tokens"] + e["tool_overhead_tokens"]
+        assert e["est_scaled_input_tokens"] == -(-e["est_billed_input_tokens"] * 162 // 100)
 
     fake = FakeProvider()
-    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS", est["total"]["est_input_tokens"])
+    # The cap reads the scaled estimate; the system prompt and card alone, scaled, are refused: the
+    # tool overhead is still counted.
+    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS", -(-est["total"]["est_input_tokens"] * 162 // 100))
     assert run(world, fake) == 2
     assert "MAX_EST_INPUT_TOKENS=" in capsys.readouterr().err
     assert fake.calls == [] and not world.verdicts.exists()
-    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS", est["total"]["est_billed_input_tokens"])
+    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS", est["total"]["est_scaled_input_tokens"])
     assert run(world, fake) == 0
     assert len(fake.calls) == 12
 
@@ -1180,8 +1195,14 @@ def test_dry_run_prints_the_billed_estimate(world: World, monkeypatch: pytest.Mo
             f"{arm}: calls {len(planned)}, characters sum {sum(sizes)}, largest {max(sizes)}, estimated input tokens {tokens}"
         )
         expected_new.append(f"{arm}: tool overhead {overhead} tokens, estimated billed input tokens {billed[arm]}")
-    caps = f"caps: calls 12 of at most 210; estimated billed input tokens {billed['total']} of at most 2000000"
-    assert capsys.readouterr().out.splitlines() == expected_old + expected_new + [caps]
+    scaled = {arm: -(-billed[arm] * 162 // 100) for arm in billed}
+    expected_scaled = [f"{arm}: estimated input tokens at the measured factor 1.62: {scaled[arm]}" for arm in billed]
+    output = f"output: at most {12 * 4096} tokens (12 calls of at most 4096)"
+    caps = (
+        f"caps: calls 12 of at most 210; estimated input tokens at the measured factor {scaled['total']} "
+        "of at most 3300000"
+    )
+    assert capsys.readouterr().out.splitlines() == expected_old + expected_new + expected_scaled + [output, caps]
 
 
 def test_meta_holds_the_estimate_and_the_run_prints_measured_against_estimated(
@@ -1281,3 +1302,399 @@ def test_gateway_gets_the_injected_sleep(world: World, live: None, monkeypatch: 
     assert run(World(other), FakeProvider(), gateway_sleep=False) == 0
     assert len(seen) == 2
     assert "sleep" not in seen[-1] and "provider" in seen[-1]
+
+
+# ---------------------------------------------------------------------------- KB-11p (ADR-074 D1 to D5)
+
+
+PILOT_NAMES = ["Dt2", "Dt3", "Df1", "Df3", "Du3", "Du2"]  # the pilot's 6 development episodes, by onset
+
+
+def _backticked(text: str) -> list[str]:
+    return re.findall(r"`([^`]+)`", text)
+
+
+def _name_of_request(req: LlmRequest) -> str:
+    return NAME_OF[f"humidity|{req.evidence.episode.onset.isoformat()}"]
+
+
+def test_prompt_names_exactly_the_schema_keys(world: World, live: None) -> None:
+    lines = run_ab.BASE_PROMPT.splitlines()
+    heads = [i for i, line in enumerate(lines) if line.startswith("Answer format. ")]
+    assert len(heads) == 1
+    block = lines[heads[0]:]
+    keyed = [line for line in block[1:] if line.startswith("- `")]
+    # The answer's keys, in order, are the fields of AlertCheck read from the model.
+    assert len(keyed) == 4
+    assert [_backticked(line)[0] for line in keyed] == list(AlertCheck.model_fields)
+    by_key = {_backticked(line)[0]: line for line in keyed}
+    claim_keys = _backticked(by_key["claims"].split("keys:", 1)[1])
+    check_keys = _backticked(by_key["checks"].split("keys:", 1)[1])
+    assert claim_keys and len(claim_keys) == len(set(claim_keys))
+    assert check_keys and len(check_keys) == len(set(check_keys))
+    assert set(claim_keys) == set(Claim.model_fields)
+    assert set(check_keys) == set(Check.model_fields)
+    assert "evidence_refs" not in by_key["checks"]
+    assert "An item of `checks` has no `evidence_refs`: only an item of `claims` names card items." in lines
+
+    # Both system prompts the runner sends for one episode hold the block.
+    fake = FakeProvider()
+    assert run(world, fake) == 0
+    t1 = {fake.arm_of(r): r.system for r in fake.requests if _name_of_request(r) == "T1"}
+    assert set(t1) == {"no_kb", "kb"}
+    text = "\n".join(block)
+    assert len(block) == 8
+    for system in t1.values():
+        assert text in system
+
+
+def _with_evidence_refs_under_checks(name: str, arm: str) -> str:
+    """good(name, arm) with the key evidence_refs added to its one check item (the first pilot's failure)."""
+    doc = json.loads(good(name, arm))
+    assert len(doc["checks"]) == 1
+    doc["checks"][0]["evidence_refs"] = ["ev1"]
+    return json.dumps(doc)
+
+
+def test_answer_with_evidence_refs_under_checks_is_schema_in_both_arms(world: World, live: None) -> None:
+    bad = {arm: _with_evidence_refs_under_checks("T2", arm) for arm in ("no_kb", "kb")}
+    for arm in ("no_kb", "kb"):
+        # Without the extra key the answer is valid, so the key alone makes it fail.
+        AlertCheck.model_validate_json(good("T2", arm))
+    fake = FakeProvider(lambda n, arm, req: bad[arm] if n == "T2" else good(n, arm))
+    assert run(world, fake) == 0
+    recs = world.by_key()
+    assert len(recs) == 12
+    for arm in ("no_kb", "kb"):
+        rec = recs[("T2", arm, 1)]
+        assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "schema", [])
+        assert recs[("T3", arm, 1)]["reason"] is None
+        assert recs[("T3", arm, 1)]["verdict"] == "likely_false_alarm"
+    raw = {(NAME_OF[r["episode_id"]], r["arm"]): r["raw_text"] for r in map(json.loads, world.raw.read_text().splitlines())}
+    assert raw[("T2", "no_kb")] == bad["no_kb"]
+    assert raw[("T2", "kb")] == bad["kb"]
+
+
+def test_cap_reads_the_estimate_at_the_measured_factor(
+    world: World, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, est = _plan_and_estimate(world)
+    for name in ("no_kb", "kb", "total"):
+        billed = est[name]["est_billed_input_tokens"]
+        assert billed > 0
+        assert est[name]["est_scaled_input_tokens"] == -(-billed * 162 // 100)
+        assert est[name]["est_scaled_input_tokens"] > billed
+    scaled, billed = est["total"]["est_scaled_input_tokens"], est["total"]["est_billed_input_tokens"]
+
+    for cap in (scaled - 1, billed):
+        fake = FakeProvider()
+        monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS", cap)
+        assert run(world, fake) == 2
+        err = capsys.readouterr().err
+        assert f"MAX_EST_INPUT_TOKENS={cap}" in err
+        assert f"{scaled} estimated input tokens at the measured factor exceed" in err
+        assert fake.calls == []
+        assert not world.verdicts.exists() and not world.meta.exists()
+
+    fake = FakeProvider()
+    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS", scaled)
+    assert run(world, fake) == 0
+    assert fake.calls == [(n, a) for n, a, _ in EXPECTED_PLAN]
+    assert len(world.records()) == 12
+
+
+def _pilot_plan(names: Sequence[str]) -> list[run_ab.Call]:
+    return [run_ab.Call(eid(n), arm, 1) for n in names for arm in run_ab.ARMS]
+
+
+def _records(plan: Sequence[run_ab.Call], reasons: dict[tuple[str, str], str | None] | None = None) -> list[dict[str, Any]]:
+    """One record per planned call; reasons maps (episode name, arm) to its reason (default None)."""
+    reasons = reasons or {}
+    return [
+        {
+            "episode_id": c.episode_id, "arm": c.arm, "run": c.run, "verdict": "cannot_tell",
+            "reason": reasons.get((NAME_OF[c.episode_id], c.arm)), "cited": [], "input_tokens": 1, "output_tokens": 1,
+        }
+        for c in plan
+    ]
+
+
+def test_pilot_form_check_rule() -> None:
+    plan = _pilot_plan(PILOT_NAMES)
+    assert len(plan) == 12
+    check = run_ab.pilot_form_check
+
+    assert check(plan, _records(plan)) == (True, [])
+    one_each = {("Dt2", "kb"): "schema", ("Df1", "no_kb"): "schema"}
+    assert check(plan, _records(plan, one_each)) == (True, [])
+
+    passed, reasons = check(plan, _records(plan, {("Dt2", "kb"): "schema", ("Df1", "kb"): "schema"}))
+    assert passed is False
+    assert reasons == ["arm kb: 2 of 6 records lost to form"]
+    assert not any("arm no_kb" in r for r in reasons)
+
+    # Exactly one fifth: 1 of 5 per arm passes.
+    five = _pilot_plan(PILOT_NAMES[:5])
+    assert check(five, _records(five, {("Dt2", "kb"): "schema", ("Dt3", "no_kb"): "schema"})) == (True, [])
+
+    for reason in run_ab.FORM_REASONS:
+        assert check(plan, _records(plan, {("Dt2", "kb"): reason, ("Df1", "kb"): reason})) == (
+            False,
+            ["arm kb: 2 of 6 records lost to form"],
+        )
+    assert check(plan, _records(plan, {("Dt2", "kb"): "no_claim", ("Df1", "kb"): "no_claim"})) == (True, [])
+
+    # A planned call without a record fails the check.
+    without_one = [r for r in _records(plan) if (NAME_OF[r["episode_id"]], r["arm"]) != ("Du2", "no_kb")]
+    assert len(without_one) == 11
+    assert check(plan, without_one) == (False, ["1 planned calls have no record"])
+
+    # Records of calls that are not planned are not counted.
+    extra = _records(_pilot_plan(["T1", "T2"]), {("T1", "kb"): "schema", ("T2", "kb"): "schema"})
+    assert check(plan, _records(plan) + extra) == (True, [])
+
+    # An arm with no record fails: with its calls planned, and with no call of it planned.
+    only_no_kb = [r for r in _records(plan) if r["arm"] == "no_kb"]
+    assert check(plan, only_no_kb) == (False, ["arm kb: 0 of 0 records lost to form", "6 planned calls have no record"])
+    no_kb_plan = [c for c in plan if c.arm == "no_kb"]
+    assert check(no_kb_plan, only_no_kb) == (False, ["arm kb: 0 of 0 records lost to form"])
+
+
+def test_pilot_prints_the_form_check_and_the_records_at_the_cap(
+    tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def pilot(sub: str, respond: Responder | None = None, output_tokens: Callable[[str, str], int] | None = None) -> tuple[int, list[str]]:
+        """A pilot run in its own directory: the exit code and the stdout lines."""
+        (tmp_path / sub).mkdir()
+        fake = FakeProvider(respond, output_tokens=output_tokens)
+        code = run(World(tmp_path / sub), fake, "--pilot")
+        assert {n for n, _ in fake.calls} == set(PILOT_NAMES)
+        return code, capsys.readouterr().out.splitlines()
+
+    # All answers valid.
+    code, out = pilot("valid")
+    assert code == 0
+    assert "pilot form check: PASS" in out
+    for arm in ("no_kb", "kb"):
+        assert f"pilot arm {arm}: 0 of 6 records at the output cap of 4096 tokens" in out
+    share = out.index("pilot arm kb: 0 of 6 records lost to form (0.0 %)")
+    at_cap = out.index("pilot arm no_kb: 0 of 6 records at the output cap of 4096 tokens")
+    assert share < at_cap < out.index("pilot form check: PASS") == len(out) - 1
+
+    # Two kb answers lost to form: FAIL, and the exit code is unchanged.
+    code, out = pilot("two_kb", lambda n, arm, req: "not json" if (n, arm) in {("Dt2", "kb"), ("Df1", "kb")} else good(n, arm))
+    assert code == 0
+    assert "pilot form check: FAIL (arm kb: 2 of 6 records lost to form)" in out
+    assert "pilot form check: PASS" not in out
+
+    # One lost answer in each arm: PASS.
+    code, out = pilot("one_each", lambda n, arm, req: "not json" if (n, arm) in {("Dt2", "kb"), ("Df1", "no_kb")} else good(n, arm))
+    assert code == 0
+    assert "pilot form check: PASS" in out
+    assert "pilot arm kb: 1 of 6 records lost to form (16.7 %)" in out
+
+    # A failed call: exit 1, the FAIL line names the call without a record and comes before the calls-failed line.
+    code, out = pilot("timeout", lambda n, arm, req: LlmTimeout("slow") if (n, arm) == ("Dt3", "no_kb") else good(n, arm))
+    assert code == 1
+    fail = [line for line in out if line.startswith("pilot form check: ")]
+    assert fail == ["pilot form check: FAIL (1 planned calls have no record)"]
+    assert out.index(fail[0]) < out.index("1 calls failed; run again with --resume")
+    assert "pilot arm no_kb: 0 of 5 records at the output cap of 4096 tokens" in out
+
+    # Records at the cap are counted (4095 is below it) and do not change the word.
+    tokens = {("Dt2", "kb"): 4096, ("Du2", "kb"): 4096, ("Df1", "kb"): 4095, ("Dt3", "no_kb"): 4095}
+    code, out = pilot("at_cap", output_tokens=lambda n, arm: tokens.get((n, arm), 50))
+    assert code == 0
+    assert "pilot arm kb: 2 of 6 records at the output cap of 4096 tokens" in out
+    assert "pilot arm no_kb: 0 of 6 records at the output cap of 4096 tokens" in out
+    assert "pilot form check: PASS" in out
+
+
+def test_normal_run_prints_no_pilot_line(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    complete, failed, pilot = (tmp_path / s for s in ("complete", "failed", "pilot"))
+    for d in (complete, failed, pilot):
+        d.mkdir()
+    # Every answer lost to form, so a pilot would print a FAIL line.
+    lost = FakeProvider(lambda n, arm, req: "not json")
+    assert run(World(complete), lost) == 0
+    assert len(lost.calls) == 12
+    out = capsys.readouterr().out.splitlines()
+    assert not any(line.startswith("pilot") for line in out)
+
+    # A normal run with a failed call prints its stdout line, and still no pilot line.
+    fake = FakeProvider(lambda n, arm, req: LlmTimeout("slow") if (n, arm) == ("T2", "kb") else "not json")
+    assert run(World(failed), fake) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out == ["1 calls failed; run again with --resume"]
+
+    # The same answers in a pilot do print the pilot lines.
+    assert run(World(pilot), FakeProvider(lambda n, arm, req: "not json"), "--pilot") == 0
+    out = capsys.readouterr().out.splitlines()
+    assert sum(line.startswith("pilot") for line in out) == 5
+    assert "pilot form check: FAIL (arm no_kb: 6 of 6 records lost to form; arm kb: 6 of 6 records lost to form)" in out
+
+
+# ---------------------------------------------------------------------------- KB-11q (ADR-074 section 7.1)
+
+
+def test_planned_records_keeps_the_last_record_of_a_key() -> None:
+    plan = _pilot_plan(["Dt2", "Dt3"])
+    base = _records(plan)
+    assert len(base) == 4
+    other = _records(_pilot_plan(["T1"]))[0]  # a record of a call that is not planned
+    later = dict(base[0], reason="schema")  # a second record of the key of base[0]
+    records = [base[3], other, base[1], base[0], base[2], later]
+
+    mine = run_ab._planned_records(plan, records)
+    key = run_ab._key
+    assert key(other) not in mine
+    assert list(mine) == [key(base[3]), key(base[1]), key(base[0]), key(base[2])]
+    assert len(mine) == 4
+    assert mine[key(base[0])] is later
+    assert mine[key(base[0])]["reason"] == "schema"
+    for r in (base[1], base[2], base[3]):
+        assert mine[key(r)] is r
+    assert run_ab._planned_records(plan, []) == {}
+    assert run_ab._planned_records(plan, [other]) == {}
+
+
+def test_pilot_share_and_form_check_count_a_duplicated_record_once(capsys: pytest.CaptureFixture[str]) -> None:
+    plan = _pilot_plan(PILOT_NAMES)
+    assert len(plan) == 12
+    twice = {("Dt2", "kb"), ("Df1", "kb")}
+
+    def second(records: list[dict[str, Any]], reason: str | None) -> list[dict[str, Any]]:
+        return [dict(r, reason=reason) for r in records if (NAME_OF[r["episode_id"]], r["arm"]) in twice]
+
+    # One valid record per planned call, then a later `schema` record for (Dt2, kb) and (Df1, kb).
+    valid = _records(plan)
+    records = valid + second(valid, "schema")
+    assert len(records) == 14
+    assert run_ab._form_counts(plan, records) == {"no_kb": (0, 6), "kb": (2, 6)}
+    assert list(run_ab._form_counts(plan, records)) == list(run_ab.ARMS)
+
+    run_ab._form_share(plan, records)
+    assert capsys.readouterr().out.splitlines() == [
+        "pilot arm no_kb: 0 of 6 records lost to form (0.0 %)",
+        "pilot arm kb: 2 of 6 records lost to form (33.3 %)",
+    ]
+    assert run_ab.pilot_form_check(plan, records) == (False, ["arm kb: 2 of 6 records lost to form"])
+    run_ab._print_pilot_check(plan, records)
+    assert capsys.readouterr().out.splitlines() == [
+        "pilot arm no_kb: 0 of 6 records at the output cap of 4096 tokens",
+        "pilot arm kb: 0 of 6 records at the output cap of 4096 tokens",
+        "pilot form check: FAIL (arm kb: 2 of 6 records lost to form)",
+    ]
+
+    # The other way round: the first records are `schema`, the later ones valid; the last record counts.
+    first_lost = _records(plan, dict.fromkeys(twice, "schema"))
+    records = first_lost + second(first_lost, None)
+    assert len(records) == 14
+    assert run_ab._form_counts(plan, records) == {"no_kb": (0, 6), "kb": (0, 6)}
+    run_ab._form_share(plan, records)
+    assert capsys.readouterr().out.splitlines() == [
+        "pilot arm no_kb: 0 of 6 records lost to form (0.0 %)",
+        "pilot arm kb: 0 of 6 records lost to form (0.0 %)",
+    ]
+    assert run_ab.pilot_form_check(plan, records) == (True, [])
+    run_ab._print_pilot_check(plan, records)
+    assert capsys.readouterr().out.splitlines()[-1] == "pilot form check: PASS"
+
+
+WAIT_WARNING = (
+    "warning: a dead connection looks like a long silent wait: up to 240 s per request, 3 requests per call, "
+    "and the run stops itself only after 3 failed calls in a row, about 36 minutes"
+)
+
+
+def test_wait_warning_is_built_from_the_constants(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run_ab._wait_warning() == WAIT_WARNING
+
+    monkeypatch.setattr(run_ab, "TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr(run_ab, "MAX_RETRIES", 1)
+    monkeypatch.setattr(run_ab, "MAX_CONSECUTIVE_FAILED", 2)
+    line = run_ab._wait_warning()
+    assert line.startswith("warning: a dead connection looks like a long silent wait: ")
+    assert "up to 60 s per request, 2 requests per call" in line
+    assert "after 2 failed calls in a row" in line
+    assert line.endswith("about 4 minutes")
+
+    monkeypatch.undo()
+    monkeypatch.setattr(run_ab, "TIMEOUT_SECONDS", 50.0)
+    line = run_ab._wait_warning()
+    assert "up to 50 s per request, 3 requests per call" in line
+    assert "after 3 failed calls in a row" in line
+    assert line.endswith("about 8 minutes")  # 50 * 3 * 3 / 60 = 7.5, rounded up
+
+
+def test_live_run_prints_the_wait_warning_once_before_the_first_call(
+    tmp_path: Path, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = run_ab._wait_warning()
+    assert line == WAIT_WARNING
+
+    def no_warning_on_stdout(out: str) -> None:
+        assert not any(x.startswith("warning") for x in out.splitlines())
+
+    # A normal run: the line is on stderr before the first provider call, with the meta written.
+    (tmp_path / "normal").mkdir()
+    normal = World(tmp_path / "normal")
+    seen: list[tuple[str, str, bool]] = []
+
+    def respond(name: str, arm: str, req: LlmRequest) -> str:
+        if not seen:
+            early = capsys.readouterr()
+            seen.append((early.out, early.err, normal.meta.exists()))
+        return good(name, arm)
+
+    fake = FakeProvider(respond)
+    assert run(normal, fake) == 0
+    assert len(fake.calls) == 12 and len(seen) == 1
+    early_out, early_err, meta_existed = seen[0]
+    assert early_err.splitlines().count(line) == 1
+    assert meta_existed is True
+    rest = capsys.readouterr()
+    assert (early_err + rest.err).splitlines().count(line) == 1
+    no_warning_on_stdout(early_out + rest.out)
+
+    # A pilot run in another directory.
+    (tmp_path / "pilot").mkdir()
+    fake = FakeProvider()
+    assert run(World(tmp_path / "pilot"), fake, "--pilot") == 0
+    assert len(fake.calls) == 12
+    got = capsys.readouterr()
+    assert got.err.splitlines().count(line) == 1
+    no_warning_on_stdout(got.out)
+
+    # A run with one failed call, then its --resume: once each.
+    (tmp_path / "resume").mkdir()
+    resumed = World(tmp_path / "resume")
+    _first_run_with_one_failed_call(resumed)
+    got = capsys.readouterr()
+    assert got.err.splitlines().count(line) == 1
+    no_warning_on_stdout(got.out)
+    fake = FakeProvider()
+    assert run(resumed, fake, "--resume") == 0
+    assert fake.calls == [("T2", "kb")]
+    got = capsys.readouterr()
+    assert got.err.splitlines().count(line) == 1
+    no_warning_on_stdout(got.out)
+
+    # A dry run prints it in neither stream.
+    (tmp_path / "dry").mkdir()
+    fake = FakeProvider()
+    assert run(World(tmp_path / "dry"), fake, "--dry-run") == 0
+    got = capsys.readouterr()
+    assert got.out.strip()  # the dry run printed its estimate
+    assert line not in got.out and line not in got.err
+    assert fake.calls == []
+
+    # A run refused because KB_EVAL_LIVE is unset prints it in neither stream.
+    (tmp_path / "refused").mkdir()
+    monkeypatch.delenv(run_ab.LIVE_ENV)
+    fake = FakeProvider()
+    assert run(World(tmp_path / "refused"), fake) == run_ab.EXIT_REFUSED
+    got = capsys.readouterr()
+    assert got.err.startswith("refused: ")
+    assert line not in got.out and line not in got.err
+    assert fake.calls == []
