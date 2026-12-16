@@ -140,7 +140,7 @@ test("every sidebar entry navigates", async ({ page }) => {
 });
 
 test("sidebar hides Thresholds and System Metrics", async ({ page }) => {
-  // ADR-076 D1/D3: Thresholds is deleted and System Metrics stays reachable by
+  // ADR-080 D1/D3: Thresholds is deleted and System Metrics stays reachable by
   // URL only. The visible Anomaly Detection link proves the sidebar rendered,
   // so the zero counts cannot pass on an empty or crashed page.
   await setupBffMocks(page);
@@ -151,7 +151,7 @@ test("sidebar hides Thresholds and System Metrics", async ({ page }) => {
 });
 
 test("removed thresholds route answers 404", async ({ page }) => {
-  // ADR-076 D1: no redirect — the deleted page answers Next's 404.
+  // ADR-080 D1: no redirect — the deleted page answers Next's 404.
   const response = await page.goto("/thresholds");
   expect(response?.status()).toBe(404);
 });
