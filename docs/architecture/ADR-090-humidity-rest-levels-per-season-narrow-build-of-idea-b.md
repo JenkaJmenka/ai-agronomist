@@ -1,19 +1,28 @@
 # ADR-090: Humidity rest levels per season: the narrow build of idea B of ADR-065
 
-- Status: **Proposed. Plan only.** Waits for Eugene's approval of the plan before any build task is dispatched
-  (goal of 2026-12-16). Tasks `HI-3` to `HI-7` and gate `HI-G2` in `.agents/tasks.json`.
-- Deciders: Eugene (the plan; the merge after the read of §6).
+- Status: **Accepted as a plan, amended 2026-12-16. No build dispatched.** Eugene approved the plan on 2026-12-16
+  with the words "Approve plan plus fault check". Tasks `HI-3` to `HI-6`, `HI-8` to `HI-10` and gate `HI-G2` in
+  `.agents/tasks.json`. The build (`HI-3`) starts only after gate `HI-G1` and the architect read `HI-8` have passed.
+- Amended 2026-12-16 (second architect pass, Eugene's approval): (1) the injected-fault check of §8 point 1 is now
+  planned (§5, §9: `HI-8` fixes the method and the pass rule before any run, `HI-9` builds it, `HI-10` runs it on the
+  Mac); the merge gate `HI-G2` needs both reads (§6 and §9). (2) `HI-7` is dropped and §4 is rewritten: the tenant
+  file's dates are shifted on purpose. The beside count "without the episodes after the reference run start" of §6
+  is removed with it. (3) §8 is updated. D1 to D6 and the rule of §6 are unchanged.
+- Deciders: Eugene (the plan; the merge after the reads of §6 and §9).
 - Related: ADR-065 (§3 idea B, §5 the read, §9.2 column B, §12 gate `HI-G1`); ADR-048 D1, D4, §9.2, §9.3;
   ADR-030 §4 (params and evidence are JSON values); ADR-061 D1, D2; ADR-047 D5.
 - **Alerting stays off.** No task changes `SITE_DETECTOR_ALERTING_ENABLED`, `SITE_DETECTOR_ALERTING_FORCE_OFF` or a
   Railway variable.
-- **Number.** The highest ADR on origin was 089 on 2026-12-16 (renumbered from 085). The architect has no shell and did not list `origin/main`
-  or other branches. The orchestrator renumbers if 085 is taken.
+- **Number.** 090, kept in the amendment of 2026-12-16 (goal of that pass). The task ids `HI-*` are kept too.
 
 ## 0. The decision this plan rests on, and what was read
 
 **Eugene, gate `HI-G1`, given in the architect's goal of 2026-12-16 (paraphrase, not his own words):** idea B,
 narrow form. Only *add* rest levels from the clean weeks of each season. Keep the one pooled tolerance and window.
+The second goal of 2026-12-16 says that this was Eugene's choice of B on the decision card. `HI-G1` records it with
+`--decision`.
+
+**Eugene, on this plan, 2026-12-16 (his words as the goal quotes them):** "Approve plan plus fault check".
 
 **Figures as the goal gives them (measured in `HI-2`, report `tests/research/results/humidity_ideas_report.md` on
 `origin/agent/HI-2`):** column B clears 77 of 136 false and 0 of 8 true `stuck_tolerant` humidity episodes, read
@@ -185,47 +194,49 @@ The re-measure (§6) can differ from 77 / 0 for these reasons. None of them is a
    `SITE_DETECTOR_ALERTING_FORCE_OFF` unset, so a binding can read `alerting` in the result file. That turns
    nothing on in production. It is reported first (the `SN-11` rule).
 
-## 4. Data caveat: episodes dated 25 to 31 December 2026
+## 4. The dates of the tenant file: expected, not an error
 
-The tenant file holds episodes dated 25 to 31 December 2026, after the run of `SN-11` (2026-12-14) and after
-today (2026-12-16) (goal of 2026-12-16; ADR-065 §1 counts 2 of the 8 true humidity episodes in December). A
-reading cannot come from the future. Possible causes, **not checked**:
+The tenant file holds episodes dated up to 31 December 2026, after the run of `SN-11` (2026-12-14) and after the
+date of this plan. **This is expected.** Eugene, 2026-12-16 (as the goal gives it): the tenant file is 2025 data
+shifted into 2026 on purpose, and "now" for the data is treated as January 2027. The late-December days are
+measurements of December 2025 with the year moved. They are not filled, generated or misparsed.
 
-- (a) the file was built from another year and its dates moved to 2026 (the name ends in `_fixed`);
-- (b) the last days were filled or generated, not measured;
-- (c) a parse or time zone fault.
+Consequences for this plan:
 
-Under (b), episodes in those days, and possibly true ones, rest on data that is not a measurement.
-
-Task `HI-7` checks the cause on the Mac: date range, lines per day in December, lines after the file's own
-modification date, and Eugene's account of the file's origin. It changes no number. The read of §6 also shows,
-**beside it and not read**, the same counts without the reference episodes whose onset is after the reference
-run's start. The pass rule stays the one fixed in §6, whatever `HI-7` finds. A second read is a new decision of
-Eugene.
+- The task that was to check the cause (`HI-7`) is dropped.
+- The read of §6 has no count "without the episodes after the reference run start". That count compared the data's
+  dates with the wall clock, and the two do not share a year.
+- Season by UTC month (D2, §3 item 2) is unaffected: the shift moves the year, not the month. **Not checked by the
+  architect:** whether the shift was by whole years only. A shift by a number of days would move the month
+  boundaries of the season map by that many days. Eugene's words name a year shift.
 
 ## 5. Tasks
 
 | Task | Owner | What | Depends on | Base |
 |---|---|---|---|---|
-| `HI-3` | ml-engineer | D1, D2, D3, D5, D6: `stuck_tolerant.py`, `contracts.py`, `__init__.py`, `src/config.py`, tests under `tests/models/` | `HI-G1` | default |
+| `HI-8` | architect | Read the injected-fault harness and write §9.3 of this ADR (method and pass rule of the fault check); sharpen `HI-9` and `HI-10` in `.agents/tasks.json`. **Before any build and any run** | none | default |
+| `HI-3` | ml-engineer | D1, D2, D3, D5, D6: `stuck_tolerant.py`, `contracts.py`, `__init__.py`, `src/config.py`, tests under `tests/models/` | `HI-G1`, `HI-8` | default |
 | `HI-4` | backend-engineer | D4: `site_detection_runner.py`, a new test file under `tests/api/` | `HI-3` | `agent/HI-3` |
 | `HI-5` | qa-engineer | The read tool of §6, pure, over committed JSON, with tests | `HI-4` | `agent/HI-4` |
-| `HI-6` | qa-engineer's files; **a person runs it on Eugene's Mac** | Recheck on the build (the `SN-11` procedure), the two summaries, the read; eight result files | `HI-5` | `agent/HI-5` |
-| `HI-7` | qa-engineer's file; a person on the Mac | The date check of §4; one Markdown file | none | default |
-| `HI-G2` | architect | Gate: record the read of §6 and Eugene's decision in §7 of this ADR | `HI-6` | `agent/HI-6` |
+| `HI-9` | qa-engineer | The fault check of §9 as code: any harness change §9.3 names, and the read of §9.3 as a pure tool, with tests | `HI-5`, `HI-8` | `agent/HI-5` |
+| `HI-6` | qa-engineer's files; **a person runs it on Eugene's Mac** | Recheck on the build (the `SN-11` procedure), the two summaries, the read of §6; eight result files | `HI-9` | `agent/HI-9` |
+| `HI-10` | qa-engineer's files; **a person runs it on Eugene's Mac** | The fault check: both arms of §9.3 on the harness, the read of §9.3; the result files §9.3 names | `HI-6` | `agent/HI-6` |
+| `HI-G2` | architect | Gate: record both reads (§6 and §9) and Eugene's decision in §7 of this ADR | `HI-10` | `agent/HI-10` |
 
 - Two owners for the build. One task per owner. The ML change lands first, so that the runner never calls a
   method that does not exist (the `CTX-6` then `CTX-6R` order of ADR-048 §9.7).
-- `HI-5` sits in the line so that the read is code **before** the run. It needs no tenant file.
+- `HI-5` and `HI-9` sit in the line so that both reads are code **before** either Mac run. Neither needs the
+  tenant file.
+- `HI-9` comes before `HI-6`, so both Mac runs use the code of one commit (`agent/HI-9`). The person can make them
+  in one session: `HI-6` first, then `HI-10`.
+- `HI-3` waits for `HI-8`, so the method and the pass rule of the fault check are fixed before the build exists.
 - **One pull request**, `agent/HI-G2` into `main`, after the verifier PASS of each task, the code review and a
-  green CI full suite. **The merge needs Eugene's approval** on the card of `HI-G2`. `HI-7` is its own small pull
-  request.
+  green CI full suite. **The merge needs Eugene's approval** on the card of `HI-G2`. `HI-8` lands on `main` on its
+  own (architect commit), before `HI-3` is dispatched.
 - If the CI full suite fails in `tests/research/` on `HI-4` (synthetic end-to-end runs with the default season
   map now get per-season levels), the orchestrator stops and the architect plans a qa-engineer task. Nothing is
   pre-planned for it: reading did not show such a test.
-- **Not planned:** a new run of the injected-fault harness (`product_stuck.md`, ADR-065 §5 step 2). It is the only
-  yardstick that does not use REAL-1's rules. It would show what the longer lists cost against injected humidity
-  freezes. The architect did not read its runner, so the plan does not depend on it. It is open point 1 of §8.
+- `HI-7` (the date check) was dropped on 2026-12-16 (§4).
 
 ## 6. The read of the re-measure, fixed before the run
 
@@ -247,29 +258,101 @@ one: exit 3. Overlap is `real_data_recheck.overlapping` (same detector, same bin
   (binding_key, onset, end). Verdict changes are listed, not judged.
 - **The word of the read**: `met` when line `cleared` is met and both guards hold. Otherwise `not met`, with each
   failed part named.
-- **Beside it, not read:** the counts of the current run by verdict (humidity and all `stuck_tolerant`); `f`, `t`
-  and `u` without the reference episodes whose onset is after the reference run's start (§4); the 8 true
+- **Beside it, not read:** the counts of the current run by verdict (humidity and all `stuck_tolerant`); the 8 true
   episodes one by one with covered or not; the bindings in state `alerting` and the alert-mode episodes, stated
-  first.
+  first. (The count without the episodes after the reference run start was removed on 2026-12-16, §4.)
 
-What the word means: **`met` is necessary for the merge.** With `not met`, the build is not merged without a new
-decision of Eugene. `met` does not merge by itself. The merge is Eugene's (`HI-G2`). Task `HI-6` passes on a
-complete and reproducible report, whatever the word.
+What the word means: **`met` is necessary for the merge, and so is `met` of the fault check (§9).** With `not met`
+in either read, the build is not merged without a new decision of Eugene. Two `met` words do not merge by
+themselves. The merge is Eugene's (`HI-G2`). Task `HI-6` passes on a complete and reproducible report, whatever
+the word.
 
-Limits of the read: one site, one year, 8 true episodes, verdicts by rules (circular, ADR-065 §1 finding 4),
-in sample (§3 item 1), and the dates of §4.
+Limits of the read: one site, one year (2025 data shifted into 2026, §4), 8 true episodes, verdicts by rules
+(circular, ADR-065 §1 finding 4), in sample (§3 item 1).
 
 ## 7. Outcome
 
-Open: gate `HI-G2` writes the word of §6, its counts, and Eugene's decision here.
+Open: gate `HI-G2` writes the word of §6 and the word of §9, their counts, and Eugene's decision here.
 
 ## 8. Open points for Eugene
 
-1. **The injected-fault check is not planned** (§5). Do you want one before the merge? It needs the architect to
-   read `run_product_stuck` and one more Mac run.
+1. ~~The injected-fault check is not planned.~~ **Answered 2026-12-16** ("Approve plan plus fault check"): planned
+   as `HI-8` to `HI-10`, §9.
 2. **D5 reverses ADR-048 §9.2 in part.** A season map edit now recalibrates humidity bindings.
 3. **A new site has no winter clean weeks in its first winter.** There the build adds nothing (ADR-065 §3).
 4. **`HI-2` is still `todo` in `.agents/tasks.json`** although its report is on `origin/agent/HI-2`. `HI-G1`, and
    so this line, waits for its verifier PASS and the merge of `HI-1` and `HI-2`.
-5. The decision of `HI-G1` reached the architect as a paraphrase. `HI-G1` still needs `--decision` with Eugene's
-   words.
+5. `HI-G1` is dispatched with `--decision` holding Eugene's choice of B on the decision card, in his words and with
+   the date. The architect still has only the paraphrase of §0.
+6. **The fault check can be inert on the harness as it stands** (§9.2 fact 3). If `HI-8` finds that the build
+   cannot act inside the harness without a harness change, `HI-9` makes that change. If no faithful change
+   exists, `HI-8` says so and the read of §9 gives `not readable`. Then the merge needs a new decision of Eugene.
+
+## 9. The injected-fault check (planned 2026-12-16)
+
+### 9.1 Why, and what is fixed here
+
+The re-measure of §6 judges with REAL-1's rules, which are partly circular (ADR-065 §1 finding 4). The
+injected-fault harness (`tests/research/product/run_product_stuck.py`, on RR-1's
+`tests/research/injection/`) is the one yardstick that does not use those rules. It asks the question that §1 item
+4 leaves open: do the longer per-season lists of rest levels hide injected humidity freezes that today's detector
+finds? ADR-065 §1 records 18 of 24 injected humidity freezes found on test weeks (75 %, Wilson 55 to 88 %,
+`product_stuck.md`, 2026-12-10). That figure is **from before ADR-061** changed the detector. It is not the
+"before" arm of this check.
+
+Fixed in this pass, before `HI-8` reads anything more:
+
+1. **Two arms, same harness, same injected events.** "Before" is the detector without this build. "After" is the
+   build. Both run on the tenant file on the Mac in `HI-10`, on one seed. The 2026-12-10 figure is shown beside the
+   read and is not part of it.
+2. **What is counted:** injected humidity freezes on the test weeks, found or not, per arm. The read compares the
+   two arms with Wilson 95 % intervals (`tests/research/injection/metrics.py:138`).
+3. **An inert build is no pass.** If the build does not act in the after arm (no `dwell_values_by_season` in the
+   stored params of the humidity binding, or every season's list empty), the word is `not readable`, not `met`.
+4. **The rule is fixed by `HI-8` before the build exists** (`HI-3` waits for `HI-8`) and becomes code in `HI-9`
+   before `HI-10` runs. Nobody changes it, a fault spec, a seed or a week list after a number exists
+   (`.agents/rules/common.md` 3).
+5. **Its word is necessary for the merge** (§6, `HI-G2`), as the word of §6 is.
+
+### 9.2 Facts read in this pass (2026-12-16, Read and Grep only)
+
+1. `run_product_stuck.run` (`run_product_stuck.py:194-243`) prepares one `SiteRunDetector(["stuck_tolerant"])`,
+   then calls RR-1's `evaluate()` per family. The families are `temperature_stuck`, `humidity_stuck` (`:62`) and
+   `channel_stuck`. The per-variant rule `detected` (`:160-170`) says "found" when test hits exceed clean
+   coincidences and the lower Wilson bound of the test recall is above the clean coincidence rate. `--only`
+   selects a family or variant (`:82-98`). The Markdown is written only for a full run (`:445-448`).
+2. `SiteRunDetector.prepare` (`site_run_detector.py:348-376`) uploads the clean year through the production path
+   and calls `calibrate_site_detectors` with **explicit** `clean_weeks` = the 13 calibration weeks (`:359-366`;
+   `weeks.py:12-13`: calibration weeks 0 to 24, test weeks 25 to 42 of the file). `_check_frozen_calibration`
+   (`:378-389`) requires `calibrated_from`, `calibrated_to` and `clean_weeks_used` to equal those weeks. D4 keeps
+   these fields on the pooled weeks, so the check should still hold. With explicit weeks, D4 makes the rest weeks
+   those same 13 weeks.
+3. **The season map comes from the stored operational config document** (`site_context.py:87`). A Grep for
+   `season` in `site_run_detector.py` finds nothing. **Not verified:** whether the upload path of `prepare` stores
+   an operational config row. If it does not, `ctx.season_map` is `None`, D4 hands no rest weeks, and the after
+   arm equals the before arm by construction (§9.1 item 3).
+4. RR-1's `humidity_stuck` holds the onset value for 8 h or 24 h with jitter levels (`faults.py:19`,
+   `:111-113`). The architect did not read how the 24 events of ADR-065 §1 are made up, by variant and week.
+
+### 9.3 Method and pass rule
+
+**Open: written by `HI-8` before `HI-3` is dispatched.** `HI-8` reads `run_product_stuck.py`,
+`site_run_detector.py`, `product_faults.py`, `tests/research/injection/` (`detector_api.py`, `faults.py`,
+`metrics.py`, `weeks.py`) and the committed `tests/research/results/product_stuck.json` and `.md`. It writes here:
+
+- (a) how the before arm runs without the build: for example the same commit with
+  `SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES` set to `()` in-process (D1 says this gives today's detector, and `HI-3`
+  tests it), or the code at the build's base. It gives the reason;
+- (b) how the harness gets a season map, and which weeks are the rest weeks (§9.2 facts 2 and 3). Which seasons
+  then get levels. Whether this matches production's D4 well enough to be a fair yardstick, and what differs;
+- (c) the events counted: families, variants, channels, test weeks; the expected number per arm, derived from the
+  fault specs and not taken from a result;
+- (d) **the pass rule**, with Wilson 95 % intervals: the word `met`, `not met` or `not readable`. It covers the
+  paired events (found before, missed after), the clean coincidence and budget of the after arm, and an inert
+  build. It states the smallest loss that the rule can detect with the expected number of events;
+- (e) the commands of `HI-10`, the result file names and the exit codes;
+- (f) what `HI-9` builds (exact paths, under qa-engineer's `tests/research/product/` or `tests/research/injection/`),
+  with named tests.
+
+`HI-8` then rewrites `spec`, `acceptance`, `files_scope` and `notes` of `HI-9` and `HI-10` to match. If no faithful
+method exists (§8 point 6), `HI-8` writes that here, sets nothing to pass, and the orchestrator reports to Eugene.
