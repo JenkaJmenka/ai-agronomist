@@ -28,7 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.services.episode_repeats import compute_repeat_facts
+from src.api.services.episode_repeats import RepeatCountFacts, compute_repeat_facts
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.site_detectors import reasoning_for
 from src.api.services.llm.types import (
@@ -359,7 +359,7 @@ async def build_f1_evidence(
         logger.warning("f1 evidence: repeat facts query failed; repeats left out")
         facts = None
     if facts is not None:
-        def _count(c: Any) -> RepeatCount:
+        def _count(c: RepeatCountFacts) -> RepeatCount:
             return RepeatCount(
                 count=c.count, earlier_count=c.earlier_count, first_onset=c.first_onset, last_onset=c.last_onset
             )

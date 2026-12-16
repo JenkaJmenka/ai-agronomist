@@ -364,3 +364,23 @@ async def test_statement_count_does_not_grow_with_episodes(tmp_path, n_small, n_
         counts.append(n_stmts)
     assert counts[0] == counts[1], counts
     assert counts[0] > 0
+
+
+async def test_shared_onset_with_mixed_level_counts_only_at_level(db):
+    """ADR-085 §3.1 'Shared onsets': an onset with any row at the level counts only at the level."""
+    level, width = 70.0, 0.5
+    rec = await _linked_setup(
+        db,
+        _site(onset=T0 - 2 * DAY, level=level, binding="b1"),
+        _site(onset=T0 - 2 * DAY, level=None, binding="b2"),
+        _site(onset=T0 - 1 * DAY, level=None),
+        level=level, params={"dwell_width": width, "tolerance": 5.0},
+    )
+    f = await _facts(db, rec)
+    assert f.no_level_reason is None
+    assert f.same_detector.count == 2
+    assert f.same_level is not None
+    assert f.same_level.count == 1
+    assert f.same_level.first_onset == T0 - 2 * DAY
+    assert f.others_without_level == 1
+    assert f.same_level.count + f.others_without_level <= f.same_detector.count
