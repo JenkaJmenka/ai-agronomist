@@ -4,39 +4,11 @@ import { Chip } from "@/components/ui/Chip";
 import type { DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
 import { DriftInputChartPanel } from "@/features/drift-watch/components/DriftInputChartPanel";
 import type { DriftFocus } from "@/features/drift-watch/hooks/useDriftDeepLink";
-import type { Severity } from "@/lib/severity";
-
-const KIND_LABELS: Record<string, string> = {
-  paired_probes: "Paired probes",
-  virtual_sensor: "Predicted from other sensors",
-  physics: "Physics consistency",
-};
-
-function kindLabel(kind: string): string {
-  return KIND_LABELS[kind] ?? kind;
-}
-
-const STATUS_SEVERITY: Record<string, Severity> = {
-  armed: "normal",
-  shadow: "unclassified",
-  derived: "unclassified",
-  uncalibrated: "warning",
-};
-
-function statusSeverity(status: string): Severity {
-  return STATUS_SEVERITY[status] ?? "unclassified";
-}
-
-const ALERT_STATE_SEVERITY: Record<string, Severity> = {
-  off: "unclassified",
-  eligible: "normal",
-  enabled: "normal",
-  suspended: "warning",
-};
-
-function alertStateSeverity(state: string): Severity {
-  return ALERT_STATE_SEVERITY[state] ?? "unclassified";
-}
+import {
+  alertStateSeverity,
+  kindLabel,
+  statusSeverity,
+} from "@/features/drift-watch/lib/driftInputStatus";
 
 export function DriftInputRow({
   input,
