@@ -6855,8 +6855,8 @@
       "notes": "Effort: S-M. Plan of 2026-12-16, ADR-087 D1, D2, D5. One owner: frontend-engineer (web/). Base origin/main; TSF-2..TSF-5 stack on this branch, the pull request is the head of the stack (agent/TSF-5). DECISIONS THE WORKER DOES NOT REOPEN: client-side only, no API change (D1); no TanStack sorting/filtering row models and no change to DataTable (D2: the episodes list is cards, not a table); one selected value per filter, no multi-select; option counts over all rows, not faceted; null last in both directions; clearFilters keeps the sort; component state, no URL (D5). The hard-rule grep is a case-insensitive substring match that also reads comments and test fixtures: do not write those words anywhere in the four files (for example 'highlight', 'lightweight', 'channel'); use neutral fixture words (name, size, group). Not run by the architect: any command (no shell); whether @testing-library/react exports renderHook in the installed version is expected (EpisodeTable.test.tsx imports render, screen, cleanup from it) but not checked: if it does not, test the hook through a small probe component and report it. No test count is briefed; report what you measure.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6886,8 +6886,8 @@
       "notes": "Effort: M. Plan of 2026-12-16, ADR-087 D2, D9. One owner: frontend-engineer. STACKED ON agent/TSF-1; the orchestrator never merges agent/TSF-2 into agent/TSF-1 before this task's verifier PASS (lessons.md, T3). web/app/globals.css is in scope only for a token a new utility needs; none is expected. DECISIONS THE WORKER DOES NOT REOPEN: native <select> per filter with one value, no custom popover, no chips, no multi-select (D2); sort is a select plus a direction button, NOT clickable column headers and NO aria-sort here (aria-sort is valid only on a column or row header; the first consumer is a card list; ariaSortValue from TSF-1 is for a later DataTable task, ADR-087 section 6); the count is shown only while filtered; the option text is `label (count)`; no debounce on the search. The hard-rule grep is a case-insensitive substring match over the component file, comments and class names included: do not write those words there (for example 'highlight'); the test file may use any invented words but should stay neutral too. Not read by the architect: web/app/globals.css (the token names are taken from classes used in Button.tsx:17-20, :38 and DateRangeControls.tsx:24-25). Not run by the architect: any command. The exact wording of the direction button's visible content is the worker's; its aria-label is fixed by the spec. No test count is briefed.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6914,8 +6914,8 @@
       "notes": "Effort: S. Plan of 2026-12-16, ADR-087 D3, D4, D6. One owner: frontend-engineer. STACKED ON agent/TSF-2 (it needs only TSF-1's types, but the plan is one linear stack for one pull request); never merge agent/TSF-3 into agent/TSF-2 before this task's verifier PASS. DECISIONS THE WORKER DOES NOT REOPEN: the default is the server's order, no default sort key (D3; open point 1 for Eugene); the verdict set is fixed and is the only fixed option list (D4); the search reads headline plus the three visible labels (D6; open point 3 for Eugene); severity labels are the capitalised raw value (SEVERITY_LABEL of AnomalyTable.tsx:26 is module-private and is not exported for this). The hard-rule grep is a case-insensitive substring match that also reads comments: do not write those words in episodeTableView.ts (for example 'highlight', 'drift-watch'; say 'record-backed' instead). The TEST file is not grepped and may use any fixture names. Import note: episodeKind.ts imports isDriftWatchEpisode from a component file (episodeKind.ts:2); that existing lib-to-component import is not this task's to change. Not run by the architect: any command. No test count is briefed.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6945,8 +6945,8 @@
       "notes": "Effort: M. Plan of 2026-12-16, ADR-087 D5, D7, D8. One owner: frontend-engineer. STACKED ON agent/TSF-3; never merge agent/TSF-4 into agent/TSF-3 before this task's verifier PASS. DECISIONS THE WORKER DOES NOT REOPEN: the default order is the server's (no sort applied until the operator picks one; D3); the existing count line is unchanged and counts the loaded episodes, the filtered count is the toolbar's (D7); the export is the filtered rows in the shown order over all pages, with detector, severity, verdict appended after headline (D8; open point 4 for Eugene: if he declines the columns, a later task drops them); state in the component, lost when AnomaliesView unmounts the list on a view switch, as the page number is today (D5; open point 2). EpisodeRow.test.tsx is in scope but optional: the card is covered through EpisodeTable.test.tsx (:175-195). Known and accepted: an expanded <details> stays open when its row survives a re-sort (keyed element) and collapses when it leaves the page. If the wiring cannot fit 300 lines even with EpisodeRow extracted, stop and report the line count instead of compressing code. If a test id of the toolbar differs from table-view-bar, table-view-search, table-view-filter-<key>, table-view-sort, table-view-sort-direction, table-view-clear, table-view-count (TSF-2), stop and report: do not edit web/components/ui/. Not run by the architect: any command; the count of existing tests in EpisodeTable.test.tsx (eleven) was counted by reading the file on 2026-12-16 at origin/main d6868f2.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6973,8 +6973,8 @@
       "notes": "Effort: S-M. Plan of 2026-12-16, ADR-087 D7, D9, section 4. One owner: frontend-engineer (web/test/e2e/ is under web/; qa-engineer owns the repository-root tests/). STACKED ON agent/TSF-4; agent/TSF-5 is the head of the stack and the branch of the one pull request. DECISIONS THE WORKER DOES NOT REOPEN: existing assertions are never edited to fit the toolbar (a clash is reported, the architect decides); no visual-regression or screenshot test; light and dark mode are not tested end to end here: the toolbar uses only token classes that globals.css resolves per theme, guarded by web/test/tokenAdoption.test.ts (vitest, run in TSF-2); native selects are driven with selectOption, not arrow keys. Scope is ONE spec file on purpose: anomaly-explanation.spec.ts, anomalies-setpoint.spec.ts and the others are expected to pass unchanged (they use .first() on episode-summary and the unchanged count line); the architect read anomaly-episodes.spec.ts in full and anomaly-explanation.spec.ts :1-214, and only grepped the other specs. In test (2) the label 'Qq probe 9' follows formatChannel (web/features/anomalies/lib/formatEpisode.ts:104-106) and 'zz new check' follows detectorLabel (lib/episodeOverview.ts:253-255); the fixture labels 'Humidity' and 'Temperature' follow the same function. Not run by the architect: any command, any browser. No test count is briefed; report what you measure.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
