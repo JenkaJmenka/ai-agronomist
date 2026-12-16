@@ -1,7 +1,9 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { ChannelToggles } from "@/features/monitoring/components/ChannelToggles";
+
+afterEach(cleanup);
 
 describe("ChannelToggles", () => {
   it("uses the same display labels as the sensor tiles", () => {

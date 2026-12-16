@@ -200,8 +200,8 @@ test("humidity jump badges humidity only; tiles and checkboxes share labels", as
   await expect(page.getByTestId("sensor-tile-anomaly-temperature")).toHaveCount(0);
 
   const toggles = page.getByTestId("channel-toggles");
-  await expect(toggles.getByRole("checkbox", { name: "Humidity" })).toBeChecked();
-  await expect(toggles.getByRole("checkbox", { name: "Air Temp" })).not.toBeChecked();
+  await expect(toggles.getByRole("checkbox", { name: "Humidity", exact: true })).toBeChecked();
+  await expect(toggles.getByRole("checkbox", { name: "Air Temp", exact: true })).not.toBeChecked();
   await expect(page.getByTestId("sensor-tile-heating_temp")).toContainText("Heating Temp");
-  await expect(toggles.getByRole("checkbox", { name: "Heating Temp" })).toBeVisible();
+  await expect(toggles.getByRole("checkbox", { name: "Heating Temp", exact: true })).toBeVisible();
 });

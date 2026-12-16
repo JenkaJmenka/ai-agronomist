@@ -257,8 +257,12 @@ function MonitoringBody({
   // After an anomaly jump (`channel=`), only the anomaly's own channels get a
   // badge — other channels may have unrelated detector hits in the same window.
   const anomalyCounts = useMemo(() => {
-    return scopeCountsToFocus(countAnomaliesByChannel(affectedByTimestamp, channels), jumpFocus);
-  }, [affectedByTimestamp, channels, jumpFocus]);
+    return scopeCountsToFocus(
+      countAnomaliesByChannel(affectedByTimestamp, channels),
+      jumpFocus,
+      Boolean(channelParam?.trim()),
+    );
+  }, [affectedByTimestamp, channels, jumpFocus, channelParam]);
 
   const paintAnomalyHighlight = shouldPaintAnomalyHighlight({
     channelParam,

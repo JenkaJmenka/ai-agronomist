@@ -67,9 +67,15 @@ describe("scopeCountsToFocus", () => {
     ["temperature", 13],
   ]);
   it("keeps only the jumped channels", () => {
-    expect([...scopeCountsToFocus(counts, ["humidity"])]).toEqual([["humidity", 1]]);
+    expect([...scopeCountsToFocus(counts, ["humidity"], true)]).toEqual([["humidity", 1]]);
   });
   it("keeps everything when no jump is active", () => {
-    expect(scopeCountsToFocus(counts, [])).toBe(counts);
+    expect(scopeCountsToFocus(counts, [], false)).toBe(counts);
+  });
+  it("shows no badge when a jump is active but matches nothing on this page", () => {
+    expect(scopeCountsToFocus(counts, [], true).size).toBe(0);
+  });
+  it("ignores a focus channel that has no count", () => {
+    expect(scopeCountsToFocus(counts, ["co2"], true).size).toBe(0);
   });
 });
