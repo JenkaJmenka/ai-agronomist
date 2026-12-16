@@ -7314,8 +7314,8 @@
       "notes": "Effort: S. AG2-R2 (architect, 2026-12-16): every note of the PR 350 review in the same PR (Eugene). Decisions in ADR-085 section 12 (AG2-R2 record): N1 fixed and tested; N2 changed to a failed / not_reviewable write, tested; N3 and N4 accepted with no code; N5-N7 nits fixed. Stacked on agent/AG2-2 with no depends_on (RQ-2 / AG2-3 precedent); the orchestrator merges agent/AG2-5 into the PR 350 branch only after its verifier PASS (lessons.md, T3). One owner: backend-engineer (src/api/, src/workers/; tests for its own change under tests/). src/api/main.py is listed for the import order only. Line numbers read in the main checkout on 2026-12-16 (routes/ai_review.py, llm_ai_review_consumer.py, main.py, the consumer test file, test_ai_review_api.py:315-330, explain_enqueue.py:255-294); they match the review's. Single API replica (CLAUDE.md) unaffected.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
