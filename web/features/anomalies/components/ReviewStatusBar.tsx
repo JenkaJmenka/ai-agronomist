@@ -28,7 +28,7 @@ function segmentsOf(counts: VerdictCounts): Segment[] {
   ];
 }
 
-/** Bar C (ADR-076 D4/D5): episodes per review verdict, one stacked bar and a legend. */
+/** Bar C (ADR-077 D4/D5): episodes per review verdict, one stacked bar and a legend. */
 export function ReviewStatusBar({ counts }: ReviewStatusBarProps) {
   const segments = segmentsOf(counts);
   const total = segments.reduce((sum, s) => sum + s.count, 0);

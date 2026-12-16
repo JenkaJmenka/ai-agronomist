@@ -18,7 +18,7 @@ function cellStyle(level: number): { background: string } | undefined {
   return { background: `color-mix(in srgb, var(--accent) ${percent}%, transparent)` };
 }
 
-/** View D (ADR-076 D4/D5): episodes per detector and ISO week (Monday start, UTC). */
+/** View D (ADR-077 D4/D5): episodes per detector and ISO week (Monday start, UTC). */
 export function DetectorWeekMatrix({ matrix }: DetectorWeekMatrixProps) {
   const { weeks, rows } = matrix;
   if (rows.length === 0) {

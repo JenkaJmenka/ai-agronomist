@@ -19,7 +19,7 @@ export const EPISODE_MOVEMENTS = ["rising", "falling", "steady"] as const;
 export type EpisodeMovement = (typeof EPISODE_MOVEMENTS)[number];
 
 /**
- * Operator Feedback verdict of an episode (ADR-076 D2/D3). Defined here, not
+ * Operator Feedback verdict of an episode (ADR-077 D2/D3). Defined here, not
  * imported from features/feedback, so the anomalies feature owns its contract.
  */
 export const EPISODE_VERDICT_VALUES = ["confirmed_anomaly", "false_positive", "unclear"] as const;
@@ -129,7 +129,7 @@ const episodeSchema = z.object({
   likely_cause_label: z.string().nullish().optional(),
   explanation_confidence: z.enum(["low", "medium", "high"]).nullish().optional(),
   /**
-   * ADR-076 D2 verdict of the linked `anomaly_episodes` row; null when none.
+   * ADR-077 D2 verdict of the linked `anomaly_episodes` row; null when none.
    * `.nullish()` for the same 300s cache-staleness reason as frozen_sample_count;
    * a missing key parses to null.
    */

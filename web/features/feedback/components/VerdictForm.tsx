@@ -17,7 +17,7 @@ const VERDICT_LABELS: Record<EpisodeVerdict, string> = {
   unclear: "Unclear",
 };
 
-/** Incidents store a boolean; only upload episodes take 'unclear' (ADR-076 D3). */
+/** Incidents store a boolean; only upload episodes take 'unclear' (ADR-077 D3). */
 function verdictOptions(kind: ReviewItemKind): readonly EpisodeVerdict[] {
   return kind === "episode"
     ? ["confirmed_anomaly", "false_positive", "unclear"]

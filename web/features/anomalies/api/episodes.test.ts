@@ -142,7 +142,7 @@ describe("fetchAnomalyEpisodes — frozen_sample_count / raw_slot_count", () => 
   });
 });
 
-describe("fetchAnomalyEpisodes — verdict (ADR-076 D2)", () => {
+describe("fetchAnomalyEpisodes — verdict (ADR-077 D2)", () => {
   it("reads the verdict and folds a missing key into null", async () => {
     const withoutVerdict = buildEpisodePayload({ episode_id: "ep-none" });
     mockFetchOk({

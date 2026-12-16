@@ -21,7 +21,7 @@ export interface EpisodeSpansState {
   readonly error: Error | null;
 }
 
-/** Episode spans of the current window (ADR-076 D1), aggregated in the client. */
+/** Episode spans of the current window (ADR-077 D1), aggregated in the client. */
 export function useEpisodeSpans(params: {
   windowStart: string | null;
   windowEnd: string | null;

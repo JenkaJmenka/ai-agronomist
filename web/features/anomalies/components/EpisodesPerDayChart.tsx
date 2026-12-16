@@ -21,7 +21,7 @@ function labelStep(dayCount: number): number {
   return Math.max(1, Math.ceil(dayCount / MAX_X_LABELS));
 }
 
-/** View A (ADR-076 D4/D5): episodes per UTC day, stacked by detector. */
+/** View A (ADR-077 D4/D5): episodes per UTC day, stacked by detector. */
 export function EpisodesPerDayChart({ days, selectedDay, onSelectDay }: EpisodesPerDayChartProps) {
   const colours = detectorColorVars(days.flatMap((d) => Object.keys(d.byDetector)));
   // `detectorColorVars` keys are the distinct detectors sorted by name: the

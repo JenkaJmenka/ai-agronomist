@@ -50,7 +50,7 @@ function verdictLabel(verdict: EpisodeSpan["verdict"]): string {
 }
 
 /**
- * Episode overview of the window (ADR-076 D4/D5/D7): the review-status bar,
+ * Episode overview of the window (ADR-077 D4/D5/D7): the review-status bar,
  * the per-day / calendar / detector × week toggle, and the list of the
  * selected day with "Show this day". Errors stay inside the card.
  */

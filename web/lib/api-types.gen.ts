@@ -1777,7 +1777,7 @@ export interface paths {
         };
         /**
          * Get Anomaly Episode Spans
-         * @description The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-076 D1).
+         * @description The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-077 D1).
          *
          *     Same parameters, threshold default and tenant check as ``/episodes``.
          *     Same episodes, built by the same code, but each source is cut at
@@ -2398,7 +2398,7 @@ export interface components {
         };
         /**
          * AnomalyEpisodeSpansResponse
-         * @description Response body for GET /api/anomalies/episodes/spans (ADR-076 D1).
+         * @description Response body for GET /api/anomalies/episodes/spans (ADR-077 D1).
          *
          *     ``spans`` sorted by ``start_ts`` then ``episode_id``; ``truncated`` is True
          *     when any source (reading, drift-watch, site-detector episodes) had more
@@ -3637,10 +3637,10 @@ export interface components {
         };
         /**
          * EpisodeSpan
-         * @description One episode of the merged list as a compact span (ADR-076 D1).
+         * @description One episode of the merged list as a compact span (ADR-077 D1).
          *
          *     The same episodes as ``AnomalyEpisodeSummary`` on ``/episodes``, without
-         *     samples or detail; ``verdict`` as in ADR-076 D2.
+         *     samples or detail; ``verdict`` as in ADR-077 D2.
          */
         EpisodeSpan: {
             /** Episode Id */
@@ -3662,7 +3662,7 @@ export interface components {
          * EpisodeVerdictRequest
          * @description Operator verdict on one upload episode row.
          *
-         *     Exactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-076 D3);
+         *     Exactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-077 D3);
          *     both or neither is a validation error, so the route answers 422.
          */
         EpisodeVerdictRequest: {
@@ -3672,7 +3672,7 @@ export interface components {
             episode_id: string;
             /**
              * Verdict
-             * @description The verdict to store, including 'unclear' (ADR-076 D3). Give this or is_true_anomaly, never both: only one may be given, so neither wins over the other.
+             * @description The verdict to store, including 'unclear' (ADR-077 D3). Give this or is_true_anomaly, never both: only one may be given, so neither wins over the other.
              */
             verdict?: ("confirmed_anomaly" | "false_positive" | "unclear") | null;
             /**

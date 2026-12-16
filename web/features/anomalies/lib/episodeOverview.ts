@@ -1,5 +1,5 @@
 /**
- * Pure bucketing rules of the episode overview (ADR-076 D4): the review-status
+ * Pure bucketing rules of the episode overview (ADR-077 D4): the review-status
  * bar and the per-day, calendar and detector × week views.
  *
  * Everything is in UTC, the zone every timestamp on the page is shown in.

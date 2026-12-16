@@ -1,4 +1,4 @@
-/** Compact episode spans of the window (ADR-076 D1) — the payload the
+/** Compact episode spans of the window (ADR-077 D1) — the payload the
  * episode overview (review-status bar and the three views) aggregates in the
  * client. Same episodes as /anomalies/episodes, without samples, not cached.
  */

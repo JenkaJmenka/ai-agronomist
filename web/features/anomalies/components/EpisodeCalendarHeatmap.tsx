@@ -50,7 +50,7 @@ function layoutGrid(days: readonly DayHours[]): (DayHours | null)[][] {
   return rows;
 }
 
-/** View B (ADR-076 D4/D5): GitHub-style calendar of episode hours per UTC day. */
+/** View B (ADR-077 D4/D5): GitHub-style calendar of episode hours per UTC day. */
 export function EpisodeCalendarHeatmap({
   days,
   selectedDay,

@@ -7127,7 +7127,7 @@
           "Anomalies"
         ],
         "summary": "Get Anomaly Episode Spans",
-        "description": "The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-076 D1).\n\nSame parameters, threshold default and tenant check as ``/episodes``.\nSame episodes, built by the same code, but each source is cut at\n``EPISODE_SPAN_MAX`` instead of ``ANOMALY_EPISODE_MAX`` (``truncated``\nsays when), without samples, and with the verdict of the linked row.",
+        "description": "The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-077 D1).\n\nSame parameters, threshold default and tenant check as ``/episodes``.\nSame episodes, built by the same code, but each source is cut at\n``EPISODE_SPAN_MAX`` instead of ``ANOMALY_EPISODE_MAX`` (``truncated``\nsays when), without samples, and with the verdict of the linked row.",
         "operationId": "get_anomaly_episode_spans_api_anomalies_episodes_spans_get",
         "parameters": [
           {
@@ -9732,7 +9732,7 @@
           "threshold"
         ],
         "title": "AnomalyEpisodeSpansResponse",
-        "description": "Response body for GET /api/anomalies/episodes/spans (ADR-076 D1).\n\n``spans`` sorted by ``start_ts`` then ``episode_id``; ``truncated`` is True\nwhen any source (reading, drift-watch, site-detector episodes) had more\nthan ``EPISODE_SPAN_MAX`` episodes and was cut."
+        "description": "Response body for GET /api/anomalies/episodes/spans (ADR-077 D1).\n\n``spans`` sorted by ``start_ts`` then ``episode_id``; ``truncated`` is True\nwhen any source (reading, drift-watch, site-detector episodes) had more\nthan ``EPISODE_SPAN_MAX`` episodes and was cut."
       },
       "AnomalyEpisodeSummary": {
         "properties": {
@@ -12842,7 +12842,7 @@
           "end_ts"
         ],
         "title": "EpisodeSpan",
-        "description": "One episode of the merged list as a compact span (ADR-076 D1).\n\nThe same episodes as ``AnomalyEpisodeSummary`` on ``/episodes``, without\nsamples or detail; ``verdict`` as in ADR-076 D2."
+        "description": "One episode of the merged list as a compact span (ADR-077 D1).\n\nThe same episodes as ``AnomalyEpisodeSummary`` on ``/episodes``, without\nsamples or detail; ``verdict`` as in ADR-077 D2."
       },
       "EpisodeVerdictRequest": {
         "properties": {
@@ -12871,7 +12871,7 @@
               }
             ],
             "title": "Verdict",
-            "description": "The verdict to store, including 'unclear' (ADR-076 D3). Give this or is_true_anomaly, never both: only one may be given, so neither wins over the other."
+            "description": "The verdict to store, including 'unclear' (ADR-077 D3). Give this or is_true_anomaly, never both: only one may be given, so neither wins over the other."
           },
           "is_true_anomaly": {
             "anyOf": [
@@ -12930,7 +12930,7 @@
           "operator_id"
         ],
         "title": "EpisodeVerdictRequest",
-        "description": "Operator verdict on one upload episode row.\n\nExactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-076 D3);\nboth or neither is a validation error, so the route answers 422."
+        "description": "Operator verdict on one upload episode row.\n\nExactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-077 D3);\nboth or neither is a validation error, so the route answers 422."
       },
       "EpisodeVerdictResponse": {
         "properties": {

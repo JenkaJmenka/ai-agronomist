@@ -63,7 +63,7 @@ export async function fetchReviewQueue(params: {
   return reviewQueueSchema.parse(await res.json());
 }
 
-/** Operator verdicts (ADR-076 D3). Incidents accept only the first two. */
+/** Operator verdicts (ADR-077 D3). Incidents accept only the first two. */
 export const EPISODE_VERDICTS = ["confirmed_anomaly", "false_positive", "unclear"] as const;
 export type EpisodeVerdict = (typeof EPISODE_VERDICTS)[number];
 
@@ -131,7 +131,7 @@ const episodeVerdictResponseSchema = z
 export type EpisodeVerdictResponse = z.infer<typeof episodeVerdictResponseSchema>;
 
 /** POST an upload-episode verdict as the `verdict` field, which carries
- *  'unclear' too (ADR-076 D3); the legacy boolean field is never sent.
+ *  'unclear' too (ADR-077 D3); the legacy boolean field is never sent.
  *  Stored as a label only: it never reaches
  *  the learner or the retrain counter (ADR-040 §2.6). */
 export async function submitEpisodeVerdict(input: VerdictInput): Promise<EpisodeVerdictResponse> {
