@@ -36,3 +36,17 @@ export function countAnomaliesByChannel(
   for (const [ch, set] of seen) counts.set(ch, set.size);
   return counts;
 }
+
+/**
+ * After an anomaly jump, keep badges only for the anomaly's own channels.
+ * The jump window can hold unrelated detector hits on other channels; showing
+ * them makes the wrong tile look like part of the opened anomaly.
+ */
+export function scopeCountsToFocus(
+  counts: ReadonlyMap<string, number>,
+  focus: readonly string[],
+): ReadonlyMap<string, number> {
+  if (focus.length === 0) return counts;
+  const wanted = new Set(focus);
+  return new Map([...counts].filter(([ch]) => wanted.has(ch)));
+}

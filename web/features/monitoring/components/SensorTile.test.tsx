@@ -92,7 +92,7 @@ describe("SensorTile — value rendering", () => {
     expect(screen.getByTestId("sensor-tile-humidity")).toHaveTextContent("Humidity");
   });
 
-  it("falls back to the raw channel name when not in CHANNEL_META", () => {
+  it("falls back to a title-cased channel name when not in CHANNEL_META", () => {
     render(
       <SensorTile
         channel="mystery_sensor"
@@ -103,7 +103,7 @@ describe("SensorTile — value rendering", () => {
         isStale={false}
       />,
     );
-    expect(screen.getByTestId("sensor-tile-mystery_sensor")).toHaveTextContent("mystery_sensor");
+    expect(screen.getByTestId("sensor-tile-mystery_sensor")).toHaveTextContent("Mystery Sensor");
   });
 });
 
@@ -343,5 +343,23 @@ describe("SensorTile — derived provenance", () => {
   it("does not show derived badge for temperature", () => {
     renderTile({ channel: "temperature", value: 22 });
     expect(screen.getByTestId("sensor-tile-temperature")).not.toHaveTextContent("derived");
+  });
+});
+
+describe("SensorTile label and swatch", () => {
+  it("title-cases a raw key with no CHANNEL_META entry, like the checkbox list", () => {
+    render(
+      <SensorTile
+        channel="outdoor_temp"
+        value={5.1}
+        meta={undefined}
+        status="no_range"
+        isLive={false}
+        isStale={false}
+        color="#123456"
+      />,
+    );
+    expect(screen.getByTestId("sensor-tile-outdoor_temp")).toHaveTextContent("Outdoor Temp");
+    expect(screen.getByTestId("sensor-tile-swatch-outdoor_temp")).toBeInTheDocument();
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { getChannelLabel } from "@/features/monitoring/lib/channelMeta";
 import { channelColor } from "@/lib/colors";
 
 interface ChannelTogglesProps {
@@ -27,7 +28,7 @@ export function ChannelToggles({ channels, visible, onToggle }: ChannelTogglesPr
             style={{ background: channelColor(i) }}
             aria-hidden="true"
           />
-          {ch}
+          <span title={ch}>{getChannelLabel(ch)}</span>
         </label>
       ))}
     </div>

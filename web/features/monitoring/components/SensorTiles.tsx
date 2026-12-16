@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { SensorRow } from "@/features/monitoring/api/readings";
 import { SensorTile } from "@/features/monitoring/components/SensorTile";
@@ -16,6 +15,7 @@ import {
   formatSetpointHint,
   getRelatedAnomalyChannel,
 } from "@/features/monitoring/lib/setpointContext";
+import { channelColor } from "@/lib/colors";
 
 interface SensorTilesProps {
   /** All available rows (historical + live combined). */
@@ -133,6 +133,7 @@ export function SensorTiles({
             isStale={isStale}
             setpointHint={setpointHint}
             relatedAnomalyChannel={relatedAnomalyChannel}
+            color={channelColor(channels.indexOf(channel))}
           />
         ),
       )}

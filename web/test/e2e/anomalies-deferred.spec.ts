@@ -72,8 +72,8 @@ test("monitoring channel deep link pre-selects the toggle", async ({ page }) => 
     "/monitoring?from=2026-06-01T00:00:00.000Z&to=2026-06-03T00:00:00.000Z&channel=temperature",
   );
   const toggles = page.getByTestId("channel-toggles");
-  await expect(toggles.getByRole("checkbox", { name: "temperature" })).toBeChecked();
-  await expect(toggles.getByRole("checkbox", { name: "humidity" })).not.toBeChecked();
+  await expect(toggles.getByRole("checkbox", { name: "Air Temp" })).toBeChecked();
+  await expect(toggles.getByRole("checkbox", { name: "Humidity" })).not.toBeChecked();
 });
 
 test("grouped view switches to G3 server groups at 500+ anomalies", async ({ page }) => {
