@@ -63,11 +63,15 @@ export async function fetchReviewQueue(params: {
   return reviewQueueSchema.parse(await res.json());
 }
 
+/** Operator verdicts (ADR-076 D3). Incidents accept only the first two. */
+export const EPISODE_VERDICTS = ["confirmed_anomaly", "false_positive", "unclear"] as const;
+export type EpisodeVerdict = (typeof EPISODE_VERDICTS)[number];
+
 export interface VerdictInput {
   readonly tenant: string;
   readonly kind: ReviewItemKind;
   readonly itemId: string;
-  readonly isTrueAnomaly: boolean;
+  readonly verdict: EpisodeVerdict;
   readonly operatorId: string;
   readonly confidence: number;
   readonly patternObserved?: string;
@@ -88,13 +92,17 @@ export type VerdictResponse = z.infer<typeof verdictResponseSchema>;
 /** POST the operator verdict — body field names follow the API contract
  *  (customer_id is the documented legacy name for tenant, see G9). */
 export async function submitVerdict(input: VerdictInput): Promise<VerdictResponse> {
+  if (input.verdict === "unclear") {
+    // mark-anomaly stores a boolean only; incidents have no third value.
+    throw new Error("Incidents accept only a true anomaly or a false positive verdict");
+  }
   const res = await fetch("/api/bff/feedback/mark-anomaly", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       customer_id: input.tenant,
       incident_id: input.itemId,
-      is_true_anomaly: input.isTrueAnomaly,
+      is_true_anomaly: input.verdict === "confirmed_anomaly",
       operator_id: input.operatorId,
       operator_confidence: input.confidence,
       pattern_type_observed: input.patternObserved || null,
@@ -115,14 +123,16 @@ const episodeVerdictResponseSchema = z
   .object({
     status: z.string(),
     episode_id: z.string(),
-    verdict: z.string(),
+    verdict: z.enum(EPISODE_VERDICTS),
     learning_triggered: z.boolean(),
   })
   .loose();
 
 export type EpisodeVerdictResponse = z.infer<typeof episodeVerdictResponseSchema>;
 
-/** POST an upload-episode verdict. Stored as a label only: it never reaches
+/** POST an upload-episode verdict as the `verdict` field, which carries
+ *  'unclear' too (ADR-076 D3); the legacy boolean field is never sent.
+ *  Stored as a label only: it never reaches
  *  the learner or the retrain counter (ADR-040 §2.6). */
 export async function submitEpisodeVerdict(input: VerdictInput): Promise<EpisodeVerdictResponse> {
   const res = await fetch("/api/bff/feedback/episode-verdict", {
@@ -131,7 +141,7 @@ export async function submitEpisodeVerdict(input: VerdictInput): Promise<Episode
     body: JSON.stringify({
       tenant_id: input.tenant,
       episode_id: input.itemId,
-      is_true_anomaly: input.isTrueAnomaly,
+      verdict: input.verdict,
       operator_id: input.operatorId,
       operator_confidence: input.confidence,
       pattern_type_observed: input.patternObserved || null,
