@@ -3,10 +3,8 @@ import type { DeclarationAction, SiteChannel } from "@/features/coverage/api/cov
 
 interface DeclarationActionsProps {
   readonly channel: SiteChannel;
-  /** Save is blocked while the descriptor or operator id is invalid. */
+  /** Save is blocked while the descriptor is invalid; reset and removal are always allowed. */
   readonly canSave: boolean;
-  /** Reset and removal need only the operator id. */
-  readonly hasOperator: boolean;
   readonly isBusy: boolean;
   readonly onAction: (action: DeclarationAction) => void;
 }
@@ -15,7 +13,6 @@ interface DeclarationActionsProps {
 export function DeclarationActions({
   channel,
   canSave,
-  hasOperator,
   isBusy,
   onAction,
 }: DeclarationActionsProps) {
@@ -37,7 +34,6 @@ export function DeclarationActions({
           triggerLabel="Return to automatic"
           confirmLabel="Return to automatic"
           warning="Drop the operator's descriptor and use the automatic one again?"
-          disabled={!hasOperator}
           isBusy={isBusy}
           onConfirm={() => onAction("reset")}
         />
@@ -48,7 +44,6 @@ export function DeclarationActions({
           triggerLabel="Confirm sensor removed"
           confirmLabel="Confirm sensor removed"
           warning="Mark this sensor as removed? It stays absent until it is measured again."
-          disabled={!hasOperator}
           isBusy={isBusy}
           onConfirm={() => onAction("confirm_absent")}
         />

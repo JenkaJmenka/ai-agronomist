@@ -19,6 +19,7 @@ from sqlalchemy import func, select
 from src.api.services.anomaly_episode_service import fetch_anomaly_episodes
 from src.api.services.site_detection_alerts import write_alert_rows
 from src.api.services.site_detection_runner import run_site_detectors
+from src.api.services.site_detector_mutes import set_detector_mute
 from src.config import SITE_DETECTOR_ALERTING_ENABLED
 from src.db.models import (
     AnomalyEpisodeRecord,
@@ -313,6 +314,92 @@ async def test_two_bindings_with_same_key_share_one_row(db_session):
     rows = await _alert_rows(db_session)
     assert len(rows) == 1 and ids == [rows[0].id]
     assert {s.anomaly_episode_id for s in await _site_rows(db_session)} == {rows[0].id}
+
+
+# --------------------------------------------------------------------------- #
+# operator mute (ADR-081 §2)
+# --------------------------------------------------------------------------- #
+
+
+async def _set_mute(db, detector: str, muted: bool = True) -> None:
+    await set_detector_mute(
+        db, tenant_id=T, greenhouse_id=G, detector_id=detector, muted=muted, operator_id="op-1"
+    )
+    await db.commit()
+
+
+async def test_alert_open_at_mute_time_runs_out_without_new_rows(db_session):
+    # An alert-mode episode is open and linked when the operator mutes its kind.
+    await _add(db_session, _site_ep(end=ONSET + 2 * HOUR, ongoing=True))
+    (rid,) = await _write(db_session)
+    await _set_mute(db_session, "stuck_tolerant")
+
+    # It keeps extending (upsert_episodes keeps its mode); a second alert-mode
+    # episode of the muted kind and one of an unmuted kind appear.
+    (site,) = await _site_rows(db_session)
+    site.end_ts = ONSET + 9 * HOUR
+    site.is_ongoing = False
+    later = ONSET + 12 * HOUR
+    await _add(
+        db_session,
+        _site_ep(onset=later, end=later + HOUR),
+        _site_ep(detector="pair_redundant", onset=later, end=later + HOUR,
+                 channels=["temperature", "temperature_2"]),
+    )
+    ids = await _write(db_session)
+
+    rows = await _alert_rows(db_session)
+    # Only the unmuted kind got a new row; the open alert was not rewritten
+    # beyond following its own end, and it was not closed by the mute.
+    assert sorted(r.detector for r in rows) == ["pair_redundant", "stuck_tolerant"]
+    (pair_row,) = [r for r in rows if r.detector == "pair_redundant"]
+    assert ids == [pair_row.id]
+    (open_row,) = [r for r in rows if r.detector == "stuck_tolerant"]
+    assert open_row.id == rid
+    assert _utc(open_row.end_ts) == ONSET + 9 * HOUR and open_row.is_ongoing is False
+    links = {(s.detector_id, _utc(s.onset_ts)): s.anomaly_episode_id for s in await _site_rows(db_session)}
+    assert links == {
+        ("stuck_tolerant", ONSET): rid,
+        ("stuck_tolerant", later): None,
+        ("pair_redundant", later): pair_row.id,
+    }
+
+
+async def test_muted_stuck_tolerant_no_longer_covered_gets_no_row(db_session):
+    # Review M4: a stuck_tolerant alert episode skipped because an exact
+    # stuck_fault row covered it must not get a row once the cover is gone
+    # while its kind is muted.
+    stuck = _exact_stuck(onset=ONSET + 2 * HOUR, end=ONSET + 10 * HOUR)
+    await _add(db_session, stuck, _site_ep())
+    assert await _write(db_session) == []
+    await _set_mute(db_session, "stuck_tolerant")
+    await db_session.delete(stuck)
+    await db_session.commit()
+
+    assert await _write(db_session) == []
+    assert await _alert_rows(db_session) == []
+    (site,) = await _site_rows(db_session)
+    assert site.anomaly_episode_id is None
+
+    # Control: unmuted, the same uncovered episode gets its row.
+    await _set_mute(db_session, "stuck_tolerant", muted=False)
+    assert len(await _write(db_session)) == 1
+
+
+async def test_explicit_mute_snapshot_wins_over_stored_mutes(db_session):
+    # The runner passes its one snapshot per run; write_alert_rows does not
+    # re-read the table then.
+    await _add(db_session, _site_ep())
+    ids = await write_alert_rows(
+        db_session, tenant_id=T, greenhouse_id=G, trigger="upload", muted={"stuck_tolerant"}
+    )
+    await db_session.commit()
+    assert ids == [] and await _alert_rows(db_session) == []
+    await _set_mute(db_session, "stuck_tolerant")
+    ids = await write_alert_rows(
+        db_session, tenant_id=T, greenhouse_id=G, trigger="upload", muted=frozenset()
+    )
+    assert len(ids) == 1
 
 
 # --------------------------------------------------------------------------- #

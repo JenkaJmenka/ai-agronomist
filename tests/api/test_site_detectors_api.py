@@ -127,7 +127,7 @@ async def test_detectors_lists_states_without_params(session, client) -> None:
     expected_keys = {
         "detector_id", "binding_key", "channels", "state", "state_reason",
         "calibrated_from", "calibrated_to", "clean_weeks_used", "budget",
-        "evaluated_to", "updated_at", "alerting_enabled",
+        "evaluated_to", "updated_at", "alerting_enabled", "muted", "forced_off",
     }
     for item in body["detectors"]:
         assert set(item) == expected_keys

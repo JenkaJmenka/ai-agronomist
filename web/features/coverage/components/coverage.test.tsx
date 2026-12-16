@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -103,6 +104,77 @@ describe("ChannelRow", () => {
   });
 });
 
+describe("ChannelsSection location column", () => {
+  function renderSection(rows: SiteChannel[]) {
+    render(
+      <ChannelsSection
+        channels={rows}
+        isLoading={false}
+        error={null}
+        openKey={null}
+        onOpen={vi.fn()}
+      />,
+    );
+    return screen.getByTestId("channels-table");
+  }
+
+  it("hides the column when every located channel shares one non-meteo location", () => {
+    const table = renderSection([
+      channel({ channel_key: "a", location: "compartment:1" }),
+      channel({ channel_key: "b", location: "compartment:1" }),
+      channel({ channel_key: "c", role: "unclassified", location: null }),
+    ]);
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["Channel", "Role", "Quantity", "Unit", "Status", "Last seen"]);
+    expect(within(table).queryByTestId("channel-location")).toBeNull();
+    expect(within(screen.getByTestId("channel-row-a")).getAllByRole("cell")).toHaveLength(6);
+  });
+
+  it("hides the column when no channel has a location", () => {
+    const table = renderSection([
+      channel({ channel_key: "a", location: null }),
+      channel({ channel_key: "b", location: null }),
+    ]);
+    expect(within(table).queryByRole("columnheader", { name: "Location" })).toBeNull();
+    expect(within(table).queryByTestId("channel-location")).toBeNull();
+  });
+
+  it("shows the column when the only located channels are on the weather station", () => {
+    const table = renderSection([
+      channel({ channel_key: "a", location: null }),
+      channel({ channel_key: "b", location: "meteo" }),
+    ]);
+    expect(within(table).getByRole("columnheader", { name: "Location" })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("channel-row-b")).getByTestId("channel-location"),
+    ).toHaveTextContent("meteo");
+    expect(
+      within(screen.getByTestId("channel-row-a")).getByTestId("channel-location"),
+    ).toHaveTextContent("—");
+  });
+
+  it("shows the column when two or more distinct locations exist", () => {
+    const table = renderSection([
+      channel({ channel_key: "a", location: "compartment:1" }),
+      channel({ channel_key: "b", location: "meteo" }),
+      channel({ channel_key: "c", location: null }),
+    ]);
+    expect(within(table).getByRole("columnheader", { name: "Location" })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("channel-row-a")).getByTestId("channel-location"),
+    ).toHaveTextContent("compartment:1");
+    expect(
+      within(screen.getByTestId("channel-row-b")).getByTestId("channel-location"),
+    ).toHaveTextContent("meteo");
+    expect(
+      within(screen.getByTestId("channel-row-c")).getByTestId("channel-location"),
+    ).toHaveTextContent("—");
+  });
+});
+
 describe("empty states", () => {
   it("channels section shows the explicit empty text", () => {
     render(
@@ -121,7 +193,7 @@ describe("empty states", () => {
   });
 
   it("detectors section shows its empty text and the unwatched-faults line", () => {
-    render(<DetectorsSection detectors={[]} isLoading={false} error={null} />);
+    render(<DetectorsSection tenant="t" gh="g" detectors={[]} isLoading={false} error={null} />);
     expect(screen.getByTestId("detectors-empty")).toBeInTheDocument();
     expect(screen.getByTestId("faults-not-watched")).toHaveTextContent(
       "Faults not watched: not available yet (needs the coverage API of ADR-016 P2).",
@@ -153,11 +225,25 @@ describe("empty states", () => {
   });
 
   it("detectors section shows loading, then error, not the empty text", () => {
-    const { rerender } = render(<DetectorsSection detectors={undefined} isLoading error={null} />);
+    const client = new QueryClient();
+    const { rerender } = render(
+      <DetectorsSection tenant="t" gh="g" detectors={undefined} isLoading error={null} />,
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
     expect(screen.getByTestId("detectors-loading")).toBeInTheDocument();
     expect(screen.queryByTestId("detectors-empty")).toBeNull();
     rerender(
-      <DetectorsSection detectors={undefined} isLoading={false} error={new Error("down")} />,
+      <DetectorsSection
+        tenant="t"
+        gh="g"
+        detectors={undefined}
+        isLoading={false}
+        error={new Error("down")}
+      />,
     );
     expect(screen.getByTestId("detectors-error")).toHaveTextContent("down");
     expect(screen.queryByTestId("detectors-table")).toBeNull();

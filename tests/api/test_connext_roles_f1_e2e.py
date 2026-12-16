@@ -56,10 +56,10 @@ ADR_034_KEYS = {
     "measured_screen_1", "light", "measured_leeward_vent_2", "wind_speed",
 }
 # Keys the upload adds that are not CSV columns (measured by the run, not in ADR-034 §1.1):
-# co2 is the imputed optional sensor (upload ``imputed_channels``); anomaly_columns and
-# anomaly_detectors are the per-row anomaly annotations csv_persist writes into
-# RawReading.data (csv_persist.py:154-156), which the inventory then declares as channels.
-NON_COLUMN_KEYS = {"co2", "anomaly_columns", "anomaly_detectors"}
+# co2 is the imputed optional sensor (upload ``imputed_channels``). The per-row anomaly
+# annotations csv_persist writes into RawReading.data (anomaly_columns,
+# anomaly_detectors) are not channels: the inventory never declares them.
+NON_COLUMN_KEYS = {"co2"}
 
 # (role, quantity, unit, location) per key: ADR-034 §2 rows plus the unchanged
 # interim entries (channel_roles.py), the alias rows of ADR-035 §2 (outdoor_temp)
@@ -78,8 +78,6 @@ DESCRIPTORS = {
     "outdoor_temp": ("exogenous_weather", "air_temperature", "°C", "meteo"),
     "wind_speed": ("exogenous_weather", "wind_speed", None, "meteo"),
     "co2": ("indoor_sensor", "co2", "ppm", None),
-    "anomaly_columns": ("unclassified", None, None, None),
-    "anomaly_detectors": ("unclassified", None, None, None),
 }
 
 # Statuses the upload really produces (pinned from the run, not from the spec).
@@ -97,8 +95,6 @@ STATUSES = {
     "temperature": "measured",
     "wind_speed": "measured",
     "co2": "imputed",
-    "anomaly_columns": "unclassified",
-    "anomaly_detectors": "unclassified",
 }
 
 SEVEN_ADR_034_KEYS = (
@@ -208,7 +204,10 @@ async def test_fixture_upload_declares_connext_roles(uploaded) -> None:
     ch = await _channels(uploaded)
     assert set(ch) == ADR_034_KEYS | NON_COLUMN_KEYS
     assert ADR_034_KEYS <= set(ch)
-    for absent in ("rain", "measured_greenhouse_temp", "measured_relative_humidity"):
+    for absent in (
+        "rain", "measured_greenhouse_temp", "measured_relative_humidity",
+        "anomaly_columns", "anomaly_detectors",
+    ):
         assert absent not in ch, absent
     assert set(DESCRIPTORS) == set(ch) == set(STATUSES)
     for key, want in DESCRIPTORS.items():
@@ -372,7 +371,9 @@ async def test_light_is_weather_evidence_in_the_pack(uploaded, monkeypatch) -> N
 async def test_annotation_fields_stay_out_of_the_pack(uploaded, monkeypatch) -> None:
     ch = await _channels(uploaded)
     for key in ANNOTATION_KEYS:
-        assert key in ch, key  # the inventory itself is unchanged (ADR-038 §7 q1)
+        # Since the shared ANNOTATION_KEYS rule the inventory never declares
+        # them either (supersedes ADR-038 §7 q1, which kept them as channels).
+        assert key not in ch, key
 
     pack = await _pipe_episode_pack(uploaded, monkeypatch)
     keys = {i.channel_key for i in pack.inventory.items}

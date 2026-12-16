@@ -31,13 +31,44 @@ export const siteDetectorSchema = z
     binding_key: z.string(),
     state: z.string(),
     state_reason: z.string().nullable().optional(),
+    /** Effective: enabled in code, not muted, not forced off on the server. */
     alerting_enabled: z.boolean(),
+    /** Operator mute of this detector kind at this greenhouse (all bindings). */
+    muted: z.boolean().default(false),
+    /**
+     * Server-wide switch SITE_DETECTOR_ALERTING_FORCE_OFF; wins over everything.
+     * No default: a payload without it (older API) is unknown, and the UI then
+     * offers no mute button rather than assuming the switch is off.
+     */
+    forced_off: z.boolean().optional(),
   })
   .loose();
 
 export type SiteDetector = z.infer<typeof siteDetectorSchema>;
 
 const detectorsResponseSchema = z.object({ detectors: z.array(siteDetectorSchema) }).loose();
+
+export const detectorMuteResponseSchema = z
+  .object({
+    detector_id: z.string(),
+    muted: z.boolean(),
+    muted_by: z.string().nullable().optional(),
+    muted_at: z.string().nullable().optional(),
+    forced_off: z.boolean().default(false),
+    alerting_enabled: z.boolean(),
+  })
+  .loose();
+
+export type DetectorMuteResult = z.infer<typeof detectorMuteResponseSchema>;
+
+/** Body of PUT …/detectors/{detector_id}/mute; one mute covers every binding of the kind. */
+export interface DetectorMuteInput {
+  readonly gh: string;
+  readonly tenant_id: string;
+  readonly detector_id: string;
+  readonly muted: boolean;
+  readonly operator_id: string;
+}
 
 export const vocabularySchema = z
   .object({
@@ -120,4 +151,15 @@ export async function putChannelDeclaration(input: ChannelDeclarationInput): Pro
   });
   if (!res.ok) throw new Error(await errorDetail(res, "Saving the channel failed"));
   return siteChannelSchema.parse(await res.json());
+}
+
+export async function putDetectorMute(input: DetectorMuteInput): Promise<DetectorMuteResult> {
+  const { gh, detector_id, ...body } = input;
+  const res = await fetch(`${ghPath(gh)}/detectors/${encodeURIComponent(detector_id)}/mute`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await errorDetail(res, "Changing the alerting mute failed"));
+  return detectorMuteResponseSchema.parse(await res.json());
 }

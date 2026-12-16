@@ -9,6 +9,7 @@ import {
 } from "@/features/coverage/lib/descriptor";
 import {
   isLocationValid,
+  showLocationColumn,
   sortChannels,
   UNKNOWN_UNIT,
   unitOptions,
@@ -146,5 +147,31 @@ describe("initialDescriptor", () => {
 
   it("drops a stored unit the quantity does not offer", () => {
     expect(initialDescriptor(VOCABULARY, row({ unit: "°F" })).unit).toBe(UNKNOWN_UNIT);
+  });
+});
+
+describe("showLocationColumn", () => {
+  const at = (channel_key: string, location: string | null) => row({ channel_key, location });
+
+  it("is false for no channels or no locations", () => {
+    expect(showLocationColumn([])).toBe(false);
+    expect(showLocationColumn([at("a", null), at("b", null)])).toBe(false);
+  });
+
+  it("is false when every located channel shares one non-meteo location", () => {
+    expect(showLocationColumn([at("a", "compartment:1"), at("b", "compartment:1")])).toBe(false);
+    expect(showLocationColumn([at("a", "compartment:1"), at("b", null)])).toBe(false);
+  });
+
+  it("is true whenever any channel is on the weather station, even alone", () => {
+    expect(showLocationColumn([at("a", "meteo"), at("b", null), at("c", "meteo")])).toBe(true);
+    expect(showLocationColumn([at("a", "meteo")])).toBe(true);
+  });
+
+  it("is true once two distinct locations exist", () => {
+    expect(showLocationColumn([at("a", "compartment:1"), at("b", "compartment:2")])).toBe(true);
+    expect(showLocationColumn([at("a", "compartment:1"), at("b", null), at("c", "meteo")])).toBe(
+      true,
+    );
   });
 });

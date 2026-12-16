@@ -21,6 +21,7 @@ import {
   UNKNOWN_UNIT,
   unitOptions,
 } from "@/features/coverage/lib/vocabulary";
+import { useOperatorId } from "@/lib/SessionOperatorContext";
 
 /** What an overriding save receives: the edited descriptor (nulls as the API wants them). */
 export interface DescriptorSave {
@@ -36,8 +37,6 @@ interface ProposalEditFormProps {
   readonly channel: SiteChannel;
   readonly vocabulary: ChannelVocabulary;
   readonly onSave: (input: DescriptorSave) => Promise<unknown>;
-  /** The operator id already typed in the suggestions section, if any. */
-  readonly initialOperatorId?: string;
 }
 
 const LABEL = "block text-xs font-semibold uppercase tracking-wide text-text-muted";
@@ -46,28 +45,22 @@ const LABEL = "block text-xs font-semibold uppercase tracking-wide text-text-mut
  * Descriptor fields for confirming an AI suggestion with the operator's edits.
  * The save goes through `onSave` (the proposals endpoint), never the declaration endpoint.
  */
-export function ProposalEditForm({
-  channel,
-  vocabulary,
-  onSave,
-  initialOperatorId,
-}: ProposalEditFormProps) {
+export function ProposalEditForm({ channel, vocabulary, onSave }: ProposalEditFormProps) {
   const [fields, setFields] = useState<Descriptor>(() => initialDescriptor(vocabulary, channel));
-  const [operatorId, setOperatorId] = useState(initialOperatorId ?? "");
+  const operatorId = useOperatorId();
   const mutation = useMutation<unknown, Error, DescriptorSave>({ mutationFn: onSave });
 
   const { role, quantity, unit, location } = fields;
   const unclassified = role === "unclassified";
   const locationOk = unclassified || isLocationValid(vocabulary.location_pattern, location.trim());
   const quantityOk = quantityOptions(vocabulary, role).some((o) => o.value === quantity);
-  const hasOperator = operatorId.trim().length > 0;
   // Confirming "unclassified" would declare nothing: a role is required here.
-  const canSave = hasOperator && !unclassified && locationOk && quantityOk;
+  const canSave = !unclassified && locationOk && quantityOk;
 
   function submit() {
     if (!canSave) return;
     mutation.mutate({
-      operator_id: operatorId.trim(),
+      operator_id: operatorId,
       role,
       quantity: quantity !== "" ? quantity : null,
       unit: unit !== UNKNOWN_UNIT ? unit : null,
@@ -128,18 +121,6 @@ export function ProposalEditForm({
           Use compartment:&lt;id&gt;, circuit:&lt;id&gt; or meteo, or leave it empty.
         </p>
       ) : null}
-      <label className={LABEL}>
-        Operator id (required)
-        <input
-          type="text"
-          data-testid="edit-operator"
-          className={FIELD_CLASS}
-          value={operatorId}
-          required
-          maxLength={255}
-          onChange={(e) => setOperatorId(e.target.value)}
-        />
-      </label>
 
       <TwoStepConfirm
         testId="proposal-save"

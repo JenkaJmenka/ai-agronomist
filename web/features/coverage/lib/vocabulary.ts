@@ -60,3 +60,25 @@ export function sortChannels(channels: readonly SiteChannel[]): SiteChannel[] {
     return a.channel_key.localeCompare(b.channel_key);
   });
 }
+
+/** The location value of channels that come from the weather station. */
+export const METEO_LOCATION = "meteo";
+
+/**
+ * Whether the channels table shows the Location column (review PR-328 M6).
+ * Shown when any channel comes from the weather station (`meteo`), so an
+ * operator can tell outdoor light or temperature from the greenhouse's own
+ * sensors, or when channels sit in two or more places. Hidden when no
+ * channel has a location, or when every located channel shares one
+ * non-meteo location: then the column says nothing a row does not.
+ */
+export function showLocationColumn(channels: readonly SiteChannel[]): boolean {
+  const locations = new Set<string>();
+  for (const c of channels) {
+    if (c.location == null || c.location === "") continue;
+    if (c.location === METEO_LOCATION) return true;
+    locations.add(c.location);
+    if (locations.size > 1) return true;
+  }
+  return false;
+}

@@ -1,8 +1,11 @@
 """episode_verdicts: allow a third verdict 'unclear' (ADR-077 D3).
 
-Revision ID: 044
-Revises: 043
+Revision ID: 045
+Revises: 044
 Create Date: 2026-12-16
+
+This file was first numbered 044. It was renumbered to 045 on 2026-12-16
+because main's 044 is site_detector_mutes (ADR-084).
 
 Replaces the check constraint ``ck_episode_verdicts_verdict`` (migration 038)
 by ``verdict IN ('confirmed_anomaly', 'false_positive', 'unclear')`` so the
@@ -21,8 +24,8 @@ Literals are hard-coded on purpose: a migration must not import src/.
 from alembic import op
 import sqlalchemy as sa
 
-revision = "044"
-down_revision = "043"
+revision = "045"
+down_revision = "044"
 branch_labels = None
 depends_on = None
 

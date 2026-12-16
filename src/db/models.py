@@ -984,7 +984,7 @@ class EpisodeVerdict(Base):
     stays). Deleted with its episode. The row stores the label only: it feeds
     no learner and touches no ``Incident`` (ADR-040 section 2.6).
 
-    Migrations: 038_episode_verdicts.py (table), 044_episode_verdicts_unclear.py
+    Migrations: 038_episode_verdicts.py (table), 045_episode_verdicts_unclear.py
     (third value ``unclear``, ADR-077 D3).
     """
 
@@ -1721,6 +1721,36 @@ class SiteDetectorEvent(Base):
             f" detector_id={self.detector_id!r},"
             f" binding_key={self.binding_key!r},"
             f" {self.old_state!r}->{self.new_state!r})>"
+        )
+
+
+class SiteDetectorMute(Base):
+    """An operator's mute of one detector kind at one greenhouse.
+
+    Primary key is (tenant_id, greenhouse_id, detector_id). A row exists only
+    while the kind is muted; unmuting deletes it. A muted kind runs in shadow
+    exactly as if its ``SITE_DETECTOR_ALERTING_ENABLED`` switch were off: a
+    mute can only take alerting away, never turn it on. ``muted_by`` is the
+    operator id of the request that muted it.
+
+    Migration: 044_site_detector_mutes.py
+    """
+
+    __tablename__ = "site_detector_mutes"
+
+    tenant_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    detector_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    muted_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    muted_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=func.now(), server_default=func.now()
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<SiteDetectorMute(tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r},"
+            f" detector_id={self.detector_id!r}, muted_by={self.muted_by!r})>"
         )
 
 

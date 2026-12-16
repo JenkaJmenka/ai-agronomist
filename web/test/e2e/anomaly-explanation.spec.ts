@@ -110,7 +110,7 @@ async function openDetail(page: import("@playwright/test").Page) {
   await page.goto("/anomalies?tenant=tenant_e2e&gh=gh_e2e");
   await page.getByTestId("explanation-line").click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  // The popover slides in; measure only once its own animation has finished
+  // The panel slides in; measure only once its own animation has finished
   // (no subtree: skeletons of the page or of the dialog's content are not awaited).
   await page
     .getByRole("dialog")
@@ -196,17 +196,33 @@ test("switching to Samples clears the explanation param", async ({ page }) => {
   await expect(page).not.toHaveURL(/explanation=/);
 });
 
+test("opening the panel does not change the page width: the panel overlaps it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/anomalies?tenant=tenant_e2e&gh=gh_e2e");
+  const table = page.getByTestId("episode-table");
+  await expect(table).toBeVisible();
+  const before = await table.boundingBox();
+  await page.getByTestId("explanation-line").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const after = await table.boundingBox();
+  const dialog = await page.getByRole("dialog").boundingBox();
+  expect(after?.width).toBe(before?.width);
+  // It overlaps: the panel starts left of the table's right edge.
+  expect(dialog?.x ?? 9999).toBeLessThan((after?.x ?? 0) + (after?.width ?? 0));
+});
+
 test("switching to Table view keeps the explanation", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openDetail(page);
   const tab = page.getByRole("tab", { name: "Table view" });
-  const tabBox = await tab.boundingBox();
-  const dialogBox = await page.getByRole("dialog").boundingBox();
-  expect(tabBox).not.toBeNull();
-  expect(dialogBox).not.toBeNull();
-  const tabBottom = (tabBox?.y ?? 0) + (tabBox?.height ?? 0);
-  expect(dialogBox?.y ?? -1).toBeGreaterThanOrEqual(tabBottom);
-  await page.getByRole("tab", { name: "Table view" }).click();
+  await expect(tab).toBeAttached();
+  // The panel overlaps the page (it may cover the tab), so switch the view without a pointer hit.
+  await tab.dispatchEvent("click");
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`explanation=${RECORD_ID}`));
 });
@@ -215,13 +231,9 @@ test("switching to Table view keeps the explanation at 768x1024", async ({ page 
   await page.setViewportSize({ width: 768, height: 1024 });
   await openDetail(page);
   const tab = page.getByRole("tab", { name: "Table view" });
-  const tabBox = await tab.boundingBox();
-  const dialogBox = await page.getByRole("dialog").boundingBox();
-  expect(tabBox).not.toBeNull();
-  expect(dialogBox).not.toBeNull();
-  const tabBottom = (tabBox?.y ?? 0) + (tabBox?.height ?? 0);
-  expect(dialogBox?.y ?? -1).toBeGreaterThanOrEqual(tabBottom);
-  await page.getByRole("tab", { name: "Table view" }).click();
+  await expect(tab).toBeAttached();
+  // The panel overlaps the page (it may cover the tab), so switch the view without a pointer hit.
+  await tab.dispatchEvent("click");
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`explanation=${RECORD_ID}`));
 });

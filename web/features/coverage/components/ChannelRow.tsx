@@ -8,12 +8,14 @@ interface ChannelRowProps {
   readonly channel: SiteChannel;
   readonly isOpen: boolean;
   readonly onOpen: (key: string) => void;
+  /** False when no channel is on meteo and at most one location is used (`showLocationColumn`). */
+  readonly showLocation?: boolean;
 }
 
 const CELL = "py-2 pr-4 align-top text-sm";
 
 /** One channel; the key button opens its edit sheet. */
-export function ChannelRow({ channel, isOpen, onOpen }: ChannelRowProps) {
+export function ChannelRow({ channel, isOpen, onOpen, showLocation = true }: ChannelRowProps) {
   const unclassified = channel.role === "unclassified";
   return (
     <tr
@@ -45,7 +47,11 @@ export function ChannelRow({ channel, isOpen, onOpen }: ChannelRowProps) {
       </td>
       <td className={CELL}>{channel.quantity ? displayKey(channel.quantity) : "—"}</td>
       <td className={CELL}>{channel.unit ?? "—"}</td>
-      <td className={CELL}>{channel.location ?? "—"}</td>
+      {showLocation ? (
+        <td className={CELL} data-testid="channel-location">
+          {channel.location ?? "—"}
+        </td>
+      ) : null}
       <td className={CELL}>
         <ChannelStatusChip status={channel.status} />
       </td>
