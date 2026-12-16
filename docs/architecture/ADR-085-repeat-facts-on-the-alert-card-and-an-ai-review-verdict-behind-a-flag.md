@@ -5,7 +5,9 @@
   `docs/review/claude-project-thread-75x6lh.md`):** §3.1 "Shared onsets" (N2), one sentence in §3.5 (N1),
   task `AG1-4` in §9, the note-by-note record in §10. **Amended in place, 2026-12-16 (AG2-R, code review
   of AG2-1, same file, PR 348):** one sentence in §5 (W1), one sentence in §5.2 and §6 (`requested_at`, C3),
-  task `AG2-4` and the amended `AG2-2` in §9, the note-by-note record in §12.
+  task `AG2-4` and the amended `AG2-2` in §9, the note-by-note record in §12. **Amended in place, 2026-12-16
+  (AG2-R2, code review of AG2-2 + AG2-3, same file, PR 350):** the AG2-R2 record at the end of §12, task
+  `AG2-5`.
 - Date: 2026-12-16
 - Deciders: Eugene (the goal; every merge; any switch-on of the flag; AG-3); architect (everything below)
 - Follows: ADR-072 §9.1 (the KB run was read **retire**; follow-up (a): "a card field for the repeat of a
@@ -452,3 +454,17 @@ Line numbers below are of `src/api/services/ai_review_service.py` as read in the
 |---|---|---|---|
 | **`pending_max_age_seconds` on read and on POST (chosen)** | No new background job; reviews are on demand, so recovery on the operator's next look is enough; the GET stays read only | The row in the table stays `pending` until the next POST | **yes** |
 | Extend `pending_reaper.py` with a third sweep | The table converges without a request | A third copy of the reaper block; a background write for rows nobody is looking at | no |
+
+**AG2-R2: code review of AG2-2 + AG2-3 (2026-12-16, same file, PR 350, PASS WITH NOTES).** Eugene's rule:
+every note in the same PR. One task, `AG2-5` (backend-engineer, `base_ref` `agent/AG2-2`, no `depends_on`, no
+OpenAPI change: no route signature, status code list or schema changes, so `AG2-3`'s snapshot stays valid);
+the orchestrator merges `agent/AG2-5` into the PR branch only after its verifier PASS (lessons.md, T3).
+
+| Note | Decision | Where |
+|---|---|---|
+| N1: the POST's `publish_failed` UPDATE (`routes/ai_review.py:217-226`) is not conditional on `pending` and not guarded | Its WHERE adds `status = 'pending'`, so a review the consumer already finished after a publish timeout that the broker did accept is not overwritten; the UPDATE and its commit are wrapped as F1 wraps the same write (`explain_enqueue.py:276-289`: failure logged, session rolled back), and the client gets the 503 `publish_failed` in every case | `AG2-5` |
+| N2: a message dropped on `AiReviewNotFound` / `AiReviewNotReviewable` leaves the row `pending` until `pending_max_age_seconds` | **Changed:** the consumer writes `failed` / `not_reviewable` (one value for both exceptions; `WHERE status = 'pending'`, as the terminal hook) and still does not retry, because a spinner that runs for an hour on an episode that can never be reviewed is worse than an immediate, final answer, and the write costs nothing (no call, no unit) | `AG2-5` |
+| N3, N4: atomicity shown on SQLite only; two clocks in the stale rule | **Accepted, no code:** no test runs two POSTs concurrently against Postgres (the C5 argument rests on READ COMMITTED re-checking the UPDATE's WHERE under the row lock), and the stale rule compares the API host's clock with `updated_at` values written partly by the app and partly by the database's `now()`, which is harmless at the 3600 s default but must be revisited if `pending_max_age_seconds` is ever set to seconds or minutes | — |
+| N5: `_row_filter(...) -> tuple` | `tuple[ColumnElement[bool], ...]` | `AG2-5` |
+| N6: the consumer test's `{"id": "ep-elsewhere"}` parameter is a branch marker whose value is never used | An explicit case name, `"case", ["not_reviewable", "not_found"]` | `AG2-5` |
+| N7: `ai_review` imported after `review_queue` in `src/api/main.py:66` | Moved to its alphabetical place (first in the routes import list) | `AG2-5` |
