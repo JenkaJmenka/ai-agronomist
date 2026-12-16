@@ -17,6 +17,7 @@ import types
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -1159,7 +1160,7 @@ def test_a_record_resets_the_failure_count(world: World, live: None, capsys: pyt
         previous.append((req, out))
         return out
 
-    assert all(a[:2] != b[:2] for a, b in zip(EXPECTED_PLAN, EXPECTED_PLAN[1:]))
+    assert all(a[:2] != b[:2] for a, b in pairwise(EXPECTED_PLAN))
     fake = FakeProvider(respond)
     assert run(world, fake) == 1
     planned = [(n, a) for n, a, _ in EXPECTED_PLAN]
