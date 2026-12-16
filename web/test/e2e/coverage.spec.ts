@@ -61,6 +61,8 @@ const DETECTORS = [
     state: "shadow",
     state_reason: "calibrated:4w",
     alerting_enabled: false,
+    muted: false,
+    forced_off: false,
     updated_at: "2026-12-10T08:00:00Z",
   },
   {
@@ -70,6 +72,20 @@ const DETECTORS = [
     state: "alerting",
     state_reason: null,
     alerting_enabled: true,
+    muted: false,
+    forced_off: false,
+    updated_at: "2026-12-10T08:00:00Z",
+  },
+  {
+    // A second binding of the same kind: one mute covers both rows.
+    detector_id: "range",
+    binding_key: "Kas_1_Temp",
+    channels: ["Kas_1_Temp"],
+    state: "alerting",
+    state_reason: null,
+    alerting_enabled: true,
+    muted: false,
+    forced_off: false,
     updated_at: "2026-12-10T08:00:00Z",
   },
 ];
@@ -94,6 +110,12 @@ interface Mocks {
   putsIssued: number;
   /** Number of GET …/channels calls. */
   channelGets: number;
+  /** Bodies of every PUT …/detectors/{id}/mute, with the detector id from the URL. */
+  readonly mutes: { detectorId: string; body: Record<string, unknown> }[];
+  /** Mute PUTs counted when the browser issues them. */
+  mutesIssued: number;
+  /** Number of GET …/detectors calls. */
+  detectorGets: number;
 }
 
 type PutReply = { status: number; json: unknown };
@@ -102,6 +124,12 @@ interface MockOptions {
   /** Fixed PUT reply; default echoes the saved row (descriptor + declared_by). */
   readonly put?: PutReply;
   readonly vocabularyStatus?: number;
+  /** Fixed mute reply; default applies the mute to the mocked detector list and echoes it. */
+  readonly mute?: PutReply;
+  /** Serve every detector row as forced off by the server switch. */
+  readonly forcedOff?: boolean;
+  /** Serve the "range" kind as already muted. */
+  readonly rangeMuted?: boolean;
 }
 
 /** What the API returns for a successful PUT: the channel row after the action. */
@@ -116,10 +144,34 @@ function echoRow(body: Record<string, unknown>): PutReply {
 }
 
 async function mockBff(page: Page, options: MockOptions = {}): Promise<Mocks> {
-  const mocks: Mocks = { puts: [], putsIssued: 0, channelGets: 0 };
+  const mocks: Mocks = {
+    puts: [],
+    putsIssued: 0,
+    channelGets: 0,
+    mutes: [],
+    mutesIssued: 0,
+    detectorGets: 0,
+  };
+  // The server's mute state: one flag per detector kind, shared by all its bindings.
+  const muted = new Set<string>(options.rangeMuted ? ["range"] : []);
+  const detectorRows = () =>
+    DETECTORS.map((d) => {
+      const isMuted = muted.has(d.detector_id);
+      const forcedOff = options.forcedOff ?? false;
+      const enabledInCode = d.detector_id === "range";
+      return {
+        ...d,
+        muted: isMuted,
+        forced_off: forcedOff,
+        alerting_enabled: enabledInCode && !isMuted && !forcedOff,
+      };
+    });
   page.on("request", (req) => {
     if (req.method() === "PUT" && req.url().includes("/channels/declaration")) {
       mocks.putsIssued += 1;
+    }
+    if (req.method() === "PUT" && req.url().includes("/mute")) {
+      mocks.mutesIssued += 1;
     }
   });
   // Catch-all first: Playwright matches the most recently registered route first.
@@ -132,11 +184,36 @@ async function mockBff(page: Page, options: MockOptions = {}): Promise<Mocks> {
       json: { tenant_id: "tenant_1", greenhouse_id: "gh_A", channels: CHANNELS },
     });
   });
-  await page.route("**/api/bff/greenhouses/*/detectors?**", (route) =>
-    route.fulfill({
-      json: { tenant_id: "tenant_1", greenhouse_id: "gh_A", detectors: DETECTORS },
-    }),
-  );
+  await page.route("**/api/bff/greenhouses/*/detectors?**", (route) => {
+    mocks.detectorGets += 1;
+    return route.fulfill({
+      json: { tenant_id: "tenant_1", greenhouse_id: "gh_A", detectors: detectorRows() },
+    });
+  });
+  await page.route("**/api/bff/greenhouses/*/detectors/*/mute", (route) => {
+    if (route.request().method() !== "PUT") return route.fulfill({ status: 405, json: {} });
+    const detectorId = decodeURIComponent(
+      new URL(route.request().url()).pathname.split("/").at(-2) ?? "",
+    );
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    mocks.mutes.push({ detectorId, body });
+    if (options.mute) return route.fulfill(options.mute);
+    if (body.muted) muted.add(detectorId);
+    else muted.delete(detectorId);
+    const row = detectorRows().find((d) => d.detector_id === detectorId);
+    return route.fulfill({
+      json: {
+        tenant_id: "tenant_1",
+        greenhouse_id: "gh_A",
+        detector_id: detectorId,
+        muted: body.muted,
+        muted_by: body.muted ? body.operator_id : null,
+        muted_at: body.muted ? "2026-12-16T08:00:00Z" : null,
+        forced_off: row?.forced_off ?? false,
+        alerting_enabled: row?.alerting_enabled ?? false,
+      },
+    });
+  });
   await page.route("**/api/bff/greenhouses/*/channels/vocabulary", (route) =>
     options.vocabularyStatus
       ? route.fulfill({ status: options.vocabularyStatus, json: { detail: "vocabulary down" } })
@@ -430,4 +507,99 @@ test("the side panel is pinned at full viewport height and stays there after a s
   const after = await sheet.boundingBox();
   expect(after?.y).toBe(0);
   expect(after?.height).toBe(600);
+});
+
+const RANGE_ROW = "detector-row-range-Kas_2_RH";
+const RANGE_OTHER_ROW = "detector-row-range-Kas_1_Temp";
+
+test("mute alerting needs two clicks, sends the session operator, and covers every binding", async ({
+  page,
+}) => {
+  const mocks = await mockBff(page);
+  await page.goto("/coverage");
+  const row = page.getByTestId(RANGE_ROW);
+  await expect(row.getByTestId("detector-alerting")).toHaveText("Alerting on");
+  await expect(page.getByTestId("detector-mute-help")).toContainText(
+    "all bindings of this detector",
+  );
+  // Off in code: no control at all.
+  const flatline = page.getByTestId("detector-row-flatline-Kas_1_Temp");
+  await expect(flatline.getByTestId("detector-alerting")).toHaveText("Alerting off");
+  await expect(flatline.getByRole("button")).toHaveCount(0);
+
+  // First click only arms.
+  await row.getByTestId("detector-mute-range-Kas_2_RH-trigger").click();
+  await expect(row.getByRole("alertdialog")).toContainText("all bindings of this detector");
+  await page.waitForTimeout(300);
+  expect(mocks.mutesIssued).toBe(0);
+
+  const getsBefore = mocks.detectorGets;
+  await row.getByTestId("detector-mute-range-Kas_2_RH-confirm").click();
+  await expect(row.getByTestId("detector-mute-result")).toContainText("Muted.");
+  expect(mocks.mutes).toEqual([
+    {
+      detectorId: "range",
+      body: { tenant_id: "tenant_1", muted: true, operator_id: OPERATOR_ID },
+    },
+  ]);
+
+  // Refetched: both bindings of the kind now show the mute.
+  await expect(row.getByTestId("detector-alerting")).toHaveText("Muted by operator");
+  await expect(page.getByTestId(RANGE_OTHER_ROW).getByTestId("detector-alerting")).toHaveText(
+    "Muted by operator",
+  );
+  expect(mocks.detectorGets).toBeGreaterThan(getsBefore);
+});
+
+test("cancel after arming sends no mute", async ({ page }) => {
+  const mocks = await mockBff(page);
+  await page.goto("/coverage");
+  const row = page.getByTestId(RANGE_ROW);
+  await row.getByTestId("detector-mute-range-Kas_2_RH-trigger").click();
+  await row.getByTestId("detector-mute-range-Kas_2_RH-cancel").click();
+  await page.waitForTimeout(300);
+  expect(mocks.mutesIssued).toBe(0);
+  await expect(row.getByTestId("detector-alerting")).toHaveText("Alerting on");
+});
+
+test("unmute is one click and shows the result", async ({ page }) => {
+  const mocks = await mockBff(page, { rangeMuted: true });
+  await page.goto("/coverage");
+  const row = page.getByTestId(RANGE_ROW);
+  await expect(row.getByTestId("detector-alerting")).toHaveText("Muted by operator");
+  await row.getByTestId("detector-mute-range-Kas_2_RH-unmute").click();
+
+  await expect(row.getByTestId("detector-mute-result")).toHaveText(
+    "Unmuted. Alerting is on again.",
+  );
+  expect(mocks.mutes).toEqual([
+    {
+      detectorId: "range",
+      body: { tenant_id: "tenant_1", muted: false, operator_id: OPERATOR_ID },
+    },
+  ]);
+  await expect(row.getByTestId("detector-alerting")).toHaveText("Alerting on");
+});
+
+test("a failed mute shows the API error inline", async ({ page }) => {
+  await mockBff(page, { mute: { status: 404, json: { detail: "unknown detector" } } });
+  await page.goto("/coverage");
+  const row = page.getByTestId(RANGE_ROW);
+  await row.getByTestId("detector-mute-range-Kas_2_RH-trigger").click();
+  await row.getByTestId("detector-mute-range-Kas_2_RH-confirm").click();
+  await expect(row.getByRole("alert")).toHaveText("unknown detector");
+  await expect(row.getByTestId("detector-alerting")).toHaveText("Alerting on");
+});
+
+test("forced off by the server shows a lock note and no control", async ({ page }) => {
+  await mockBff(page, { forcedOff: true });
+  await page.goto("/coverage");
+  const row = page.getByTestId(RANGE_ROW);
+  await expect(row.getByTestId("detector-alerting")).toHaveText("Forced off by server");
+  await expect(row.getByTestId("detector-alerting")).toHaveAttribute(
+    "title",
+    "Alerting is switched off on the server. Only an admin can change this.",
+  );
+  await expect(row.getByTestId("detector-forced-off-note")).toBeVisible();
+  await expect(page.getByTestId("detectors-table").getByRole("button")).toHaveCount(0);
 });

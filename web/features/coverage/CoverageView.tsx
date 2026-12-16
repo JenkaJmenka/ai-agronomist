@@ -95,6 +95,8 @@ function CoverageBody() {
       />
 
       <DetectorsSection
+        tenant={tenant}
+        gh={gh}
         detectors={detectors.data}
         isLoading={detectors.isPending}
         error={detectors.error}

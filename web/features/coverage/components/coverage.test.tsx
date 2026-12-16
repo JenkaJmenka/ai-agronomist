@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -178,7 +179,7 @@ describe("empty states", () => {
   });
 
   it("detectors section shows its empty text and the unwatched-faults line", () => {
-    render(<DetectorsSection detectors={[]} isLoading={false} error={null} />);
+    render(<DetectorsSection tenant="t" gh="g" detectors={[]} isLoading={false} error={null} />);
     expect(screen.getByTestId("detectors-empty")).toBeInTheDocument();
     expect(screen.getByTestId("faults-not-watched")).toHaveTextContent(
       "Faults not watched: not available yet (needs the coverage API of ADR-016 P2).",
@@ -210,11 +211,25 @@ describe("empty states", () => {
   });
 
   it("detectors section shows loading, then error, not the empty text", () => {
-    const { rerender } = render(<DetectorsSection detectors={undefined} isLoading error={null} />);
+    const client = new QueryClient();
+    const { rerender } = render(
+      <DetectorsSection tenant="t" gh="g" detectors={undefined} isLoading error={null} />,
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
     expect(screen.getByTestId("detectors-loading")).toBeInTheDocument();
     expect(screen.queryByTestId("detectors-empty")).toBeNull();
     rerender(
-      <DetectorsSection detectors={undefined} isLoading={false} error={new Error("down")} />,
+      <DetectorsSection
+        tenant="t"
+        gh="g"
+        detectors={undefined}
+        isLoading={false}
+        error={new Error("down")}
+      />,
     );
     expect(screen.getByTestId("detectors-error")).toHaveTextContent("down");
     expect(screen.queryByTestId("detectors-table")).toBeNull();
