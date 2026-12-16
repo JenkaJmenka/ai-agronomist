@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.api.services.llm.errors import LlmConfigError
 from src.api.services.llm.settings import LlmSettings
 
-LlmTask = Literal["f1_explain", "f2_map", "f4_chat", "relation_hypotheses"]
+LlmTask = Literal["f1_explain", "f2_map", "f4_chat", "relation_hypotheses", "ai_review"]
 
 
 class _Strict(BaseModel):
