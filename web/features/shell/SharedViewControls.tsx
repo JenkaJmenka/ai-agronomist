@@ -10,7 +10,7 @@ import type { SetpointRange, Setpoints } from "@/features/monitoring/hooks/useSe
 
 interface SharedViewControlsProps {
   /**
-   * Page identifier (e.g. `"monitoring"`, `"anomalies"`, `"thresholds"`).
+   * Page identifier (e.g. `"monitoring"`, `"anomalies"`).
    * Threaded to LiveToggle and DateRangeControls so they can scope chart
    * baselines by page + tenant + greenhouse.
    */

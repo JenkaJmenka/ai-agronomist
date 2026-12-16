@@ -820,7 +820,7 @@ how "find past cases like this one" works.
   a new model from the uploaded CSV ("Option A") before scoring. The upload
   always produces a scored result even on a first upload with no prior history.
 
-See [Training](USER_GUIDE.md#training-models) in the User Guide for how to
+See [Training](USER_GUIDE.md#17-training-models) in the User Guide for how to
 trigger a manual retrain.
 
 ---

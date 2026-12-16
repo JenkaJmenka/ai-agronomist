@@ -36,7 +36,7 @@ interface LiveToggleProps {
  * max(now, newest stored reading) so the chart matches the Period control.
  *
  * This is also the ONLY resume path on pages that render LiveToggle without
- * mounting useLiveReadings (Thresholds, Anomalies — via SharedViewControls);
+ * mounting useLiveReadings (Anomalies — via SharedViewControls);
  * MonitoringView/HomeView/LiveBadge/LiveAnomalyStrip get a second one-shot
  * resume from useLiveReadings for the reload-with-?live=true case, but this
  * click handler must still resume on those other pages by itself.
