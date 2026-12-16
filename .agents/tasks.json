@@ -7029,8 +7029,8 @@
       "notes": "Effort: S. Plan of 2026-12-16, ADR-091 (Eugene's choice of the default filter, amending ADR-088 D6 and answering its section 4 point 1). Owner: frontend-engineer (web/). STACKED ON agent/DW-4: after DW-5's verifier PASS, agent/DW-5 is the head of the DW stack and the PR; never merge agent/DW-5 into agent/DW-4 before the PASS (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: default 'ongoing', 'all' written to the URL (D1); the linked episode is exempt from the show filter only, not the input filter, and no URL write on read (D2); reset writes driftShow=all, and the default-only empty state says 'No ongoing episodes.' / 'Show all episodes' (D3). DriftEpisodeFilters.tsx is in files_scope only in case the worker must touch it; no change is expected. NOT VERIFIED by the architect (no shell): that ADR-091 is free on every remote branch (the orchestrator runs the loop in ADR-091 section 4 before committing the plan); git state versus origin/main and agent/DW-4; that the main checkout's DW-4 tree (read for line numbers) equals agent/DW-4; nuqs clearOnDefault behaviour (the tests on onUrlUpdate decide). No test count is briefed; the worker and the verifier report what they measure.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
