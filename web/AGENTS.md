@@ -57,7 +57,7 @@ Do not use `--no-verify` unless explicitly requested. Agent skill:
 - `app/api/bff/[...path]/route.ts` — generic proxy to `${API_URL}` (key injection)
 - `app/api/bff/jobs/[id]/events/route.ts` — SSE relay (job progress, G5)
 - `features/<domain>/{components,hooks,api}/` — one folder per page domain:
-  monitoring (also drives climate/gas via `channelFilter`), anomalies, thresholds,
+  monitoring (also drives climate/gas via `channelFilter`), anomalies,
   metrics, operations, jobs, feedback, shell, home
 - `components/ui/` — primitives (Button, Card, Chip, Skeleton, DataTable
   [virtualized >100 rows], DateRangeControls, TwoStepConfirm)
