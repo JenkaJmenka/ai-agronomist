@@ -276,19 +276,23 @@ def test_controller_residual_without_controllers_is_computed():
 # --------------------------------------------------------------------------- #
 
 
-def test_mediator_is_reported_on_a_made_up_chain():
+def test_mediator_is_the_middle_channel_of_a_made_up_chain():
     rng = np.random.default_rng(8)
     n = 30 * 96
     x = _ar1(rng, n, 0.7)
     m = _delayed(x, 1) + rng.normal(0.0, 0.4, n)
     y = _delayed(m, 1) + rng.normal(0.0, 0.4, n)
-    w = _ar1(rng, n, 0.7)
-    made = made_up_site({"x": x, "m": m, "y": y, "w": w})
+    z = _ar1(rng, n, 0.7)  # unrelated to x, m and y
+    made = made_up_site({"x": x, "m": m, "y": y, "z": z})
     out = conditional.diagnostics(made, "x", "y", 30, "M")
     assert out["status"] == "tested" and out["driver"] == "x" and out["response"] == "y"
     assert out["lag_minutes"] == 30
-    assert set(out["per_channel"]) == {"m", "w"}
+    assert set(out["per_channel"]) == {"m", "z"}
     assert out["per_channel"]["m"]["lag_minutes"] == 15  # y follows m by one 15-minute step
+    # Both third channels lower |r| (z only by chance, and barely), so the test checks the
+    # ranking: the mediator is the z with the LARGEST drop, which is m.
+    assert out["per_channel"]["z"]["change"] < 0, out["per_channel"]
+    assert out["per_channel"]["m"]["change"] < out["per_channel"]["z"]["change"]
     assert out["mediator"]["channel"] == "m", out
     assert out["mediator"]["share_removed"] > 0.8, out
     assert "p_tail" not in out and "p" not in out
@@ -318,15 +322,44 @@ def test_suppressor_is_reported_when_a_third_channel_raises_the_correlation():
     assert conditional.diagnostics(plain, "x", "y", 0, "M")["suppressor"] is None
 
 
-def test_diagnostics_of_light_humidity_on_the_synthetic_site(site, xcorr_run):
-    """Records the diagnostics of the indirect pair; the mediator choice is reported, not asserted (see the SRD-4 report)."""
-    xc = _find(xcorr_run, "xcorr", "humidity", "light", PRIMARY)
-    out = conditional.diagnostics(site, xc.a, xc.b, xc.lag_minutes, "A")
-    assert out["status"] == "tested"
-    assert (out["driver"], out["response"]) == ("light", "humidity")  # light leads: the xcorr lag is negative
-    assert out["mediator"] is not None
-    # Temperature lowers |r| of light -> humidity (it lies on the planted path).
-    assert out["per_channel"]["temperature"]["change"] < 0, out["per_channel"]
+@pytest.fixture(scope="module")
+def period_site() -> tuple[prep.Site, dict]:
+    """The synthetic site (seed 0) with the 70-day period and its two 35-day halves, and its truth."""
+    frame, channels, truth = synthetic.synthetic_site(seed=0)
+    return prep.build_site(frame=frame, channels=channels, periods=DIAGNOSTIC_PERIODS), truth
+
+
+DIAGNOSTIC_PERIODS = {
+    "A": ("2026-04-01T00:00:00Z", "2026-06-10T00:00:00Z"),
+    "H1": ("2026-04-01T00:00:00Z", "2026-05-06T00:00:00Z"),
+    "H2": ("2026-05-06T00:00:00Z", "2026-06-10T00:00:00Z"),
+}
+
+
+@pytest.mark.parametrize("period", sorted(DIAGNOSTIC_PERIODS))
+def test_mediator_of_light_humidity_is_temperature_or_vent(period_site, period):
+    """ADR-092 §13 (amended 2026-12-16): the simulator plants light -> temperature -> humidity and
+    light -> temperature -> vent -> humidity, so the single channel that removes the most |r| may
+    be either temperature or vent."""
+    site, truth = period_site
+    stratum = prep.stratum_id(period, "all", "all")
+    xc = association.xcorr(site, "humidity", "light", stratum, n_surrogates=N_SURR)
+    assert xc.status == "tested", xc
+    out = conditional.diagnostics(site, xc.a, xc.b, xc.lag_minutes, period)
+    assert out["status"] == "tested" and out["stratum"] == stratum, out
+    assert (out["driver"], out["response"]) == ("light", "humidity"), out  # light leads
+    uncoupled = set(truth["uncoupled"])
+    assert uncoupled and uncoupled <= set(out["per_channel"])  # the uncoupled channels were candidates
+    med = out["mediator"]
+    assert med is not None, out
+    assert med["channel"] in {"temperature", "vent"}, med
+    assert med["channel"] not in uncoupled, med
+    assert med["share_removed"] > 0, med
+    # The reported mediator is the candidate with the largest drop of |r| (spec (1)).
+    assert out["per_channel"][med["channel"]]["change"] == min(v["change"] for v in out["per_channel"].values())
+    shares = {z: -v["change"] / abs(v["r"]) for z, v in out["per_channel"].items()}
+    print(f"\n{period}: mediator={med['channel']} share={med['share_removed']:.3f} "
+          f"temperature_share={shares['temperature']:.3f} vent_share={shares['vent']:.3f} lag={out['lag_minutes']}")
 
 
 def test_diagnostics_untestable():
