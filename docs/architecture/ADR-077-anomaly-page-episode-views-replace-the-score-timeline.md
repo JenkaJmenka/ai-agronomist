@@ -10,7 +10,8 @@
 - Related: ADR-040 (episode verdicts, review queue), ADR-046 (site-detector episodes in the list), ADR-021 (list
   query budget), ADR-018 §7.2 (record/explanation join), ADR-030/ADR-055 (LSTM-VAE kept as a score, may be switched off)
 - Amended by: ADR-078 (EV-4 scope), ADR-079 (renumbered from ADR-076, 2026-12-16), ADR-080 (review notes N2-N7,
-  2026-12-16: status, D4 start-before-window rule, D5 truncation wording)
+  2026-12-16: status, D4 start-before-window rule, D5 truncation wording); ADR-093 (2026-12-16: "Show this day"
+  keeps the overview on the period, D4 last bullet)
 
 ## 1. Goal (Eugene, 2026-12-16)
 
@@ -178,6 +179,9 @@ sees its nights split across two days; accepted for consistency with the tables.
 - **Selection of a day (A and B):** selecting a day shows its episode list under the view; a "Show this day" button
   narrows the page window (URL `from`/`to`) to that UTC day through `useChartRangeSelect().onChartRangeSelect`
   (`web/lib/useChartRangeSelect.ts:45-51`) — the same path the timeline's drag-select used, so the tables below follow.
+  **Amended by ADR-093 (2026-12-16, Eugene's bug report):** the card itself then re-bucketed to that one day. Now
+  "Show this day" also pins the overview's window in the URL (`overviewFrom`/`overviewTo`), so A/B/D keep the whole
+  period with the day selected while only the page window narrows; "Show whole period" restores it.
 
 No sensor name, unit, channel list or reading value is read by any view. `channel` is displayed as text in the day
 list only.

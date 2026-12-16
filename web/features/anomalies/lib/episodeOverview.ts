@@ -9,7 +9,7 @@
 
 import type { EpisodeSpan } from "@/features/anomalies/api/episodeSpans";
 
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const PALETTE_SIZE = 8;
 
