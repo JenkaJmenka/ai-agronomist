@@ -129,7 +129,7 @@ export function EpisodeOverviewCard({
         <ReviewStatusBar counts={counts} />
         {state.truncated ? (
           <p data-testid="episode-overview-truncated" className="text-xs text-text-muted">
-            Counts cover at most 5000 episodes per source. Narrow the period to see them all.
+            Counts cover only part of the period. Narrow it to see them all.
           </p>
         ) : null}
         <div className="flex gap-1" role="tablist" aria-label="Episode view">

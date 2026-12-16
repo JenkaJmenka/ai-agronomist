@@ -1,3 +1,4 @@
+import { accentShade } from "@/features/anomalies/lib/accentShade";
 import {
   type DetectorWeekMatrix as DetectorWeekMatrixData,
   detectorLabel,
@@ -9,13 +10,10 @@ interface DetectorWeekMatrixProps {
   readonly matrix: DetectorWeekMatrixData;
 }
 
-/** Accent share of the fill per shade level 1..4 (level 0 has no fill). */
-const LEVEL_PERCENT = [0, 25, 45, 70, 95] as const;
-
+/** Level 0 has no fill; levels 1..4 use the shared accent shade. */
 function cellStyle(level: number): { background: string } | undefined {
   if (level <= 0) return undefined;
-  const percent = LEVEL_PERCENT[Math.min(4, level)];
-  return { background: `color-mix(in srgb, var(--accent) ${percent}%, transparent)` };
+  return { background: accentShade(level) };
 }
 
 /** View D (ADR-077 D4/D5): episodes per detector and ISO week (Monday start, UTC). */

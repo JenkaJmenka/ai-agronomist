@@ -153,8 +153,9 @@ describe("EpisodeOverviewCard", () => {
 
     renderCard({ spans: SPANS, truncated: true });
     const note = screen.getByTestId("episode-overview-truncated").textContent ?? "";
-    expect(note).toContain("5000 episodes per source");
-    expect(note).toMatch(/narrow the period/i);
+    expect(note).not.toMatch(/\d/);
+    expect(note).toMatch(/only part of the period/i);
+    expect(note).toMatch(/narrow/i);
   });
 
   it("lists the spans of a selected day and shows that UTC day", () => {
