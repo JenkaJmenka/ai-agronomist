@@ -16,6 +16,10 @@
 - **Amended by ADR-073 (2026-12-15, the KB-11 review notes):** §6 (the per-call tool overhead, the upper
   bound, the two price lines, what the token cap counts), §4.3 (when a run stops itself) and §4.5 (five more
   meta keys). Task `KB-11r`; `KB-13` also depends on it.
+- **Amended by ADR-074 (2026-12-16, after the first pilot failed on form; no test episode was read):**
+  §4.3 (answer cap 4096, timeout 240 s), §4.4 (the prompt gains an answer-format block, version
+  `kb-eval-2026-12-16.1`), §4.6 (the second pilot and its pass rule) and §6 (cost, and the token cap counted
+  at the measured factor 1.62). **§5 is not changed.** Task `KB-11p`; `KB-13` also depends on it.
 - Tasks: `KB-9`, `KB-10`, `KB-11`, `KB-12` (qa-engineer, build, no paid call), `KB-G1` (architect, gate),
   `KB-13` (the run, by a person on Eugene's Mac). No agent wiring, no product code, no change under `src/`.
 - **Number.** 071 is the highest ADR in this checkout and no `ADR-072*` exists in it or in a worktree
@@ -177,7 +181,9 @@ repository and the tool refuses a path inside it.
 
 - Model: the `model:` line of the agent file (`claude-opus-5-5` today, `CLAUDE.md`), read at run time and
   written into the run's meta. `LLM_ENABLED` is forced on in the settings object of the process only.
-- `max_output_tokens = 2048`, `timeout_seconds = 120`, `max_retries = 2`. Typed here; nothing measured.
+- `max_output_tokens = 4096`, `timeout_seconds = 240`, `max_retries = 2`. Amended on 2026-12-16 by ADR-074
+  D2 and D3. Before: 2048 and 120, typed with nothing measured; in the first pilot 4 of 6 arm-`kb` answers
+  reached 2048 tokens and 2 of them were cut short of `checks`. 240 is typed.
 - The guard gets the site's real ids from `KB_EVAL_TENANT_ID` and `KB_EVAL_GREENHOUSE_ID`, as the F2 eval
   does. They are never written to a file.
 - `LlmRequest.task` is `'f1_explain'`: the pack is the F1 pack, the field is not read by the gateway, and
@@ -196,6 +202,12 @@ Added by ADR-073 C1 and C3: the run stops itself (exit 3, records kept) on an er
 refuses (exit 2) when the earlier run's meta is missing, unreadable or of another experiment.
 
 ### 4.4 D5: the prompt, fixed here
+
+**Amended on 2026-12-16 by ADR-074 D1: the version in force is `kb-eval-2026-12-16.1`.** Its base is the
+base below, word for word, followed by an empty line and the answer-format block of ADR-074 §2.1 (the keys
+of the answer; an item of `checks` has only `text` and `chunk_ids`). The two tails are unchanged. The
+text below is version `kb-eval-2026-12-15.1`, which the first pilot used: in it 6 of 6 arm-`no_kb` answers
+failed the schema because the model added `evidence_refs` to items of `checks`.
 
 `PROMPT_VERSION = 'kb-eval-2026-12-15.1'`. The runner holds this text word for word. It was written
 without reading any episode.
@@ -256,6 +268,12 @@ repository and are never scored (`score.py` refuses a development episode). If m
 pilot answers of an arm are lost to form (`schema`, `uncited_claim`, `unknown_citation`,
 `unknown_evidence_ref`), the person stops before step 7 and reports; a prompt change is then a new
 architect pass and a new prompt version. A verdict of the pilot changes nothing.
+
+Added on 2026-12-16 by ADR-074 §4: the first pilot failed this rule in both arms (6 of 6 and 2 of 6 lost
+to `schema`) and step 7 was not run. A second pilot runs on the same 6 development episodes with the new
+prompt version. It passes when all 12 calls have a record and at most 1 of the 6 records of each arm is
+lost to form (the same fifth). The runner prints `pilot form check: PASS` or `FAIL`. It is a form check
+only and never a gate reading.
 
 ## 5. D7: keep, hold, retire (fixed here, before any run)
 
@@ -345,6 +363,17 @@ Upper bound for step 7: input 95 x 5 300 + 95 x 15 500 = **1.98 million tokens**
 
 Amended on 2026-12-15 by ADR-073 §4 (review note N4). Before: one row "system prompt and answer schema,
 about 1 000"; input 95 x 5 000 + 95 x 15 200 = 1.92 million; about USD 19 and 58, with the pilot 21 and 62.
+
+**Amended on 2026-12-16 by ADR-074 §3, which holds the figures in force; the table and the bound above
+are those before the first pilot.** Measured in that pilot: input tokens were 1.62 (`no_kb`) and 1.51
+(`kb`) times the runner's billed estimate; 12 calls cost USD 0.77 at USD 4 / 20. Now: the answer cap is
+4 096; the system prompt is about 600 tokens; the design bound of step 7 is 2.014 million input tokens in
+estimate units, 3.26 million at the factor 1.62, and 0.78 million output tokens: about USD 28.6 at
+USD 4 / 20 (about USD 21 by the pilot's mean input per call, which is an expectation and not a bound).
+Hard caps: at most 210 calls; at most 3 300 000 estimated input tokens **at the factor 1.62**
+(`est_scaled_input_tokens`); so at most 860 160 output tokens. The caps allow at most USD 30.4 for step 7
+and about USD 33 with both pilots. The ceiling stays USD 60. Where the bullets below say 2.0 million and
+"1 % below", read these figures.
 
 - **Eugene reads the real price of the model in the Anthropic console before the gate.** The gate records
   it (§9).
@@ -438,6 +467,11 @@ What the row rests on, and what it does not say (recorded by the architect on 20
   of a rendered brief). The acceptance of `KB-G1` now names exactly these. The verifier therefore checks
   this record against criteria that changed in the same commit; the diff of `.agents/tasks.json` shows the
   change.
+
+Note of 2026-12-16 (ADR-074 §8 item 1), not a gate row: the go above was given on about USD 16 to 17 at
+the row's price. After the first pilot the bound of step 7 is about USD 28.6 and the caps allow at most
+about USD 33 with both pilots, under the same ceiling of USD 60. The goal brief of that pass says the
+ceiling stays and asks for the second pilot. The architect wrote no new row.
 
 Row form, written by task `KB-G1`: `| KB-G1 | <go, change or no-go> | Eugene, <date> | <price per million
 tokens, input / output, as he read it> | <ceiling in USD> | <his words> |`. `change` means that Eugene
