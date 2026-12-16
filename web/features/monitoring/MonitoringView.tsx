@@ -23,7 +23,10 @@ import { useLiveReadings } from "@/features/monitoring/hooks/useLiveReadings";
 import { useReadings } from "@/features/monitoring/hooks/useReadings";
 import { useSetpoints } from "@/features/monitoring/hooks/useSetpoints";
 import { shouldPaintAnomalyHighlight } from "@/features/monitoring/lib/anomalyHighlight";
-import { countAnomaliesByChannel } from "@/features/monitoring/lib/tileAnomalies";
+import {
+  countAnomaliesByChannel,
+  scopeCountsToFocus,
+} from "@/features/monitoring/lib/tileAnomalies";
 import { SharedViewControls } from "@/features/shell/SharedViewControls";
 import { rowsForActiveWindow } from "@/lib/periodPresets";
 import { DEFAULT_SCORE_THRESHOLD } from "@/lib/severity";
@@ -251,10 +254,15 @@ function MonitoringBody({
   });
 
   // Tile anomaly badges: detector attribution only, never setpoint state.
-  const anomalyCounts = useMemo(
-    () => countAnomaliesByChannel(affectedByTimestamp, channels),
-    [affectedByTimestamp, channels],
-  );
+  // After an anomaly jump (`channel=`), only the anomaly's own channels get a
+  // badge — other channels may have unrelated detector hits in the same window.
+  const anomalyCounts = useMemo(() => {
+    return scopeCountsToFocus(
+      countAnomaliesByChannel(affectedByTimestamp, channels),
+      jumpFocus,
+      Boolean(channelParam?.trim()),
+    );
+  }, [affectedByTimestamp, channels, jumpFocus, channelParam]);
 
   const paintAnomalyHighlight = shouldPaintAnomalyHighlight({
     channelParam,

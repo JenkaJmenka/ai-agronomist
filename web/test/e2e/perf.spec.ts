@@ -122,8 +122,8 @@ test(`channel toggle re-renders client-side under ${CHANNEL_TOGGLE_BUDGET_MS} ms
 }) => {
   await page.goto("/monitoring");
   const toggles = page.getByTestId("channel-toggles");
-  const temperature = toggles.getByRole("checkbox", { name: "temperature" });
-  const humidity = toggles.getByRole("checkbox", { name: "humidity" });
+  const temperature = toggles.getByRole("checkbox", { name: "Air Temp", exact: true });
+  const humidity = toggles.getByRole("checkbox", { name: "Humidity", exact: true });
   await expect(temperature).toBeChecked();
   await expect(humidity).toBeChecked();
 

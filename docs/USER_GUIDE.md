@@ -22,18 +22,17 @@ the workflows that connect them.
 8. [Climate Data](#8-climate-data)
 9. [Gas Monitoring](#9-gas-monitoring)
 10. [Anomaly Detection](#10-anomaly-detection)
-11. [Thresholds](#11-thresholds)
-12. [System Metrics](#12-system-metrics)
-13. [Configuration](#13-configuration)
-14. [Upload & Operations](#14-upload--operations)
-15. [Job Monitoring](#15-job-monitoring)
-16. [Operator Feedback](#16-operator-feedback)
+11. [System Metrics](#11-system-metrics)
+12. [Configuration](#12-configuration)
+13. [Upload & Operations](#13-upload--operations)
+14. [Job Monitoring](#14-job-monitoring)
+15. [Operator Feedback](#15-operator-feedback)
 
 **Workflows**
-17. [Uploading data](#17-uploading-data)
-18. [Training models](#18-training-models)
-19. [First-run checklist](#19-first-run-checklist)
-20. [Troubleshooting](#20-troubleshooting)
+16. [Uploading data](#16-uploading-data)
+17. [Training models](#17-training-models)
+18. [First-run checklist](#18-first-run-checklist)
+19. [Troubleshooting](#19-troubleshooting)
 
 ---
 
@@ -168,7 +167,7 @@ Each reading can carry an **anomaly score**. The **threshold** decides what coun
 as an anomaly. The default is **0.15**, matching the model's calibrated cutoff
 scale where scores top out around 0.2.
 
-The threshold is **shared across Monitoring, Anomaly Detection and Thresholds** —
+The threshold is **shared across Monitoring and Anomaly Detection** —
 it is one URL parameter, so changing it on one page changes it everywhere. That
 is deliberate: you should never be looking at two pages with different definitions
 of "anomaly".
@@ -218,8 +217,7 @@ ACTIVE MONITORING
 
 DETECTION
   Anomaly Detection   — flagged readings, grouping, diagnosis
-  Thresholds          — tune the cutoff before committing
-  System Metrics      — pipeline health
+  Drift Watch (Beta)  — input drift episodes, shadow / test mode
 
 OPERATIONS
   Configuration       — crop setpoints, seasons, CO₂ flag
@@ -250,7 +248,7 @@ Top-right of the sidebar header. Light/dark; the choice persists.
 
 # 5. Shared controls on every data page
 
-Monitoring, Climate, Gas, Anomaly Detection and Thresholds share one toolbar in
+Monitoring, Climate, Gas and Anomaly Detection share one toolbar in
 the page header.
 
 ## Setpoints panel
@@ -459,8 +457,9 @@ Title, active window, *"· downsampled (anomalies preserved)"* when applicable.
 
 Three elements in one row:
 
-**Threshold slider** — the anomaly cutoff. Shared with Monitoring and Thresholds
-via the URL.
+**Threshold slider** — the anomaly cutoff. Shared with Monitoring via the URL.
+This is where you tune the threshold: move the slider and check the result
+against the count readout and the flagged rows below.
 
 **View switcher** — *Graphical view* / *Table view*.
 
@@ -540,45 +539,10 @@ with values and reasoning.
 
 ---
 
-# 11. Thresholds
+# 11. System Metrics
 
-`/thresholds` — a what-if page. Change the cutoff and see the consequence
-*before* committing.
-
-## Threshold card
-
-The slider, plus the score distribution for the current window:
-
-> *Score range in window: 0.021 → 0.198 · p90 0.142 · p95 0.161*
-
-The percentiles are the useful part: if p95 is 0.161, a threshold of 0.15 will
-flag roughly the top 6 % of readings.
-
-## Comparison tiles
-
-| Tile | Meaning |
-|------|---------|
-| **Points in window** | Total readings |
-| **Points with scores** | Readings that carry a score (unscored rows can never be flagged) |
-| **Flagged at saved** | Count at the currently saved threshold |
-| **Flagged at threshold** | Count at the previewed threshold, with a **+N / −N vs saved** chip |
-
-## How to use it
-
-1. Pick a representative window — ideally one containing a known real event.
-2. Move the slider and watch the delta chip.
-3. Cross-check on Anomaly Detection: does the real event survive? Do the
-   borderline rows look like noise?
-4. Settle on a value.
-
-Raising the threshold reduces alarm fatigue but risks missing slow-onset faults
-like calibration drift, whose scores are inherently modest. Lowering it catches
-those but floods the queue. The percentiles tell you where the mass of your
-distribution actually sits, which is more informative than either extreme.
-
----
-
-# 12. System Metrics
+This page is not in the sidebar: open it by its URL, `/metrics`. It is for
+pipeline health, not daily operation.
 
 `/metrics` — pipeline observability. Auto-refreshes every 30 s. Fixed 24-hour
 window.
@@ -611,7 +575,7 @@ The two cards query independently, so one failing does not blank the other.
 
 ---
 
-# 13. Configuration
+# 12. Configuration
 
 `/configuration` — server-side operational configuration for the selected
 tenant/greenhouse. **This page changes what gets detected.**
@@ -686,7 +650,7 @@ re-scored.
 
 ---
 
-# 14. Upload & Operations
+# 13. Upload & Operations
 
 `/operations` — data in, models managed, test data, destructive cleanup.
 
@@ -694,7 +658,7 @@ Four cards.
 
 ## Card 1 — Upload sensor data
 
-See [Uploading data](#17-uploading-data) for the full workflow. In brief:
+See [Uploading data](#16-uploading-data) for the full workflow. In brief:
 
 1. Choose a CSV file. Client-side validation runs immediately.
 2. Choose what happens after upload:
@@ -761,7 +725,7 @@ lingering SSE reconnect from immediately re-seeding the data you just deleted.
 
 ---
 
-# 15. Job Monitoring
+# 14. Job Monitoring
 
 `/jobs` — background jobs for the current tenant/greenhouse. Active jobs stream
 live; the list refreshes every 5 s.
@@ -810,7 +774,7 @@ database stayed empty.
 
 ---
 
-# 16. Operator Feedback
+# 15. Operator Feedback
 
 `/feedback` — label incidents so the model learns from you. This is the loop that
 turns detection into *improving* detection.
@@ -882,7 +846,7 @@ upload a CSV in analyze or persist mode.
 
 ---
 
-# 17. Uploading data
+# 16. Uploading data
 
 ## CSV format
 
@@ -1046,7 +1010,7 @@ resumes from its durable state.
 
 ---
 
-# 18. Training models
+# 17. Training models
 
 ## What gets trained
 
@@ -1146,7 +1110,7 @@ traffic. Rollback is the cheapest recovery; retraining is not.
 ## Retraining from operator feedback
 
 Once enough high-quality labels accumulate (see
-[Operator Feedback](#16-operator-feedback)), retraining triggers automatically.
+[Operator Feedback](#15-operator-feedback)), retraining triggers automatically.
 It is guarded:
 
 - **Promote/rollback** — a new model is only promoted if it improves by at least
@@ -1179,7 +1143,7 @@ with `GET /api/learning/drift`.
 
 ---
 
-# 19. First-run checklist
+# 18. First-run checklist
 
 Setting up a new tenant, in order:
 
@@ -1200,16 +1164,16 @@ Setting up a new tenant, in order:
 6. **Check the data landed** — Monitoring, period *Last 7 days* or wider.
    Presets anchor to the newest stored reading, so historical uploads appear
    without hunting for the right dates.
-7. **Tune the threshold** — Thresholds. Look at p90/p95, preview the flagged
-   delta, settle on a value.
+7. **Tune the threshold** — Anomaly Detection's threshold slider. Move it, read
+   the count readout, check the flagged rows, settle on a value.
 8. **Review anomalies** — Anomaly Detection. Use grouped Table view to see what
    dominates before drilling into individual rows.
 9. **Start labelling** — Operator Feedback, with real per-person operator ids.
-10. **Watch pipeline health** — System Metrics, once labels exist.
+10. **Watch pipeline health** — System Metrics (open `/metrics`), once labels exist.
 
 ---
 
-# 20. Troubleshooting
+# 19. Troubleshooting
 
 ## "No sensor readings in the selected window"
 
@@ -1255,9 +1219,10 @@ visible points is normal and expected. Never count chart rows.
 
 ## Everything is flagged / nothing is flagged
 
-Go to **Thresholds** and look at the score distribution. If p95 is 0.161 and your
-threshold is 0.02, everything flags. If it is 0.5, nothing does. Set the threshold
-from the distribution, not from a number you liked elsewhere.
+Go to **Anomaly Detection**, move the threshold slider and read the count
+readout: it shows how many points flag at each value out of the points in the
+window. Settle where the count is plausible and the flagged rows look like real
+events, not on a number you liked elsewhere.
 
 Also check the model: with no active model, cold-run uses the global baseline and
 scores are poorly calibrated for your greenhouse.

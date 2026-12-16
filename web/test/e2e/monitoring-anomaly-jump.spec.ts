@@ -107,9 +107,9 @@ test("clicking the jump opens Monitoring with the affected sensors selected", as
 
   await expect(page).toHaveURL(/\/monitoring\?/);
   const toggles = page.getByTestId("channel-toggles");
-  await expect(toggles.getByRole("checkbox", { name: "temperature" })).toBeChecked();
-  await expect(toggles.getByRole("checkbox", { name: "humidity" })).toBeChecked();
-  await expect(toggles.getByRole("checkbox", { name: "co2" })).not.toBeChecked();
+  await expect(toggles.getByRole("checkbox", { name: "Air Temp", exact: true })).toBeChecked();
+  await expect(toggles.getByRole("checkbox", { name: "Humidity", exact: true })).toBeChecked();
+  await expect(toggles.getByRole("checkbox", { name: "CO₂", exact: true })).not.toBeChecked();
 });
 
 test("Gas keeps jump channel= but does not paint anomaly score highlights", async ({ page }) => {

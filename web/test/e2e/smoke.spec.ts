@@ -18,7 +18,7 @@ async function fillDateTimeField(page: Page, testId: string, value: string): Pro
  * exactly one payload definition — one edit here covers both tests.
  *
  * Only the three routes that gate page rendering are included:
- * - readings/**  : prevents Monitoring/Climate/Gas/Anomalies/Thresholds from
+ * - readings/**  : prevents Monitoring/Climate/Gas/Anomalies from
  *                  reaching their `isError → throw` error-boundary path.
  * - config/**    : prevents ConfigurationView (Greenhouse Profile) from
  *                  throwing to the root Next.js error page ("This page
@@ -95,7 +95,7 @@ async function mockAnomaliesReadings(page: Page): Promise<void> {
  * NAV_TARGETS drives the sidebar navigation smoke test.
  *
  * `heading` is the exact h1 text expected on the destination page — it may
- * differ from the nav label (e.g. "Thresholds" → "Threshold Management").
+ * differ from the nav label (e.g. "Home" → "Overview").
  * Keeping it explicit prevents the test from silently passing on an error
  * page whose own h1 would satisfy a level-only assertion.
  */
@@ -104,8 +104,6 @@ const NAV_TARGETS = [
   { label: "Climate Data", path: "/climate", heading: "Climate Data" },
   { label: "Gas Monitoring", path: "/gas", heading: "Gas Monitoring" },
   { label: "Anomaly Detection", path: "/anomalies", heading: "Anomaly Detection" },
-  { label: "Thresholds", path: "/thresholds", heading: "Threshold Management" },
-  { label: "System Metrics", path: "/metrics", heading: "System Metrics" },
   { label: "Greenhouse Profile", path: "/greenhouse-profile", heading: "Greenhouse Profile" },
   { label: "App Configuration", path: "/app-configuration", heading: "App Configuration" },
   { label: "Upload & Operations", path: "/operations", heading: "Upload & Operations" },
@@ -139,6 +137,23 @@ test("every sidebar entry navigates", async ({ page }) => {
     // pass on a crashed page, hiding the failure until the next target.
     await expect(page.getByRole("heading", { name: target.heading, level: 1 })).toBeVisible();
   }
+});
+
+test("sidebar hides Thresholds and System Metrics", async ({ page }) => {
+  // ADR-076 D1/D3: Thresholds is deleted and System Metrics stays reachable by
+  // URL only. The visible Anomaly Detection link proves the sidebar rendered,
+  // so the zero counts cannot pass on an empty or crashed page.
+  await setupBffMocks(page);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Anomaly Detection", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Thresholds", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "System Metrics", exact: true })).toHaveCount(0);
+});
+
+test("removed thresholds route answers 404", async ({ page }) => {
+  // ADR-076 D1: no redirect — the deleted page answers Next's 404.
+  const response = await page.goto("/thresholds");
+  expect(response?.status()).toBe(404);
 });
 
 test("monitoring family screens stay navigable after the first open", async ({ page }) => {
@@ -312,34 +327,6 @@ test("anomalies threshold writes to the URL", async ({ page }) => {
   const slider = page.getByTestId("threshold-control").locator("input[type=range]");
   await slider.fill("0.25");
   await expect(page).toHaveURL(/threshold=0.25/);
-});
-
-test("thresholds page: threshold slider updates flagged counts and URL", async ({ page }) => {
-  // The slider only renders over scored rows — mock the BFF so the test
-  // is backend-independent (CI has no API; never rely on live data).
-  const scoredRows = Array.from({ length: 48 }, (_, i) => ({
-    timestamp: new Date(Date.UTC(2026, 5, 1, i)).toISOString(),
-    temperature: 22,
-    anomaly_score: i % 8 === 0 ? 0.4 : 0.05,
-  }));
-  await page.route("**/api/bff/readings/recent**", (route) =>
-    route.fulfill({
-      json: {
-        rows: scoredRows,
-        count: scoredRows.length,
-        min_timestamp: scoredRows[0].timestamp,
-        max_timestamp: scoredRows.at(-1)?.timestamp,
-      },
-    }),
-  );
-
-  await page.goto("/thresholds");
-  await expect(page.getByRole("heading", { name: "Threshold Management" })).toBeVisible();
-  const slider = page.getByTestId("threshold-control").locator("input[type=range]");
-  await slider.fill("0.3");
-  await expect(page).toHaveURL(/threshold=0.3/);
-  // Slider recomputes flagged counts client-side over the mock data.
-  await expect(page.getByText("Flagged at threshold (0.300)")).toBeVisible();
 });
 
 test("calendar dropdown picks a day into the segmented field", async ({ page }) => {
