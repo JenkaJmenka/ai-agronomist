@@ -4,6 +4,7 @@
 - Date: 2026-12-16
 - Deciders: Eugene (goal, mockup `option-B-light.png`, rules below); architect (structure, task split)
 - Tasks: DW-1, DW-2, DW-3 (frontend-engineer, one stacked PR)
+- Amended by: ADR-089 (review notes: D2 input mode only for a listed input, D3 link note hidden on a list match, D6 unknown input filter value, D7 column "False alarms/mo (calibration)"; task DW-4)
 - Touches: ADR-013 (alert policy fields shown), ADR-019 (drift-watch episodes and series, read-only here), ADR-077 (the shared `SidePanel`)
 
 ## 1. Goal and rules
