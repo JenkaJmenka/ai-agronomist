@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable, Literal, Optional, cast
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.api.services.reading_annotations import ANNOTATION_KEYS
 from src.api.services.site_detection_data import newest_raw_timestamp
 from src.api.services.site_detection_runner import run_site_detectors
 from src.api.services.site_detection_timer import NEW_SCOPE_WINDOW
@@ -125,6 +126,10 @@ async def declare_site_channel(
     """
     if action not in ACTIONS:
         raise ValueError(f"unknown action: {action!r}")
+    # Annotation keys are not channels (ADR-081 §5): a row stored under one
+    # by an earlier refresh is hidden, so it cannot be declared either.
+    if channel_key in ANNOTATION_KEYS:
+        raise ChannelNotFound(channel_key)
     row = (
         await db.execute(
             select(SiteChannel).where(

@@ -24,6 +24,7 @@ import {
   UNKNOWN_UNIT,
   unitOptions,
 } from "@/features/coverage/lib/vocabulary";
+import { useOperatorId } from "@/lib/SessionOperatorContext";
 
 export const SAVED_TEXT =
   "Saved. The per-site checks use it from their next run; today's upload rules do not change.";
@@ -40,26 +41,25 @@ const LABEL = "block text-xs font-semibold uppercase tracking-wide text-text-mut
 /** Descriptor fields for one channel plus its declare / reset / confirm-removal actions. */
 export function ChannelEditForm({ channel, vocabulary, tenant, gh }: ChannelEditFormProps) {
   const [fields, setFields] = useState<Descriptor>(() => initialDescriptor(vocabulary, channel));
-  const [operatorId, setOperatorId] = useState("");
+  const operatorId = useOperatorId();
   const mutation = useChannelDeclaration(tenant, gh);
 
   const { role, quantity, unit, location } = fields;
   const unclassified = role === "unclassified";
   const locationOk = unclassified || isLocationValid(vocabulary.location_pattern, location.trim());
   const quantityOk = quantityOptions(vocabulary, role).some((o) => o.value === quantity);
-  const hasOperator = operatorId.trim().length > 0;
-  const canSave = hasOperator && locationOk && quantityOk;
+  const canSave = locationOk && quantityOk;
 
   function submit(action: DeclarationAction) {
     // An armed confirm does not re-check the fields: gate here as well.
-    if (action === "declare" ? !canSave : !hasOperator) return;
+    if (action === "declare" && !canSave) return;
     const declare = action === "declare";
     mutation.mutate(
       {
         gh,
         tenant_id: tenant,
         channel_key: channel.channel_key,
-        operator_id: operatorId.trim(),
+        operator_id: operatorId,
         action,
         role: declare ? role : null,
         quantity: declare && quantity !== "" ? quantity : null,
@@ -116,26 +116,10 @@ export function ChannelEditForm({ channel, vocabulary, tenant, gh }: ChannelEdit
           Use compartment:&lt;id&gt;, circuit:&lt;id&gt; or meteo, or leave it empty.
         </p>
       ) : null}
-      <label className={LABEL}>
-        Operator id (required)
-        <input
-          type="text"
-          data-testid="edit-operator"
-          className={FIELD_CLASS}
-          value={operatorId}
-          required
-          maxLength={255}
-          onChange={(e) => setOperatorId(e.target.value)}
-        />
-      </label>
-      {!hasOperator ? (
-        <p className="text-xs text-text-muted">Enter your operator id to save a change.</p>
-      ) : null}
 
       <DeclarationActions
         channel={channel}
         canSave={canSave}
-        hasOperator={hasOperator}
         isBusy={mutation.isPending}
         onAction={submit}
       />

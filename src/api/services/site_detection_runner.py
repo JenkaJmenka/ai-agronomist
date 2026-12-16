@@ -53,6 +53,7 @@ from src.api.services.site_detector_store import (
     upsert_detector_state,
     upsert_episodes,
 )
+from src.api.services.site_detector_mutes import muted_detector_ids
 from src.api.services.site_inventory import list_site_channels
 from src.config import (
     SITE_DETECTOR_ALERTING_ENABLED,
@@ -80,6 +81,9 @@ _RUNNABLE_STATES = ("shadow", "alerting")
 REASON_OVER_BUDGET = "shadow: over budget"
 REASON_BUDGET_NOT_MET = "shadow: budget not yet met"
 REASON_NOT_ENABLED = "shadow: alerting not enabled"
+# An operator muted the kind at this greenhouse (site_detector_mutes): shadow,
+# exactly as with the switch off. A mute never turns alerting on.
+REASON_MUTED = "shadow: muted by operator"
 # load_channel_frame reads [since, until); the detection frame includes span_end.
 _INCLUSIVE_END = dt.timedelta(microseconds=1)
 
@@ -345,8 +349,12 @@ async def _calibrate_detector(
     bindings: Sequence[ChannelBinding],
     clean_weeks: Optional[Sequence[tuple[dt.datetime, dt.datetime]]],
     ctx: SiteContext,
+    muted: frozenset[str],
 ) -> None:
     """Store the lifecycle state of every planned binding of one detector kind.
+
+    ``muted`` is the run's snapshot of the kinds an operator muted at this
+    greenhouse (``site_detector_mutes``), read once per run.
 
     ADR-048 for a detector that accepts the site context: ``ctx`` goes into
     every calibrate call; a changed context signature recalibrates a binding
@@ -500,12 +508,15 @@ async def _calibrate_detector(
             total[week] += int(count)
     kind_meets_budget = meets_budget(budget_stats(list(total.values())))
     switch_on = SITE_DETECTOR_ALERTING_ENABLED.get(detector_id) is True
+    is_muted = detector_id in muted
 
     for c in candidates:
         if c.sticky_over_budget:
             state, reason = "shadow", REASON_OVER_BUDGET
         elif not switch_on:
             state, reason = "shadow", REASON_NOT_ENABLED
+        elif is_muted:
+            state, reason = "shadow", REASON_MUTED
         elif not kind_meets_budget:
             state, reason = "shadow", REASON_BUDGET_NOT_MET
         else:
@@ -535,6 +546,7 @@ async def _plan_and_calibrate(
     clean_weeks: Optional[Sequence[tuple[dt.datetime, dt.datetime]]],
     raise_on_error: bool,
     ctx: SiteContext,
+    muted: frozenset[str],
 ) -> list[_DetectorPlan]:
     """Plan (and calibrate) each detector in its own SAVEPOINT; return the plans that succeeded."""
     plans: list[_DetectorPlan] = []
@@ -554,6 +566,7 @@ async def _plan_and_calibrate(
                         bindings=bindings,
                         clean_weeks=clean_weeks,
                         ctx=ctx,
+                        muted=muted,
                     )
             plans.append(_DetectorPlan(detector=detector, entries=entries))
         except Exception:
@@ -595,6 +608,7 @@ async def calibrate_site_detectors(
         async with db.begin_nested():
             bindings = await _load_bindings(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
             ctx = await _site_context(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, bindings=bindings)
+            muted = await muted_detector_ids(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
             await _plan_and_calibrate(
                 db,
                 tenant_id=tenant_id,
@@ -606,6 +620,7 @@ async def calibrate_site_detectors(
                 clean_weeks=clean_weeks,
                 raise_on_error=raise_on_error,
                 ctx=ctx,
+                muted=muted,
             )
     except Exception:
         logger.warning(
@@ -665,10 +680,16 @@ async def _detect_detector(
     plan: _DetectorPlan,
     frame: pd.DataFrame,
     stored: Mapping[str, _StoredState],
+    muted: frozenset[str],
 ) -> int:
     detector = plan.detector
     detector_id = detector.detector_id
     written = 0
+    # A muted kind writes no new alert-mode episodes, whatever its stored state
+    # (the calibration of this run already stored it as shadow). An alert-mode
+    # episode that was open at mute time keeps its mode (upsert_episodes) and
+    # runs out; write_alert_rows gives no muted kind a new row (ADR-081 §2).
+    is_muted = detector_id in muted
     # Demotion weeks: the two newest complete UTC weeks ending at or before span_end.
     last_end = _monday_floor(span_end)
     demotion_weeks = [(last_end - 2 * WEEK, last_end - WEEK), (last_end - WEEK, last_end)]
@@ -685,7 +706,7 @@ async def _detect_detector(
         shadow_only = [ep for ep in keep if getattr(ep, "shadow_only", False)]
         regular = [ep for ep in keep if not getattr(ep, "shadow_only", False)]
         groups = (
-            (regular, "alert" if row.state == "alerting" else "shadow"),
+            (regular, "alert" if row.state == "alerting" and not is_muted else "shadow"),
             (shadow_only, "shadow"),
         )
         for group, mode in groups:
@@ -716,7 +737,7 @@ async def _detect_detector(
         if not isinstance(entry, Bound):
             continue
         row = stored.get(entry.binding_key)
-        if row is None or row.state != "alerting":
+        if row is None or row.state != "alerting" or is_muted:
             continue
         counts = await _alert_counts_by_week(
             db,
@@ -751,6 +772,7 @@ async def _run(
     calibrate: bool,
     detectors: Sequence[Any],
     raise_on_error: bool,
+    muted: frozenset[str],
 ) -> int:
     bindings = await _load_bindings(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
     ctx = await _site_context(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, bindings=bindings)
@@ -765,6 +787,7 @@ async def _run(
         clean_weeks=None,
         raise_on_error=raise_on_error,
         ctx=ctx,
+        muted=muted,
     )
     if not plans:
         return 0
@@ -809,6 +832,7 @@ async def _run(
                     plan=p,
                     frame=frame,
                     stored=stored_by_detector[did],
+                    muted=muted,
                 )
             written += written_here
         except Exception:
@@ -871,6 +895,9 @@ async def run_site_detectors(
     """
     try:
         async with db.begin_nested():
+            # One mute snapshot per run, shared by calibration, detection and
+            # the alert rows (ADR-081 §2).
+            muted = await muted_detector_ids(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
             written = await _run(
                 db,
                 tenant_id=tenant_id,
@@ -881,10 +908,12 @@ async def run_site_detectors(
                 calibrate=calibrate,
                 detectors=list(registered_detectors() if detectors is None else detectors),
                 raise_on_error=raise_on_error,
+                muted=muted,
             )
-            # ADR-030 §9.3: alert-mode episodes get their anomaly_episodes row.
+            # ADR-030 §9.3: alert-mode episodes get their anomaly_episodes row;
+            # a muted kind gets no new one (ADR-081 §2).
             inserted_alert_ids = await write_alert_rows(
-                db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, trigger=trigger
+                db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, trigger=trigger, muted=muted
             )
     except Exception:
         logger.warning(

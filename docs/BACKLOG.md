@@ -10,6 +10,7 @@ entry's Status line.
 | # | item | status | evidence |
 |---|---|---|---|
 | 36 | [BACKLOG-36](#backlog-36--detection-v2-site-detector-noise-on-the-real-tenant-file-2026-12-11) Detection V2 site-detector noise on the real tenant file | OPEN | `tests/research/results/real_data_recheck_ctx7.md` (CTX-7, 2026-12-11) |
+| 37 | [BACKLOG-37](#backlog-37--primary-sensor-choice-per-quantity-and-location-2026-12-16) Primary sensor choice per quantity and location | OPEN | Eugene, 2026-12-16 (thread "Improve Sensors and coverage page"); `src/models/site_detection/pair_checks.py` |
 
 ## BACKLOG-36 — Detection V2 site-detector noise on the real tenant file (2026-12-11)
 
@@ -47,3 +48,26 @@ this item is fixed. Turning it back on is Eugene's decision on a gate card, not 
 tenant file after each fix, compared with the CTX-7 result.
 
 **Links:** ADR-047, ADR-048 §9, ADR-055.
+
+
+## BACKLOG-37 — Primary sensor choice per quantity and location (2026-12-16)
+
+**Status:** OPEN. Eugene agreed on 2026-12-16: no free field-to-field mapping UI now; this choice comes later.
+
+**Problem:** a greenhouse can have two or more sensors for the same quantity in the same location, for example two air
+temperature sensors in one compartment. The pair detectors take the first channel of the inventory for that
+(quantity, location) (`src/models/site_detection/pair_checks.py`, `_plan_by_location`). The operator cannot say which
+sensor is the main one. If the first sensor is the weaker one, the pair checks use the wrong signal.
+
+**What exists today:** each channel has an editable role, quantity, unit and location (Sensors & coverage page, ADR-041).
+The AI role suggestion (F2) only proposes. There is no live connector, so data comes from file upload.
+
+**Candidate fix — an option, not a decision:** a "primary sensor" mark per (quantity, location) in the channel edit
+panel. The pair checks use the marked channel and fall back to the inventory order when none is marked. A free mapping
+UI of CSV or API fields (Priva style) is not needed until a real greenhouse and a live connector require it.
+
+**Open questions:** where the mark is stored (declaration row or a new table); whether the other sensors stay as
+redundant checks (`pair_redundant`); what the UI shows when two sensors disagree.
+
+**Links:** ADR-041, ADR-030, `docs/architecture/ADR-081-per-detector-alerting-mute.md` (same PR thread).
+

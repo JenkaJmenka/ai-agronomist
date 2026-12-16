@@ -1,7 +1,8 @@
 "use client";
 
-import { type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
 
+import { SidePanel } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { SiteChannel } from "@/features/coverage/api/coverage";
 import { ChannelEditForm } from "@/features/coverage/components/ChannelEditForm";
@@ -10,8 +11,6 @@ import {
   ProposalEditForm,
 } from "@/features/coverage/components/ProposalEditForm";
 import { useVocabulary } from "@/features/coverage/hooks/useCoverage";
-import { useFocusTrap } from "@/features/coverage/hooks/useFocusTrap";
-import { useIsWide } from "@/features/coverage/hooks/useIsWide";
 import { displayKey } from "@/features/coverage/lib/vocabulary";
 
 interface ChannelEditSheetProps {
@@ -26,16 +25,11 @@ interface ChannelEditSheetProps {
   readonly prefill?: Partial<Pick<SiteChannel, "role" | "quantity" | "unit" | "location">>;
   /** When given, saving calls this instead of the declaration endpoint. */
   readonly onSave?: (input: DescriptorSave) => Promise<unknown>;
-  /** Initial operator id for the overriding save's form. */
-  readonly operatorId?: string;
   /** When given, shown instead of any form (e.g. the suggestion was already decided). */
   readonly notice?: string;
 }
 
-/**
- * Full-screen sheet below `md`, right-hand side panel from `md` up (the list
- * stays visible beside it). Focus is trapped; Esc and the close button close it.
- */
+/** Sensor (channel) edit form in the shared right-hand side panel. */
 export function ChannelEditSheet({
   channelKey,
   channel,
@@ -45,14 +39,9 @@ export function ChannelEditSheet({
   onClose,
   prefill,
   onSave,
-  operatorId,
   notice,
 }: ChannelEditSheetProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  useFocusTrap(ref, onClose);
   const vocabulary = useVocabulary(gh);
-  // Modal only as the full-screen sheet; from md up the list beside it stays usable.
-  const isWide = useIsWide();
 
   let body: ReactNode;
   if (vocabulary.isError) {
@@ -88,7 +77,6 @@ export function ChannelEditSheet({
         channel={{ ...channel, ...prefill }}
         vocabulary={vocabulary.data}
         onSave={onSave}
-        initialOperatorId={operatorId}
       />
     );
   } else {
@@ -104,35 +92,18 @@ export function ChannelEditSheet({
   }
 
   return (
-    <div
-      ref={ref}
-      role="dialog"
-      aria-modal={isWide ? undefined : true}
-      aria-labelledby="channel-edit-title"
-      tabIndex={-1}
-      data-testid="channel-edit-sheet"
-      className="fixed inset-0 z-50 flex flex-col overflow-hidden border-border bg-bg-elevated md:left-auto md:w-[20rem] lg:w-[28rem] md:border-l md:shadow-lg"
+    <SidePanel
+      title={displayKey(channelKey)}
+      titleId="channel-edit-title"
+      testId="channel-edit-sheet"
+      closeTestId="channel-edit-close"
+      onClose={onClose}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-        <h2 id="channel-edit-title" className="text-base font-semibold">
-          {displayKey(channelKey)}
-        </h2>
-        <button
-          type="button"
-          data-testid="channel-edit-close"
-          onClick={onClose}
-          className="rounded-[var(--radius-control)] border border-border px-2 py-0.5 text-sm text-text-muted hover:border-accent hover:text-accent"
-        >
-          Close
-        </button>
-      </div>
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3">
-        <p className="text-sm text-text-muted">
-          A role change takes effect for the per-site checks at their next run. It does not change
-          today&apos;s upload rules.
-        </p>
-        {body}
-      </div>
-    </div>
+      <p className="text-sm text-text-muted">
+        A role change takes effect for the per-site checks at their next run. It does not change
+        today&apos;s upload rules.
+      </p>
+      {body}
+    </SidePanel>
   );
 }

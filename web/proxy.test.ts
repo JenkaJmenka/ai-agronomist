@@ -237,3 +237,25 @@ describe("proxy handler — fail-closed on a missing tenant", () => {
     expect(response?.headers.get("x-middleware-set-cookie")).toBeNull();
   });
 });
+
+describe("proxy handler: stamps the session operator (review PR-328 M1)", () => {
+  const FORWARDED_OPERATOR_HEADER = "x-middleware-request-x-operator-id";
+
+  it("stamps the URI-encoded session email", () => {
+    const response = callProxy({
+      pathname: "/api/bff/greenhouses/gh_1/detectors/range/mute",
+      auth: { user: { tenantId: "tenant_1", email: "zoë@example.com" } },
+    });
+    const stamped = response?.headers.get(FORWARDED_OPERATOR_HEADER);
+    expect(stamped).not.toBeNull();
+    expect(decodeURIComponent(stamped ?? "")).toBe("zoë@example.com");
+  });
+
+  it("stamps 'operator' when the session has no email", () => {
+    const response = callProxy({
+      pathname: "/api/bff/greenhouses/gh_1/detectors/range/mute",
+      auth: { user: { tenantId: "tenant_1", email: null } },
+    });
+    expect(response?.headers.get(FORWARDED_OPERATOR_HEADER)).toBe("operator");
+  });
+});

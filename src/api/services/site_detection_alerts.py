@@ -23,6 +23,10 @@ Rules:
 - De-duplication: a ``stuck_tolerant`` episode overlapped in time by a
   ``stuck_fault`` row on the same channel (the exact rule already told the
   grower) gets no row and stays unlinked; the reason goes to the log only.
+- Operator mute (ADR-081 §2): an unlinked episode of a kind muted at this
+  greenhouse gets no row and no link (so nothing is enqueued for an LLM
+  explanation). An episode linked before the mute is not rewritten; its row
+  keeps following the episode's end until it runs out.
 - Never commits; the caller owns the transaction (``run_site_detectors``
   calls this inside its SAVEPOINT).
 """
@@ -32,6 +36,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import uuid
+from collections.abc import Collection
 from typing import Any, Optional
 
 from sqlalchemy import or_, select, update
@@ -42,6 +47,7 @@ from src.api.services.anomaly_episode_writer import (
     _naive_utc,
     _synthetic_source_for_window,
 )
+from src.api.services.site_detector_mutes import muted_detector_ids
 from src.db.models import AnomalyEpisodeRecord, SiteDetectorEpisode
 from src.db.upsert import bulk_upsert_rows
 
@@ -196,13 +202,20 @@ async def _ids_at_keys(
 
 
 async def write_alert_rows(
-    db: AsyncSession, *, tenant_id: str, greenhouse_id: str, trigger: str
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    trigger: str,
+    muted: Collection[str] | None = None,
 ) -> list[str]:
     """Write and link the ``anomaly_episodes`` rows of the scope's alert-mode episodes.
 
     Returns the ids of the ``anomaly_episodes`` rows this call inserted (an
     episode whose key already had a row is linked to it, its id not
-    returned). ``trigger`` is ``'upload'`` or ``'timer'``.
+    returned). ``trigger`` is ``'upload'`` or ``'timer'``. ``muted`` is the
+    caller's snapshot of the kinds muted at this greenhouse; ``None`` reads
+    it here. Unlinked episodes of a muted kind are skipped.
     """
     path = _PATH_BY_TRIGGER.get(trigger)
     if path is None:
@@ -231,6 +244,11 @@ async def write_alert_rows(
     await _extend_linked(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, linked=linked)
 
     unlinked = [ep for ep in episodes if ep.anomaly_episode_id is None]
+    if not unlinked:
+        return []
+    if muted is None:
+        muted = await muted_detector_ids(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+    unlinked = [ep for ep in unlinked if ep.detector_id not in muted]
     if not unlinked:
         return []
 

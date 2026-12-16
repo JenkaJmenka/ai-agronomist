@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import type { ReviewItemKind, VerdictInput } from "@/features/feedback/api/feedback";
+import { useOperatorId } from "@/lib/SessionOperatorContext";
 
 const DEFAULT_CONFIDENCE = 0.85;
 
@@ -14,22 +15,25 @@ interface VerdictFormProps {
   readonly isSubmitting: boolean;
 }
 
-/** Operator verdict form — submission is optimistic in useReviewQueue. */
+/**
+ * Operator verdict form — submission is optimistic in useReviewQueue. The
+ * operator id is the signed-in user's email, as on Sensors & coverage
+ * (`useOperatorId`); the BFF stamps the session value in any case.
+ */
 export function VerdictForm({ itemId, kind, onSubmit, isSubmitting }: VerdictFormProps) {
   const [isTrueAnomaly, setIsTrueAnomaly] = useState(true);
-  const [operatorId, setOperatorId] = useState("operator_1");
+  const operatorId = useOperatorId();
   const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE);
   const [patternObserved, setPatternObserved] = useState("");
   const [actualRootCause, setActualRootCause] = useState("");
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!operatorId.trim()) return;
     onSubmit({
       kind,
       itemId,
       isTrueAnomaly,
-      operatorId: operatorId.trim(),
+      operatorId,
       confidence,
       patternObserved: patternObserved.trim() || undefined,
       actualRootCause: actualRootCause.trim() || undefined,
@@ -63,16 +67,6 @@ export function VerdictForm({ itemId, kind, onSubmit, isSubmitting }: VerdictFor
       </fieldset>
 
       <div className="flex flex-wrap gap-3">
-        <label className="text-sm">
-          <span className="font-medium">Operator ID</span>
-          <input
-            type="text"
-            value={operatorId}
-            onChange={(e) => setOperatorId(e.target.value)}
-            required
-            className="mt-1 block rounded-[var(--radius-control)] border border-border bg-bg-elevated px-2 py-1.5 text-sm"
-          />
-        </label>
         <label className="text-sm">
           <span className="font-medium">
             Confidence <span className="tabular-nums">{confidence.toFixed(2)}</span>

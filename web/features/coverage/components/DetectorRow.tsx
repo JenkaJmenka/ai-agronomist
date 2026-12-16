@@ -1,8 +1,15 @@
 import type { SiteDetector } from "@/features/coverage/api/coverage";
+import { DetectorAlertingCell } from "@/features/coverage/components/DetectorAlertingCell";
 
 const CELL = "py-2 pr-4 align-top text-sm";
 
-export function DetectorRow({ detector }: { readonly detector: SiteDetector }) {
+interface DetectorRowProps {
+  readonly detector: SiteDetector;
+  readonly tenant: string;
+  readonly gh: string;
+}
+
+export function DetectorRow({ detector, tenant, gh }: DetectorRowProps) {
   return (
     <tr
       data-testid={`detector-row-${detector.detector_id}-${detector.binding_key}`}
@@ -18,8 +25,8 @@ export function DetectorRow({ detector }: { readonly detector: SiteDetector }) {
         {detector.state}
       </td>
       <td className={`${CELL} text-text-muted`}>{detector.state_reason ?? "—"}</td>
-      <td className={CELL} data-testid="detector-alerting">
-        {detector.alerting_enabled ? "Alerting on" : "Alerting off"}
+      <td className={CELL}>
+        <DetectorAlertingCell detector={detector} tenant={tenant} gh={gh} />
       </td>
     </tr>
   );

@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-/** Tailwind's `md` breakpoint: from here up the edit sheet is a side panel. */
+/** Tailwind's `md` breakpoint: from here up a side panel sits beside the page. */
 const WIDE_QUERY = "(min-width: 48rem)";
 
 function subscribe(onChange: () => void): () => void {

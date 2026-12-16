@@ -2,6 +2,9 @@ import { expect, type Page, type Request, test } from "@playwright/test";
 
 /** Coverage page, AI role suggestions (ADR-041 §5.1, §5.6). Every /api/bff/** call is mocked. */
 
+/** The e2e session's email (global-setup.ts): committing actions send it as operator_id. */
+const OPERATOR_ID = "e2e@ai-agronomist.test";
+
 const CHANNELS = [
   {
     channel_key: "Kas_1_Temp",
@@ -237,7 +240,7 @@ test("hidden when disabled", async ({ page }) => {
   await expect(page.getByText("Suggest roles (AI)")).toHaveCount(0);
 });
 
-test("start run needs two clicks and an operator id, then shows pending and polls", async ({
+test("start run needs two clicks, sends the session operator id, then shows pending and polls", async ({
   page,
 }) => {
   // Fake timers: the 5 s poll interval is advanced, not waited for.
@@ -251,8 +254,8 @@ test("start run needs two clicks and an operator id, then shows pending and poll
 
   const trigger = page.getByTestId("mapping-start-trigger");
   await expect(trigger).toHaveText("Suggest roles (AI)");
-  await expect(trigger).toBeDisabled();
-  await page.getByTestId("mapping-operator").fill("op-anna");
+  // No operator id field: the run is recorded under the signed-in user.
+  await expect(page.getByTestId("mapping-operator")).toHaveCount(0);
   await expect(trigger).toBeEnabled();
 
   await trigger.click();
@@ -261,7 +264,7 @@ test("start run needs two clicks and an operator id, then shows pending and poll
 
   await page.getByTestId("mapping-start-confirm").click();
   await expect(page.getByTestId("mapping-pending")).toHaveText("Working on suggestions…");
-  expect(state.posts).toEqual([{ tenant_id: "tenant_1", operator_id: "op-anna" }]);
+  expect(state.posts).toEqual([{ tenant_id: "tenant_1", operator_id: OPERATOR_ID }]);
   await expect(page.getByTestId("mapping-start-trigger")).toBeDisabled();
 
   // Polls while pending: another GET arrives without any user action.
@@ -310,8 +313,7 @@ test("confirm sends decision confirm and refreshes the channel list", async ({ p
   const state = await mockBff(page, { runs: [run("run-2", "done", proposals())] });
   await page.goto("/coverage");
 
-  await expect(page.getByTestId("proposal-confirm-11-trigger")).toBeDisabled();
-  await page.getByTestId("mapping-operator").fill("op-ben");
+  await expect(page.getByTestId("proposal-confirm-11-trigger")).toBeEnabled();
   await page.getByTestId("proposal-confirm-11-trigger").click();
   await expectNoRequest(page, () => state.decisions.length);
 
@@ -326,7 +328,7 @@ test("confirm sends decision confirm and refreshes the channel list", async ({ p
   );
   expect(state.decisions[0].body).toEqual({
     tenant_id: "tenant_1",
-    operator_id: "op-ben",
+    operator_id: OPERATOR_ID,
     decision: "confirm",
     role: null,
     quantity: null,
@@ -353,7 +355,6 @@ test("edit and confirm sends the edited descriptor to the proposals endpoint, no
   await sheet.getByTestId("edit-quantity").selectOption("relative_humidity");
   await sheet.getByTestId("edit-unit").selectOption("%");
   await sheet.getByTestId("edit-location").fill("compartment:5");
-  await sheet.getByTestId("edit-operator").fill("op-cara");
   await sheet.getByTestId("proposal-save-trigger").click();
   await expectNoRequest(page, () => state.decisions.length + state.declarations.length);
   await sheet.getByTestId("proposal-save-confirm").click();
@@ -365,7 +366,7 @@ test("edit and confirm sends the edited descriptor to the proposals endpoint, no
   );
   expect(state.decisions[0].body).toEqual({
     tenant_id: "tenant_1",
-    operator_id: "op-cara",
+    operator_id: OPERATOR_ID,
     decision: "confirm",
     role: "indoor_sensor",
     quantity: "relative_humidity",
@@ -402,7 +403,6 @@ test("daily_cap error shows a plain message", async ({ page }) => {
     postReply: { status: 429, json: { detail: "daily_cap" } },
   });
   await page.goto("/coverage");
-  await page.getByTestId("mapping-operator").fill("op-anna");
   await page.getByTestId("mapping-start-trigger").click();
   await page.getByTestId("mapping-start-confirm").click();
 
@@ -442,7 +442,6 @@ test("a failed refetch keeps the proposals on screen with an inline alert", asyn
   state.getReply = { status: 500, json: { detail: "boom" } };
   const failed = page.waitForResponse((res) => isRunsGet(res.request()) && res.status() === 500);
   // A confirm invalidates the runs query: the refetch fails.
-  await page.getByTestId("mapping-operator").fill("op-eve");
   await page.getByTestId("proposal-reject-11-trigger").click();
   await page.getByTestId("proposal-reject-11-confirm").click();
   await failed;
@@ -458,13 +457,11 @@ test("set manually on an unknown proposal confirms the chosen role through the p
   const state = await mockBff(page, { runs: [run("run-2", "done", proposals())] });
   await page.goto("/coverage");
 
-  // The operator id typed in the section carries over to the sheet.
-  await page.getByTestId("mapping-operator").fill("op-dan");
   await page.getByTestId("proposal-edit-12").click();
   const sheet = page.getByTestId("channel-edit-sheet");
   await expect(sheet.getByTestId("proposal-edit-form")).toBeVisible();
   await expect(sheet.getByTestId("edit-role")).toHaveValue("unclassified");
-  await expect(sheet.getByTestId("edit-operator")).toHaveValue("op-dan");
+  await expect(sheet.getByTestId("edit-operator")).toHaveCount(0);
   await expect(sheet.getByTestId("proposal-save-trigger")).toBeDisabled();
 
   await sheet.getByTestId("edit-role").selectOption("indoor_sensor");
@@ -482,7 +479,7 @@ test("set manually on an unknown proposal confirms the chosen role through the p
   );
   expect(state.decisions[0].body).toEqual({
     tenant_id: "tenant_1",
-    operator_id: "op-dan",
+    operator_id: OPERATOR_ID,
     decision: "confirm",
     role: "indoor_sensor",
     quantity: "relative_humidity",
@@ -496,7 +493,6 @@ test("reject sends decision reject and leaves the channel list alone", async ({ 
   const state = await mockBff(page, { runs: [run("run-2", "done", proposals())] });
   await page.goto("/coverage");
 
-  await page.getByTestId("mapping-operator").fill("op-fay");
   await page.getByTestId("proposal-reject-11-trigger").click();
   await expectNoRequest(page, () => state.decisions.length);
   await page.getByTestId("proposal-reject-11-confirm").click();
@@ -510,7 +506,7 @@ test("reject sends decision reject and leaves the channel list alone", async ({ 
   );
   expect(state.decisions[0].body).toEqual({
     tenant_id: "tenant_1",
-    operator_id: "op-fay",
+    operator_id: OPERATOR_ID,
     decision: "reject",
     role: null,
     quantity: null,

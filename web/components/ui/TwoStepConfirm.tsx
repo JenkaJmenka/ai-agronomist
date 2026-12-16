@@ -17,6 +17,16 @@ interface TwoStepConfirmProps {
   readonly triggerVariant?: "primary" | "secondary";
   /** Test-id prefix: `{testId}-trigger`, `{testId}-confirm`, `{testId}-cancel`. */
   readonly testId: string;
+  /**
+   * What the action acts on, when several of the same control share a page
+   * (one per table row). Appended to each button's accessible name, after
+   * its visible label, so a screen reader can tell the rows apart.
+   */
+  readonly subject?: string;
+}
+
+function accessibleName(label: string, subject: string | undefined): string | undefined {
+  return subject ? `${label}: ${subject}` : undefined;
 }
 
 /**
@@ -32,6 +42,7 @@ export function TwoStepConfirm({
   disabled = false,
   triggerVariant = "secondary",
   testId,
+  subject,
 }: TwoStepConfirmProps) {
   const [isArmed, setIsArmed] = useState(false);
 
@@ -41,6 +52,7 @@ export function TwoStepConfirm({
         variant={triggerVariant}
         disabled={disabled || isBusy}
         onClick={() => setIsArmed(true)}
+        aria-label={accessibleName(triggerLabel, subject)}
         data-testid={`${testId}-trigger`}
       >
         {triggerLabel}
@@ -52,7 +64,7 @@ export function TwoStepConfirm({
     <div
       className="space-y-3 rounded-[var(--radius-control)] border border-sev-critical/40 bg-sev-critical/5 p-3"
       role="alertdialog"
-      aria-label={confirmLabel}
+      aria-label={accessibleName(confirmLabel, subject) ?? confirmLabel}
     >
       <p className="text-sm text-sev-critical">{warning}</p>
       <div className="flex gap-2">
@@ -64,6 +76,7 @@ export function TwoStepConfirm({
             onConfirm();
             setIsArmed(false);
           }}
+          aria-label={isBusy ? undefined : accessibleName(confirmLabel, subject)}
           data-testid={`${testId}-confirm`}
         >
           {isBusy ? "Working…" : confirmLabel}
@@ -72,6 +85,7 @@ export function TwoStepConfirm({
           variant="secondary"
           disabled={isBusy}
           onClick={() => setIsArmed(false)}
+          aria-label={accessibleName("Cancel", subject)}
           data-testid={`${testId}-cancel`}
         >
           Cancel

@@ -8746,6 +8746,102 @@
         }
       }
     },
+    "/api/greenhouses/{greenhouse_id}/detectors/{detector_id}/mute": {
+      "put": {
+        "tags": [
+          "Site channels"
+        ],
+        "summary": "Put Site Detector Mute",
+        "description": "Mute or unmute one detector kind's alerting at one greenhouse.\n\nA muted kind runs in shadow from its next run on, exactly as if its code\nswitch were off; unmuting only removes the mute, so the kind alerts again\nonly when its code switch is on, the env kill switch does not force it\noff and the site meets its budget. An unknown detector id gives 404.",
+        "operationId": "put_site_detector_mute_api_greenhouses__greenhouse_id__detectors__detector_id__mute_put",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "detector_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteDetectorMuteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteDetectorMuteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/greenhouses/{greenhouse_id}/detectors/episodes": {
       "get": {
         "tags": [
@@ -16357,6 +16453,14 @@
           "alerting_enabled": {
             "type": "boolean",
             "title": "Alerting Enabled"
+          },
+          "muted": {
+            "type": "boolean",
+            "title": "Muted"
+          },
+          "forced_off": {
+            "type": "boolean",
+            "title": "Forced Off"
           }
         },
         "type": "object",
@@ -16365,10 +16469,101 @@
           "binding_key",
           "state",
           "updated_at",
-          "alerting_enabled"
+          "alerting_enabled",
+          "muted",
+          "forced_off"
         ],
         "title": "SiteDetectorItem",
-        "description": "One ``site_detectors`` row, without tenant or greenhouse id and without ``params``.\n\n``params`` is internal and can be large, so it is never returned.\n``alerting_enabled`` is the kind's switch in ``SITE_DETECTOR_ALERTING_ENABLED``."
+        "description": "One ``site_detectors`` row, without tenant or greenhouse id and without ``params``.\n\n``params`` is internal and can be large, so it is never returned.\n``alerting_enabled`` is the effective value: the kind's code switch in\n``SITE_DETECTOR_ALERTING_ENABLED`` is on, the env kill switch does not\nforce it off, and no operator muted it at this greenhouse. ``muted`` is\nthe operator mute of the kind at this greenhouse; ``forced_off`` is true\nwhen the ``SITE_DETECTOR_ALERTING_FORCE_OFF`` env kill switch forces the\nkind off. A mute can only take alerting away, never turn it on."
+      },
+      "SiteDetectorMuteRequest": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tenant Id"
+          },
+          "muted": {
+            "type": "boolean",
+            "title": "Muted"
+          },
+          "operator_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Operator Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "muted",
+          "operator_id"
+        ],
+        "title": "SiteDetectorMuteRequest",
+        "description": "Body of PUT /api/greenhouses/{id}/detectors/{detector_id}/mute."
+      },
+      "SiteDetectorMuteResponse": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "greenhouse_id": {
+            "type": "string",
+            "title": "Greenhouse Id"
+          },
+          "detector_id": {
+            "type": "string",
+            "title": "Detector Id"
+          },
+          "muted": {
+            "type": "boolean",
+            "title": "Muted"
+          },
+          "muted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muted By"
+          },
+          "muted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muted At"
+          },
+          "forced_off": {
+            "type": "boolean",
+            "title": "Forced Off"
+          },
+          "alerting_enabled": {
+            "type": "boolean",
+            "title": "Alerting Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "greenhouse_id",
+          "detector_id",
+          "muted",
+          "forced_off",
+          "alerting_enabled"
+        ],
+        "title": "SiteDetectorMuteResponse",
+        "description": "The mute of one detector kind at one greenhouse after the request.\n\n``muted_by`` and ``muted_at`` are null when the kind is not muted.\n``alerting_enabled`` is the effective value, as in ``SiteDetectorItem``."
       },
       "SiteDetectorsResponse": {
         "properties": {

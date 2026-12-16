@@ -1,7 +1,8 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense } from "react";
 
+import { SIDE_PANEL_RESERVE_CLASS } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ChannelEditSheet } from "@/features/coverage/components/ChannelEditSheet";
 import { ChannelsSection } from "@/features/coverage/components/ChannelsSection";
@@ -14,7 +15,7 @@ import { useOpenChannel } from "@/features/coverage/hooks/useOpenChannel";
 import { useOpenProposal } from "@/features/coverage/hooks/useOpenProposal";
 import { useScope } from "@/lib/useScope";
 
-/** Reserves the side panel width (20rem at md, 28rem from lg) so the list stays usable beside it. */
+/** Leaves room beside the side panel so the list stays usable. */
 function CoverageBody() {
   const { tenant, gh } = useScope();
   const channels = useChannels(tenant, gh);
@@ -34,7 +35,6 @@ function CoverageBody() {
         (p.status === "proposed" || p.status === "unknown"),
     );
   const waitingForProposal = proposalId !== null && runs.isPending;
-  const [operatorId, setOperatorId] = useState("");
   // A suggestion named in the URL that cannot be edited: say so, never fall back to the declaration form.
   let notice: string | undefined;
   if (proposalId !== null && !runs.isPending && !editing) {
@@ -66,7 +66,7 @@ function CoverageBody() {
   }
 
   return (
-    <div className={`mx-auto max-w-6xl space-y-6 ${openKey ? "md:pr-[20rem] lg:pr-[28rem]" : ""}`}>
+    <div className={`mx-auto max-w-6xl space-y-6 ${openKey ? SIDE_PANEL_RESERVE_CLASS : ""}`}>
       <div>
         <h1 className="text-2xl font-bold">Sensors &amp; coverage</h1>
         <p className="mt-1 text-sm text-text-muted">
@@ -88,8 +88,6 @@ function CoverageBody() {
         tenant={tenant}
         gh={gh}
         channels={channels.data}
-        operatorId={operatorId}
-        onOperatorChange={setOperatorId}
         onEdit={(p) => {
           setProposalId(p.id);
           setOpenKey(p.channel_key);
@@ -97,6 +95,8 @@ function CoverageBody() {
       />
 
       <DetectorsSection
+        tenant={tenant}
+        gh={gh}
         detectors={detectors.data}
         isLoading={detectors.isPending}
         error={detectors.error}
@@ -122,7 +122,6 @@ function CoverageBody() {
               : undefined
           }
           onSave={editing ? saveProposal : undefined}
-          operatorId={operatorId}
           notice={notice}
         />
       ) : null}

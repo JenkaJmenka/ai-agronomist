@@ -47,6 +47,7 @@ from src.db.models import (
     SiteDetector,
     SiteDetectorEpisode,
     SiteDetectorEvent,
+    SiteDetectorMute,
 )
 
 logger = logging.getLogger(__name__)
@@ -193,8 +194,15 @@ async def wipe_tenant_data(
     )
     # Site detectors (ADR-030 section 5): episodes and events before the
     # detector rows they belong to (events also cascade, but SQLite enforces
-    # the FK only with PRAGMA foreign_keys=ON).
-    for site_detector_model in (SiteDetectorEpisode, SiteDetectorEvent, SiteDetector):
+    # the FK only with PRAGMA foreign_keys=ON). Operator mutes go too
+    # (ADR-081 section 2): a wiped greenhouse must not recalibrate silently
+    # muted, and muted_by is personal data kept only while muted.
+    for site_detector_model in (
+        SiteDetectorEpisode,
+        SiteDetectorEvent,
+        SiteDetector,
+        SiteDetectorMute,
+    ):
         await db.execute(
             delete(site_detector_model).where(
                 site_detector_model.tenant_id == tenant_id,
