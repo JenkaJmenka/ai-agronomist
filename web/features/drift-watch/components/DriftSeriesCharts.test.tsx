@@ -75,10 +75,18 @@ function series(over: Record<string, unknown> = {}) {
   };
 }
 
-let fetchMock: ReturnType<typeof vi.fn>;
+/** The part of a fetch Response the series client reads. */
+interface MockResponse {
+  readonly ok: boolean;
+  readonly json: () => Promise<unknown>;
+}
+
+let fetchMock: ReturnType<typeof vi.fn<(url: string, init?: RequestInit) => Promise<MockResponse>>>;
 
 function mount(payload: unknown) {
-  fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(payload) }));
+  fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<MockResponse>>(() =>
+    Promise.resolve({ ok: true, json: () => Promise.resolve(payload) }),
+  );
   vi.stubGlobal("fetch", fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(

@@ -23,6 +23,9 @@ export function DriftEpisodeFilters({
   onShowChange,
   onInputChange,
 }: DriftEpisodeFiltersProps) {
+  // A filtered id with no option is shown as such, not as "All inputs" (ADR-089 D3).
+  const unknownInput =
+    inputId != null && !options.some((option) => option.value === inputId) ? inputId : null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <fieldset className="flex items-center gap-1" data-testid="filter-show">
@@ -48,6 +51,11 @@ export function DriftEpisodeFilters({
         className="rounded border border-border bg-bg-elevated px-2 py-1 text-text"
       >
         <option value="">All inputs</option>
+        {unknownInput ? (
+          <option value={unknownInput} disabled data-testid="filter-input-unknown">
+            {`Unknown input (${unknownInput})`}
+          </option>
+        ) : null}
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}

@@ -4,19 +4,28 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { DriftWatchEpisode, DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
 import { DriftSummaryTiles } from "@/features/drift-watch/components/DriftSummaryTiles";
 
-const input = (id: string, status: string, alertState?: string): DriftWatchInput =>
-  ({
-    input_id: id,
-    kind: "paired_probes",
-    target_channel: `chan_${id}`,
-    status,
-    status_reason: "",
-    updated_at: "2026-12-01T00:00:00+00:00",
-    alert_state: alertState,
-  }) as DriftWatchInput;
+const input = (id: string, status: string, alertState?: string): DriftWatchInput => ({
+  input_id: id,
+  kind: "paired_probes",
+  target_channel: `chan_${id}`,
+  status,
+  status_reason: "",
+  updated_at: "2026-12-01T00:00:00+00:00",
+  alert_state: alertState,
+});
 
-const episode = (id: string, ongoing: boolean, label: string | null): DriftWatchEpisode =>
-  ({ input_id: "in1", episode_id: id, ongoing, label }) as DriftWatchEpisode;
+const episode = (id: string, ongoing: boolean, label: string | null): DriftWatchEpisode => ({
+  input_id: "in1",
+  episode_id: id,
+  target_channel: "chan_in1",
+  direction: "+",
+  first_detected_ts: "2026-11-01T00:00:00+00:00",
+  last_confirmed_ts: "2026-11-02T00:00:00+00:00",
+  input_status_at_detection: "armed",
+  ongoing,
+  armed: true,
+  label,
+});
 
 const INPUTS = [
   input("a", "armed", "enabled"),

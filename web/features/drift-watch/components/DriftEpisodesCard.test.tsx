@@ -163,6 +163,21 @@ describe("DriftEpisodesCard", () => {
     await waitFor(() => expect(rowChannels()).toEqual(["chan_in_a"]));
   });
 
+  it("shows an unknown input filter value instead of All inputs", () => {
+    renderCard({}, "?driftInput=in_unlisted");
+    const select = screen.getByTestId("filter-input") as HTMLSelectElement;
+    expect(select.value).toBe("in_unlisted");
+    const unknown = screen.getByTestId("filter-input-unknown") as HTMLOptionElement;
+    expect(unknown.selected).toBe(true);
+    expect(select.selectedOptions[0]).toBe(unknown);
+    expect(unknown.textContent).toContain("Unknown input");
+    cleanup();
+
+    renderCard({}, "?driftInput=in_b");
+    expect((screen.getByTestId("filter-input") as HTMLSelectElement).value).toBe("in_b");
+    expect(screen.queryByTestId("filter-input-unknown")).toBeNull();
+  });
+
   it("shows the filter-empty state and resets both filters", async () => {
     const { onUrlUpdate } = renderCard({}, "?driftShow=ongoing&driftInput=in_a");
     expect(screen.queryByTestId("episodes-table")).toBeNull();

@@ -2,29 +2,20 @@
 
 import { Chip } from "@/components/ui/Chip";
 import type { DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
-import { formatTs } from "@/features/drift-watch/lib/driftFormat";
+import {
+  DASH,
+  detectionText,
+  falseAlarmText,
+  formatTs,
+  outOfSampleText,
+} from "@/features/drift-watch/lib/driftFormat";
 import {
   alertStateSeverity,
   kindLabel,
   statusSeverity,
 } from "@/features/drift-watch/lib/driftInputStatus";
 
-const DASH = "—";
 const BOX_CLASS = "rounded-[var(--radius-card)] border border-border p-3 text-sm";
-
-function falseAlarmText(input: DriftWatchInput): string {
-  return input.false_alarm_rate != null ? `${input.false_alarm_rate.toFixed(2)}/mo` : DASH;
-}
-
-function detectionText(input: DriftWatchInput): string {
-  return input.detection_rate != null ? `${Math.round(input.detection_rate * 100)}%` : DASH;
-}
-
-function outOfSampleText(input: DriftWatchInput): string {
-  return input.oos_count != null && input.budget != null
-    ? `${input.oos_count} of ${input.budget} in 13 weeks`
-    : DASH;
-}
 
 /** Calibration summary of one drift watch input, shown in the panel (ADR-088 D2, D7). */
 export function DriftInputSummary({ input }: { readonly input: DriftWatchInput | null }) {
@@ -38,7 +29,7 @@ export function DriftInputSummary({ input }: { readonly input: DriftWatchInput |
 
   const rows: ReadonlyArray<readonly [string, string, string]> = [
     ["Kind", kindLabel(input.kind), "summary-kind"],
-    ["False alarms/mo", falseAlarmText(input), "summary-far"],
+    ["False alarms/mo (calibration)", falseAlarmText(input), "summary-far"],
     ["Detection", detectionText(input), "summary-detection"],
     ["Out of sample", outOfSampleText(input), "summary-oos"],
     [
