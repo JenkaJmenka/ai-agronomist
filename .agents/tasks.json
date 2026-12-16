@@ -7213,8 +7213,8 @@
       "notes": "Effort: S. ADR-085 section 12, amendment AG2-R of goal AG2-R (Eugene's rule: all review notes in the same PR, PR 348). One owner: backend-engineer (src/api/, src/db/), tests of its own change listed. src/db/models.py is in scope for the requested_at doc text only (C3). Stacked on agent/AG2-1: not in depends_on on purpose (the AG1-3/AG2-3 precedent); the orchestrator merges agent/AG2-4 into the PR branch only after its verifier PASS (lessons.md, T3), so AG2-2, which depends on AG2-1 being on origin/main, starts from a base that carries these fixes. The constraints on the transport (C1, C2, C4, C5, the POST side of C3, the consumer side of P1) are in AG2-2's spec, not here. W1 (the duplicated call block) is recorded in ADR-085 section 5 and is not changed here. No provider call: fake gateways and providers only.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
