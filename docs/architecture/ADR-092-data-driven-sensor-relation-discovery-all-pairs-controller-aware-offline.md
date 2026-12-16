@@ -471,3 +471,50 @@ under `tests/research/` only.
 4. **After the report**: an AI agronomist review of the `new` links (the agronomist agent, `docs/agronomy/`, no
    paid API) would say which of them make greenhouse sense. Not planned; a separate brief after `SRD-8` if you want
    it.
+
+## 12. Amendment, 2026-12-16: the peak lag of an integrating link (SRD-2)
+
+**What happened.** The `SRD-2` worker stopped (`blocked`, its report `tasks/done/worker-SRD-2.json`) on one
+assertion of `test_xcorr_finds_the_planted_lag_and_sign`: the xcorr peak of light → temperature on the simulated site
+had to lie within 10 min of the planted 30-min delay. The peak is at 50 min in both periods on seed 0 (45 and 55 on
+seeds 1 and 2). Sign, lead direction and significance all held. The worker did not loosen the test, and it could not
+edit the simulator (`synthetic.py` belongs to `SRD-1`).
+
+**Decision (Eugene, 2026-12-16).** `synthetic.py` and `params.py` stay unchanged. For a link where the response
+integrates the driver, the acceptance allows the xcorr peak lag to be **20 to 60 min after the planted delay**:
+planted + 20 ≤ `lag_minutes` ≤ planted + 60. The planted delay is read from `synthetic.truth`, never typed. For
+light → temperature (30 min) that is 50 … 90 min. No method, fixed value or simulator changes.
+
+**Why the wider window is honest, not tuning.**
+- The simulated temperature follows light through a delay d and then a first-order thermal response (time constant
+  about 3 h). Its response to light is zero before d, then decays from d.
+- If light anomalies were white noise, the cross-correlation peak would sit exactly at d. They are not. The cloud
+  factor is AR(1) and the light curve is smooth. Smoothing a one-sided, decaying response with the driver's own
+  autocorrelation moves the peak **later** than d, never earlier.
+- So ℓ* of `xcorr` measures where the coupling peaks, not the transport delay. For an integrating link the delay is a
+  lower bound on the peak, not its location.
+- The test still requires the sign, that light leads, FDR significance and a bounded lag. It now tests what xcorr
+  defines (§4.1), not a property xcorr does not have.
+- This changes no pre-registered value of §9. The figure that prompted it came from the simulated site, not from the
+  tenant file, and no tenant figure exists.
+
+**What this means for the report (a limit added to §9).** The `lag` column of §5.3 and §6 is the peak lag of the
+cross-correlation. On the real file, a slow response (air temperature to light or to the pipes, humidity to
+ventilation) shows a lag later than its physical delay. A reader must not read it as the delay. The same applies to
+`lag_in_range` against the catalogue's ranges (§5.5): a `no` there can mean slow dynamics rather than a wrong entry.
+Replication (§5.2) compares a link's lag between the two periods, not with a planted value, so it is unaffected.
+
+**Measured margin, stated.** On seed 0, which the test uses, the measured 50 min lies exactly on the lower edge
+(planted + 20). Seed 1 measured 45 min and would fall below it. The result is deterministic for seed 0, so the test is
+stable, but the lower bound has no slack. If Eugene prefers slack, the window can start at the planted delay instead
+(30 … 90 min) without breaking the physics argument above, because the peak is never earlier than the delay. That
+switch is one word in `SRD-2`'s acceptance.
+
+**Other tasks checked.** `SRD-3` … `SRD-7` assert no lag against a planted delay:
+- `SRD-3` (Granger, TE) tests direction only.
+- `SRD-4` tests sign, T against the marginal r, and the mediator.
+- `SRD-5` tests sign only and asserts no h*.
+- `SRD-6`'s end-to-end test asserts only that each planted direct link is found; its lag rules use made-up cells.
+- `SRD-7` has no synthetic lag check.
+
+None is amended. Only `SRD-2`'s spec and acceptance change. Its `status`, `passes` and `attempts` stay untouched.
