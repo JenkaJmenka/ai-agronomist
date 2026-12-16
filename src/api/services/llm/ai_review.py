@@ -15,7 +15,7 @@ validator maps it the same way when handed raw text or a dict.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -75,7 +75,17 @@ class AiReviewValidation:
     verdict: AiReviewVerdict | None
 
 
-def validate_ai_review(parsed: AiReviewVerdict | BaseModel | dict[str, Any] | str, pack: EvidencePack) -> AiReviewValidation:
+class ReviewableRecord(Protocol):
+    """What ``reviewable`` reads of a record: an ``AnomalyEpisodeRecord`` row or any object with these."""
+
+    @property
+    def path(self) -> str | None: ...
+
+    @property
+    def source(self) -> str | None: ...
+
+
+def validate_ai_review(parsed: BaseModel | dict[str, Any] | str, pack: EvidencePack) -> AiReviewValidation:
     """Deterministic check of one answer against the pack it was given (ADR-085 §5.1)."""
     try:
         if isinstance(parsed, AiReviewVerdict):
@@ -95,7 +105,7 @@ def validate_ai_review(parsed: AiReviewVerdict | BaseModel | dict[str, Any] | st
     return AiReviewValidation(status="reviewed", unknown_reason=None, verdict=answer)
 
 
-def reviewable(record: Any) -> bool:
+def reviewable(record: ReviewableRecord) -> bool:
     """An alert card: ``path`` upload or live, and not an inject-test (synthetic) row (ADR-085 §5.1)."""
     if getattr(record, "path", None) not in REVIEWABLE_PATHS:
         return False

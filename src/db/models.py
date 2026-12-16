@@ -980,7 +980,7 @@ class EpisodeExplanation(Base):
 class EpisodeAiReview(Base):
     """Current AI review verdict of one persisted ``anomaly_episodes`` row (ADR-085 section 5.2).
 
-    One row per episode; a re-run overwrites it. Deleted with its episode.
+    One row per episode; a re-run overwrites it, except requested_at. Deleted with its episode.
     ``raw_output`` is kept for review and is never returned by the API.
     ``evidence_hash`` is the hash of the full pack sent, including ``repeats``.
     """
@@ -1013,7 +1013,9 @@ class EpisodeAiReview(Base):
     output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     requested_at: Mapped[Optional[datetime.datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True, doc="When the operator last requested the review")
+        DateTime(timezone=True), nullable=True,
+        doc="When the review was first requested; set when the row is created, never overwritten "
+            "(ADR-085 section 6, D8)")
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), default=func.now(), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(

@@ -44,7 +44,7 @@ from src.api.services.llm.errors import EgressViolation, LlmDisabled, LlmSchemaE
 from src.api.services.llm.evidence import EpisodeNotFound, build_f1_evidence
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.settings import LlmSettings
-from src.api.services.llm.types import LlmRequest, evidence_hash
+from src.api.services.llm.types import LlmRequest, LlmResponse, evidence_hash
 from src.api.services.llm.usage import release_call, reserve_call
 from src.db.models import AnomalyEpisodeRecord, EpisodeAiReview
 from src.db.upsert import dialect_insert
@@ -61,7 +61,11 @@ class AiReviewNotReviewable(ValueError):
 
 
 async def _ensure_row(db: AsyncSession, *, episode_id: str, tenant_id: str, greenhouse_id: str) -> None:
-    """One row per episode: insert a ``pending`` row unless one exists (no overwrite)."""
+    """One row per episode: insert a ``pending`` row unless one exists (no overwrite).
+
+    This insert is the only place ``requested_at`` is set: it keeps the first
+    request and is never overwritten by a re-run (ADR-085 section 12, C3).
+    """
     stmt = (
         dialect_insert(db)(EpisodeAiReview)
         .values(
@@ -171,12 +175,15 @@ async def run_ai_review(
         max_output_tokens=settings.max_output_tokens,
         timeout_s=settings.timeout_seconds,
     )
-    resp = None
+    resp: LlmResponse | None = None
     failure: str | None = None
     schema_error: LlmSchemaError | None = None
+    # A new gateway is built per run when none is passed; a caller that runs many reviews (the AG2-2
+    # consumer) passes one shared gateway, as llm_explain_consumer._get_gateway does (ADR-085 section 12, P1).
+    gw = gateway or LlmGateway(settings)
     # The handlers only record what happened; every DB write is after the try.
     try:
-        resp = await (gateway or LlmGateway(settings)).complete(
+        resp = await gw.complete(
             request, tenant_id=tenant_id, greenhouse_id=greenhouse_id
         )
     except LlmDisabled:
@@ -206,7 +213,9 @@ async def run_ai_review(
         _log_outcome(episode_id, "unknown", UNKNOWN_SCHEMA, ev_hash, schema_error.output_tokens, schema_error.model)
         return await _load(db, **ids)
 
-    assert resp is not None
+    if resp is None:
+        # Unreachable: the try either sets resp or sets failure / schema_error.
+        raise RuntimeError("ai_review: no response and no recorded failure")
     result = validate_ai_review(resp.parsed if resp.parsed is not None else resp.raw_text, pack)
     grounded = result.status == "reviewed" and result.verdict is not None
     answer = result.verdict if grounded else None
