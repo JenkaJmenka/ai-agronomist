@@ -7260,8 +7260,8 @@
       "notes": "Effort: M. ADR-085 sections 5.2, 6 and 12. Amended 2026-12-16 by AG2-R (architect): the C1-C5 and P1 constraints of the AG2-1 review; decisions in ADR-085 section 12, not reopened (pending rule over a row lock; no reaper extension; requested_at is the first request; unit kept on transient errors as in F1). files_scope unchanged. One owner: backend-engineer (src/api/, src/mq/, src/workers/). src/api/main.py is listed for the router import and include only (Grep, 2026-12-16: review_queue at :65 and :454). The queue row of the Operator Feedback list is NOT changed (ADR-085 D8: no verdict in the row; ADR-040 section 2.8 statement budget untouched). Sibling AG2-3 (frontend-engineer) regenerates the OpenAPI snapshot on agent/AG2-2 after the PASS; one PR. Deployment: the worker process starts the new binding only when the code is deployed; with the flag off every message ends as failed / ai_review_disabled without a call. Single API replica (CLAUDE.md) is unaffected.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -7284,8 +7284,8 @@
       "notes": "Effort: XS. Stacked on agent/AG2-2: dispatch only after AG2-2's verifier PASS; never merge agent/AG2-2 into its base before (lessons.md, T3). Not in depends_on on purpose (RQ-2 precedent).",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
