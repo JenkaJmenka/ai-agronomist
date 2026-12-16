@@ -19,7 +19,7 @@ from src.api.services.anomaly_episode_rows import (
 )
 from src.api.services.anomaly_episode_trend import _build_headline, _episode_dynamics
 from src.api.services.fault_classification import _SENSOR_BOUNDS, _UNKNOWN_KEY
-from src.api.services.sample_enrichment import _iso
+from src.api.services.sample_enrichment import iso_or_none
 from src.config import (
     ANOMALY_EPISODE_DEGRADED_VALUE_SPAN_FRACTION,
     ANOMALY_EPISODE_GAP_SECONDS,
@@ -217,16 +217,16 @@ def _flush_episode(
     top_rows = sorted(ranked[:sample_limit], key=lambda info: info.dt, reverse=True)
 
     episodes.append({
-        "episode_id": f"{channel}:{detector}:{direction}:{_iso(start_dt)}",
+        "episode_id": f"{channel}:{detector}:{direction}:{iso_or_none(start_dt)}",
         "channel": channel,
         "detector": detector,
         "direction": direction,
-        "start_ts": _iso(start_dt),
-        "end_ts": _iso(end_dt),
+        "start_ts": iso_or_none(start_dt),
+        "end_ts": iso_or_none(end_dt),
         "duration_seconds": duration_seconds,
         "sample_count": len(group),
         "peak_score": _finite_or_none(peak_info.score) or 0.0,
-        "peak_ts": _iso(peak_info.dt),
+        "peak_ts": iso_or_none(peak_info.dt),
         "severity": severity,
         "first_value": _finite_or_none(group[0].value),
         "last_value": _finite_or_none(group[-1].value),

@@ -7124,8 +7124,8 @@
       "notes": "Effort: S. ADR-085 section 4. One owner: backend-engineer. Sibling task AG1-3 (frontend-engineer) regenerates web/openapi.json and web/lib/api-types.gen.ts on top of agent/AG1-2 after this task's verifier PASS; both go in one PR. Never merge agent/AG1-3 into agent/AG1-2 before AG1-2's PASS, nor agent/AG1-2 into its base before its PASS (lessons.md, T3). Not read by the architect: the auth test helpers of tests/api/test_episode_explanations_api.py beyond its file name.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -7148,8 +7148,8 @@
       "notes": "Effort: XS. Stacked on agent/AG1-2: dispatch only after AG1-2's verifier PASS; never merge agent/AG1-2 into its base before (lessons.md, T3). Not in depends_on on purpose (the RQ-2 / T5 precedent): it can merge only together with AG1-2. The goal says AG-1 is backend only: this task changes no UI, it is the mechanical snapshot CI requires for a new route.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -7487,6 +7487,67 @@
       ],
       "base_ref": "claude/project-thread-gqnydf",
       "notes": "Effort: S-M. Plan of 2026-12-16, ADR-087 section 7.1 (review notes) and section 8 (base). One owner: frontend-engineer. BASE: the LOCAL branch claude/project-thread-gqnydf (ADR-083 D1 precedent): dispatch.sh uses base_ref as given (:96-106), fetches only origin/ refs (:244-246), checks `git merge-base --is-ancestor agent/TSF-5 claude/project-thread-gqnydf` (:143); .git/logs/HEAD shows merge agent/TSF-5 (4b83c8a) then merge origin/main (cfa2e65) on it, local and origin both at cfa2e65 on 2026-12-16. The plan commit of this task must be on that local branch before dispatch. Never merge agent/TSF-6 into claude/project-thread-gqnydf before this task's verifier PASS (lessons T3). DECISIONS THE WORKER DOES NOT REOPEN: N3 is fixed by passing config to the two helpers, not by a guard in setFilter (ADR-087 7.1); N5 by a hideClear prop decided by the adopter; N7 by deriving the page during render, no effect. NOT IN THIS TASK, for the PR body (orchestrator): N1 (state not in the URL, ADR-087 D5 and open point 2; Eugene accepts or asks for a URL-backed hook), N2 (ADR-087 stays Proposed until Eugene answers open points 1-4 of section 7; D8 changes the CSV header), N8 (pre-existing CSV formula injection in web/lib/exportCsv.ts:3-10; follow-up task; docs/BACKLOG.md is backend-engineer's, so the orchestrator files it there or asks Eugene), T3 (no direct EpisodeRow test, accepted by TSF-4). Not run by the architect: any command, any browser; ancestry was read from .git/logs/HEAD, not checked with git. No test count is briefed; report what you measure.",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "done",
+      "passes": true,
+      "attempts": 0
+    },
+    {
+      "id": "AG1-5",
+      "title": "AG1-2/AG1-3 review notes: index on site_detector_episodes (tenant_id, greenhouse_id, anomaly_episode_id) with migration 046, public iso_or_none, two test hardenings, others_without_level description",
+      "spec": "Code review docs/review/claude-project-thread-75x6lh.md (the AG1-2 + AG1-3 review; notes P1, T1, Q1, Q2, D1) and ADR-085 section 11; read both first. Eugene's rule: every review note in the same PR. Stacked on agent/AG1-3 (base_ref): AG1-2 and AG1-3 have passed but are not on origin/main. Line numbers are of the main checkout on 2026-12-16; find places by content if they moved. STEP 0: `git status --short` is empty; `scripts/agents/venv-python.sh -m alembic heads` prints exactly one line, `045 (head)` (if not, stop: blocked, report what it prints); `grep -n '_iso' src/api/routes/anomalies.py` shows the import at :36. CHANGE 1 (P1), the index. src/api/services/episode_repeats.py:114-125 looks up the linked row by SiteDetectorEpisode tenant_id, greenhouse_id and anomaly_episode_id; no index covers anomaly_episode_id (src/db/models.py:1799-1819 has only the unique key and ix_site_detector_episodes_tenant_gh_onset). (a) src/db/models.py, SiteDetectorEpisode.__table_args__: add `Index(\"ix_site_detector_episodes_tenant_gh_episode\", \"tenant_id\", \"greenhouse_id\", \"anomaly_episode_id\")` after the existing Index; add one docstring line naming the index and migration 046. Plain index, no WHERE (ADR-085 section 11). (b) new alembic/versions/046_site_detector_episodes_episode_index.py, revision '046', down_revision '045', modelled on alembic/versions/041_channel_mapping_runs_pending_index.py (read it): upgrade op.create_index(the name, 'site_detector_episodes', ['tenant_id', 'greenhouse_id', 'anomaly_episode_id'], unique=False); downgrade op.drop_index; docstring cites ADR-085 section 11 and the review note P1; literals hard-coded (a migration must not import src/). No other file under alembic/ changes. (c) new tests/db/test_site_detector_episodes_episode_index.py modelled on tests/db/test_channel_mapping_pending_index.py (read it): revisions named explicitly ('045', '046'), never 'head'. CHANGE 2 (T1): in src/api/services/sample_enrichment.py rename `_iso` (:29) to `iso_or_none` (same body, same docstring) and its own use (:99); leave no `_iso` alias. Update every importer and every call in it: src/api/routes/anomalies.py (:36, :283-284, :321-322), src/api/services/anomaly_episode_grouping.py (:22, :220-229), src/api/services/anomaly_episode_service.py (import :93, calls at :583, :674-680, :709, :786-792, :1063, :1076), src/api/services/anomaly_group_service.py (import :46, call :71). Do NOT touch src/api/services/readings_service.py:28 `_iso` or scripts/drift_alert_dryrun.py:100 `_iso`: they are separate functions. Comments in tests that mention `_iso` (tests/api/test_episode_view_parity.py) are not changed. CHANGE 3 (Q1), tests/api/test_episode_repeats_api.py:229: the `_url(\"spans\")` request must also assert `r.json()[\"message\"] == \"Episode not found\"` (as :169 and :173 do), keeping the 404 assertion. CHANGE 4 (Q2), tests/api/test_episode_repeats_api.py, test_repeats_response_is_not_cached (:232-255): after the FastAPICache monkeypatch loop and before the repeats requests, add a sanity check that the in-memory backend is active: a cached sibling route returns a stale value under the same setup. Suggested input (the lessons.md rule: name the exact input that reaches the code path): GET /api/anomalies/episodes (decorated with @cache at src/api/routes/anomalies.py:137) twice with the same tenant_id, greenhouse_id, start and end and KEY, with `readings_service.count_flagged_rows` (called as `readings_service.count_flagged_rows` at anomalies.py:185) monkeypatched to an async fake that returns 1, then 2, ...; assert both answers are 200, the second anomaly_count equals the first, and the fake was awaited exactly once. Another cached route under /api/anomalies is acceptable if it shows a stale value the same way; report which. Keep every existing assertion of the test. CHANGE 5 (D1), src/api/schemas/anomaly_episodes.py:329-332: the description of others_without_level becomes exactly 'Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null.' Nothing else in that file. The OpenAPI snapshot will then differ in that one description: that is task AG1-6 (frontend-engineer, stacked on your branch); do not touch web/. Run in the foreground: tests/api/test_episode_repeats_api.py, tests/api/test_episode_repeats.py, tests/db/test_site_detector_episodes_episode_index.py, tests/db/test_site_detectors_migration.py, tests/api/test_alembic_chain.py, tests/api/test_anomaly_episodes.py, tests/api/test_episode_view_parity.py, then `scripts/agents/affected-tests.sh`. Never --no-verify. Report STEP 0 results, the measured summaries, raw `git status --short`, `git diff --stat agent/AG1-3...HEAD`. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m alembic heads` prints exactly one line, `046 (head)`; `git diff --name-status agent/AG1-3...HEAD -- alembic/` prints exactly one line, `A\talembic/versions/046_site_detector_episodes_episode_index.py`",
+        "`scripts/agents/venv-python.sh -m pytest tests/db/test_site_detector_episodes_episode_index.py -q` passes with none skipped, and the file contains: test_upgrade_creates_index_and_downgrade_drops_it (upgrade '045' -> no such index; upgrade '046' -> index ix_site_detector_episodes_tenant_gh_episode on columns ['tenant_id', 'greenhouse_id', 'anomaly_episode_id'], stamped '046'; downgrade '045' -> gone, the table and ix_site_detector_episodes_tenant_gh_onset still there); test_orm_index_matches_migration (the ORM Index on SiteDetectorEpisode has those three columns in that order, and a database built by Base.metadata.create_all has the same index columns as one upgraded to '046'); test_migration_046_offline_postgresql_ddl (offline `upgrade 045:046 --sql` on a postgresql URL renders one statement starting `CREATE INDEX ix_site_detector_episodes_tenant_gh_episode ON site_detector_episodes (tenant_id, greenhouse_id, anomaly_episode_id)`); test_linked_lookup_uses_the_index (SQLite `EXPLAIN QUERY PLAN` of `SELECT id FROM site_detector_episodes WHERE tenant_id = :t AND greenhouse_id = :g AND anomaly_episode_id = :e` on a database upgraded to '046' names ix_site_detector_episodes_tenant_gh_episode; if SQLite picks another index, stop and report the plan, do not tune the query)",
+        "`scripts/agents/venv-python.sh -m pytest tests/db/test_site_detectors_migration.py tests/api/test_alembic_chain.py tests/db/test_episode_verdicts_unclear_migration.py -q` passes (test_orm_matches_migration of the first file covers ORM/migration parity at head)",
+        "Mutation check by the verifier in a scratch copy under /tmp (never in the worktree): with the new Index removed from src/db/models.py, test_orm_index_matches_migration fails",
+        "`grep -rnw '_iso' src/api/services/sample_enrichment.py src/api/routes/anomalies.py src/api/services/anomaly_episode_grouping.py src/api/services/anomaly_episode_service.py src/api/services/anomaly_group_service.py` prints nothing; `grep -n 'def iso_or_none' src/api/services/sample_enrichment.py` prints one line; `git diff agent/AG1-3...HEAD -- src/api/services/readings_service.py scripts/` prints nothing",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_episode_repeats_api.py tests/api/test_episode_repeats.py tests/api/test_anomaly_episodes.py tests/api/test_episode_view_parity.py -q` passes with none skipped in test_episode_repeats_api.py; reading the diff of tests/api/test_episode_repeats_api.py: the `_url(\"spans\")` request asserts status 404 and message 'Episode not found'; test_repeats_response_is_not_cached asserts a stale value from a route decorated with @cache before its repeats assertions; no existing assertion removed or weakened",
+        "Mutation checks by the verifier in a scratch copy under /tmp: (1) with the FastAPICache monkeypatch loop of test_repeats_response_is_not_cached removed (no active backend), that test fails at the new sanity assertion; (2) with `@cache(expire=REDIS_CACHE_EXPIRE_SECONDS)` added to get_episode_repeats, that test still fails",
+        "`grep -n 'Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null.' src/api/schemas/anomaly_episodes.py` prints one line; `git diff agent/AG1-3...HEAD -- src/api/schemas/anomaly_episodes.py` changes only that description line",
+        "`scripts/agents/affected-tests.sh` exits 0 and does not report a 0-test run; `git diff agent/AG1-3...HEAD --name-only` lists only paths inside files_scope and nothing under web/; `git status --short` is empty",
+        "CI `pytest (unit + integration)` of backend-tests.yml is green on the PR that carries this branch together with AG1-2, AG1-3 and AG1-6 (openapi-drift needs AG1-6); the orchestrator does not treat the task as merge-ready before that"
+      ],
+      "files_scope": [
+        "src/db/models.py",
+        "alembic/versions/046_site_detector_episodes_episode_index.py",
+        "src/api/services/sample_enrichment.py",
+        "src/api/services/anomaly_episode_grouping.py",
+        "src/api/services/anomaly_episode_service.py",
+        "src/api/services/anomaly_group_service.py",
+        "src/api/routes/anomalies.py",
+        "src/api/schemas/anomaly_episodes.py",
+        "tests/api/test_episode_repeats_api.py",
+        "tests/db/test_site_detector_episodes_episode_index.py"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/AG1-3",
+      "notes": "Effort: S. Plan of 2026-12-16, goal AG1-R2 (Eugene: all review notes of the AG1-2 + AG1-3 review in the same PR). ADR-085 section 11 records the index choice (plain, not partial; not CONCURRENTLY). One owner: backend-engineer (src/api/, src/db/, alembic/), the tests of its own change listed. R1 (CI green) is the orchestrator's gate, no task. Stacked on agent/AG1-3 (the AG1-3 / AG1-4 base_ref pattern); not in depends_on on purpose. Never merge this branch into its base before its verifier PASS (lessons.md, T3). Sibling AG1-6 (frontend-engineer) regenerates web/openapi.json and web/lib/api-types.gen.ts on agent/AG1-5 after this PASS. Migration number: Eugene said the next after 045; the main checkout on 2026-12-16 has 045 as the only head (alembic/versions/045_episode_verdicts_unclear.py, down_revision 044, nothing revises 045). AG2-1 (todo) reads its own base's head in its STEP 0, so it takes 047 if this lands first; AG2-1 is not changed. Callers of sample_enrichment._iso found by Grep on 2026-12-16 (no test imports or monkeypatches it). No test count is briefed. Not run by the architect: any command (no shell); whether SQLite's planner picks the new index is expected from reading (three equalities vs two), hence the stop-and-report in the acceptance.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "done",
+      "passes": true,
+      "attempts": 0
+    },
+    {
+      "id": "AG1-6",
+      "title": "Regenerate the OpenAPI snapshot and API types for AG1-5 (others_without_level description)",
+      "spec": "ADR-085 section 11, note D1. AG1-5 changes the description of EpisodeRepeatsResponse.others_without_level (src/api/schemas/anomaly_episodes.py) to 'Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null.' That text is published in web/openapi.json and web/lib/api-types.gen.ts, .github/workflows/openapi-drift.yml fails a PR whose snapshot differs from scripts/dump_openapi.py, and web/ is frontend-engineer's, so this task runs on top of AG1-5's branch (base_ref agent/AG1-5) and the PR carries both (the AG1-3 pattern). Regenerate, never hand-edit (web/AGENTS.md, section Commands): `scripts/agents/venv-python.sh scripts/dump_openapi.py` (writes web/openapi.json), then `corepack pnpm --dir web gen:api`. Change no other file under web/: no UI in this task. If the regenerated files differ in anything other than that one description, stop and report what else differs. If typecheck fails, stop and report. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh scripts/dump_openapi.py && git diff --exit-code web/openapi.json` exits 0 after the commit",
+        "`corepack pnpm --dir web gen:api && git diff --exit-code web/lib/api-types.gen.ts` exits 0 after the commit",
+        "`grep -c 'none at the level' web/openapi.json web/lib/api-types.gen.ts` prints 0 for each file; `grep -c 'Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null.' web/openapi.json` prints a number of at least 1, and the same grep on web/lib/api-types.gen.ts prints a number of at least 1",
+        "`corepack pnpm --dir web typecheck` passes",
+        "`git diff agent/AG1-5 --name-only` lists only web/openapi.json and web/lib/api-types.gen.ts; reading `git diff agent/AG1-5`: only the others_without_level description changed, nothing else added, removed or changed"
+      ],
+      "files_scope": [
+        "web/openapi.json",
+        "web/lib/api-types.gen.ts"
+      ],
+      "depends_on": [],
+      "base_ref": "agent/AG1-5",
+      "notes": "Effort: XS. Plan of 2026-12-16, goal AG1-R2. Stacked on agent/AG1-5: dispatch only after AG1-5's verifier PASS; never merge agent/AG1-5 into its base before (lessons.md, T3). Not in depends_on on purpose (the AG1-3 / RQ-2 precedent): it merges only together with AG1-5. AG1-5's other changes (index, iso_or_none rename, tests) do not reach the OpenAPI document, so the only expected diff is the description. If the generator wraps the description across lines in the .ts file, the single-line grep on api-types.gen.ts may not match: then stop and report the generated lines, do not hand-edit.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
       "status": "done",

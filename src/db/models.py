@@ -1766,6 +1766,7 @@ class SiteDetectorEpisode(Base):
     aggregates only (ADR-030 section 4).
 
     Migration: 039_site_detectors.py (ADR-030 section 5)
+    Index ix_site_detector_episodes_tenant_gh_episode: migration 046 (ADR-085 section 11).
     """
 
     __tablename__ = "site_detector_episodes"
@@ -1815,6 +1816,12 @@ class SiteDetectorEpisode(Base):
             "tenant_id",
             "greenhouse_id",
             "onset_ts",
+        ),
+        Index(
+            "ix_site_detector_episodes_tenant_gh_episode",
+            "tenant_id",
+            "greenhouse_id",
+            "anomaly_episode_id",
         ),
     )
 
