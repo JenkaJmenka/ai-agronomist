@@ -1,8 +1,10 @@
 # ADR-072: The KB keep-gate A/B run: retrieval on a scratch store, the labelling runner, the keep / hold / retire rule fixed before the run, and the cost (tasks `KB-9` to `KB-13`, gate `KB-G1`)
 
-- Status: **Gate `KB-G1` recorded on 2026-12-15: go, ceiling USD 60 (§9). The price in the row was not read
-  by Eugene in the Anthropic console; it is read there before step 7 of `KB-13`.** Design only: this ADR
-  changes no code and makes no call. The paid steps of §3 are made by `KB-13`, on reviewed code on main.
+- Status: **Closed on 2026-12-16: the reading of §5 is RETIRE, and Eugene accepted it (decision card,
+  10:38 UTC). No F1 or F2 use of the KB and no agent wiring is planned (§9.1).** Gate `KB-G1` was recorded
+  on 2026-12-15: go, ceiling USD 60 (§9). Design only: this ADR changes no code and makes no call. The
+  paid steps of §3 were made by `KB-13` (result files on branch `agent/KB-13`, commit `2f6f761`; not
+  merged, no verifier PASS yet).
 - Date: 2026-12-15
 - Deciders: Eugene (go for the paid run, the thresholds of §5, the cost ceiling of §6, every merge);
   architect (everything else below)
@@ -514,6 +516,68 @@ Row form, written by task `KB-G1`: `| KB-G1 | <go, change or no-go> | Eugene, <d
 tokens, input / output, as he read it> | <ceiling in USD> | <his words> |`. `change` means that Eugene
 wants a number of §5 or §6, the prompt or a limit changed: the architect re-plans, and `KB-13` waits for a
 later row with `go`. The newest row holds.
+
+### 9.1 The reading and Eugene's decision (`KB-13`), recorded 2026-12-16
+
+| Reading | Decision | Who, when | Words |
+|---|---|---|---|
+| retire (§5 order, step 3: R1 `no_gain_on_false`) | retire, accepted | Eugene, 2026-12-16 10:38 UTC, tapped on the decision card | 'Accept retire, record it' (the words of the card) |
+
+**Sources.** The figures below are from the committed result files under `tests/research/results/` on
+branch `agent/KB-13`, commit `2f6f761`, **as the goal brief of this pass gives them**. The architect has
+no shell; the commit exists here only in packed git objects, so the architect did **not** read those files
+and checked none of the figures. The decision and its words are Eugene's, from the same brief. Follow-up
+(d) below is the check.
+
+**Test part, 78 episodes, read once:**
+
+| What | Arm `no_kb` | Arm `kb` |
+|---|---|---|
+| Label false (68): `likely_false_alarm` (line 2, R1) | 29 (first run) | 0 |
+| All 78 test episodes | — | `cannot_tell` for all 78 |
+| Label true (4): true alarm lost (line 1, R2) | — | none lost |
+| Repeats (17): same verdict (line 3) | 15 of 17 | 17 of 17 |
+| Form losses, first try / final after one retry (ADR-076) | the brief gives 4/95 and 3/95 first try, 1/95 and 0/95 final, without naming the arm of each pair | |
+| Dropped `evidence_refs` keys (ADR-075) | all 278 | none |
+
+- **Reading by §5, first match wins.** (1) R2: no true alarm lost, so no; R3: M5 not read, so it does not
+  apply. (2) K6: at most 1 of 95 final records lost in either arm, so met. (3) R1: arm `kb` 0 is not more
+  than arm `no_kb` 29: **retire**. This is the architect's reading of the figures above against §5; the
+  committed `kb_eval_gate.json` holds the tool's reading, and follow-up (d) compares them.
+- **M5 was not read.** Without it the reading cannot be keep (§5), and no M5 count can turn retire into
+  keep: R1 is read before K1 to K6.
+- **Cost** at USD 4 / 20 per million tokens (the gate row's price, from a public page, **not** from the
+  Anthropic console): main run USD 12.61; all Anthropic calls of `KB-13` together USD 15.81; Voyage under
+  USD 0.01. Under the ceiling of USD 60. The provider's bill is the authority. Whether Eugene read the
+  console price before step 7, as §9 asked, is not in the brief and is not known to the architect.
+
+**Why the agent could not decide — the orchestrator's inference, not a measurement.** The alert card (the
+F1 pack, D3) has no field that says the same humidity level repeats in other episodes. That repeat is the
+fact the playbook chunks rely on (§4.2, ADR-065 §1). With the chunks and the citation rule, arm `kb` had
+no card item to tie a claim to and answered `cannot_tell` every time. §7 item 3 listed this limit before
+the run. Nothing was run to test this explanation; it is stated as inference.
+
+**What retire means here (§5, unchanged), as Eugene accepted it:** no F1 or F2 use of the KB and no agent
+wiring is planned. The table, `kb/` and the review page stay as they are; removing them is a separate
+decision.
+
+**One read, still.** A second run on the same 78 test episodes after any change (to the card, `kb/`, the
+prompt, the limits or the model) is exploration and is never a gate reading (§5).
+
+**Open, follow-ups (none is planned by this record; no task is added):**
+
+- (a) A card field for the repeat of a level would be a new plan: a new ADR and new tasks, with a new
+  test set or a run stated as exploration (the paragraph above).
+- (b) A licence check of the outside sources is not needed while the KB is retired (ADR-066 §16). The
+  chunks of `kb/` stay `unreviewed`.
+- (c) Two ADR files carry the number 076: the KB one
+  (`ADR-076-kb-11u-third-pilot-findings-one-retry-on-schema-in-the-runner-new-caps-fourth-pilot.md`) and
+  `ADR-076-remove-the-thresholds-page-and-hide-system-metrics-from-the-operator-nav.md`. The architect
+  renumbers the KB one in a separate pass, with the references to it (this file's header, §4.3, §4.6, §6,
+  and `KB-13` in `.agents/tasks.json`).
+- (d) `KB-13` passes only after a verifier has checked the committed result files against its acceptance
+  (including the figures above and the recomputed gate reading). Until then `passes` stays false; only
+  `dispatch.sh` sets it.
 
 ## 10. Open, for people
 
