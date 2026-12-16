@@ -6643,8 +6643,8 @@
       "notes": "Effort: XS. Plan of 2026-12-16, ADR-080 §3 (review note N4, only the cheap part, Eugene). One owner: backend-engineer, with the test of its own change under tests/ (the EV-1/EV-2 pattern). STACKED ON agent/EV-9 (Eugene's instruction, although EV-1..EV-9 are already merged into claude/project-thread-gqnydf); never merge agent/EV-9 into its base before this task's verifier PASS (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: gate on `incidents is None`, no new parameter; /episodes keeps the tagging. NOT IN SCOPE: measuring the month-size timing, bounding the record matcher of `_attach_record_and_explanation`, any index (ADR-080 §3: not measured, a separate decision). tests/api/_recovery_tag_fixtures.py is read-only for this task; if it cannot express the fixture, build the rows in the new test file. Not run by the architect: any command. No test count is briefed; the worker reports what it measures.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6676,8 +6676,8 @@
       "notes": "Effort: XS. Plan of 2026-12-16, ADR-080 §4, §5 (review note N6 and the minor duplication note; Eugene: generic wording, no number). One owner: frontend-engineer. STACKED ON agent/EV-10 (linear stack, no code dependency on EV-10); never merge agent/EV-10 into its base before this task's verifier PASS (lessons.md, T3). After the verifier PASS agent/EV-11 is the head of the EV stack. DECISIONS THE WORKER DOES NOT REOPEN: no bound in the API response (rejected in ADR-080 §4); the shared shade lives in a new lib file, not in episodeOverview.ts; component wrappers keep their own level-0 handling. No OpenAPI change, so no regeneration. Not run by the architect: any command.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
