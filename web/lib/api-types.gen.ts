@@ -1816,6 +1816,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/anomalies/episodes/{episode_id}/repeats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Episode Repeats
+         * @description The repeat facts of one persisted episode (ADR-085 §3.1, §4).
+         *
+         *     Deliberately not cached: the counts change as episodes arrive. 404 when
+         *     the tenant and greenhouse have no such ``anomaly_episodes`` row.
+         */
+        get: operations["get_episode_repeats_api_anomalies_episodes__episode_id__repeats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/anomalies/enriched": {
         parameters: {
             query?: never;
@@ -3661,6 +3684,76 @@ export interface components {
             updated_at: string;
         };
         /**
+         * EpisodeRepeatsResponse
+         * @description Response body for GET /api/anomalies/episodes/{episode_id}/repeats.
+         *
+         *     The repeat facts of one persisted episode (ADR-085 §3.1). The list
+         *     endpoint GET /api/anomalies/episodes does not carry these fields: its
+         *     statement count is pinned (ADR-021).
+         */
+        EpisodeRepeatsResponse: {
+            /**
+             * Episode Id
+             * @description The persisted anomaly_episodes.id the facts are for.
+             */
+            episode_id: string;
+            /**
+             * Detector Id
+             * @description The episode's detector.
+             */
+            detector_id: string;
+            /**
+             * Channel
+             * @description The episode's sensor channel.
+             */
+            channel: string;
+            /**
+             * Window Days
+             * @description Half-width of the window in days, either side of the onset.
+             */
+            window_days: number;
+            /**
+             * Window Start
+             * @description ISO-8601 UTC start of the window (onset minus window_days).
+             */
+            window_start: string;
+            /**
+             * Window End
+             * @description ISO-8601 UTC end of the window (onset plus window_days).
+             */
+            window_end: string;
+            /**
+             * Source
+             * @description Table the other episodes are counted in (ADR-085 §3.2).
+             * @enum {string}
+             */
+            source: "site_detector_episodes" | "anomaly_episodes";
+            /**
+             * Includes Shadow
+             * @description True when shadow-mode episodes are counted (site source).
+             */
+            includes_shadow: boolean;
+            /** @description Other episodes of this detector on this channel in the window. */
+            same_detector: components["schemas"]["RepeatCountSummary"];
+            /** @description Of those, the ones at this episode's level; null when not comparable. */
+            same_level?: components["schemas"]["RepeatCountSummary"] | null;
+            /**
+             * Level Rule
+             * @description The sameness rule used when same_level is set, else null.
+             */
+            level_rule?: string | null;
+            /**
+             * No Level Reason
+             * @description Why same_level is null; null when same_level is set.
+             */
+            no_level_reason?: ("detector_gives_no_level" | "level_missing" | "width_missing" | "too_many_episodes") | null;
+            /**
+             * Others Without Level
+             * @description Counted onsets with none at the level and one without a finite level.
+             */
+            others_without_level?: number | null;
+        };
+        /**
          * EpisodeSpan
          * @description One episode of the merged list as a compact span (ADR-077 D1).
          *
@@ -5073,6 +5166,32 @@ export interface components {
              * @description Mean minutes to resolve this cause
              */
             avg_time_to_resolve_minutes?: number | null;
+        };
+        /**
+         * RepeatCountSummary
+         * @description Counts of other episodes in the repeat window (ADR-085 §3.1).
+         */
+        RepeatCountSummary: {
+            /**
+             * Count
+             * @description Other episodes (distinct onset times) with onset in the window.
+             */
+            count: number;
+            /**
+             * Earlier Count
+             * @description Of those, the ones with onset before this episode's onset.
+             */
+            earlier_count: number;
+            /**
+             * First Onset
+             * @description ISO-8601 UTC earliest counted onset; null when count is 0.
+             */
+            first_onset?: string | null;
+            /**
+             * Last Onset
+             * @description ISO-8601 UTC latest counted onset; null when count is 0.
+             */
+            last_onset?: string | null;
         };
         /**
          * ReviewQueueItem
@@ -8805,6 +8924,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpisodeExplanationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_episode_repeats_api_anomalies_episodes__episode_id__repeats_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id?: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeRepeatsResponse"];
                 };
             };
             /** @description Validation Error */
