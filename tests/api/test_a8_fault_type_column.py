@@ -38,12 +38,16 @@ from tests.api._episode_view_fixtures import (  # noqa: F401
 GOLDEN = Path(__file__).parent / "golden" / "a8_fault_labels.json"
 
 # ADR-022: AnomalyEpisodeSummary fields added after the golden was recorded
-# (T4). record_id is a per-run UUID; the golden predates all four.
+# (T4). record_id is a per-run UUID; the golden predates all of them.
+# ADR-077 D2: verdict is joined from episode_verdicts and is None when the
+# episode has no linked record or the record has no verdict; it does not
+# depend on fault_type, which is what the golden guards.
 _POST_GOLDEN_EPISODE_KEYS = (
     "record_id",
     "explanation_status",
     "explanation_confidence",
     "likely_cause_label",
+    "verdict",
 )
 
 
