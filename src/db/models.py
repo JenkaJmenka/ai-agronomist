@@ -984,7 +984,8 @@ class EpisodeVerdict(Base):
     stays). Deleted with its episode. The row stores the label only: it feeds
     no learner and touches no ``Incident`` (ADR-040 section 2.6).
 
-    Migration: 038_episode_verdicts.py
+    Migrations: 038_episode_verdicts.py (table), 045_episode_verdicts_unclear.py
+    (third value ``unclear``, ADR-077 D3).
     """
 
     __tablename__ = "episode_verdicts"
@@ -994,7 +995,7 @@ class EpisodeVerdict(Base):
     tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
     greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
     verdict: Mapped[str] = mapped_column(
-        String(32), nullable=False, doc="confirmed_anomaly | false_positive")
+        String(32), nullable=False, doc="confirmed_anomaly | false_positive | unclear")
     operator_id: Mapped[str] = mapped_column(String(255), nullable=False)
     operator_confidence: Mapped[float] = mapped_column(Float, nullable=False)
     pattern_type_observed: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
@@ -1007,7 +1008,7 @@ class EpisodeVerdict(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "verdict IN ('confirmed_anomaly', 'false_positive')",
+            "verdict IN ('confirmed_anomaly', 'false_positive', 'unclear')",
             name="ck_episode_verdicts_verdict",
         ),
         Index("ix_episode_verdicts_tenant_gh", "tenant_id", "greenhouse_id"),

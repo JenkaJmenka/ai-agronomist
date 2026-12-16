@@ -3,10 +3,27 @@
 import { type FormEvent, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
-import type { ReviewItemKind, VerdictInput } from "@/features/feedback/api/feedback";
+import type {
+  EpisodeVerdict,
+  ReviewItemKind,
+  VerdictInput,
+} from "@/features/feedback/api/feedback";
 import { useOperatorId } from "@/lib/SessionOperatorContext";
 
 const DEFAULT_CONFIDENCE = 0.85;
+
+const VERDICT_LABELS: Record<EpisodeVerdict, string> = {
+  confirmed_anomaly: "True anomaly",
+  false_positive: "False positive",
+  unclear: "Unclear",
+};
+
+/** Incidents store a boolean; only upload episodes take 'unclear' (ADR-077 D3). */
+function verdictOptions(kind: ReviewItemKind): readonly EpisodeVerdict[] {
+  return kind === "episode"
+    ? ["confirmed_anomaly", "false_positive", "unclear"]
+    : ["confirmed_anomaly", "false_positive"];
+}
 
 interface VerdictFormProps {
   readonly itemId: string;
@@ -21,7 +38,7 @@ interface VerdictFormProps {
  * (`useOperatorId`); the BFF stamps the session value in any case.
  */
 export function VerdictForm({ itemId, kind, onSubmit, isSubmitting }: VerdictFormProps) {
-  const [isTrueAnomaly, setIsTrueAnomaly] = useState(true);
+  const [verdict, setVerdict] = useState<EpisodeVerdict>("confirmed_anomaly");
   const operatorId = useOperatorId();
   const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE);
   const [patternObserved, setPatternObserved] = useState("");
@@ -32,7 +49,7 @@ export function VerdictForm({ itemId, kind, onSubmit, isSubmitting }: VerdictFor
     onSubmit({
       kind,
       itemId,
-      isTrueAnomaly,
+      verdict,
       operatorId,
       confidence,
       patternObserved: patternObserved.trim() || undefined,
@@ -44,26 +61,20 @@ export function VerdictForm({ itemId, kind, onSubmit, isSubmitting }: VerdictFor
     <form onSubmit={handleSubmit} className="space-y-3" data-testid="verdict-form">
       <fieldset className="flex gap-4 text-sm">
         <legend className="mb-1 font-medium">Verdict</legend>
-        <label className="flex items-center gap-1.5">
-          <input
-            type="radio"
-            name="verdict"
-            checked={isTrueAnomaly}
-            onChange={() => setIsTrueAnomaly(true)}
-            className="accent-accent"
-          />
-          True anomaly
-        </label>
-        <label className="flex items-center gap-1.5">
-          <input
-            type="radio"
-            name="verdict"
-            checked={!isTrueAnomaly}
-            onChange={() => setIsTrueAnomaly(false)}
-            className="accent-accent"
-          />
-          False positive
-        </label>
+        {verdictOptions(kind).map((option) => (
+          <label key={option} className="flex items-center gap-1.5">
+            <input
+              type="radio"
+              name="verdict"
+              value={option}
+              checked={verdict === option}
+              onChange={() => setVerdict(option)}
+              className="accent-accent"
+              data-testid={`verdict-${option}`}
+            />
+            {VERDICT_LABELS[option]}
+          </label>
+        ))}
       </fieldset>
 
       <div className="flex flex-wrap gap-3">

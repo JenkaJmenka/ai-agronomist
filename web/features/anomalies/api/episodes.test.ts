@@ -141,3 +141,23 @@ describe("fetchAnomalyEpisodes — frozen_sample_count / raw_slot_count", () => 
     expect(result.episodes[0]?.raw_slot_count).toBeNull();
   });
 });
+
+describe("fetchAnomalyEpisodes — verdict (ADR-077 D2)", () => {
+  it("reads the verdict and folds a missing key into null", async () => {
+    const withoutVerdict = buildEpisodePayload({ episode_id: "ep-none" });
+    mockFetchOk({
+      episodes: [
+        buildEpisodePayload({ episode_id: "ep-unclear", verdict: "unclear" }),
+        withoutVerdict,
+      ],
+      episode_count: 2,
+      anomaly_count: 2,
+    });
+
+    const result = await fetchAnomalyEpisodes(BASE_PARAMS);
+
+    expect(result.episodes[0]?.verdict).toBe("unclear");
+    expect("verdict" in withoutVerdict).toBe(false);
+    expect(result.episodes[1]?.verdict).toBeNull();
+  });
+});
