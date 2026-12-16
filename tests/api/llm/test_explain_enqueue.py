@@ -808,7 +808,7 @@ async def _current_hash(factory, eid: str) -> str:
     """The evidence hash the consumer would compute now (real builder and hash)."""
     async with factory() as session:
         pack = await build_f1_evidence(session, episode_id=eid, tenant_id=TENANT, greenhouse_id=GH)
-    return evidence_hash(pack.to_json())
+    return evidence_hash(pack.hash_json())
 
 
 @pytest.fixture
