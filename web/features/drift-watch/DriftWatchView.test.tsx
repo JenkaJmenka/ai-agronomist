@@ -264,6 +264,7 @@ describe("DriftWatchView — episodes", () => {
   });
 
   it("renders a shadow episode with Shadow chip and reduced opacity", async () => {
+    searchParams = "?driftShow=all";
     mockFetch([SHADOW_INPUT], [SHADOW_EPISODE]);
     await renderPage();
 
@@ -286,6 +287,7 @@ describe("DriftWatchView — episodes", () => {
   });
 
   it("renders armed and shadow episodes with distinct visual treatment", async () => {
+    searchParams = "?driftShow=all";
     mockFetch([ARMED_INPUT, SHADOW_INPUT], [ARMED_EPISODE, SHADOW_EPISODE]);
     await renderPage();
 
@@ -303,6 +305,7 @@ describe("DriftWatchView — episodes", () => {
   });
 
   it("lists ongoing episodes first", async () => {
+    searchParams = "?driftShow=all";
     // API order: newest first; the ended episode is newer than the ongoing one.
     const ENDED_NEW = {
       ...SHADOW_EPISODE,
@@ -329,6 +332,7 @@ describe("DriftWatchView — episodes", () => {
   });
 
   it("opens the panel on a row click and writes the episode to the URL", async () => {
+    searchParams = "?driftShow=all";
     mockFetch([ARMED_INPUT, SHADOW_INPUT], [ARMED_EPISODE, SHADOW_EPISODE]);
     await renderPage();
 
@@ -515,6 +519,7 @@ describe("DriftWatchView — display formatting", () => {
   });
 
   it("renders a '-' episode magnitude with a minus sign", async () => {
+    searchParams = "?driftShow=all";
     mockFetch([], [{ ...SHADOW_EPISODE, direction: "-", offset_estimate: 1.637 }]);
     await renderPage();
     await waitFor(() => {
@@ -535,6 +540,7 @@ describe("DriftWatchView — display formatting", () => {
   });
 
   it("renders direction arrows with accessible aria-labels instead of raw +/-", async () => {
+    searchParams = "?driftShow=all";
     mockFetch([], [ARMED_EPISODE, SHADOW_EPISODE]);
     await renderPage();
     await waitFor(() => {
@@ -779,7 +785,8 @@ describe("DriftWatchView — deep link to an episode", () => {
     const band = await within(panel).findByTestId("episode-band");
     expect(band.getAttribute("data-highlighted")).toBe("true");
 
-    await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(3));
+    // SHADOW_EPISODE has ended: the default 'ongoing' filter hides it (ADR-091 D1).
+    await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(2));
     const linked = screen
       .getAllByTestId("drift-episode-row")
       .filter((r) => r.getAttribute("data-linked") === "true");
@@ -810,8 +817,43 @@ describe("DriftWatchView — deep link to an episode", () => {
     expect(note.textContent).toContain("not found");
     expect(screen.queryByTestId("drift-panel")).toBeNull();
     await waitFor(() => expect(screen.getAllByTestId("input-health-row")).toHaveLength(2));
-    await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(2));
+    // Only the ongoing ARMED_EPISODE shows under the default filter.
+    await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(1));
     expect(document.querySelector('[data-linked="true"]')).toBeNull();
     expect(screen.queryByTestId("drift-panel")).toBeNull();
+  });
+
+  const CLOSED_LINK = `?input_id=input-002&episode=${encodeURIComponent(SHADOW_EPISODE.first_detected_ts)}&direction=${encodeURIComponent("-")}`;
+
+  it("opens a deep link to a closed episode and keeps its row under the default filter", async () => {
+    searchParams = CLOSED_LINK;
+    mockDeepLinkFetch([ARMED_EPISODE, SHADOW_EPISODE]);
+
+    render(createElement(DriftWatchView), { wrapper });
+
+    expect(await screen.findByTestId("drift-panel")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(2));
+    const linked = screen
+      .getAllByTestId("drift-episode-row")
+      .filter((r) => r.getAttribute("data-linked") === "true");
+    expect(linked).toHaveLength(1);
+    expect(linked[0].getAttribute("data-episode-key")).toContain("|-|");
+    expect(screen.getByTestId("filter-show-ongoing").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByTestId("drift-link-note")).toBeNull();
+  });
+
+  it("hides the closed episode row again after the panel closes", async () => {
+    searchParams = CLOSED_LINK;
+    mockDeepLinkFetch([ARMED_EPISODE, SHADOW_EPISODE]);
+
+    render(createElement(DriftWatchView), { wrapper });
+
+    const panel = await screen.findByTestId("drift-panel");
+    await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(2));
+    fireEvent.click(within(panel).getByTestId("drift-panel-close"));
+
+    await waitFor(() => expect(screen.queryByTestId("drift-panel")).toBeNull());
+    await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(1));
+    expect(document.querySelector('[data-linked="true"]')).toBeNull();
   });
 });

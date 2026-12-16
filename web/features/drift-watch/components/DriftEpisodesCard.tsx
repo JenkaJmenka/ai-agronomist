@@ -50,8 +50,8 @@ export function DriftEpisodesCard({
   const { show, inputId } = filters;
   const options = useMemo(() => inputFilterOptions(inputs, episodes), [inputs, episodes]);
   const rows = useMemo(
-    () => filterAndSortEpisodes(episodes, { show, inputId }),
-    [episodes, show, inputId],
+    () => filterAndSortEpisodes(episodes, { show, inputId, linkedKey }),
+    [episodes, show, inputId, linkedKey],
   );
   const statusByInput = useMemo(
     () => new Map(inputs.map((input) => [input.input_id, input.status])),
@@ -79,11 +79,15 @@ export function DriftEpisodesCard({
       </p>
     );
   } else if (rows.length === 0) {
+    // Only the default filter is on: say there is nothing ongoing (ADR-091 D3).
+    const onlyDefault = show === "ongoing" && inputId == null;
     body = (
       <div className="flex flex-col items-center gap-2 py-6" data-testid="episodes-filter-empty">
-        <p className="text-sm text-text-muted">No episodes match the filter.</p>
+        <p className="text-sm text-text-muted">
+          {onlyDefault ? "No ongoing episodes." : "No episodes match the filter."}
+        </p>
         <Button size="sm" variant="secondary" data-testid="filter-reset" onClick={filters.reset}>
-          Reset filters
+          {onlyDefault ? "Show all episodes" : "Reset filters"}
         </Button>
       </div>
     );
