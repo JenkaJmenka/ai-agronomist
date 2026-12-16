@@ -32,8 +32,23 @@ value when the rest so far is explained: by the light channel (most of the
 rest's light samples are dark) or by the stored humidity band of the regime in
 force (it reaches saturation). Everything needed is frozen into
 ``params["limit_rest"]`` at calibration. Calibration is one pool over all the
-clean weeks given; the season map of the site context is not read (ADR-048
-section 9.2). Without a site context params and episodes are today's.
+clean weeks given; the pooled calibration does not read the season map of the
+site context (ADR-048 section 9.2). Without a site context params and episodes
+are today's.
+
+Rest levels per season (ADR-090 D1, D2, D3). For a quantity listed in
+``SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES`` (read at call time) and a context
+with a season map, ``season_rest_levels`` adds, after the pooled calibration,
+``params["dwell_values_by_season"]``: per season of the map, the rest levels
+the clean weeks of that season rest at in at least two of them, found with the
+pooled ``min_hours``, ``tolerance``, ``min_samples`` and ``dwell_width`` and
+not cut at ``SITE_DETECTOR_EVIDENCE_MAX_LIST``. A season with more levels than
+``SITE_DETECTOR_PARAMS_MAX_LIST`` gets none (never a truncated list). At
+detection a flat window is also cleared when its median is within
+``dwell_width`` of a level of its sample's season (UTC month): it can only
+clear a window. The pooled params, tolerance and window are unchanged; for such
+a quantity the season map joins the context signature (ADR-090 D5). An empty
+tuple gives the detector of before ADR-090.
 For a quantity listed in ``SITE_LIMIT_REST_WITHOUT_EXPLANATION`` the physical
 limit is a rest level by itself (ADR-061 D1): ``params["limit_rest"]`` gains
 ``"always": True`` and such a window is cleared by day and by night, without a
@@ -83,6 +98,7 @@ from src.config import (
     SITE_DETECTOR_EPISODE_GAP_MINUTES,
     SITE_DETECTOR_EVIDENCE_MAX_LIST,
     SITE_DETECTOR_MIN_CLEAN_WEEKS,
+    SITE_DETECTOR_PARAMS_MAX_LIST,
     SITE_HEATING_DEMAND_AIR,
     SITE_HEATING_DEMAND_OUTDOOR,
     SITE_HEATING_DEMAND_SETPOINT,
@@ -96,6 +112,7 @@ from src.config import (
     SITE_SATURATION_SETPOINT_KEY,
     SITE_SATURATION_SETPOINT_LEVEL,
     SITE_STUCK_MIN_DURATION_HOURS,
+    SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES,
     STUCK_TOLERANT_MIN_HOURS_GRID,
     STUCK_TOLERANT_TOLERANCE_FACTORS,
 )
@@ -265,6 +282,7 @@ def _decisions(
     limit_level: Optional[float] = None,
     explained: Optional[np.ndarray] = None,
     heating_explained: Optional[np.ndarray] = None,
+    season_dwell: Optional[Tuple[np.ndarray, Mapping[str, Sequence[float]]]] = None,
 ) -> np.ndarray:
     """``_FLAG`` / ``_CLEAR`` / ``_UNDECIDED`` per finite sample.
 
@@ -284,6 +302,11 @@ def _decisions(
     With ``heating_explained`` (ADR-055 section 4): a window at a sample where
     it is true is treated exactly like a window at a dwell value, at any
     level. None gives today's result.
+
+    With ``season_dwell`` = (season name per finite sample, rest levels per
+    season name) (ADR-090 D2): a window whose median is within ``dwell_width``
+    of a level of its own sample's season is treated exactly like a window at
+    a dwell value. None gives today's result.
     """
     spread, count, median = rolled[0], rolled[1], rolled[2]
     persistent_ok = _persistence_ok(rolled, tolerance)
@@ -300,6 +323,11 @@ def _decisions(
         at_dwell = at_dwell | (_at_limit(median, limit_level, dwell_width) & explained)
     if heating_explained is not None:
         at_dwell = at_dwell | heating_explained
+    if season_dwell is not None:
+        seasons, levels_by_season = season_dwell
+        for name, levels in levels_by_season.items():
+            if len(levels):
+                at_dwell = at_dwell | ((seasons == name) & _near_any(median, levels, dwell_width))
     out[~flat] = _CLEAR
     # Persistence alone is undecidable on too few samples: only a spread
     # above tolerance is decisive whatever the count.
@@ -354,10 +382,14 @@ def _core(
     rolled_cache: Optional[Tuple[pd.Series, Tuple]] = None,
     limit_rest: Optional[Mapping[str, Any]] = None,
     heating_rest: Optional[Mapping[str, Any]] = None,
+    season_rest: Optional[Mapping[str, Any]] = None,
 ) -> Tuple[pd.Series, Tuple[np.ndarray, ...], List[Tuple[int, int, int, bool]], np.ndarray]:
     """Runs as (onset pos, detected pos, end pos, ongoing) over the finite samples.
 
     The fourth element is the decision per finite sample that the runs were built from.
+    ``season_rest`` is a stored ``dwell_values_by_season`` block (ADR-090 D2):
+    each finite sample gets the rest levels of its season (UTC month). None
+    gives today's result.
     """
     if rolled_cache is None:
         s = _finite_series(frame, key)
@@ -372,6 +404,7 @@ def _core(
     heating_explained: Optional[np.ndarray] = None
     if heating_rest is not None:
         heating_explained = _heating_explained(s, frame, heating_rest, rolled[3])
+    season_dwell = _season_dwell(s, season_rest) if season_rest is not None else None
     dec = _decisions(
         s,
         _frame_start(frame),
@@ -384,10 +417,54 @@ def _core(
         limit_level,
         explained,
         heating_explained,
+        season_dwell,
     )
     start_idx = rolled[3]
     out = [(int(start_idx[a]), a, b, ongoing) for a, b, ongoing in _runs(s, dec)]
     return s, rolled, out, dec
+
+
+def _season_dwell(
+    s: pd.Series, season_rest: Mapping[str, Any]
+) -> Optional[Tuple[np.ndarray, Dict[str, List[float]]]]:
+    """(season name per finite sample of ``s``, levels per season) from a ``dwell_values_by_season`` block.
+
+    The season of a sample is ``site_context.season_of`` of its timestamp
+    with the stored season map (UTC month). None when the block holds no
+    season map or no level at all.
+    """
+    season_map = season_rest.get("season_map")
+    seasons = season_rest.get("seasons")
+    if not isinstance(season_map, Mapping) or not isinstance(seasons, Mapping):
+        return None
+    levels: Dict[str, List[float]] = {}
+    for name, entry in seasons.items():
+        if isinstance(entry, Mapping):
+            values = [float(v) for v in entry.get("levels") or []]
+            if values:
+                levels[str(name)] = values
+    if not levels:
+        return None
+    return site_context.season_of(s.index, season_map), levels
+
+
+def _week_rest_levels(
+    frame: pd.DataFrame,
+    key: str,
+    min_hours: float,
+    min_samples: int,
+    tolerance: float,
+    dwell_width: float,
+    rolled_cache: Optional[Tuple[pd.Series, Tuple]] = None,
+) -> List[float]:
+    """The median level of each run of one clean week with no dwell exclusion.
+
+    The per-week rest levels of the pooled calibration, shared with the rest
+    levels per season (ADR-090 D2).
+    """
+    s, _, runs, _ = _core(frame, key, min_hours, min_samples, tolerance, (), dwell_width, rolled_cache)
+    vals = s.to_numpy()
+    return [float(np.median(vals[o : e + 1])) for o, _, e, _ in runs]
 
 
 def _noise_floor(frames: Sequence[pd.DataFrame], key: str) -> Tuple[float, float]:
@@ -412,7 +489,7 @@ def _cadence_seconds(frames: Sequence[pd.DataFrame], key: str) -> Optional[float
 
 
 def _dwell_values(
-    levels_by_week: Sequence[List[float]], width: float
+    levels_by_week: Sequence[List[float]], width: float, cut: bool = True
 ) -> List[float]:
     """Levels the clean data rests at in at least ``_DWELL_MIN_WEEKS`` weeks.
 
@@ -426,7 +503,9 @@ def _dwell_values(
     and excuse most of the channel's range. Levels are sorted and grouped so
     that a group spans at most ``width`` (no chaining). A group seen in enough
     distinct weeks is a dwell value (its median). Most frequent first, at most
-    ``SITE_DETECTOR_EVIDENCE_MAX_LIST``.
+    ``SITE_DETECTOR_EVIDENCE_MAX_LIST`` (the module attribute, read at call
+    time); with ``cut=False`` every such value, uncut (the rest levels per
+    season, ADR-090 D3).
     """
     pairs = sorted((lvl, w) for w, levels in enumerate(levels_by_week) for lvl in levels)
     groups: List[List[Tuple[float, int]]] = []
@@ -441,7 +520,9 @@ def _dwell_values(
         if len(weeks) >= _DWELL_MIN_WEEKS:
             found.append((len(g), float(np.median([lvl for lvl, _ in g]))))
     found.sort(key=lambda x: (-x[0], x[1]))
-    return [v for _, v in found[:SITE_DETECTOR_EVIDENCE_MAX_LIST]]
+    if cut:
+        found = found[:SITE_DETECTOR_EVIDENCE_MAX_LIST]
+    return [v for _, v in found]
 
 
 def _clean_spread_quantiles(spreads: Sequence[np.ndarray]) -> Dict[str, float]:
@@ -808,6 +889,27 @@ def _heating_explained(
 
 
 # ---------------------------------------------------------------------------
+# rest levels per season (ADR-090 D1, D2, D3, D5)
+# ---------------------------------------------------------------------------
+
+
+def _season_rest_spec(bound: Bound, context: Optional[SiteContext]) -> Optional[Dict[str, Any]]:
+    """``{'season_map': {str month: name}}`` when the bound quantity gets rest levels per season.
+
+    The table ``SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES`` is read at call time.
+    None without context, without a season map, without a bound channel, when
+    the bound channel has no binding in ``context.bindings`` or its quantity
+    is not in the table.
+    """
+    if context is None or context.season_map is None or not bound.channels:
+        return None
+    binding = _binding_of(context, bound.channels[0])
+    if binding is None or binding.quantity not in SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES:
+        return None
+    return {"season_map": {str(k): str(v) for k, v in context.season_map.items()}}
+
+
+# ---------------------------------------------------------------------------
 # detector
 # ---------------------------------------------------------------------------
 
@@ -818,6 +920,9 @@ class StuckTolerantDetector:
     detector_id = "stuck_tolerant"
     lookback_hours: float = float(max(STUCK_TOLERANT_MIN_HOURS_GRID))
     accepts_site_context = True
+    # ADR-090 D2, D4: the runner may call ``season_rest_levels`` after
+    # ``calibrate`` with rest weeks per season (tested with ``is True``).
+    rest_levels_per_season = True
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:
         """One Bound per scorable binding, binding_key = channel_key.
@@ -854,15 +959,19 @@ class StuckTolerantDetector:
             out.append(Bound(b.channel_key, (b.channel_key,), context_channels))
         return out
 
-    # -- site context (ADR-048 D1, D5, section 9.2) -------------------------
+    # -- site context (ADR-048 D1, D5, section 9.2; ADR-090 D5) --------------
 
     def context_signature(self, bound: Bound, context: Optional[SiteContext]) -> Optional[str]:
         """Digest of the ``limit_rest`` rule (without ``dark_level``) and the ``heating_rest`` rule (without ``margin``).
 
-        None when neither applies; a binding without a heating spec gets the
+        None when nothing applies; a binding without a heating spec gets the
         same value as from ``limit_rest`` alone (None parts are dropped). The
-        season map is not part of it: it does not change this detector
-        (ADR-048 section 9.2).
+        pooled calibration does not read the season map (ADR-048 section 9.2);
+        the rest levels per season of a quantity in
+        ``SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES`` do, so for such a quantity
+        the context's season map is the part ``season_rest`` (ADR-090 D5). For
+        any other quantity, or without a season map, that part is None and is
+        dropped: the signature is the one of before ADR-090.
         """
         if context is None:
             return None
@@ -871,6 +980,7 @@ class StuckTolerantDetector:
                 "limit_rest": _limit_rest_spec(bound, context),
                 "heating_rest": _heating_rest_spec(bound, context),
                 "min_duration": _min_duration_spec(bound, context),
+                "season_rest": _season_rest_spec(bound, context),
             }
         )
 
@@ -884,7 +994,10 @@ class StuckTolerantDetector:
     ) -> Dict[str, Any]:
         """One calibration over all the clean weeks given; ``limit_rest`` when explained (ADR-048 D5, section 9.2).
 
-        The season map of ``context`` is not read. Without context, or with a
+        The search does not read the season map of ``context`` (its only
+        effect here is the signature of a quantity with rest levels per season,
+        ADR-090 D5; the levels themselves are added by ``season_rest_levels``).
+        Without context, or with a
         context that gives no ``limit_rest``, the params are today's, key for key.
         ``heating_rest`` is added for a heating pipe with an indoor air channel
         of positive clean noise floor and a setpoint or outdoor channel
@@ -939,11 +1052,10 @@ class StuckTolerantDetector:
                 tolerance = _HALF * step if factor == 0.0 else factor * noise_floor
                 dwell_width = min(tolerance, noise_floor)
                 # Rest levels per week with no dwell exclusion.
-                levels_by_week = []
-                for f, c in zip(frames, cached, strict=True):
-                    s, _, runs, _ = _core(f, key, min_hours, min_samples, tolerance, (), dwell_width, c)
-                    vals = s.to_numpy()
-                    levels_by_week.append([float(np.median(vals[o : e + 1])) for o, _, e, _ in runs])
+                levels_by_week = [
+                    _week_rest_levels(f, key, min_hours, min_samples, tolerance, dwell_width, c)
+                    for f, c in zip(frames, cached, strict=True)
+                ]
                 dwell = _dwell_values(levels_by_week, dwell_width)
                 counts = []
                 for f, c in zip(frames, cached, strict=True):
@@ -970,6 +1082,68 @@ class StuckTolerantDetector:
             **base,
         }
 
+    # -- rest levels per season (ADR-090 D2, D3) ----------------------------
+
+    def season_rest_levels(
+        self,
+        bound: Bound,
+        params: Mapping[str, Any],
+        rest_frames_by_week: Mapping[Any, pd.DataFrame],
+        context: Optional[SiteContext] = None,
+    ) -> Dict[str, Any]:
+        """A deep copy of ``params``, plus ``dwell_values_by_season`` for a listed quantity (ADR-090 D2).
+
+        The key is added only when the bound channel's inventory quantity is in
+        ``SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES`` (read at call time),
+        ``params["usable"]`` is true, ``context`` has a season map and
+        ``rest_frames_by_week`` is not empty; otherwise the copy equals
+        ``params``. The inputs are never mutated; every pooled key keeps its
+        value.
+
+        Per season name of the map: the rest weeks whose season
+        (``site_context.week_season`` of a timestamp key, else of the frame's
+        first sample) is that season; per week, the median levels of the runs
+        that the pooled calibration builds for its dwell values, with the
+        pooled ``min_hours``, ``min_samples``, ``tolerance`` and
+        ``dwell_width``; the season's levels are ``_dwell_values`` of those
+        weeks **without** the cut at ``SITE_DETECTOR_EVIDENCE_MAX_LIST`` (D3).
+        When a season has more levels than ``SITE_DETECTOR_PARAMS_MAX_LIST``
+        (read at call time) its ``levels`` are ``[]`` and ``over_limit`` is
+        true: the list is never truncated.
+
+        Value: ``{"season_map": {str month: name}, "seasons": {name: {"weeks":
+        n, "count": k, "over_limit": bool, "levels": [...]}}}``.
+        """
+        out = copy.deepcopy(dict(params))
+        spec = _season_rest_spec(bound, context)
+        if spec is None or not params.get("usable") or not rest_frames_by_week:
+            return out
+        smap: Dict[str, str] = spec["season_map"]
+        key = bound.channels[0]
+        min_hours = float(params["min_hours"])
+        min_samples = int(params["min_samples"])
+        tolerance = float(params["tolerance"])
+        dwell_width = float(params.get("dwell_width", tolerance))
+        by_season: Dict[str, List[List[float]]] = {name: [] for name in site_context.season_names(smap)}
+        for week in sorted(rest_frames_by_week, key=str):
+            frame = rest_frames_by_week[week]
+            name = site_context._week_season_of(week, frame, smap)
+            if name is None:
+                continue
+            by_season[name].append(_week_rest_levels(frame, key, min_hours, min_samples, tolerance, dwell_width))
+        seasons: Dict[str, Dict[str, Any]] = {}
+        for name, levels_by_week in by_season.items():
+            levels = _dwell_values(levels_by_week, dwell_width, cut=False)
+            over_limit = len(levels) > SITE_DETECTOR_PARAMS_MAX_LIST
+            seasons[name] = {
+                "weeks": len(levels_by_week),
+                "count": len(levels),
+                "over_limit": bool(over_limit),
+                "levels": [] if over_limit else [float(v) for v in levels],
+            }
+        out["dwell_values_by_season"] = {"season_map": dict(smap), "seasons": seasons}
+        return out
+
     # -- detect ------------------------------------------------------------
 
     def detect(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
@@ -986,6 +1160,7 @@ class StuckTolerantDetector:
         dwell_width = float(params.get("dwell_width", tolerance))
         limit_rest = params.get("limit_rest")
         heating_rest = params.get("heating_rest")
+        season_rest = params.get("dwell_values_by_season")
         s, _, runs, dec = _core(
             frame,
             key,
@@ -996,6 +1171,7 @@ class StuckTolerantDetector:
             dwell_width,
             limit_rest=limit_rest if isinstance(limit_rest, Mapping) else None,
             heating_rest=heating_rest if isinstance(heating_rest, Mapping) else None,
+            season_rest=season_rest if isinstance(season_rest, Mapping) else None,
         )
         vals = s.to_numpy()
         ts = s.index
