@@ -9,6 +9,8 @@
   notes, base `claude/project-thread-gqnydf`), see section 5
 - Amended 2026-12-16 after the code review `docs/review/claude-project-thread-gqnydf.md` (PASS WITH NOTES): D3, D4 and
   D5 text updated (N1, N2); section 5 records the review decisions.
+- Amended 2026-12-16 (OV-2 worker blocked): D2 text and section 6, the card's local day selection is dropped on a
+  key change so it cannot revive after "Show whole period".
 - Number: 093 is the next number after the highest file in `docs/architecture/` of the main checkout (092) and no
   `ADR-093` exists in that checkout or in `.agents/tasks.json` (grep, 2026-12-16). The architect could not list the
   open branches (no shell); the orchestrator checks `git ls-tree` of open branches before the commit and renumbers if
@@ -65,7 +67,9 @@ strings), `day = from` as `YYYY-MM-DD` (UTC). Otherwise `null` and the card uses
 While active: the card fetches and buckets the pinned window (all days of the period stay in A, B and D); the
 **selected day is the URL day** (`aria-pressed=true` on its column / square through the existing `selectedDay` prop,
 and its day list is shown). A click on another day selects it locally (list and selection move to it); its
-"Show this day" moves `from`/`to` and keeps the pin. A local selection resets when the URL day changes.
+"Show this day" moves `from`/`to` and keeps the pin. A local selection is dropped for good as soon as its key
+(window, threshold, URL day) changes, so it never comes back when the key later returns to an earlier value
+(section 6).
 
 Threshold changes do not release the pin: the spans refetch for the pinned window at the new threshold, with the
 previous spans kept on screen (`keepPreviousData`).
@@ -183,3 +187,34 @@ OV-2 branches from `claude/project-thread-gqnydf`, where `agent/OV-1` is merged 
   (`useChartRangeSelect.ts:34`, `:53`), so the swap is one import and one call, with no change in behaviour.
   `useChartRangeSelect` stays for `MonitoringView`. If the worker finds the swap is not this trivial, it leaves the
   line and says why in its report.
+
+## 6. A local day selection must not come back (2026-12-16, OV-2 amendment)
+
+Found by the OV-2 worker (`tasks/done/worker-OV-2.json`, branch `agent/OV-2` at `0dfcc7f`, N1–N5 done): with the
+inclusive readings mock (N1), the e2e test "Show whole period restores the period and removes the pin"
+(`web/test/e2e/anomaly-overview-show-day.spec.ts:148`) fails at `:165`: `episode-day-list` is still visible.
+
+Cause (read in `EpisodeOverviewCard.tsx:68-74` on `agent/OV-2`): the local selection is stored with the key it was
+made under (`${windowStart}|${windowEnd}|${threshold}|${pin?.day}`) and is only **ignored** while the key differs; it
+is never discarded. Sequence: no pin, click 12-03 → `{key: K0, day: 12-03}`; "Show this day" → pin, key `K1`,
+selection ignored, `selectedDay = pin.day`; "Show whole period" → no pin, and since the inclusive window end no longer
+shifts, `windowStart`/`windowEnd` equal the pre-pin props, so the key is exactly `K0` again and the old click
+revives. The old `[start, end)` mock hid it because `windowEnd` moved one hour, giving a different key. The code's own
+comment ("a change drops it") states the intended behaviour; this is an implementation bug, not a design change.
+Eugene: fix it in the same PR (standing rule).
+
+**Decision: drop the selection when its key changes, during render.** In `EpisodeOverviewCard`, before
+`selectedDay` is derived: `if (selection !== null && selection.key !== selectionKey) setSelection(null);` — React's
+documented "adjust state when a prop changes" pattern (a state update during render, applied before commit, no
+effect, no extra paint). `selectedDay` stays derived as today.
+
+- Why not clear the selection only inside the "Show this day" / "Show whole period" handlers: the same revival
+  happens through any path that returns the key to an earlier value — threshold A → B → A, browser Back/Forward over
+  a pin, a period control writing the same range again. Resetting on key change covers all of them in one line, and
+  the handlers stay plain calls to `showDay` / `showPeriod`.
+- Why not a generation counter in the key: it would need to be bumped from every one of those paths; the same gap.
+- Consequences (accepted): a threshold change and back no longer restores an earlier local click (it was already
+  meant to drop it, `EpisodeOverviewCard.test.tsx` "clears the selected day when the threshold changes"); after
+  "Show whole period" no day is selected and the day list is hidden — the e2e assertion at `:165` is the expected
+  behaviour and is not changed. While pinned, after "Show this day" the selected day is the URL day (D2), as before.
+- `useOverviewPin.ts`, `overviewPin.ts` and `AnomaliesView.tsx` do not change for this.
