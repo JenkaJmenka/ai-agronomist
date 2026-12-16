@@ -4,7 +4,7 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type uPlot from "uplot";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DriftInputChartPanel } from "@/features/drift-watch/components/DriftInputChartPanel";
+import { DriftSeriesCharts } from "@/features/drift-watch/components/DriftSeriesCharts";
 
 type ChartOptions = Omit<uPlot.Options, "width" | "height">;
 interface Captured {
@@ -75,23 +75,31 @@ function series(over: Record<string, unknown> = {}) {
   };
 }
 
-let fetchMock: ReturnType<typeof vi.fn>;
+/** The part of a fetch Response the series client reads. */
+interface MockResponse {
+  readonly ok: boolean;
+  readonly json: () => Promise<unknown>;
+}
+
+let fetchMock: ReturnType<typeof vi.fn<(url: string, init?: RequestInit) => Promise<MockResponse>>>;
 
 function mount(payload: unknown) {
-  fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(payload) }));
+  fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<MockResponse>>(() =>
+    Promise.resolve({ ok: true, json: () => Promise.resolve(payload) }),
+  );
   vi.stubGlobal("fetch", fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <NuqsTestingAdapter>
-        <DriftInputChartPanel inputId="in1" />
+        <DriftSeriesCharts inputId="in1" />
       </NuqsTestingAdapter>
     </QueryClientProvider>,
   );
 }
 
+/** The charts are mounted directly (the panel mount is the lazy boundary, ADR-088 D9). */
 async function open() {
-  fireEvent.click(screen.getByTestId("chart-toggle"));
   await waitFor(() => expect(screen.getByTestId("drift-series-panel")).toBeInTheDocument());
 }
 
@@ -103,19 +111,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("DriftInputChartPanel", () => {
-  it("fetches the series only after the panel is opened", async () => {
-    mount(series());
-    expect(fetchMock).not.toHaveBeenCalled();
-    await open();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-      "/api/bff/drift-watch/inputs/tenant_1/gh_A/in1/series",
-    );
-  });
-
+describe("DriftSeriesCharts", () => {
   it("anchors longer windows on the server's window_end, not the browser clock", async () => {
     mount(series({ window_start: "2026-10-01T23:00:00Z", window_end: "2026-12-31T23:00:00Z" }));
+    // The mounted charts fetch their own default window first; only the explicit call is measured.
+    await screen.findByTestId("chart-residual");
+    fetchMock.mockClear();
     const { fetchDriftWatchSeries } = await import("@/features/drift-watch/api/driftWatch");
     await fetchDriftWatchSeries({ tenant: "tenant_1", gh: "gh_A", inputId: "in1", weeks: 26 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
