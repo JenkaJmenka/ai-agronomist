@@ -25,10 +25,19 @@ export interface DriftFocus {
 }
 
 export type DriftDeepLinkState =
-  | { readonly status: "none"; readonly focus: null }
-  | { readonly status: "loading"; readonly focus: DriftFocus | null }
-  | { readonly status: "found"; readonly focus: DriftFocus }
-  | { readonly status: "missing" | "error"; readonly focus: DriftFocus | null };
+  | { readonly status: "none"; readonly focus: null; readonly episode: null }
+  | { readonly status: "loading"; readonly focus: DriftFocus | null; readonly episode: null }
+  | {
+      readonly status: "found";
+      readonly focus: DriftFocus;
+      /** The matched episode; null for an input-only link. */
+      readonly episode: DriftWatchEpisode | null;
+    }
+  | {
+      readonly status: "missing" | "error";
+      readonly focus: DriftFocus | null;
+      readonly episode: null;
+    };
 
 /** Tolerance around the linked instant: the API filters on a range, not equality. */
 const LOOKUP_SLACK_MS = 1000;
@@ -85,13 +94,15 @@ export function useDriftDeepLink(tenant: string, gh: string): DriftDeepLinkState
 
   if (!ref) {
     // A link may name only an input, or carry an unparseable episode.
-    if (link.episode) return { status: "missing", focus: inputOnly };
-    return inputOnly ? { status: "found", focus: inputOnly } : { status: "none", focus: null };
+    if (link.episode) return { status: "missing", focus: inputOnly, episode: null };
+    return inputOnly
+      ? { status: "found", focus: inputOnly, episode: null }
+      : { status: "none", focus: null, episode: null };
   }
-  if (query.isError) return { status: "error", focus: inputOnly };
-  if (!query.data) return { status: "loading", focus: inputOnly };
+  if (query.isError) return { status: "error", focus: inputOnly, episode: null };
+  if (!query.data) return { status: "loading", focus: inputOnly, episode: null };
   const match = query.data.find((ep) => matchesLinkedEpisode(ep, ref));
   return match
-    ? { status: "found", focus: toFocus(match) }
-    : { status: "missing", focus: inputOnly };
+    ? { status: "found", focus: toFocus(match), episode: match }
+    : { status: "missing", focus: inputOnly, episode: null };
 }
