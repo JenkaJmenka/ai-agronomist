@@ -612,3 +612,17 @@ test("forced off by the server shows a lock note and no control", async ({ page 
   await expect(row.getByTestId("detector-forced-off-note")).toBeVisible();
   await expect(page.getByTestId("detectors-table").getByRole("button")).toHaveCount(0);
 });
+
+test("opening the side panel keeps the table width: the panel overlaps it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockBff(page);
+  await page.goto("/coverage");
+  const table = page.getByTestId("channels-table");
+  const before = await table.boundingBox();
+  await openSheet(page, "Kas_1_Temp");
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  const after = await table.boundingBox();
+  const sheet = await page.getByTestId("channel-edit-sheet").boundingBox();
+  expect(after?.width).toBe(before?.width);
+  expect(sheet?.x ?? 9999).toBeLessThan((after?.x ?? 0) + (after?.width ?? 0));
+});

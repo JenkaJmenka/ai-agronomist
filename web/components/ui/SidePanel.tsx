@@ -5,9 +5,6 @@ import { type ReactNode, useRef } from "react";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { useIsWide } from "@/lib/useIsWide";
 
-/** Page padding that leaves room beside an open panel. Pages add it to their content wrapper. */
-export const SIDE_PANEL_RESERVE_CLASS = "md:pr-[20rem] lg:pr-[28rem]";
-
 interface SidePanelProps {
   readonly title: string;
   readonly titleId: string;
@@ -22,9 +19,10 @@ interface SidePanelProps {
  * sensor edit, ...). Full-screen below `md`; from `md` up it is pinned to the
  * right edge and always takes the full viewport height (top to bottom), so it
  * never grows or moves with the page scroll. Its body scrolls on its own.
- * Below `md` it is modal (focus trapped, `aria-modal`). From `md` up the page
- * beside it stays usable, so it is non-modal there (pages reserve room with
- * `SIDE_PANEL_RESERVE_CLASS`). Esc and the close button always close it.
+ * From `md` up it overlaps the page: the page layout and table widths do not
+ * change when it opens. Below `md` it is modal (focus trapped, `aria-modal`);
+ * from `md` up it is non-modal, so the uncovered part of the page stays usable.
+ * Esc and the close button always close it.
  * Every page uses this component so the behaviour stays identical.
  */
 export function SidePanel({

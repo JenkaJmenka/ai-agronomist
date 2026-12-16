@@ -2,7 +2,6 @@
 
 import { Suspense } from "react";
 
-import { SIDE_PANEL_RESERVE_CLASS } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ChannelEditSheet } from "@/features/coverage/components/ChannelEditSheet";
 import { ChannelsSection } from "@/features/coverage/components/ChannelsSection";
@@ -66,7 +65,7 @@ function CoverageBody() {
   }
 
   return (
-    <div className={`mx-auto max-w-6xl space-y-6 ${openKey ? SIDE_PANEL_RESERVE_CLASS : ""}`}>
+    <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Sensors &amp; coverage</h1>
         <p className="mt-1 text-sm text-text-muted">
