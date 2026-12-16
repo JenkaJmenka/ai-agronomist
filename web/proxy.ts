@@ -34,7 +34,9 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
+import { encodeOperatorHeader, OPERATOR_HEADER } from "@/lib/auth/operatorBodyRewrite";
 import { decideAuthAction } from "@/lib/auth/routeAuthDecision";
+import { operatorIdFromEmail } from "@/lib/operatorId";
 
 /**
  * Every chunk Auth.js may split the session JWT into shares this substring
@@ -99,6 +101,14 @@ export default auth((req) => {
   const requestHeaders = new Headers(req.headers);
   requestHeaders.delete("x-tenant-id");
   requestHeaders.set("x-tenant-id", tenantId);
+  // Same for the operator (review PR-328 M1): always overwritten from the
+  // session email (fallback "operator"), so a client-sent value never
+  // survives. The BFF writes it into `operator_id` on the routes that record
+  // who acted (`lib/auth/operatorBodyRewrite.ts`).
+  requestHeaders.set(
+    OPERATOR_HEADER,
+    encodeOperatorHeader(operatorIdFromEmail(req.auth?.user.email)),
+  );
 
   return NextResponse.next({ request: { headers: requestHeaders } });
 });

@@ -13,7 +13,7 @@ All values are designed to be used by:
 import logging
 import os
 import torch
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 
 def _select_device() -> str:
@@ -3055,6 +3055,31 @@ SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
 SITE_DETECTOR_ALERTING_FORCE_OFF_ENV: str = "SITE_DETECTOR_ALERTING_FORCE_OFF"
 
 
+def _force_off_tokens(raw: Optional[str]) -> List[str]:
+    if raw is None or not raw.strip():
+        return []
+    tokens = [t.strip().lower() for t in raw.split(",")]
+    return [t for t in tokens if t]
+
+
+def site_detector_alerting_forced_off_ids(
+    keys: Iterable[str], raw: Optional[str]
+) -> FrozenSet[str]:
+    """The ids of ``keys`` the kill switch value ``raw`` forces off.
+
+    Same parsing as ``site_detector_alerting_after_force_off``: blank forces
+    nothing; ``all`` or any unknown token forces every key; else the listed
+    keys. Pure: no logging, no environment read.
+    """
+    known = set(keys)
+    tokens = _force_off_tokens(raw)
+    if not tokens:
+        return frozenset()
+    if "all" in tokens or any(t not in known for t in tokens):
+        return frozenset(known)
+    return frozenset(tokens)
+
+
 def site_detector_alerting_after_force_off(
     enabled: Dict[str, bool], raw: Optional[str]
 ) -> Dict[str, bool]:
@@ -3068,13 +3093,9 @@ def site_detector_alerting_after_force_off(
     """
     if raw is None or not raw.strip():
         return {key: enabled[key] for key in enabled}
-    tokens = [t.strip().lower() for t in raw.split(",")]
-    tokens = [t for t in tokens if t]
+    tokens = _force_off_tokens(raw)
     unknown = sorted({t for t in tokens if t != "all" and t not in enabled})
-    if "all" in tokens or unknown:
-        forced = set(enabled)
-    else:
-        forced = set(tokens)
+    forced = set(site_detector_alerting_forced_off_ids(enabled, raw))
     result = {key: bool(enabled[key] is True and key not in forced) for key in enabled}
     message = "%s=%r: site-detector alerting forced off for %s"
     args: List[object] = [

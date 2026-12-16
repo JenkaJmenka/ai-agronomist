@@ -139,10 +139,7 @@ function AnomaliesBody() {
       </div>
 
       <Card>
-        <div
-          data-explanation-anchor=""
-          className="flex flex-wrap items-center justify-between gap-4"
-        >
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <ThresholdControl threshold={threshold} onChange={setThreshold} />
           <div className="flex gap-1" role="tablist" aria-label="View">
             {(["graphical", "table"] as const).map((mode) => (

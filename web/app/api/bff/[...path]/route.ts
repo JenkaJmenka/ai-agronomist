@@ -1,6 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
 
+import {
+  decodeOperatorHeader,
+  isOperatorStampedPath,
+  OPERATOR_HEADER,
+  overwriteOperatorIdInJsonBody,
+} from "@/lib/auth/operatorBodyRewrite";
 import { overwriteTenantIdInJsonBody } from "@/lib/auth/tenantBodyRewrite";
+import { operatorIdFromEmail } from "@/lib/operatorId";
 
 import { forwardToUpstream } from "../_lib/forwardToUpstream";
 import { isKbReviewUpstreamPath } from "../_lib/kbReviewPath";
@@ -53,16 +60,29 @@ async function proxy(req: NextRequest, path: string[]): Promise<NextResponse> {
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const isJsonBody =
     hasBody && (req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
+  // Routes that record who acted are always buffered, whatever content type
+  // the client claims: FastAPI parses a body without a content-type header
+  // as JSON, so that must not slip past the operator rewrite below.
+  const stampsOperator = hasBody && isOperatorStampedPath(path.join("/"));
 
   let body: BodyInit | undefined;
   let duplex = false;
-  if (isJsonBody) {
+  if (isJsonBody || stampsOperator) {
     // JSON bodies are small enough to buffer, and buffering is the only way
     // to rewrite a `tenant_id` field the client may have sent — the same
     // overwrite-don't-reject rule as the query param above. Every other
-    // content type (multipart uploads, binary, none) is left as a streamed
-    // pass-through exactly as before; this branch never touches those.
-    body = overwriteTenantIdInJsonBody(await req.text(), tenantId);
+    // content type (multipart uploads, binary, none) on any other route is
+    // left as a streamed pass-through exactly as before.
+    const tenantScoped = overwriteTenantIdInJsonBody(await req.text(), tenantId);
+    // Who acted comes from the session too (review PR-328 M1): proxy.ts
+    // stamps the operator header; the client's `operator_id` never wins.
+    // A missing header falls back to "operator", never to the client value.
+    body = stampsOperator
+      ? overwriteOperatorIdInJsonBody(
+          tenantScoped,
+          operatorIdFromEmail(decodeOperatorHeader(req.headers.get(OPERATOR_HEADER))),
+        )
+      : tenantScoped;
   } else if (hasBody) {
     body = req.body ?? undefined;
     // Streamed request bodies require duplex on Node fetch.

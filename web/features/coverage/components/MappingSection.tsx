@@ -17,9 +17,6 @@ interface MappingSectionProps {
   readonly gh: string;
   readonly channels: readonly SiteChannel[] | undefined;
   readonly onEdit: (proposal: MappingProposal) => void;
-  /** Shared with the edit sheet, so the operator types it once. */
-  readonly operatorId: string;
-  readonly onOperatorChange: (value: string) => void;
 }
 
 function hasUnclassified(channels: readonly SiteChannel[] | undefined): boolean {
@@ -53,14 +50,7 @@ function RunOutcome({ run }: { readonly run: MappingRun }) {
  * unknown, and a disabled installation must not show the section). A failed
  * background refetch keeps the retained data on screen with an inline alert.
  */
-export function MappingSection({
-  tenant,
-  gh,
-  channels,
-  onEdit,
-  operatorId,
-  onOperatorChange,
-}: MappingSectionProps) {
+export function MappingSection({ tenant, gh, channels, onEdit }: MappingSectionProps) {
   const runs = useMappingRuns(tenant, gh);
 
   if (!runs.data) return null;
@@ -83,8 +73,6 @@ export function MappingSection({
           <MappingRunControl
             tenant={tenant}
             gh={gh}
-            operatorId={operatorId}
-            onOperatorChange={onOperatorChange}
             isPending={pending}
             packItemCap={packItemCap}
           />
@@ -106,7 +94,6 @@ export function MappingSection({
                   key={p.id}
                   proposal={p}
                   run={newest}
-                  operatorId={operatorId}
                   tenant={tenant}
                   gh={gh}
                   onEdit={onEdit}

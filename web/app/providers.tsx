@@ -6,13 +6,17 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { isProfileEnabled } from "@/lib/profiling";
 import { createQueryClient } from "@/lib/query";
+import { SessionOperatorProvider } from "@/lib/SessionOperatorContext";
 import { SessionTenantProvider } from "@/lib/SessionTenantContext";
 
 export function Providers({
   tenantId,
+  operatorEmail = null,
   children,
 }: {
   readonly tenantId: string | null;
+  /** The session email; committing actions send it as `operator_id`. */
+  readonly operatorEmail?: string | null;
   readonly children: ReactNode;
 }) {
   const [queryClient] = useState(createQueryClient);
@@ -23,7 +27,9 @@ export function Providers({
   return (
     <NuqsAdapter>
       <QueryClientProvider client={queryClient}>
-        <SessionTenantProvider tenantId={tenantId}>{children}</SessionTenantProvider>
+        <SessionTenantProvider tenantId={tenantId}>
+          <SessionOperatorProvider email={operatorEmail}>{children}</SessionOperatorProvider>
+        </SessionTenantProvider>
       </QueryClientProvider>
     </NuqsAdapter>
   );

@@ -39,6 +39,7 @@ from src.api.services.llm.types import (
     Setpoint,
     WindowStats,
 )
+from src.api.services.reading_annotations import ANNOTATION_KEYS
 from src.api.services.site_inventory import list_site_channels
 from src.db.models import AnomalyEpisodeRecord, Incident, OperationalConfig, RawReading
 from src.db.provenance import non_synthetic_source
@@ -51,10 +52,6 @@ BASELINE_CAP = dt.timedelta(hours=24)
 BASELINE_MIN = dt.timedelta(hours=6)
 EPISODE_WINDOW_CAP = dt.timedelta(hours=24)
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
-# Keys csv_persist.py writes into RawReading.data for the per-row anomaly
-# annotation; they are not channels, so they never become inventory items of the
-# pack (ADR-038 §4). No other key is dropped.
-_ANNOTATION_KEYS: frozenset[str] = frozenset({"anomaly_columns", "anomaly_detectors"})
 
 
 class EpisodeNotFound(LookupError):
@@ -228,7 +225,9 @@ async def build_f1_evidence(
     site_rows = [
         c
         for c in await list_site_channels(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
-        if c.channel_key not in _ANNOTATION_KEYS
+        # ADR-038 §4: annotation keys (reading_annotations.ANNOTATION_KEYS) are
+        # not channels; list_site_channels already hides them, this stays as a guard.
+        if c.channel_key not in ANNOTATION_KEYS
     ]
     inv_items = [
         InventoryItem(

@@ -8,6 +8,7 @@ import { useDecideProposal } from "@/features/coverage/hooks/useMappingRuns";
 import { plainMappingError } from "@/features/coverage/lib/mapping-errors";
 import { resolveEvidenceRefs } from "@/features/coverage/lib/mapping-refs";
 import { displayKey } from "@/features/coverage/lib/vocabulary";
+import { useOperatorId } from "@/lib/SessionOperatorContext";
 
 export const NOT_APPLIED_LABEL = "AI suggestion — not applied";
 
@@ -22,7 +23,6 @@ const UNGROUNDED = "ungrounded_output:";
 interface ProposalCardProps {
   readonly proposal: MappingProposal;
   readonly run: MappingRun;
-  readonly operatorId: string;
   readonly tenant: string;
   readonly gh: string;
   readonly onEdit: (proposal: MappingProposal) => void;
@@ -47,21 +47,20 @@ function Field({ label, value }: { readonly label: string; readonly value: strin
 }
 
 /** One proposal of the newest run with its evidence and decision actions. */
-export function ProposalCard({ proposal, run, operatorId, tenant, gh, onEdit }: ProposalCardProps) {
+export function ProposalCard({ proposal, run, tenant, gh, onEdit }: ProposalCardProps) {
   const mutation = useDecideProposal(tenant, gh);
   const id = proposal.id;
   const unknown = proposal.status === "unknown";
   const open = proposal.status === "proposed" || unknown;
-  const hasOperator = operatorId.trim().length > 0;
+  const operatorId = useOperatorId();
   const refs = resolveEvidenceRefs(proposal.evidence_refs, run);
 
   function decide(decision: "confirm" | "reject") {
-    if (!hasOperator) return;
     mutation.mutate({
       tenant,
       gh,
       proposal_id: id,
-      operator_id: operatorId.trim(),
+      operator_id: operatorId,
       decision,
       role: null,
       quantity: null,
@@ -123,7 +122,6 @@ export function ProposalCard({ proposal, run, operatorId, tenant, gh, onEdit }: 
               triggerVariant="primary"
               confirmLabel="Confirm"
               warning="Apply this role to the channel? The per-site checks use it from their next run."
-              disabled={!hasOperator}
               isBusy={mutation.isPending}
               onConfirm={() => decide("confirm")}
             />
@@ -141,7 +139,6 @@ export function ProposalCard({ proposal, run, operatorId, tenant, gh, onEdit }: 
             triggerLabel="Reject"
             confirmLabel="Reject"
             warning="Reject this suggestion? The channel stays as it is."
-            disabled={!hasOperator}
             isBusy={mutation.isPending}
             onConfirm={() => decide("reject")}
           />
@@ -152,11 +149,6 @@ export function ProposalCard({ proposal, run, operatorId, tenant, gh, onEdit }: 
         </p>
       )}
 
-      {open && !hasOperator ? (
-        <p className="text-xs text-text-muted">
-          Enter your operator id above to confirm or reject.
-        </p>
-      ) : null}
       {mutation.isError ? (
         <p role="alert" className="text-sm text-sev-critical" data-testid="proposal-error">
           {plainMappingError(mutation.error.message)}

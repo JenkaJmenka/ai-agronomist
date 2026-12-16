@@ -2175,6 +2175,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/greenhouses/{greenhouse_id}/detectors/{detector_id}/mute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Site Detector Mute
+         * @description Mute or unmute one detector kind's alerting at one greenhouse.
+         *
+         *     A muted kind runs in shadow from its next run on, exactly as if its code
+         *     switch were off; unmuting only removes the mute, so the kind alerts again
+         *     only when its code switch is on, the env kill switch does not force it
+         *     off and the site meets its budget. An unknown detector id gives 404.
+         */
+        put: operations["put_site_detector_mute_api_greenhouses__greenhouse_id__detectors__detector_id__mute_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/greenhouses/{greenhouse_id}/detectors/episodes": {
         parameters: {
             query?: never;
@@ -5379,7 +5404,12 @@ export interface components {
          * @description One ``site_detectors`` row, without tenant or greenhouse id and without ``params``.
          *
          *     ``params`` is internal and can be large, so it is never returned.
-         *     ``alerting_enabled`` is the kind's switch in ``SITE_DETECTOR_ALERTING_ENABLED``.
+         *     ``alerting_enabled`` is the effective value: the kind's code switch in
+         *     ``SITE_DETECTOR_ALERTING_ENABLED`` is on, the env kill switch does not
+         *     force it off, and no operator muted it at this greenhouse. ``muted`` is
+         *     the operator mute of the kind at this greenhouse; ``forced_off`` is true
+         *     when the ``SITE_DETECTOR_ALERTING_FORCE_OFF`` env kill switch forces the
+         *     kind off. A mute can only take alerting away, never turn it on.
          */
         SiteDetectorItem: {
             /** Detector Id */
@@ -5407,6 +5437,47 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Alerting Enabled */
+            alerting_enabled: boolean;
+            /** Muted */
+            muted: boolean;
+            /** Forced Off */
+            forced_off: boolean;
+        };
+        /**
+         * SiteDetectorMuteRequest
+         * @description Body of PUT /api/greenhouses/{id}/detectors/{detector_id}/mute.
+         */
+        SiteDetectorMuteRequest: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Muted */
+            muted: boolean;
+            /** Operator Id */
+            operator_id: string;
+        };
+        /**
+         * SiteDetectorMuteResponse
+         * @description The mute of one detector kind at one greenhouse after the request.
+         *
+         *     ``muted_by`` and ``muted_at`` are null when the kind is not muted.
+         *     ``alerting_enabled`` is the effective value, as in ``SiteDetectorItem``.
+         */
+        SiteDetectorMuteResponse: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Greenhouse Id */
+            greenhouse_id: string;
+            /** Detector Id */
+            detector_id: string;
+            /** Muted */
+            muted: boolean;
+            /** Muted By */
+            muted_by?: string | null;
+            /** Muted At */
+            muted_at?: string | null;
+            /** Forced Off */
+            forced_off: boolean;
             /** Alerting Enabled */
             alerting_enabled: boolean;
         };
@@ -9310,6 +9381,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteDetectorsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_site_detector_mute_api_greenhouses__greenhouse_id__detectors__detector_id__mute_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+                detector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteDetectorMuteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteDetectorMuteResponse"];
                 };
             };
             /** @description Validation Error */

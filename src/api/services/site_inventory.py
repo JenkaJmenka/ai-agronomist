@@ -19,6 +19,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.services.reading_annotations import ANNOTATION_KEYS
 from src.api.services.site_inventory_settings import SiteInventorySettings
 from src.config import OOB_LIMITS, SITE_INVENTORY_MIN_DECISION_SPAN_HOURS
 from src.db.models import RawReading, SiteChannel, SiteChannelEvent
@@ -385,6 +386,8 @@ def _compute_all(
     keys: set[str] = set(extra_keys)
     for _, data in rows:
         keys.update(k for k in data if isinstance(k, str))
+    # The per-row anomaly annotation (csv_persist.py) is not a channel.
+    keys -= ANNOTATION_KEYS
     timestamps = [_aware(ts) for ts, _ in rows]
     row_count = len(rows)
     # timestamps are already UTC-aware: one hour per row, not one per row x key
@@ -654,7 +657,11 @@ async def declare_live_channels(
     try:
         if not SiteInventorySettings.from_env().enabled:
             return
-        keys = [k for k in set(channel_keys) if isinstance(k, str) and k]
+        keys = [
+            k
+            for k in set(channel_keys)
+            if isinstance(k, str) and k and k not in ANNOTATION_KEYS
+        ]
         if not keys:
             return
         from src.db.session import AsyncSessionLocal
@@ -723,11 +730,18 @@ async def declare_live_channels(
 async def list_site_channels(
     db: AsyncSession, *, tenant_id: str, greenhouse_id: str
 ) -> list[SiteChannel]:
+    """The channels of one greenhouse, ordered by key.
+
+    Rows stored under an annotation key (``ANNOTATION_KEYS``) by an earlier
+    refresh are hidden: they are not sensors. They stay in the table (no
+    destructive migration); every reader of this function skips them.
+    """
     result = await db.execute(
         select(SiteChannel)
         .where(
             SiteChannel.tenant_id == tenant_id,
             SiteChannel.greenhouse_id == greenhouse_id,
+            SiteChannel.channel_key.notin_(sorted(ANNOTATION_KEYS)),
         )
         .order_by(SiteChannel.channel_key)
     )
@@ -742,9 +756,15 @@ async def list_site_channel_events(
     channel_key: str | None = None,
     limit: int = 100,
 ) -> list[SiteChannelEvent]:
+    """Status changes of a greenhouse's channels, newest first.
+
+    Events of annotation keys (``ANNOTATION_KEYS``) are hidden, like their
+    channel rows in ``list_site_channels``.
+    """
     stmt = select(SiteChannelEvent).where(
         SiteChannelEvent.tenant_id == tenant_id,
         SiteChannelEvent.greenhouse_id == greenhouse_id,
+        SiteChannelEvent.channel_key.notin_(sorted(ANNOTATION_KEYS)),
     )
     if channel_key is not None:
         stmt = stmt.where(SiteChannelEvent.channel_key == channel_key)

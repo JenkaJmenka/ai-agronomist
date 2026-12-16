@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GET, POST } from "./route";
+import { GET, POST, PUT } from "./route";
 
 /**
  * Regression coverage for the production 403 bug (security phase 2
@@ -164,5 +164,146 @@ describe("BFF catch-all proxy: review paths are fenced off", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const [target] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(new URL(target.toString()).pathname).toBe(pathname);
+  });
+});
+
+describe("BFF catch-all proxy: operator_id comes from the session (review PR-328 M1)", () => {
+  const SESSION_OPERATOR = "anna@example.com";
+
+  function jsonRequest(
+    method: "POST" | "PUT",
+    body: unknown,
+    headers: Record<string, string> = {},
+  ): NextRequest {
+    return new NextRequest("http://localhost/api/bff/x", {
+      method,
+      headers: {
+        "x-tenant-id": "tenant_2",
+        "x-operator-id": encodeURIComponent(SESSION_OPERATOR),
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  function forwardedBody(fetchMock: ReturnType<typeof vi.fn>): unknown {
+    const [, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    return JSON.parse(init.body as string);
+  }
+
+  it.each([
+    ["PUT", ["greenhouses", "gh A", "detectors", "range", "mute"]],
+    ["PUT", ["greenhouses", "gh_1", "channels", "declaration"]],
+    ["POST", ["greenhouses", "gh_1", "channel-mapping", "runs"]],
+    ["PUT", ["greenhouses", "gh_1", "channel-mapping", "proposals", "p-1"]],
+    ["POST", ["feedback", "mark-anomaly"]],
+    ["POST", ["feedback", "episode-verdict"]],
+  ] as const)("%s %j: the session operator overwrites a spoofed operator_id", async (method, path) => {
+    const fetchMock = stubUpstreamFetch();
+    const handler = method === "POST" ? POST : PUT;
+    const req = jsonRequest(method, {
+      tenant_id: "tenant_1",
+      operator_id: "someone-else@example.com",
+      muted: true,
+    });
+
+    await handler(req, { params: Promise.resolve({ path: [...path] }) });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(forwardedBody(fetchMock)).toEqual({
+      tenant_id: "tenant_2",
+      operator_id: SESSION_OPERATOR,
+      muted: true,
+    });
+  });
+
+  it("adds operator_id on a stamped route when the client left it out", async () => {
+    const fetchMock = stubUpstreamFetch();
+    const req = jsonRequest("PUT", { tenant_id: "tenant_1", muted: false });
+
+    await PUT(req, {
+      params: Promise.resolve({ path: ["greenhouses", "gh_1", "detectors", "range", "mute"] }),
+    });
+
+    expect(forwardedBody(fetchMock)).toEqual({
+      tenant_id: "tenant_2",
+      muted: false,
+      operator_id: SESSION_OPERATOR,
+    });
+  });
+
+  it("falls back to 'operator', never to the client value, when the session header is missing", async () => {
+    const fetchMock = stubUpstreamFetch();
+    const req = new NextRequest("http://localhost/api/bff/x", {
+      method: "PUT",
+      headers: { "x-tenant-id": "tenant_2", "content-type": "application/json" },
+      body: JSON.stringify({ tenant_id: "tenant_1", operator_id: "spoof@example.com" }),
+    });
+
+    await PUT(req, {
+      params: Promise.resolve({ path: ["greenhouses", "gh_1", "channels", "declaration"] }),
+    });
+
+    expect(forwardedBody(fetchMock)).toMatchObject({ operator_id: "operator" });
+  });
+
+  it("decodes a URI-encoded non-ASCII session email and caps it at 255 code points", async () => {
+    const fetchMock = stubUpstreamFetch();
+    const longEmail = `${"a".repeat(254)}\u{1F600}rest@example.com`;
+    const req = jsonRequest(
+      "PUT",
+      { tenant_id: "tenant_1", operator_id: "x" },
+      { "x-operator-id": encodeURIComponent(longEmail) },
+    );
+
+    await PUT(req, {
+      params: Promise.resolve({ path: ["greenhouses", "gh_1", "detectors", "range", "mute"] }),
+    });
+
+    const { operator_id } = forwardedBody(fetchMock) as { operator_id: string };
+    expect(Array.from(operator_id)).toHaveLength(255);
+    expect(operator_id.endsWith("\u{1F600}")).toBe(true);
+  });
+
+  it("rewrites a stamped route even when the client sends no JSON content type", async () => {
+    const fetchMock = stubUpstreamFetch();
+    const req = new NextRequest("http://localhost/api/bff/x", {
+      method: "PUT",
+      headers: { "x-tenant-id": "tenant_2", "x-operator-id": SESSION_OPERATOR },
+      body: JSON.stringify({ tenant_id: "tenant_1", operator_id: "spoof@example.com" }),
+    });
+
+    await PUT(req, {
+      params: Promise.resolve({ path: ["greenhouses", "gh_1", "detectors", "range", "mute"] }),
+    });
+
+    expect(forwardedBody(fetchMock)).toMatchObject({ operator_id: SESSION_OPERATOR });
+  });
+
+  it("leaves operator_id alone on routes where it names someone else (record-outcome)", async () => {
+    const fetchMock = stubUpstreamFetch();
+    const req = jsonRequest("POST", { operator_id: "operator_7", customer_id: "tenant_1" });
+
+    await POST(req, { params: Promise.resolve({ path: ["feedback", "record-outcome"] }) });
+
+    expect(forwardedBody(fetchMock)).toEqual({
+      operator_id: "operator_7",
+      customer_id: "tenant_1",
+    });
+  });
+
+  it("does not stamp a GET", async () => {
+    const fetchMock = stubUpstreamFetch();
+    const req = new NextRequest("http://localhost/api/bff/x", {
+      headers: { "x-tenant-id": "tenant_2", "x-operator-id": SESSION_OPERATOR },
+    });
+
+    await GET(req, {
+      params: Promise.resolve({ path: ["greenhouses", "gh_1", "channel-mapping", "runs"] }),
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(init.body).toBeUndefined();
   });
 });

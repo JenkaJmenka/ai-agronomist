@@ -125,7 +125,7 @@ describe("EpisodeTable — explanation panel is independent of the list state", 
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("does not shift the empty state when the popover is open", () => {
+  it("does not shift the empty state when the side panel is open", () => {
     renderTable({}, OPEN);
     expect(screen.getByTestId("episode-empty").className).not.toContain("md:pr-");
   });
