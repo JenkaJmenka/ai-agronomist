@@ -1139,16 +1139,27 @@ def test_three_failed_calls_in_a_row_stop_the_run(
 @pytest.mark.parametrize("record", ["valid", "not json"])
 def test_a_record_resets_the_failure_count(world: World, live: None, capsys: pytest.CaptureFixture[str], record: str) -> None:
     calls: list[int] = []
+    previous: list[tuple[LlmRequest, str | BaseException]] = []
 
     def respond(name: str, arm: str, req: LlmRequest) -> str | BaseException:
+        # ADR-076: a form retry is the identical request; it gets the first attempt's answer and is not counted.
+        if previous and previous[-1][0] == req:
+            return previous[-1][1]
         calls.append(1)
         if len(calls) % 3 != 0:  # failed, failed, record, ...; HTTP 400 is not retried
-            return LlmHttpError(400, "bad")
-        return good(name, arm) if record == "valid" else "not json"
+            out: str | BaseException = LlmHttpError(400, "bad")
+        else:
+            out = good(name, arm) if record == "valid" else "not json"
+        previous.append((req, out))
+        return out
 
     fake = FakeProvider(respond)
     assert run(world, fake) == 1
-    assert fake.calls == [(n, a) for n, a, _ in EXPECTED_PLAN]
+    planned = [(n, a) for n, a, _ in EXPECTED_PLAN]
+    if record == "valid":
+        assert fake.calls == planned
+    else:
+        assert fake.calls == [c for i, c in enumerate(planned, start=1) for _ in range(2 if i % 3 == 0 else 1)]
     assert len(world.records()) == 4
     assert {r["reason"] for r in world.records()} == ({None} if record == "valid" else {"schema"})
     out, err = capsys.readouterr()
@@ -1208,7 +1219,16 @@ def test_dry_run_prints_the_billed_estimate(world: World, monkeypatch: pytest.Mo
         f"caps: calls 12 of at most 210; estimated input tokens at the measured factor {scaled['total']} "
         "of at most 3300000"
     )
-    assert capsys.readouterr().out.splitlines() == expected_old + expected_new + expected_scaled + [output, caps]
+    # ADR-076 section 6.3: the bound with form retries, from single-call estimates; 12 calls, so r = 12.
+    inputs, plan = run_ab.load_inputs(run_ab._parser().parse_args(world.argv("--dry-run")), pilot=False)
+    singles = sorted((run_ab.estimate([c], inputs)["total"]["est_scaled_input_tokens"] for c in plan), reverse=True)
+    assert len(singles) == 12 and all(x > 0 for x in singles)
+    with_retries = scaled["total"] + sum(singles[:12])
+    retries = (
+        f"form retries: at most 12 of at most 95; with them, estimated input tokens at the measured factor "
+        f"{with_retries} of at most 5800000, output at most {24 * 4096} tokens"
+    )
+    assert capsys.readouterr().out.splitlines() == expected_old + expected_new + expected_scaled + [output, caps, retries]
 
 
 def test_meta_holds_the_estimate_and_the_run_prints_measured_against_estimated(
@@ -1548,7 +1568,7 @@ def test_normal_run_prints_no_pilot_line(tmp_path: Path, live: None, capsys: pyt
     # Every answer lost to form, so a pilot would print a FAIL line.
     lost = FakeProvider(lambda n, arm, req: "not json")
     assert run(World(complete), lost) == 0
-    assert len(lost.calls) == 12
+    assert len(lost.calls) == 24
     out = capsys.readouterr().out.splitlines()
     assert not any(line.startswith("pilot") for line in out)
 
@@ -2104,7 +2124,7 @@ def test_text_only_answer_is_schema_with_or_without_an_unknown_check_key(
     client = _AnthropicFakeClient(reply)
     provider = AnthropicProvider(api_key=None, model="fake-anthropic-model", client=client)
     assert run(world, provider) == 0  # type: ignore[arg-type]
-    assert len(client.calls) == 12
+    assert len(client.calls) == 18
     recs = world.by_key()
     assert len(recs) == 12
     for arm in ("no_kb", "kb"):
@@ -2198,7 +2218,12 @@ def test_only_the_gateways_validation_failure_gets_the_drop_rule(
         assert (rec["input_tokens"], rec["output_tokens"]) == (1234, 56)
     lines = world.raw.read_text(encoding="utf-8").splitlines()
     for arm in ("no_kb", "kb"):
-        assert lines.count(json.dumps({"episode_id": eid("T2"), "arm": arm, "run": 1, "raw_text": bad[arm]})) == 1
+        # ADR-076 section 4.2: the answer is schema below the cap, so it was retried with the same exception.
+        attempt_two = {
+            "episode_id": eid("T2"), "arm": arm, "run": 1, "raw_text": bad[arm], "attempt": 2,
+            "first_try_input_tokens": 1234, "first_try_output_tokens": 56,
+        }
+        assert lines.count(json.dumps(attempt_two)) == 1
     out, err = capsys.readouterr()
     for path in (world.verdicts, world.meta):
         text = path.read_text(encoding="utf-8")

@@ -38,7 +38,8 @@ record sets that count back to zero. The records so far are kept and ``--resume`
 
 Results go to stdout, one line each: the dry run's estimate (per arm, the tool overhead, the estimated
 input tokens at the measured factor, the output bound ``output: at most <o> tokens (<c> calls of at most
-<MAX_OUTPUT_TOKENS>)`` and the caps), the pilot lines and ``<n> calls failed; run again with --resume``.
+<MAX_OUTPUT_TOKENS>)``, the caps and, last, the bound with form retries ``form retries: at most <r> of at most
+<MAX_FORM_RETRIES>; ...``), the pilot lines and ``<n> calls failed; run again with --resume``.
 A pilot that was not stopped prints three kinds of lines (ADR-074 D5): per arm the share lost to form
 (``pilot arm <arm>: <lost> of <n> records lost to form (...)``), per arm the records at the output cap
 (``pilot arm <arm>: <k> of <n> records at the output cap of <MAX_OUTPUT_TOKENS> tokens``, reported only),
@@ -62,6 +63,20 @@ model wrote as text without calling the tool is ``schema`` whatever its text hol
 with ``not a validated tool answer: <episode_id> arm <arm> run <n>; stored as schema``. A line of
 ``--raw-out`` that is not JSON (cut off by a kill or a full disk) is skipped by the meta and the M5 sheet
 and reported on stderr as ``raw-out: skipped lines that are not JSON: <n>``.
+
+One retry on a lost form (ADR-076): when the reading of a call's first answer ends with reason ``schema``
+and its output is below MAX_OUTPUT_TOKENS (wants_form_retry, which knows no arm), the runner sends the
+identical request object once more, directly; the second answer is read by the same rules and is final,
+whatever it is (never a third request). A retry that fails keeps the first answer; a fatal cause still
+stops the run after that record is written. ``--raw-out`` keeps both answers (``attempt`` 1 and 2, the
+first answer's tokens on the second line, ``retry_failed`` or ``retry_skipped`` when there was no second
+answer); the verdict record is the stored answer's. The run meta names the rule in ``form_retry_rule`` and
+counts per arm in ``form_retry`` (first-try and final losses, retries, failed and skipped retries, the
+first answers' tokens), from the files at every write; every live run prints one ``form retry arm <arm>:
+...`` line per arm on stderr. At most MAX_FORM_RETRIES retries per run, counted over every segment; after
+that a lost answer is stored without a retry and stderr says so once. Before the first call the plan's
+scaled estimate plus that of its largest calls, one per possible retry, is checked against
+MAX_EST_INPUT_TOKENS_WITH_RETRIES.
 
 Exit codes: 0 every planned call has a record (or a dry run); 1 the run reached its end and some
 calls failed, run again with ``--resume``; 2 refused, nothing was called, or the egress guard stopped
@@ -213,6 +228,13 @@ ANSWER_READING = "drop-unknown-check-keys.1"
 # key is counted under DROPPED_OTHER.
 DROPPED_NAMED = ("evidence_refs",)
 DROPPED_OTHER = "other"
+# ADR-076 D5: the name of the retry rule in the run meta; not an identity key (the commit is one).
+FORM_RETRY_RULE = "retry-once-on-schema.1"
+# ADR-076 section 6.1: form retries per run, over all segments; after it, an answer lost to schema is stored
+# without a retry and the run goes on.
+MAX_FORM_RETRIES = 95
+# ADR-076 section 6.2: the cap on the scaled estimate of the plan plus that of its retry_bound retries.
+MAX_EST_INPUT_TOKENS_WITH_RETRIES = 5800000
 
 EXIT_OK = 0
 EXIT_INCOMPLETE = 1
@@ -386,6 +408,52 @@ def check_caps(est: Mapping[str, Mapping[str, int]]) -> None:
             f"{t['est_scaled_input_tokens']} estimated input tokens at the measured factor exceed "
             f"MAX_EST_INPUT_TOKENS={MAX_EST_INPUT_TOKENS}; nothing was called"
         )
+
+
+def retry_bound(plan: Sequence[Call], inputs: Inputs) -> dict[str, int]:
+    """ADR-076 section 6: the most the form retries can add to a plan.
+
+    ``retries``: min(MAX_FORM_RETRIES, planned calls). ``est_scaled_input_tokens``: the plan's scaled
+    estimate plus the ``retries`` largest scaled estimates of single planned calls (each through estimate
+    alone). ``output_tokens``: (calls + retries) * MAX_OUTPUT_TOKENS.
+    """
+    calls = len(plan)
+    retries = min(MAX_FORM_RETRIES, calls)
+    singles = sorted((estimate([c], inputs)["total"]["est_scaled_input_tokens"] for c in plan), reverse=True)
+    scaled = estimate(plan, inputs)["total"]["est_scaled_input_tokens"] + sum(singles[: max(retries, 0)])
+    return {"retries": retries, "est_scaled_input_tokens": scaled, "output_tokens": (calls + retries) * MAX_OUTPUT_TOKENS}
+
+
+def _print_retry_bound(bound: Mapping[str, int]) -> None:
+    print(
+        f"form retries: at most {bound['retries']} of at most {MAX_FORM_RETRIES}; with them, estimated input tokens "
+        f"at the measured factor {bound['est_scaled_input_tokens']} of at most {MAX_EST_INPUT_TOKENS_WITH_RETRIES}, "
+        f"output at most {bound['output_tokens']} tokens"
+    )
+
+
+def check_retry_cap(bound: Mapping[str, int]) -> None:
+    """ADR-076 section 6.2: checked after check_caps, before the first call of every live run."""
+    s = bound["est_scaled_input_tokens"]
+    if s > MAX_EST_INPUT_TOKENS_WITH_RETRIES:
+        raise Refused(
+            f"{s} estimated input tokens at the measured factor with retries exceed "
+            f"MAX_EST_INPUT_TOKENS_WITH_RETRIES={MAX_EST_INPUT_TOKENS_WITH_RETRIES}; nothing was called"
+        )
+
+
+def wants_form_retry(reason: str | None, output_tokens: Any) -> bool:
+    """ADR-076 D2: True exactly when the reading of a first answer ended with ``schema`` below the answer cap.
+
+    Only ``schema`` (both origins: tool input that fails validation after the drop rule, and text outside
+    the tool); never ``uncited_claim``, ``unknown_citation``, ``unknown_evidence_ref`` or ``no_claim``; never
+    an answer whose output_tokens is an int (not a bool) at or above MAX_OUTPUT_TOKENS. None and any other
+    non-integer count as below the cap. The function knows no arm, no episode and no answer text.
+    """
+    if reason != SCHEMA:
+        return False
+    at_cap = isinstance(output_tokens, int) and not isinstance(output_tokens, bool) and output_tokens >= MAX_OUTPUT_TOKENS
+    return not at_cap
 
 
 # ---------------------------------------------------------------------------- answers
@@ -696,13 +764,18 @@ async def _run_calls(
     verdicts_path: Path,
     raw_path: Path,
     progress: Progress,
+    form_retries_before: int = 0,
 ) -> None:
     """Make every planned call that has no record yet, one after another; fill ``progress`` as they go.
 
     Raises Refused on an egress violation and Stopped by the rules of ADR-073 C3. No message built here
     holds the text of an exception: only class names, HTTP statuses, file names and line numbers.
+    ``form_retries_before``: the form retries on file at the start of the segment (ADR-076 section 3.2).
     """
     in_a_row = 0
+    # ADR-076 section 3.2: the budget counts the retries on file at the start of the segment and those made here.
+    retries_made = form_retries_before
+    budget_told = False
     # ADR-075 section 10.2: a raw line torn by an earlier segment stays alone on its line.
     heal_raw = _ends_without_newline(raw_path)
     with open(verdicts_path, "a", encoding="utf-8") as vf, open(raw_path, "a", encoding="utf-8") as rf:
@@ -720,24 +793,7 @@ async def _run_calls(
                 timeout_s=TIMEOUT_SECONDS,
             )
             try:
-                resp = await gateway.complete(req, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
-            except LlmSchemaError as exc:
-                raw_text = exc.raw_text or ""
-                input_tokens, output_tokens, model = exc.input_tokens, exc.output_tokens, exc.model
-                # ADR-075 section 3.2: the same rule in both arms; raw_text is stored as written.
-                # Section 10.1: only for an answer the gateway's validation rejected; any other is schema.
-                if _rejected_by_validation(exc):
-                    cleaned, dropped = drop_unknown_check_keys(raw_text)
-                    if sum(dropped.values()) > 0:
-                        verdict, reason, cited = judge(call.arm, cleaned, pack, retrieved)
-                    else:
-                        verdict, reason, cited = CANNOT_TELL, SCHEMA, []
-                else:
-                    verdict, reason, cited = CANNOT_TELL, SCHEMA, []
-                    print(
-                        f"not a validated tool answer: {call.episode_id} arm {call.arm} run {call.run}; stored as schema",
-                        file=sys.stderr,
-                    )
+                first = await _ask(gateway, req, call.arm, pack, retrieved, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
             except EgressViolation as exc:
                 raise Refused(
                     f"egress violation, rule {exc.rule}, on {call.episode_id} arm {call.arm}; the run stopped"
@@ -757,30 +813,138 @@ async def _run_calls(
             except Exception as exc:
                 # Not an LlmError: a programming error or a missing package, the same for every call.
                 raise Stopped(f"unexpected {type(exc).__name__} at {_innermost_frame(exc.__traceback__)}") from None
-            else:
-                raw_text = resp.raw_text
-                input_tokens, output_tokens, model = resp.input_tokens, resp.output_tokens, resp.model
-                verdict, reason, cited = judge(call.arm, raw_text, pack, retrieved)
+
+            ids = {"episode_id": call.episode_id, "arm": call.arm, "run": call.run}
+            stored = first
+            raw_lines: list[dict[str, Any]] = [{**ids, "raw_text": first.raw_text}]
+            retry_error: Exception | None = None
+            answered = [first]
+            # ADR-076 sections 3.1 and 3.2: one arm-blind decision, the identical request object, at most once.
+            if wants_form_retry(first.reason, first.output_tokens):
+                if retries_made < MAX_FORM_RETRIES:
+                    retries_made += 1
+                    try:
+                        second = await _ask(
+                            gateway, req, call.arm, pack, retrieved, tenant_id=tenant_id, greenhouse_id=greenhouse_id
+                        )
+                    except Exception as exc:
+                        # ADR-076 D3: the first answer is stored and the retry counts as used.
+                        retry_error = exc
+                        raw_lines = [{**ids, "raw_text": first.raw_text, "attempt": 1, "retry_failed": _failure_kind(exc)}]
+                    else:
+                        stored = second
+                        answered.append(second)
+                        raw_lines = [
+                            {**ids, "raw_text": first.raw_text, "attempt": 1},
+                            {
+                                **ids,
+                                "raw_text": second.raw_text,
+                                "attempt": 2,
+                                "first_try_input_tokens": first.input_tokens,
+                                "first_try_output_tokens": first.output_tokens,
+                            },
+                        ]
+                else:
+                    raw_lines = [{**ids, "raw_text": first.raw_text, "retry_skipped": "budget"}]
+                    if not budget_told:
+                        budget_told = True
+                        print(
+                            f"form retries: the budget of {MAX_FORM_RETRIES} is used up; a later answer lost to "
+                            "schema is stored without a retry",
+                            file=sys.stderr,
+                        )
             in_a_row = 0
-            if model:
-                progress.models.add(model)
+            for a in answered:
+                if a.model:
+                    progress.models.add(a.model)
             if heal_raw:
                 rf.write("\n")
                 heal_raw = False
-            rf.write(json.dumps({"episode_id": call.episode_id, "arm": call.arm, "run": call.run, "raw_text": raw_text}) + "\n")
+            for line in raw_lines:
+                rf.write(json.dumps(line) + "\n")
             rf.flush()
             record = {
-                "episode_id": call.episode_id,
-                "arm": call.arm,
-                "run": call.run,
-                "verdict": verdict,
-                "reason": reason,
-                "cited": cited,
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
+                **ids,
+                "verdict": stored.verdict,
+                "reason": stored.reason,
+                "cited": stored.cited,
+                "input_tokens": stored.input_tokens,
+                "output_tokens": stored.output_tokens,
             }
             vf.write(json.dumps({k: record[k] for k in score.RECORD_KEYS}) + "\n")
             vf.flush()
+            if stored.text_only:
+                # ADR-076 section 3.2: once per call, for the answer that is stored.
+                print(
+                    f"not a validated tool answer: {call.episode_id} arm {call.arm} run {call.run}; stored as schema",
+                    file=sys.stderr,
+                )
+            if retry_error is None:
+                continue
+            # ADR-076 section 2.2: the record is written; then the rules of a failed request apply.
+            if isinstance(retry_error, EgressViolation):
+                raise Refused(
+                    f"egress violation, rule {retry_error.rule}, on {call.episode_id} arm {call.arm}; the run stopped"
+                ) from None
+            if isinstance(retry_error, LlmError):
+                print(
+                    f"form retry failed: {call.episode_id} arm {call.arm} run {call.run}: "
+                    f"{_failure_kind(retry_error)}; the first answer is stored",
+                    file=sys.stderr,
+                )
+                fatal = _fatal_cause(retry_error)
+                if fatal is not None:
+                    raise Stopped(fatal) from None
+                continue
+            raise Stopped(
+                f"unexpected {type(retry_error).__name__} at {_innermost_frame(retry_error.__traceback__)}"
+            ) from None
+
+
+@dataclass(frozen=True)
+class _Answer:
+    """One answer of the model as read by the runner (ADR-075 sections 3 and 10; ADR-076 section 3.2)."""
+
+    raw_text: str
+    verdict: str
+    reason: str | None
+    cited: list[dict[str, Any]]
+    input_tokens: Any
+    output_tokens: Any
+    model: str | None
+    # True when the model wrote text outside the tool (LlmSchemaError not from the gateway's validation).
+    text_only: bool
+
+
+async def _ask(
+    gateway: LlmGateway,
+    req: LlmRequest,
+    arm: str,
+    pack: EvidencePack,
+    retrieved: RetrievalResult,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+) -> _Answer:
+    """One request and the reading of its answer; the one reading for a first answer and for its retry.
+
+    Raises every error of the gateway except LlmSchemaError, which is read here.
+    """
+    try:
+        resp = await gateway.complete(req, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+    except LlmSchemaError as exc:
+        raw_text = exc.raw_text or ""
+        # ADR-075 section 3.2: the same rule in both arms; raw_text is stored as written.
+        # Section 10.1: only for an answer the gateway's validation rejected; any other is schema.
+        text_only = not _rejected_by_validation(exc)
+        verdict, reason, cited = CANNOT_TELL, SCHEMA, []
+        if not text_only:
+            cleaned, dropped = drop_unknown_check_keys(raw_text)
+            if sum(dropped.values()) > 0:
+                verdict, reason, cited = judge(arm, cleaned, pack, retrieved)
+        return _Answer(raw_text, verdict, reason, cited, exc.input_tokens, exc.output_tokens, exc.model, text_only)
+    verdict, reason, cited = judge(arm, resp.raw_text, pack, retrieved)
+    return _Answer(resp.raw_text, verdict, reason, cited, resp.input_tokens, resp.output_tokens, resp.model, False)
 
 
 def _failure_kind(exc: LlmError) -> str:
@@ -900,6 +1064,82 @@ def _print_dropped(
         print(
             f"dropped keys arm {arm}: evidence_refs {d['evidence_refs']}, other {d[DROPPED_OTHER]}, "
             f"in {d['records']} of {n} records; not schema {d['not_schema']}",
+            file=sys.stderr,
+        )
+
+
+FORM_RETRY_KEYS = (
+    "records",
+    "retries",
+    "retry_failed",
+    "budget_skipped",
+    "final_lost",
+    "first_try_lost",
+    "first_try_input_tokens",
+    "first_try_output_tokens",
+)
+
+
+def _int_or_zero(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _form_retry_summary(
+    plan: Sequence[Call], records: Sequence[Mapping[str, Any]], raw_records: Sequence[Mapping[str, Any]]
+) -> dict[str, dict[str, int]]:
+    """ADR-076 section 4.3: per arm of ARMS, over the records of _planned_records of that arm, the form retries.
+
+    Each record is read with the LAST line of ``raw_records`` that has its key and a string ``raw_text``; a
+    record without one counts as not retried. ``retries``: last line with ``attempt`` 2, or ``attempt`` 1
+    with ``retry_failed``; ``retry_failed`` and ``budget_skipped``: last line with ``retry_failed`` or
+    ``retry_skipped``; ``final_lost``: records with a reason of FORM_REASONS; ``first_try_lost``: retries
+    plus the records not retried with a reason of FORM_REASONS; ``first_try_input_tokens`` and
+    ``first_try_output_tokens``: sums over the last lines with ``attempt`` 2 (a value that is not an int,
+    or is a bool, counts 0).
+    """
+    last: dict[tuple[str, str, int], Mapping[str, Any]] = {}
+    for line in raw_records:
+        if not isinstance(line, Mapping) or not isinstance(line.get("raw_text"), str):
+            continue
+        try:
+            last[_key(line)] = line
+        except (KeyError, TypeError):
+            continue
+    mine = _planned_records(plan, records)
+    out: dict[str, dict[str, int]] = {}
+    for arm in ARMS:
+        c = dict.fromkeys(FORM_RETRY_KEYS, 0)
+        for k, rec in mine.items():
+            if k[1] != arm:
+                continue
+            line = last.get(k, {})
+            attempt = _int_or_zero(line.get("attempt"))
+            failed = "retry_failed" in line
+            retried = attempt == 2 or (attempt == 1 and failed)
+            lost = rec.get("reason") in FORM_REASONS
+            c["records"] += 1
+            c["retries"] += retried
+            c["retry_failed"] += failed
+            c["budget_skipped"] += "retry_skipped" in line
+            c["final_lost"] += lost
+            c["first_try_lost"] += retried or lost
+            if attempt == 2:
+                c["first_try_input_tokens"] += _int_or_zero(line.get("first_try_input_tokens"))
+                c["first_try_output_tokens"] += _int_or_zero(line.get("first_try_output_tokens"))
+        out[arm] = {name: int(value) for name, value in c.items()}
+    return out
+
+
+def _print_form_retry(form_retry: Mapping[str, Mapping[str, int]]) -> None:
+    """ADR-076 section 4.3: one stderr line per arm of ARMS with the counts of _form_retry_summary."""
+    for arm in ARMS:
+        f = form_retry[arm]
+        n = f["records"]
+        print(
+            f"form retry arm {arm}: first try lost {f['first_try_lost']} of {n}, retries {f['retries']} "
+            f"(failed {f['retry_failed']}, not made for the budget {f['budget_skipped']}), final lost "
+            f"{f['final_lost']} of {n}; first-try tokens input {f['first_try_input_tokens']}, "
+            f"output {f['first_try_output_tokens']}",
             file=sys.stderr,
         )
 
@@ -1106,8 +1346,11 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     _check_paths(args)
     inputs, plan = load_inputs(args, pilot=args.pilot)
     est = estimate(plan, inputs)
+    bound = retry_bound(plan, inputs)
     if args.dry_run:
         _print_estimate(est)
+        # ADR-076 section 6.3: directly after the caps line.
+        _print_retry_bound(bound)
         return EXIT_OK
 
     assert ids is not None
@@ -1116,6 +1359,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     if not embedder.startswith(VOYAGE_PREFIX):
         raise Refused(f"the retrieval file's embedder {embedder!r} is not voyage:...; hash-test vectors carry no meaning")
     check_caps(est)
+    check_retry_cap(bound)
     if not args.resume:
         for flag, path in (("--verdicts", args.verdicts), ("--raw-out", args.raw_out)):
             if _non_empty(path):
@@ -1173,14 +1417,17 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
 
     def write_meta(
         *, ended: str | None, stopped: str | None
-    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[str, int]], int]:
-        """Write the meta; return the records, the summary, the dropped counts and the raw lines skipped."""
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[str, int]], int, dict[str, dict[str, int]]]:
+        """Write the meta; return the records, the summary, the dropped counts, the raw lines skipped and
+        the form retry counts."""
         records = read_records(args.verdicts)
         summary = _summary(plan, records, progress.failed)
         # ADR-075 section 3.3: from the files, so a --resume segment counts the earlier segments too.
         # Section 10.2: a raw line that is not JSON is skipped and counted, never a refusal.
         raw_records, raw_skipped = read_raw_records(args.raw_out)
         dropped = _dropped_summary(plan, records, raw_records)
+        # ADR-076 section 4.3: from the files as well.
+        form_retry = _form_retry_summary(plan, records, raw_records)
         meta = {
             "commit": identity["commit"],
             "tracked_changes_at_run": tracked_changes,
@@ -1204,12 +1451,14 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
             "stopped": stopped,
             "answer_reading": ANSWER_READING,
             "dropped_check_keys": dropped,
+            "form_retry_rule": FORM_RETRY_RULE,
+            "form_retry": form_retry,
         }
         _write_meta(args.meta_out, meta)
-        return records, summary, dropped, raw_skipped
+        return records, summary, dropped, raw_skipped, form_retry
 
     # Before the first call, so that a run that stops, is refused or is interrupted has a meta to resume against.
-    write_meta(ended=None, stopped=None)
+    _, _, _, _, form_retry_before = write_meta(ended=None, stopped=None)
     # ADR-074 sections 2.2 and 7.1 (review note 5): once per live segment, after every check and the
     # first meta write, so a refusal stays one stderr line and a dry run prints nothing new; stdout holds
     # results only.
@@ -1227,14 +1476,19 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
                 verdicts_path=args.verdicts,
                 raw_path=args.raw_out,
                 progress=progress,
+                # ADR-076 section 3.2: the budget is counted from the files, over every segment.
+                form_retries_before=sum(form_retry_before[arm]["retries"] for arm in ARMS),
             )
         )
     except Stopped as exc:
         stopped = exc.cause
     finally:
-        records, summary, dropped, raw_skipped = write_meta(ended=datetime.now(UTC).isoformat(), stopped=stopped)
+        records, summary, dropped, raw_skipped, form_retry = write_meta(
+            ended=datetime.now(UTC).isoformat(), stopped=stopped
+        )
         _print_measured(plan, inputs, records)
         _print_dropped(plan, records, dropped)
+        _print_form_retry(form_retry)
         if raw_skipped:
             print(f"raw-out: skipped lines that are not JSON: {raw_skipped}", file=sys.stderr)
 
