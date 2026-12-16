@@ -1,7 +1,9 @@
 # ADR-076: After the third pilot of the KB keep-gate run: the runner asks once more, with the identical request, when an answer is lost to `schema` below the answer cap; first-try and final form losses are counted per arm; a retry budget and a cap with retries keep the ceiling; a fourth pilot runs before the main run (task `KB-11u`, `KB-13` amended)
 
 - Status: Accepted for build (2026-12-16). No paid call is made by this ADR or by `KB-11u`. The fourth pilot
-  and the run are made by `KB-13`, on reviewed code on main.
+  and the run are made by `KB-13`, on reviewed code on main. Amended 2026-12-16 (§11): two existing tests
+  may change after the worker's block, `form_retry` has eight keys, and review notes F3 to F7 of
+  `KB-11u` are applied in the same task; no decision D1 to D9, cap or threshold changed.
 - Date: 2026-12-16
 - Deciders: Eugene (decision card, 2026-12-16 07:43 UTC: "Retry once in the runner"; no product change, no
   strict tool mode now; one retry, identical request, the same rule in both arms; K6 and the pilot rule read
@@ -197,6 +199,10 @@ Two new meta keys, after `dropped_check_keys`, in the first and in every later w
 | `first_try_lost` | `retries` plus the records that were not retried and have a reason of `FORM_REASONS` |
 | `first_try_input_tokens`, `first_try_output_tokens` | sums over the lines with `attempt` 2 of the first answer's tokens (a value that is not an integer counts 0): the tokens billed beyond the records |
 
+Exactly these **eight** integer keys per arm (amended in §11: an earlier text of task `KB-11u` said
+"nine"). The two new meta keys are the last two keys of the meta, so its last five keys are `stopped`,
+`answer_reading`, `dropped_check_keys`, `form_retry_rule`, `form_retry` (§11).
+
 Computed from the files at each write, as ADR-075 §3.3 does, so that a `--resume` covers every segment.
 The billed tokens of an arm are `tokens[arm]` plus these two figures. A retry that failed, and a request
 cut off by a kill, have no tokens on file: not counted, like a repeated request after a timeout (ADR-073
@@ -325,6 +331,12 @@ still read by Eugene before step 7, and `KB-13` stops when the product at that p
    decide it on (§10 item 1).
 4. A retry that failed through the network, and a retry cut off by a kill, are not in the token sums.
 5. This is the fourth run on the same 6 development episodes, used for form only.
+6. **The budget can under-count after a kill** (review note F5 of `KB-11u`, §11). `_form_retry_summary`
+   counts only keys with a verdict record. A process killed after a retried call's raw lines and before
+   its verdict line paid a retry that the next `--resume` does not count toward `MAX_FORM_RETRIES`: at
+   most one uncounted retry per kill, so the spend can pass the bound of §6.2 by about one retry (about
+   USD 0.15 at 4 / 20, §6.4) per kill. Accepted, like the tokens of a cut-off request (§4.3): a kill is
+   not part of the procedure of `KB-13`, and the margin to the ceiling (§6.4) covers several.
 
 ## 9. The tasks
 
@@ -339,7 +351,9 @@ the new line), `test_normal_run_prints_no_pilot_line` (`:1551`, 24 requests), `t
 with `not json` (`:1139-1157`, its responder counts requests), `test_text_only_answer_is_schema_with_or_without_an_unknown_check_key`
 (`:2107`, 18 requests) and `test_only_the_gateways_validation_failure_gets_the_drop_rule` (`:2201`, the
 raw lines of a retried call). The task names exactly what may change in each; any other existing test
-that fails stops the worker.
+that fails stops the worker. **Amended in §11:** two more existing tests may change, each in one
+assertion: `test_strict_answers_report_zero_dropped_keys` (the meta's last keys) and
+`test_unparsable_answer_is_schema_with_its_tokens` (the raw lines of T2).
 
 `KB-13` (still `todo`, `attempts` 0), amended: it depends on `KB-11u`; step 0 checks the retry is on main;
 step 4 uses the new dry-run line and the new sum; step 6 is the fourth pilot (`pilot4*`); the report and
@@ -359,3 +373,32 @@ session). The orchestrator commits `docs/architecture/ADR-072*`, `ADR-074*`, `AD
 2. The go of gate `KB-G1` was given on about USD 16 to 17; the sum is now at most about USD 55.2 under
    the same ceiling (ADR-075 §9 item 2 said 33.8). The architect wrote no gate row.
 3. The cost of the third pilot is not in the brief; `KB-13` reports it.
+
+## 11. Amendment, 2026-12-16: the worker's block and the review notes of `KB-11u`
+
+**Why.** The first run of `KB-11u` (qa-engineer) built part 1 of the task (WIP commits `dbe4e8d`,
+`e365cae` on `agent/KB-11u`) and stopped, as the task told it to, on two existing tests outside the five
+it was allowed to change; it wrote none of the seven new tests. The verifier wrote FAIL
+(`failure_type` acceptance), and the code-reviewer wrote NEEDS FIXES
+(`docs/review/agent-KB-11u.md`: F1 and F2 blocking, the missing tests; F3 to F7 notes). The two failing
+tests are the task's own conflicts, not faults of the work: the task asked for something that
+contradicts them. Eugene's rule: every review note is applied in the same PR, so F3 to F7 go into the
+same task.
+
+Read for this amendment: the worker's and the verifier's done files, the review, `test_run_ab.py`
+`:334-341`, `:640-670`, `:1136-1165`, `:2005-2044` and `run_ab.py` `:255-460`, `:770-960` in the
+`KB-11u` worktree. No test and no git command was run.
+
+| # | Decision | Trade-off |
+|---|---|---|
+| A1 | `test_strict_answers_report_zero_dropped_keys` may change in one assertion (`:2029`): the meta's last **five** keys are `stopped`, `answer_reading`, `dropped_check_keys`, `form_retry_rule`, `form_retry`. Its other lines stay. | §4.3 puts the two new keys after `dropped_check_keys`, and a test that pins the meta's tail cannot hold both. The other choice, putting the new keys before `stopped`, breaks the precedent of ADR-075 (new keys at the end) and would change the key order of a committed meta for no reader. The edit extends the assertion; it removes no key from it. |
+| A2 | `test_unparsable_answer_is_schema_with_its_tokens` may change in one assertion (`:669`): T2's raw lines are the four lines of §4.2, in plan order (`no_kb` then `kb`, `EXPECTED_PLAN` `:336`), each pair attempt 1 then attempt 2, all with the text `Sorry, no JSON here.`. The record assertions stay: the stored answer is the second one, also `schema` with 50 output tokens. | The answer is `schema` below the cap in both arms, so D2 retries it: two raw lines become four. Checking `arm` and `attempt` as well as the text makes the edited assertion stronger, not weaker. |
+| A3 | `form_retry` has **eight** integer keys per arm (§4.3); the task text that said "nine" was wrong. | The list always held eight; the implementation and test (A) hold eight. |
+| A4 (F3) | The failed-retry branch computes the raw line's `retry_failed` with `_failure_kind` only for an `LlmError`, and with `type(exc).__name__` for any other exception. `_failure_kind` itself is not changed. | Widening `_failure_kind`'s parameter also works, but touches an existing function the task otherwise leaves alone. Test (D) gains a world where the retry raises a non-`LlmError`. |
+| A5 (F4) | **Accepted behaviour change:** since the first answer is read inside `_ask` (one reader for both attempts, §3.2), an exception raised by `judge` or `drop_unknown_check_keys` on the first answer is caught by the call's `except Exception` and the run stops itself with exit 3 and a `stopped: unexpected <Class> at <file:line>` line, with the meta written. On the base it went up uncaught. No code change. The module docstring says so; test (D) pins it; the worker's report names it for the PR description. | Moving the reading out of the `try` again would split the single reader that keeps both attempts alike. A clean stop that writes the meta is better than a traceback, and the exception's text is still never printed. |
+| A6 (F5) | The budget can under-count by one retry per kill: limit 6 of §8; the module docstring's retry paragraph says it in one sentence. No code change. | Counting raw lines without a record would count a paid retry, but would also count a call that `--resume` makes again with its own retry, which makes the count depend on where a kill fell. |
+| A7 (F6) | `retry_bound` computes the single-call figure once per distinct (`episode_id`, `arm`) of the plan, each through `estimate` on inputs that hold only that call's pack (`dataclasses.replace`), so a pack is serialised a bounded number of times and not once per call times every pack. Its result does not change; `estimate` does not change. | A hand-written copy of `estimate`'s formula would be faster but could drift from the cap's own figure. Run 1 and run 2 of an (episode, arm) send the identical request, so one figure serves both. |
+| A8 (F7) | `test_a_record_resets_the_failure_count`'s responder gets a comment that its "equal to the previous request means a retry" rule needs no two consecutive planned calls of the same (episode, arm), and the test asserts that of `EXPECTED_PLAN`. | A comment alone would not fail when the fixture changes; the assertion does. |
+
+Nothing else changes: no threshold, cap, budget, price or cost figure of §6, no decision D1 to D9, and
+`KB-13` is not touched. The worker continues on `agent/KB-11u` from its two WIP commits.
