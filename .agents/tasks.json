@@ -7109,8 +7109,8 @@
       "notes": "Effort: S. Plan of 2026-12-16, goal AG1-R2 (Eugene: all review notes of the AG1-2 + AG1-3 review in the same PR). ADR-085 section 11 records the index choice (plain, not partial; not CONCURRENTLY). One owner: backend-engineer (src/api/, src/db/, alembic/), the tests of its own change listed. R1 (CI green) is the orchestrator's gate, no task. Stacked on agent/AG1-3 (the AG1-3 / AG1-4 base_ref pattern); not in depends_on on purpose. Never merge this branch into its base before its verifier PASS (lessons.md, T3). Sibling AG1-6 (frontend-engineer) regenerates web/openapi.json and web/lib/api-types.gen.ts on agent/AG1-5 after this PASS. Migration number: Eugene said the next after 045; the main checkout on 2026-12-16 has 045 as the only head (alembic/versions/045_episode_verdicts_unclear.py, down_revision 044, nothing revises 045). AG2-1 (todo) reads its own base's head in its STEP 0, so it takes 047 if this lands first; AG2-1 is not changed. Callers of sample_enrichment._iso found by Grep on 2026-12-16 (no test imports or monkeypatches it). No test count is briefed. Not run by the architect: any command (no shell); whether SQLite's planner picks the new index is expected from reading (three equalities vs two), hence the stop-and-report in the acceptance.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -7133,8 +7133,8 @@
       "notes": "Effort: XS. Plan of 2026-12-16, goal AG1-R2. Stacked on agent/AG1-5: dispatch only after AG1-5's verifier PASS; never merge agent/AG1-5 into its base before (lessons.md, T3). Not in depends_on on purpose (the AG1-3 / RQ-2 precedent): it merges only together with AG1-5. AG1-5's other changes (index, iso_or_none rename, tests) do not reach the OpenAPI document, so the only expected diff is the description. If the generator wraps the description across lines in the .ts file, the single-line grep on api-types.gen.ts may not match: then stop and report the generated lines, do not hand-edit.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
