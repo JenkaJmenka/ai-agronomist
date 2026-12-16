@@ -1,0 +1,182 @@
+{
+  "decision": "retire",
+  "reason": null,
+  "named": [
+    "no_gain_on_false"
+  ],
+  "conditions": {
+    "no_gain_on_false": {
+      "id": "R1",
+      "state": "met",
+      "figures": {
+        "false_test_episodes": 68,
+        "kb_likely_false_alarm": 0,
+        "no_kb_likely_false_alarm": 29
+      }
+    },
+    "true_alarms_lost": {
+      "id": "R2",
+      "state": "not met",
+      "figures": {
+        "lost": [],
+        "count": 0,
+        "threshold": "2/1"
+      }
+    },
+    "claims_unsupported": {
+      "id": "R3",
+      "state": "not read",
+      "figures": {
+        "supported": null,
+        "read": null,
+        "fraction": null,
+        "below": "3/5"
+      }
+    },
+    "no_true_alarm_lost": {
+      "id": "K1",
+      "state": "met",
+      "figures": {
+        "true_test_episodes": 4,
+        "lost": []
+      }
+    },
+    "more_false_alarms_recognised": {
+      "id": "K2",
+      "state": "not met",
+      "figures": {
+        "false_test_episodes": 68,
+        "z": 1.959964,
+        "kb": {
+          "likely_false_alarm": 0,
+          "n": 68,
+          "wilson_lower": 0.0,
+          "wilson_upper": 0.05347133731851496
+        },
+        "no_kb": {
+          "likely_false_alarm": 29,
+          "n": 68,
+          "wilson_lower": 0.31597243068068676,
+          "wilson_upper": 0.5448321777485067
+        },
+        "paired_test_not_read_by_the_line": {
+          "kb_only": 0,
+          "no_kb_only": 29,
+          "exact_binomial_two_sided_p": 3.725290298461914e-09
+        }
+      }
+    },
+    "verdicts_are_stable": {
+      "id": "K3",
+      "state": "met",
+      "figures": {
+        "no_kb": {
+          "equal": 15,
+          "compared": 17
+        },
+        "kb": {
+          "equal": 17,
+          "compared": 17
+        }
+      }
+    },
+    "true_alarms_kept": {
+      "id": "K4",
+      "state": "met",
+      "figures": {
+        "kb_true_likely_false_alarm": 0,
+        "max": "1/1"
+      }
+    },
+    "claims_supported": {
+      "id": "K5",
+      "state": "not read",
+      "figures": {
+        "supported": null,
+        "read": null,
+        "fraction": null,
+        "min": "4/5"
+      }
+    },
+    "answers_not_lost_to_form": {
+      "id": "K6",
+      "state": "met",
+      "figures": {
+        "form_records": 0,
+        "per_reason": {
+          "schema": 0,
+          "uncited_claim": 0,
+          "unknown_citation": 0,
+          "unknown_evidence_ref": 0
+        },
+        "kb_calls": 95,
+        "fraction": "0/1",
+        "max": "1/5"
+      }
+    }
+  },
+  "unclear": {
+    "no_kb": {
+      "plausible_fault": 0,
+      "likely_false_alarm": 0,
+      "cannot_tell": 6
+    },
+    "kb": {
+      "plausible_fault": 0,
+      "likely_false_alarm": 0,
+      "cannot_tell": 6
+    }
+  },
+  "reasons_per_arm": {
+    "no_kb": {
+      "(none)": 94,
+      "schema": 1
+    },
+    "kb": {
+      "(none)": 95
+    }
+  },
+  "cited_per_citation": {
+    "alert_playbooks/stuck-tolerant#rest-at-the-physical-limit@1": 95,
+    "alert_playbooks/stuck-tolerant-relative-humidity#flat-humidity-at-a-repeated-level@1": 95,
+    "fault_patterns/sensor-faults#calculated-deficit-follows-its-probes@1": 95,
+    "fault_patterns/sensor-faults#stuck@1": 95,
+    "sensor_relations/humidity#rh-defines-deficit@1": 95,
+    "alert_playbooks/stuck-tolerant#duration-does-not-separate@1": 94,
+    "alert_playbooks/stuck-tolerant-relative-humidity#neighbour-channels-did-not-separate@1": 94,
+    "alert_playbooks/stuck-tolerant-relative-humidity#no-minimum-duration-for-humidity@1": 85,
+    "fault_patterns/sensor-faults#psychrometric-inconsistency@1": 69,
+    "alert_playbooks/stuck-tolerant#one-calibration-for-all-seasons@1": 23,
+    "alert_playbooks/stuck-tolerant#what-the-alert-means@1": 21,
+    "alert_playbooks/stuck-tolerant#learned-rest-levels-are-not-faults@1": 8,
+    "alert_playbooks/stuck-tolerant-relative-humidity#normal-saturation-rest@1": 7,
+    "sensor_relations/humidity#air-temperature-raises-deficit@1": 4,
+    "sensor_relations/humidity#air-temperature-lowers-rh@1": 3,
+    "sensor_relations/humidity#pipe-dries-air@1": 3,
+    "alert_playbooks/stuck-tolerant#pipe-fault-or-pipe-at-rest@1": 2
+  },
+  "m5": {
+    "supported": null,
+    "read": null,
+    "reader": null
+  },
+  "constants": {
+    "M5_KEEP_MIN": "4/5",
+    "M5_RETIRE_BELOW": "3/5",
+    "TRUE_LFA_MAX": "1/1",
+    "TRUE_LOST_RETIRE": "2/1",
+    "FORM_LOST_MAX": "1/5",
+    "FORM_REASONS": [
+      "schema",
+      "uncited_claim",
+      "unknown_citation",
+      "unknown_evidence_ref"
+    ]
+  },
+  "labels_note": "The labels are REAL-1's rules, not ground truth.",
+  "inputs": {
+    "report": "/Users/eugenesidorov/Projects/grovsen-kb-13/tests/research/results/kb_eval_report.json",
+    "episodes": "/Users/eugenesidorov/Projects/grovsen-kb-13/tests/research/results/kb_eval_episodes.json",
+    "verdicts": "/Users/eugenesidorov/Projects/grovsen-kb-13/tests/research/results/kb_eval_verdicts.jsonl"
+  }
+}
