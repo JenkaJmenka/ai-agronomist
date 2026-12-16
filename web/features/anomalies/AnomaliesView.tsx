@@ -4,6 +4,7 @@ import { Suspense, useMemo, useState } from "react";
 
 import { Card } from "@/components/ui/Card";
 import { RefetchingBlock } from "@/components/ui/RefetchingBlock";
+import { SIDE_PANEL_RESERVE_CLASS } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SERVER_GROUPING_THRESHOLD } from "@/features/anomalies/api/flaggedWindow";
 import { AnomalyTable } from "@/features/anomalies/components/AnomalyTable";
@@ -58,7 +59,7 @@ function AnomaliesBody() {
   const [view, setView] = useState<ViewMode>("graphical");
   const [tableMode, setTableMode] = useState<TableMode>("episodes");
   const [chartMode, setChartMode] = useState<ChartMode>("episodes");
-  const [, setOpenRecordId] = useOpenExplanation();
+  const [openRecordId, setOpenRecordId] = useOpenExplanation();
   const [{ from, to }] = useDateRange();
   const { tenant, gh } = useScope();
   const { setpoints, updateSetpoint, resetToDefaults } = useSetpoints();
@@ -124,8 +125,9 @@ function AnomaliesBody() {
     throw error ?? new Error("Failed to load anomalies");
   }
 
+  // Same as the coverage page: room beside the side panel so the page stays usable.
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className={`mx-auto max-w-6xl space-y-6 ${openRecordId ? SIDE_PANEL_RESERVE_CLASS : ""}`}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Anomaly Detection</h1>

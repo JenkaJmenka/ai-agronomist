@@ -419,8 +419,8 @@ test("the side panel is pinned at full viewport height and stays there after a s
   expect(before?.y).toBe(0);
   expect(before?.height).toBe(600);
 
-  await page.mouse.wheel(0, 400);
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   const after = await sheet.boundingBox();
   expect(after?.y).toBe(0);
   expect(after?.height).toBe(600);

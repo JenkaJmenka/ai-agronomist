@@ -6,12 +6,20 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), textarea, input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Traps Tab inside `ref` while mounted, closes on Esc, moves focus in on mount
- * and gives it back to the previously focused element on unmount.
+ * Traps Tab inside `ref` while mounted (when `trap` is true), closes on Esc,
+ * moves focus in on mount and gives it back to the previously focused element
+ * on unmount. With `trap` false Tab is free, so a panel beside a usable page
+ * does not lock the keyboard in.
  */
-export function useFocusTrap(ref: RefObject<HTMLElement | null>, onEscape: () => void) {
+export function useFocusTrap(
+  ref: RefObject<HTMLElement | null>,
+  onEscape: () => void,
+  trap = true,
+) {
   const escapeRef = useRef(onEscape);
   escapeRef.current = onEscape;
+  const trapRef = useRef(trap);
+  trapRef.current = trap;
   useEffect(() => {
     const root = ref.current;
     if (!root) return;
@@ -25,7 +33,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, onEscape: () =>
         escapeRef.current();
         return;
       }
-      if (event.key !== "Tab") return;
+      if (event.key !== "Tab" || !trapRef.current) return;
       const items = focusables();
       if (items.length === 0) {
         event.preventDefault();

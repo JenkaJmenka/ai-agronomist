@@ -3,6 +3,10 @@
 import { type ReactNode, useRef } from "react";
 
 import { useFocusTrap } from "@/lib/useFocusTrap";
+import { useIsWide } from "@/lib/useIsWide";
+
+/** Page padding that leaves room beside an open panel. Pages add it to their content wrapper. */
+export const SIDE_PANEL_RESERVE_CLASS = "md:pr-[20rem] lg:pr-[28rem]";
 
 interface SidePanelProps {
   readonly title: string;
@@ -18,8 +22,10 @@ interface SidePanelProps {
  * sensor edit, ...). Full-screen below `md`; from `md` up it is pinned to the
  * right edge and always takes the full viewport height (top to bottom), so it
  * never grows or moves with the page scroll. Its body scrolls on its own.
- * Focus is trapped; Esc and the close button close it. Every page uses this
- * component so the behaviour stays identical.
+ * Below `md` it is modal (focus trapped, `aria-modal`). From `md` up the page
+ * beside it stays usable, so it is non-modal there (pages reserve room with
+ * `SIDE_PANEL_RESERVE_CLASS`). Esc and the close button always close it.
+ * Every page uses this component so the behaviour stays identical.
  */
 export function SidePanel({
   title,
@@ -30,13 +36,15 @@ export function SidePanel({
   children,
 }: SidePanelProps) {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusTrap(ref, onClose);
+  // Modal only as the full-screen sheet; from md up the page beside it stays usable.
+  const isWide = useIsWide();
+  useFocusTrap(ref, onClose, !isWide);
 
   return (
     <div
       ref={ref}
       role="dialog"
-      aria-modal="true"
+      aria-modal={isWide ? undefined : true}
       aria-labelledby={titleId}
       tabIndex={-1}
       data-testid={testId}
@@ -55,7 +63,9 @@ export function SidePanel({
           Close
         </button>
       </div>
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3">{children}</div>
+      <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {children}
+      </div>
     </div>
   );
 }

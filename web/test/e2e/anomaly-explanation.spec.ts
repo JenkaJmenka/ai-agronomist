@@ -107,7 +107,7 @@ async function openDetail(page: import("@playwright/test").Page) {
   await page.goto("/anomalies?tenant=tenant_e2e&gh=gh_e2e");
   await page.getByTestId("explanation-line").click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  // The popover slides in; measure only once the animation has finished.
+  // The panel slides in; measure only once the animation has finished.
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
 }
 
@@ -180,8 +180,9 @@ test("switching to Table view keeps the explanation", async ({ page }) => {
   const dialogBox = await page.getByRole("dialog").boundingBox();
   expect(tabBox).not.toBeNull();
   expect(dialogBox).not.toBeNull();
-  const tabBottom = (tabBox?.y ?? 0) + (tabBox?.height ?? 0);
-  expect(dialogBox?.y ?? -1).toBeGreaterThanOrEqual(tabBottom);
+  // The panel is full height at the right edge; the page leaves room, so the tab stays clear.
+  const tabRight = (tabBox?.x ?? 0) + (tabBox?.width ?? 0);
+  expect(dialogBox?.x ?? -1).toBeGreaterThanOrEqual(tabRight);
   await page.getByRole("tab", { name: "Table view" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`explanation=${RECORD_ID}`));
@@ -195,8 +196,9 @@ test("switching to Table view keeps the explanation at 768x1024", async ({ page 
   const dialogBox = await page.getByRole("dialog").boundingBox();
   expect(tabBox).not.toBeNull();
   expect(dialogBox).not.toBeNull();
-  const tabBottom = (tabBox?.y ?? 0) + (tabBox?.height ?? 0);
-  expect(dialogBox?.y ?? -1).toBeGreaterThanOrEqual(tabBottom);
+  // The panel is full height at the right edge; the page leaves room, so the tab stays clear.
+  const tabRight = (tabBox?.x ?? 0) + (tabBox?.width ?? 0);
+  expect(dialogBox?.x ?? -1).toBeGreaterThanOrEqual(tabRight);
   await page.getByRole("tab", { name: "Table view" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`explanation=${RECORD_ID}`));
