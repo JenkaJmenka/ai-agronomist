@@ -1,14 +1,16 @@
 # ADR-077: Anomaly Detection page — episode views and a review-status bar replace the score timeline
 
-- Status: Proposed (plan only, 2026-12-16). Eugene decided the page design on 2026-12-16 (goal brief, quoted in §1).
-  Two points of this ADR go beyond that brief and need his yes with the plan: the third verdict `unclear` (D3) and
-  removing `ScoreTimeline` (D6).
+- Status: Accepted (2026-12-16), accepted by silence, flagged to Eugene in the thread: D3 (the third verdict
+  `unclear`) and D6 (removing `ScoreTimeline`) went beyond his brief; he saw both in the thread on 2026-12-16 and did
+  not object. This is not an explicit yes. Eugene decided the page design on 2026-12-16 (goal brief, quoted in §1).
+  Was: Proposed (plan only, 2026-12-16). Review note N2 of `docs/review/claude-project-thread-gqnydf.md`.
 - Date: 2026-12-16
 - Deciders: Eugene (views A/B/D, bar C, hard rule, one PR); architect (data path, verdict, timeline, tasks)
 - Tasks: EV-1 .. EV-7 in `.agents/tasks.json`, one stack, one pull request (§8); EV-8, EV-9 (ADR-079)
 - Related: ADR-040 (episode verdicts, review queue), ADR-046 (site-detector episodes in the list), ADR-021 (list
   query budget), ADR-018 §7.2 (record/explanation join), ADR-030/ADR-055 (LSTM-VAE kept as a score, may be switched off)
-- Amended by: ADR-078 (EV-4 scope), ADR-079 (renumbered from ADR-076, 2026-12-16)
+- Amended by: ADR-078 (EV-4 scope), ADR-079 (renumbered from ADR-076, 2026-12-16), ADR-080 (review notes N2-N7,
+  2026-12-16: status, D4 start-before-window rule, D5 truncation wording)
 
 ## 1. Goal (Eugene, 2026-12-16)
 
@@ -157,6 +159,14 @@ sees its nights split across two days; accepted for consistency with the tables.
   the spans that overlap it (detector, channel as plain text, start–end, verdict).
 - **D — detector × week:** ISO weeks starting Monday 00:00 UTC; an episode counts in the week of its `start_ts`;
   rows sorted by total count descending, then name; the cell shade uses the same 0..4 rule on counts.
+- **Spans that started before the window (A and D):** a span whose `start_ts` is before the first day of the window
+  counts on the **first day** (A) and in the **first week** (D); one after the last day counts on the last day / last
+  week. Drift-watch spans keep their real `detected_ts` as `start_ts` and are **not clipped** to the window
+  (`anomaly_episode_service.py:604-607`), so a long-running alert lands here. Deliberate, not a bug: it keeps the sum
+  of the bars of A equal to the number of spans and to the total of bar C. The first bar / first week can therefore
+  look inflated by long-running alerts. Implemented by `clampedIndex` (`web/features/anomalies/lib/episodeOverview.ts:110-117`,
+  used for A at `:129` and for D at `:208`) and tested in `episodeOverview.test.ts` ("Started before the window:
+  counted on the first day, so the sum holds"). Do not "fix" it. Added 2026-12-16, review note N5 (ADR-080).
 - **C — bar:** `confirmed_anomaly` → Real, `false_positive` → False, `unclear` → Unclear, `null` → Not reviewed; the
   four counts add up to the number of spans.
 - **Detector names and colours:** the raw `detector` string with `_` shown as a space (the backend headline does the
@@ -181,8 +191,16 @@ Shades: `color-mix(in srgb, var(--accent) <p>%, transparent)` for B and D; verdi
 
 States: loading → `Skeleton`; error → an inline message in the card (never thrown to the page's error boundary:
 e2e specs mock `**/api/bff/anomalies/**` with a generic body, `web/test/e2e/perf.spec.ts:58-60`, and the page must
-still load); empty → "No episodes in this window"; truncated → a note that counts cover the first 5000 episodes per
-source and the period should be narrowed.
+still load); empty → "No episodes in this window"; truncated → a note that the counts cover only part of the period and the
+period should be narrowed. The note names no number (ADR-080, review note N6), so it cannot drift from
+`EPISODE_SPAN_MAX`.
+
+**What a truncated window holds (corrected 2026-12-16, review note N7).** On overflow the kept spans are **not** "the
+first 5000" in time. Each source is cut by its own order: reading episodes keep the highest `peak_score`
+(`anomaly_episode_service.py:437-439`); drift-watch and site-detector episodes keep the newest first (the `ORDER BY`
+of their queries, `:636-640` and `:760`). The per-day and per-week shape of a truncated window is therefore a
+**biased sample**, skewed toward high-score and recent episodes, not a prefix of the period. The only correct
+reading of a truncated window is "narrow the period", which is what the note says.
 
 ### D6. `ScoreTimeline`: remove it (recommended), not "keep only when LSTM-VAE scores exist"
 
@@ -219,14 +237,20 @@ not URL state (it changes no data; a reload showing A is acceptable). `Anomalies
 - `tests/api/_alembic_chain.py` and the SQLite constraint-change precedent in the alembic chain were not read; the
   worker finds one (or uses `batch_alter_table` with `recreate='always'`).
 - The e2e specs under `web/test/e2e/` were grepped, not read in full: no spec names the score timeline card.
+- **Still not measured (2026-12-16):** the size and time of `/episodes/spans` for a real month of the busiest tenant.
+  The record matcher in `_attach_record_and_explanation` is O(reading episodes × records) in Python and the route is
+  uncached (review note N4). ADR-080 removes only the recovery-tag statement from the spans path; it does not bound
+  this cost. Measure one month of the busiest tenant before relying on the views in production.
 
 ## 6. Open points for Eugene
 
 1. **D3 `unclear`** goes beyond the brief's UI scope (migration + Operator Feedback form). If he prefers three
-   buckets for now, EV-1 and EV-4 are dropped, and EV-2/EV-5 lose the `unclear` literal.
+   buckets for now, EV-1 and EV-4 are dropped, and EV-2/EV-5 lose the `unclear` literal. *(2026-12-16: accepted by
+   silence, flagged to Eugene in the thread; see Status.)*
 2. Should "Not reviewed" be split into "open in the queue" and "cannot be reviewed here"? Needs a `reviewable` flag on
    each span; not planned.
-3. **D6** removes the timeline; the alternative is in the table.
+3. **D6** removes the timeline; the alternative is in the table. *(2026-12-16: accepted by silence, flagged to
+   Eugene in the thread; see Status.)*
 4. UTC days (D4) versus the greenhouse's local day: no time zone exists per greenhouse in the client today.
 
 ## 7. Single-replica note

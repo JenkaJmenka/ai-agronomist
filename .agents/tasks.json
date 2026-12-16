@@ -6577,8 +6577,8 @@
       "notes": "Effort: XS. Plan of 2026-12-16, ADR-079. One owner: backend-engineer (src/, alembic/), with the tests of the stack's own backend change under tests/ (the EV-1/EV-2 pattern). STACKED ON agent/EV-7; never merge agent/EV-7 into its base before this task's verifier PASS (lessons.md, T3). The openapi-drift check goes red on agent/EV-8 alone, because the descriptions changed; EV-9 regenerates the snapshot, so drift is not an acceptance of this task. Not run by the architect: any command (no shell in the planning session); the file list comes from ripgrep over .claude/worktrees/EV-7 on 2026-12-16. No test count is briefed; the worker reports what it measures.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6614,6 +6614,66 @@
       ],
       "base_ref": "agent/EV-8",
       "notes": "Effort: XS. Plan of 2026-12-16, ADR-079. One owner: frontend-engineer (web/). STACKED ON agent/EV-8; never merge agent/EV-8 into its base before this task's verifier PASS (lessons.md, T3). The new head of the EV stack: agent/EV-9 is the pull request after the verifier PASS, a green CI full suite, web-ci and openapi-drift, and the code-reviewer. Not run by the architect: any command (no shell in the planning session); the file list comes from ripgrep over .claude/worktrees/EV-7 on 2026-12-16. The hard-rule greps of EV-5..EV-7 stay true: the only text added is ADR-077.",
+      "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "done",
+      "passes": true,
+      "attempts": 0
+    },
+    {
+      "id": "EV-10",
+      "title": "Skip the cross-channel recovery tagging on the episode spans path (review note N4, cheap part): spans and /episodes output unchanged",
+      "spec": "ADR-080 §3 (docs/architecture/ADR-080-ev-review-notes-n2-n7-applied-in-the-same-pr.md; read it first) and review note N4 of docs/review/claude-project-thread-gqnydf.md. WHY: `/api/anomalies/episodes/spans` is uncached and runs `_apply_cross_channel_recovery_tags` although spans never return its only output, `is_recovery`; that is one wasted statement (`_fetch_recovery_release_events`) and an O(episodes x releases) loop per request. Line numbers are of the main checkout read on 2026-12-16 (branch with EV-1..EV-9 merged; agent/EV-9 has the same file). STEP 0 (stop and report if a check fails; if you find that skipping changes any returned field of /spans or /episodes, do NOT skip, report it with the line): in src/api/services/anomaly_episode_service.py, `_build_reading_episodes` (:383-455) calls `_apply_cross_channel_recovery_tags` at :445-448 unconditionally and then branches on `incidents is None` at :450-454; `_apply_cross_channel_recovery_tags` (:897-952) only sets `episode[\"is_recovery\"]` and never reorders or changes peak_score; `fetch_episode_spans` (:171-201) passes `incidents=None` (:195) and projects each episode to `_SPAN_FIELDS` (:135-137), which does not contain `is_recovery`; nothing in `_collect_episodes` (:204-257) or `_attach_record_and_explanation` (:260-380) reads `is_recovery`; `fetch_anomaly_episodes` (:140-168) passes a list for `incidents`. CHANGE: in `_build_reading_episodes`, call `_apply_cross_channel_recovery_tags` only when `incidents is not None` (the existing spans switch, ADR-080 §3: no new parameter). Update the docstring of `_build_reading_episodes` (:397-401) to say `incidents=None` also skips the recovery tags (spans never return `is_recovery`), and the comment above the call (:441-444) accordingly. No other change in the file: /episodes keeps its tagging and its statement count. TESTS: NEW tests/api/test_anomaly_episode_spans_recovery_skip.py, built on the existing harness tests/api/_recovery_tag_fixtures.py (import it, do not edit it): a released stuck fault on FAULT_CHANNEL (`add_released_fault`) and a flagged run on OTHER_CHANNEL starting shortly after RELEASE (`add_flagged_run`), so that the run is a cross-channel recovery hit. Three tests, each able to fail: (a) `test_episodes_still_tag_the_recovery_hit`: `fetch_anomaly_episodes` (via `query_episodes`) returns the OTHER_CHANNEL episode with `is_recovery is True` (proves the fixture reaches the tagging code path and /episodes is unchanged); (b) `test_spans_skip_the_recovery_release_query`: monkeypatch `src.api.services.anomaly_episode_service._fetch_recovery_release_events` with a wrapper that records calls and delegates to the original; `fetch_episode_spans` over WINDOW_START..WINDOW_END makes 0 calls, and `fetch_anomaly_episodes` on the same data makes at least 1 call (so the counter works); (c) `test_spans_unchanged_with_a_recovery_hit`: the spans from `fetch_episode_spans` equal the episodes of `fetch_anomaly_episodes` on the same data projected to the seven `_SPAN_FIELDS` and sorted by (start_ts, episode_id), and every span has exactly those seven keys (no `is_recovery`). Run only the affected tests, in the foreground. Report measured values and the raw `git status --short`. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_anomaly_episode_spans_recovery_skip.py -q -p no:randomly` passes and runs the three tests named in the spec (the verifier reads them and confirms each asserts what the spec says)",
+        "On a pristine copy of agent/EV-9 with only the new test file added, the same command fails `test_spans_skip_the_recovery_release_query` and passes `test_episodes_still_tag_the_recovery_hit` and `test_spans_unchanged_with_a_recovery_hit` (the skip is what the test detects; outputs were already equal before the change)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_anomaly_episode_spans.py tests/api/test_anomaly_episode_verdict_field.py tests/api/test_recovery_tag_window.py tests/api/test_recovery_tag_cross_upload.py tests/api/test_anomaly_episodes.py tests/api/test_anomaly_episode_drift_fields.py -q -p no:randomly` passes with no test skipped that passes on agent/EV-9 (the verifier runs the same command on a pristine copy of agent/EV-9 and compares the summaries); these files are not in the diff",
+        "`git diff agent/EV-9...HEAD -- src/api/services/anomaly_episode_service.py` changes only `_build_reading_episodes` (the gate around the `_apply_cross_channel_recovery_tags` call, its comment and the function docstring); the verifier reads the diff",
+        "`scripts/agents/affected-tests.sh` exits 0. A failing test counts as pre-existing only when its file is not in the diff and it fails with the same test id and assertion on a pristine copy of the base; the verifier lists each such test with its output",
+        "`git diff agent/EV-9...HEAD --name-only` lists only paths inside files_scope"
+      ],
+      "files_scope": [
+        "src/api/services/anomaly_episode_service.py",
+        "tests/api/test_anomaly_episode_spans_recovery_skip.py"
+      ],
+      "depends_on": [
+        "EV-9"
+      ],
+      "base_ref": "agent/EV-9",
+      "notes": "Effort: XS. Plan of 2026-12-16, ADR-080 §3 (review note N4, only the cheap part, Eugene). One owner: backend-engineer, with the test of its own change under tests/ (the EV-1/EV-2 pattern). STACKED ON agent/EV-9 (Eugene's instruction, although EV-1..EV-9 are already merged into claude/project-thread-gqnydf); never merge agent/EV-9 into its base before this task's verifier PASS (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: gate on `incidents is None`, no new parameter; /episodes keeps the tagging. NOT IN SCOPE: measuring the month-size timing, bounding the record matcher of `_attach_record_and_explanation`, any index (ADR-080 §3: not measured, a separate decision). tests/api/_recovery_tag_fixtures.py is read-only for this task; if it cannot express the fixture, build the rows in the new test file. Not run by the architect: any command. No test count is briefed; the worker reports what it measures.",
+      "assignee": "backend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "EV-11",
+      "title": "Episode overview: drop the hard-coded 5000 from the truncation note (review note N6) and share the accent shade of views B and D in one lib file",
+      "spec": "ADR-080 §4 and §5 (docs/architecture/ADR-080-ev-review-notes-n2-n7-applied-in-the-same-pr.md; read it first) and notes N6 and 'Code duplication' of docs/review/claude-project-thread-gqnydf.md. WHY: the card text duplicates the server bound EPISODE_SPAN_MAX and would go wrong if it changed; and LEVEL_PERCENT plus the color-mix shade string are copied in two components. Line numbers are of the main checkout read on 2026-12-16 (EV-1..EV-9 merged; agent/EV-10 has the same web/ files). STEP 0 (stop and report if a check fails): web/features/anomalies/components/EpisodeOverviewCard.tsx:130-134 renders `<p data-testid=\"episode-overview-truncated\">` with the text 'Counts cover at most 5000 episodes per source. Narrow the period to see them all.'; web/features/anomalies/components/EpisodeOverviewCard.test.tsx:149-158 asserts `toContain(\"5000 episodes per source\")` and `/narrow the period/i`; web/features/anomalies/components/DetectorWeekMatrix.tsx:12-19 defines `LEVEL_PERCENT = [0, 25, 45, 70, 95]` and `cellStyle(level)` (undefined for level <= 0, else `{ background: color-mix(in srgb, var(--accent) <p>%, transparent) }`); web/features/anomalies/components/EpisodeCalendarHeatmap.tsx:16-27 defines the same LEVEL_PERCENT and `shadeStyle(level)` (level <= 0: `{ background: 'transparent', borderColor: 'var(--border)' }`, else the same color-mix background and `borderColor: 'transparent'`). (1) N6: replace the note text with 'Counts cover only part of the period. Narrow it to see them all.' — no digit in it; keep the data-testid and classes. In EpisodeOverviewCard.test.tsx change only the truncation test: drop the '5000' assertion; assert the note text contains no digit (`not.toMatch(/\\d/)`), matches /only part of the period/i and /narrow/i; keep the 'not shown when not truncated' half. (2) Duplication: NEW web/features/anomalies/lib/accentShade.ts exporting `LEVEL_PERCENT` (same values, `as const`) and `accentShade(level: number): string` returning `color-mix(in srgb, var(--accent) ${LEVEL_PERCENT[Math.min(4, level)]}%, transparent)` for level >= 1 (callers keep handling level <= 0 themselves). DetectorWeekMatrix.tsx and EpisodeCalendarHeatmap.tsx import it and drop their own LEVEL_PERCENT and color-mix string; each keeps its own wrapper (cellStyle / shadeStyle) with the same return shape, because the level-0 cases differ (ADR-080 §5). Not into episodeOverview.ts (300-line limit, ADR-080 §5). NEW web/features/anomalies/lib/accentShade.test.ts: level 1..4 give 25/45/70/95 % strings exactly; level 9 gives the level-4 string. Do NOT edit DetectorWeekMatrix.test.tsx or EpisodeCalendarHeatmap.test.tsx: they must pass unchanged (that is the behaviour check). Colours only via var(...); no new Tailwind utility. The hard-rule grep is a substring match and also reads comments: do not write 'light', 'highlight', 'lightest' or any sensor/detector word in the new files. Run `corepack pnpm lint`, `typecheck`, `test`, `build` from web/. Report measured values and the raw `git status --short`. Commit on the task branch before the report.",
+      "acceptance": [
+        "`corepack pnpm --dir web test -- features/anomalies` passes and lists accentShade.test.ts, EpisodeOverviewCard.test.tsx, DetectorWeekMatrix.test.tsx and EpisodeCalendarHeatmap.test.tsx; the verifier reads the changed truncation test and accentShade.test.ts and confirms each asserts what the spec says and can fail",
+        "`git diff agent/EV-10...HEAD --name-only` lists neither web/features/anomalies/components/DetectorWeekMatrix.test.tsx nor web/features/anomalies/components/EpisodeCalendarHeatmap.test.tsx, and lists only paths inside files_scope",
+        "`grep -n '5000' web/features/anomalies/components/EpisodeOverviewCard.tsx web/features/anomalies/components/EpisodeOverviewCard.test.tsx` prints nothing (grep exit 1)",
+        "`grep -nE 'LEVEL_PERCENT *=|color-mix' web/features/anomalies/components/DetectorWeekMatrix.tsx web/features/anomalies/components/EpisodeCalendarHeatmap.tsx` prints nothing (grep exit 1), and `grep -c 'color-mix' web/features/anomalies/lib/accentShade.ts` prints at least 1",
+        "`corepack pnpm --dir web lint`, `corepack pnpm --dir web typecheck`, `corepack pnpm --dir web test` (includes web/test/tokenAdoption.test.ts) and `corepack pnpm --dir web build` pass",
+        "Hard rule (Eugene): `grep -nEi 'temperature|humidity|co2|light|vpd|radiation|lstm|statistical|stuck|drift|pair_air|canopy|anomaly_score' web/features/anomalies/lib/accentShade.ts web/features/anomalies/lib/accentShade.test.ts web/features/anomalies/components/EpisodeOverviewCard.tsx web/features/anomalies/components/DetectorWeekMatrix.tsx web/features/anomalies/components/EpisodeCalendarHeatmap.tsx` prints nothing (grep exit 1)",
+        "`wc -l` of every changed or new file under web/features/anomalies shows at most 300 lines each",
+        "Mutation check by the verifier in a scratch copy under /tmp: putting '5000 episodes per source' back into the note text makes the truncation test of EpisodeOverviewCard.test.tsx fail; changing 45 to 50 in LEVEL_PERCENT of accentShade.ts makes accentShade.test.ts fail"
+      ],
+      "files_scope": [
+        "web/features/anomalies/components/EpisodeOverviewCard.tsx",
+        "web/features/anomalies/components/EpisodeOverviewCard.test.tsx",
+        "web/features/anomalies/components/DetectorWeekMatrix.tsx",
+        "web/features/anomalies/components/EpisodeCalendarHeatmap.tsx",
+        "web/features/anomalies/lib/accentShade.ts",
+        "web/features/anomalies/lib/accentShade.test.ts"
+      ],
+      "depends_on": [
+        "EV-10"
+      ],
+      "base_ref": "agent/EV-10",
+      "notes": "Effort: XS. Plan of 2026-12-16, ADR-080 §4, §5 (review note N6 and the minor duplication note; Eugene: generic wording, no number). One owner: frontend-engineer. STACKED ON agent/EV-10 (linear stack, no code dependency on EV-10); never merge agent/EV-10 into its base before this task's verifier PASS (lessons.md, T3). After the verifier PASS agent/EV-11 is the head of the EV stack. DECISIONS THE WORKER DOES NOT REOPEN: no bound in the API response (rejected in ADR-080 §4); the shared shade lives in a new lib file, not in episodeOverview.ts; component wrappers keep their own level-0 handling. No OpenAPI change, so no regeneration. Not run by the architect: any command.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
       "status": "todo",
