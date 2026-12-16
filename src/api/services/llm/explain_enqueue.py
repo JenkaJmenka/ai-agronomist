@@ -24,9 +24,9 @@ hash kept) and published again. An id whose row is ``unknown`` is re-queued the
 same way only when its evidence changed: the row has no stored evidence hash,
 or the hash of a freshly built evidence pack (the consumer's computation)
 differs from the stored one. That hash leaves the pack's ``repeats`` item out
-(ADR-085 D4), so a new neighbouring episode
-alone never re-queues a row. An unknown row with unchanged evidence is left
-alone and takes no slot. The order is: ids without a row, then failed rows,
+(ADR-085 D4), so a new neighbouring episode alone never re-queues a
+row. An unknown row with unchanged evidence is left alone and takes
+no slot. The order is: ids without a row, then failed rows,
 then changed unknown rows, all through the same per-upload and daily filters;
 an unknown row is compared only while both filters still have a free slot, at
 most ``_MAX_EVIDENCE_CHECKS`` times per call, each build in its own SAVEPOINT

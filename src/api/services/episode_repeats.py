@@ -40,7 +40,8 @@ REPEAT_LEVEL_SCAN_MAX = 2000
 SOURCE_SITE = "site_detector_episodes"
 SOURCE_ALERT = "anomaly_episodes"
 LEVEL_DETECTOR = "stuck_tolerant"
-LEVEL_RULE = "frozen_level_within_dwell_width"
+LevelRule = Literal["frozen_level_within_dwell_width"]
+LEVEL_RULE: LevelRule = "frozen_level_within_dwell_width"
 
 RepeatSource = Literal["site_detector_episodes", "anomaly_episodes"]
 NoLevelReason = Literal["detector_gives_no_level", "level_missing", "width_missing", "too_many_episodes"]
@@ -64,7 +65,7 @@ class RepeatFacts:
     includes_shadow: bool
     same_detector: RepeatCountFacts
     same_level: RepeatCountFacts | None
-    level_rule: str | None
+    level_rule: LevelRule | None
     no_level_reason: NoLevelReason | None
     others_without_level: int | None
 
@@ -124,7 +125,7 @@ async def compute_repeat_facts(
     ).first()
 
     if linked is not None:
-        model: Any = SiteDetectorEpisode
+        model: type[SiteDetectorEpisode] | type[AnomalyEpisodeRecord] = SiteDetectorEpisode
         source: RepeatSource = SOURCE_SITE
         conds = [
             SiteDetectorEpisode.tenant_id == tenant_id,
@@ -214,4 +215,6 @@ async def compute_repeat_facts(
             without_level.add(_utc(onset))
         elif abs(other - level) <= width:
             at_level.add(_utc(onset))
+    # ADR-085 §3.1 'Shared onsets': an onset with any row at the level counts only at the level.
+    without_level -= at_level
     return facts(None, _counts(at_level, t0), len(without_level))
