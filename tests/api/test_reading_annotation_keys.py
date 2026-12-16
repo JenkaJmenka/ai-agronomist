@@ -17,12 +17,14 @@ from sqlalchemy import select
 from src.api.services import site_inventory as svc
 from src.api.services.llm import evidence as evidence_mod
 from src.api.services.reading_annotations import ANNOTATION_KEYS
+from src.api.services.site_channel_declaration import ChannelNotFound, declare_site_channel
 from src.db.models import RawReading, SiteChannel
 from tests.api.test_site_channels_api import (  # noqa: F401  (fixtures)
     GH,
     KEY,
     TENANT,
     _channel,
+    _event,
     client,
     session,
 )
@@ -124,3 +126,62 @@ async def test_get_channels_hides_stored_annotation_rows(session, client) -> Non
     assert sorted(stored) == ["anomaly_columns", "anomaly_detectors", "temp_a"]
     listed = await svc.list_site_channels(session, tenant_id=TENANT, greenhouse_id=GH)
     assert [c.channel_key for c in listed] == ["temp_a"]
+
+
+@pytest.mark.parametrize("key", sorted(ANNOTATION_KEYS))
+@pytest.mark.asyncio
+async def test_declaration_of_annotation_key_is_404_and_writes_nothing(
+    session, client, monkeypatch, key
+) -> None:
+    rerun = []
+    monkeypatch.setattr(
+        "src.api.routes.site_channels.rerun_site_detectors_after_declaration",
+        lambda *a: rerun.append(a),
+    )
+    session.add_all([_channel(key, status="measured"), _channel("temp_a")])
+    await session.commit()
+    r = client.put(
+        f"/api/greenhouses/{GH}/channels/declaration",
+        json={"tenant_id": TENANT, "channel_key": key, "operator_id": "op-7", "action": "reset"},
+        headers=KEY,
+    )
+    assert r.status_code == 404
+    assert rerun == []
+    row = (
+        await session.execute(
+            select(SiteChannel).where(SiteChannel.channel_key == key)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    assert row.operator_override is None and row.declared_by == "adapter"
+    # The service refuses it too (the F2 confirm path calls it directly).
+    with pytest.raises(ChannelNotFound):
+        await declare_site_channel(
+            session, tenant_id=TENANT, greenhouse_id=GH, channel_key=key,
+            operator_id="op-7", action="reset",
+        )
+    # A real channel still goes through the same route.
+    ok = client.put(
+        f"/api/greenhouses/{GH}/channels/declaration",
+        json={"tenant_id": TENANT, "channel_key": "temp_a", "operator_id": "op-7", "action": "reset"},
+        headers=KEY,
+    )
+    assert ok.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_channel_events_hide_annotation_keys(session, client) -> None:
+    session.add_all([
+        _event("temp_a", 1, "measured"),
+        _event("anomaly_columns", 2, "measured"),
+        _event("anomaly_detectors", 3, "suspect"),
+    ])
+    await session.commit()
+    url = f"/api/greenhouses/{GH}/channels/events"
+    r = client.get(url, params={"tenant_id": TENANT}, headers=KEY)
+    assert r.status_code == 200
+    assert [e["channel_key"] for e in r.json()["events"]] == ["temp_a"]
+    r = client.get(url, params={"tenant_id": TENANT, "channel_key": "anomaly_columns"}, headers=KEY)
+    assert r.status_code == 200 and r.json()["events"] == []
+    listed = await svc.list_site_channel_events(session, tenant_id=TENANT, greenhouse_id=GH)
+    assert [e.channel_key for e in listed] == ["temp_a"]

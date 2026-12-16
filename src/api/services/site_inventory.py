@@ -756,9 +756,15 @@ async def list_site_channel_events(
     channel_key: str | None = None,
     limit: int = 100,
 ) -> list[SiteChannelEvent]:
+    """Status changes of a greenhouse's channels, newest first.
+
+    Events of annotation keys (``ANNOTATION_KEYS``) are hidden, like their
+    channel rows in ``list_site_channels``.
+    """
     stmt = select(SiteChannelEvent).where(
         SiteChannelEvent.tenant_id == tenant_id,
         SiteChannelEvent.greenhouse_id == greenhouse_id,
+        SiteChannelEvent.channel_key.notin_(sorted(ANNOTATION_KEYS)),
     )
     if channel_key is not None:
         stmt = stmt.where(SiteChannelEvent.channel_key == channel_key)

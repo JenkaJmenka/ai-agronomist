@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src import config
 from src.db.models import SiteDetectorMute
+from src.db.upsert import dialect_insert
 
 logger = logging.getLogger(__name__)
 
@@ -66,49 +67,52 @@ async def set_detector_mute(
 ) -> SiteDetectorMute | None:
     """Mute or unmute one kind; return the mute row, or None when unmuted.
 
-    Muting an already muted kind keeps the first ``muted_by`` / ``muted_at``.
+    Muting an already muted kind keeps the first ``muted_by`` / ``muted_at``:
+    the insert is ``ON CONFLICT DO NOTHING`` on the primary key, so two
+    concurrent mutes both succeed and the first one wins. ``operator_id`` (an
+    email) is stored only while muted and never logged (ADR-076 §2).
     Flushes, never commits.
     """
-    existing = (
-        await db.execute(
-            select(SiteDetectorMute).where(
-                SiteDetectorMute.tenant_id == tenant_id,
-                SiteDetectorMute.greenhouse_id == greenhouse_id,
-                SiteDetectorMute.detector_id == detector_id,
-            )
-        )
-    ).scalar_one_or_none()
+    where = (
+        SiteDetectorMute.tenant_id == tenant_id,
+        SiteDetectorMute.greenhouse_id == greenhouse_id,
+        SiteDetectorMute.detector_id == detector_id,
+    )
     if not muted:
-        if existing is not None:
-            await db.execute(
-                delete(SiteDetectorMute).where(
-                    SiteDetectorMute.tenant_id == tenant_id,
-                    SiteDetectorMute.greenhouse_id == greenhouse_id,
-                    SiteDetectorMute.detector_id == detector_id,
-                )
-            )
-            await db.flush()
+        result = await db.execute(delete(SiteDetectorMute).where(*where))
+        await db.flush()
+        if result.rowcount:
             logger.info(
-                "site detector %s unmuted for tenant=%s greenhouse=%s by operator=%s",
-                detector_id, tenant_id, greenhouse_id, operator_id,
+                "site detector %s mute set for tenant=%s greenhouse=%s muted=%s",
+                detector_id, tenant_id, greenhouse_id, False,
             )
         return None
-    if existing is not None:
-        return existing
-    row = SiteDetectorMute(
-        tenant_id=tenant_id,
-        greenhouse_id=greenhouse_id,
-        detector_id=detector_id,
-        muted_by=operator_id,
-        muted_at=dt.datetime.now(dt.timezone.utc),
+    result = await db.execute(
+        dialect_insert(db)(SiteDetectorMute)
+        .values(
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            detector_id=detector_id,
+            muted_by=operator_id,
+            muted_at=dt.datetime.now(dt.timezone.utc),
+        )
+        .on_conflict_do_nothing(
+            index_elements=["tenant_id", "greenhouse_id", "detector_id"]
+        )
     )
-    db.add(row)
     await db.flush()
-    logger.info(
-        "site detector %s muted for tenant=%s greenhouse=%s by operator=%s",
-        detector_id, tenant_id, greenhouse_id, operator_id,
-    )
-    return row
+    if result.rowcount:
+        logger.info(
+            "site detector %s mute set for tenant=%s greenhouse=%s muted=%s",
+            detector_id, tenant_id, greenhouse_id, True,
+        )
+    return (
+        await db.execute(
+            select(SiteDetectorMute)
+            .where(*where)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
 
 
 def forced_off_detector_ids() -> frozenset[str]:

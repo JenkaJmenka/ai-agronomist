@@ -17,8 +17,15 @@ from src.api.services.site_detector_store import (
     upsert_detector_state,
     upsert_episodes,
 )
+from src.api.services.site_detector_mutes import muted_detector_ids, set_detector_mute
 from src.api.services.tenant_data_wipe import wipe_tenant_data
-from src.db.models import Base, SiteDetector, SiteDetectorEpisode, SiteDetectorEvent
+from src.db.models import (
+    Base,
+    SiteDetector,
+    SiteDetectorEpisode,
+    SiteDetectorEvent,
+    SiteDetectorMute,
+)
 from src.models.site_detection.contracts import Episode
 
 TENANT, OTHER = "t_sd", "t_sd_other"
@@ -289,3 +296,28 @@ async def test_wipe_removes_detector_rows_of_that_tenant_only(db) -> None:
         for r in (await db.execute(select(SiteDetectorEvent))).scalars().all()
     }
     assert remaining == {(OTHER, GH), (TENANT, OTHER_GH)}
+
+
+async def test_wipe_removes_operator_mutes_of_that_scope_only(db) -> None:
+    """ADR-076 §2: Clear all data deletes the greenhouse's mutes (and muted_by)."""
+    scopes = ((TENANT, GH), (OTHER, GH), (TENANT, OTHER_GH))
+    for tenant, gh in scopes:
+        for det in ("stuck_tolerant", "pair_redundant"):
+            await set_detector_mute(
+                db, tenant_id=tenant, greenhouse_id=gh, detector_id=det,
+                muted=True, operator_id="anna@example.org",
+            )
+    await db.commit()
+    assert await _count(db, SiteDetectorMute) == 6
+
+    await wipe_tenant_data(db, _FakeLiveRuntime(), TENANT, GH)
+
+    assert await muted_detector_ids(db, tenant_id=TENANT, greenhouse_id=GH) == frozenset()
+    remaining = sorted(
+        (r.tenant_id, r.greenhouse_id, r.detector_id)
+        for r in (await db.execute(select(SiteDetectorMute))).scalars().all()
+    )
+    assert remaining == sorted(
+        (t, g, d) for t, g in ((OTHER, GH), (TENANT, OTHER_GH))
+        for d in ("stuck_tolerant", "pair_redundant")
+    )

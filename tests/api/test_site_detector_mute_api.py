@@ -4,8 +4,10 @@ alerting_enabled)."""
 
 from __future__ import annotations
 
+import logging
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from src.db.models import SiteDetectorMute
 from tests.api.test_site_detectors_api import (  # noqa: F401  (fixtures)
@@ -156,7 +158,7 @@ def test_invalid_body_is_422(client, body) -> None:
 async def test_mute_enforces_tenant(session, client) -> None:
     await _seed_states(session)
     r = _put(client, "stuck_tolerant", True, headers=OTHER_KEY)
-    assert r.status_code in (401, 403)
+    assert r.status_code == 403
     assert (await session.execute(select(SiteDetectorMute))).scalars().all() == []
     assert _flags(client)["stuck_tolerant"] == (True, False, False)
 
@@ -183,3 +185,62 @@ def test_forced_off_ids_match_after_force_off(raw) -> None:
     after = site_detector_alerting_after_force_off(enabled, raw)
     forced = site_detector_alerting_forced_off_ids(enabled, raw)
     assert forced == {k for k, v in after.items() if not v}
+
+
+@pytest.mark.asyncio
+async def test_mute_logs_no_operator_id(session, client, caplog) -> None:
+    """ADR-076 §2: the operator id (an email) is never logged at INFO."""
+    await _seed_states(session)
+    email = "anna.grower@example.org"
+    with caplog.at_level(logging.INFO, logger="src.api.services.site_detector_mutes"):
+        assert _put(client, "stuck_tolerant", True, operator_id=email).status_code == 200
+        assert _put(client, "stuck_tolerant", False, operator_id=email).status_code == 200
+    messages = [r.getMessage() for r in caplog.records
+                if r.name == "src.api.services.site_detector_mutes"]
+    assert len(messages) == 2
+    assert all(email not in m and "operator" not in m for m in messages)
+    assert all("stuck_tolerant" in m and TENANT in m and GH in m for m in messages)
+    assert "muted=True" in messages[0] and "muted=False" in messages[1]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_mute_keeps_first_operator_and_is_200(session, client) -> None:
+    """L1: another request inserts the mute row right before this one's insert.
+
+    The competing row lands on the same connection just before the INSERT runs,
+    which is the interleaving of two simultaneous mutes. ON CONFLICT DO NOTHING
+    makes the second insert a no-op: 200, and the first muted_by stays.
+    """
+    await _seed_states(session)
+    fired: list[str] = []
+
+    def _race(conn, cursor, statement, parameters, context, executemany) -> None:
+        if fired or not statement.lstrip().upper().startswith("INSERT INTO SITE_DETECTOR_MUTES"):
+            return
+        fired.append(statement)
+        cursor.execute(
+            "INSERT INTO site_detector_mutes (tenant_id, greenhouse_id, detector_id, muted_by,"
+            " muted_at) VALUES (?, ?, ?, ?, ?)",
+            (TENANT, GH, "stuck_tolerant", "op-first", "2026-12-16 09:00:00.000000"),
+        )
+
+    sync_engine = session.bind.sync_engine
+    event.listen(sync_engine, "before_cursor_execute", _race)
+    try:
+        r = _put(client, "stuck_tolerant", True, operator_id="op-second")
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", _race)
+    assert fired, "the race hook never ran"
+    assert r.status_code == 200
+    assert r.json()["muted"] is True and r.json()["muted_by"] == "op-first"
+    rows = (await session.execute(
+        select(SiteDetectorMute).execution_options(populate_existing=True)
+    )).scalars().all()
+    assert [(m.detector_id, m.muted_by) for m in rows] == [("stuck_tolerant", "op-first")]
+
+
+def test_overlong_greenhouse_id_is_422(client) -> None:
+    """L2: bounded like site_detector_mutes.greenhouse_id (String(255))."""
+    r = _put(client, "stuck_tolerant", True, gh="g" * 256)
+    assert r.status_code == 422
+    assert _put(client, "stuck_tolerant", True, gh="g" * 255).status_code == 200

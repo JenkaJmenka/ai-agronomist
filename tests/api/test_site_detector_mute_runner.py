@@ -6,6 +6,8 @@ never turns alerting on; a mute is scoped to its (tenant, greenhouse).
 
 from __future__ import annotations
 
+import datetime as dt
+
 from sqlalchemy import select
 
 from src.api.services.site_detection_runner import REASON_MUTED, calibrate_site_detectors
@@ -120,3 +122,36 @@ async def test_mute_is_scoped_to_tenant_greenhouse_and_kind(db_session) -> None:
     assert await muted_detector_ids(
         db_session, tenant_id="another_tenant", greenhouse_id=GH
     ) == {"fake"}
+
+
+async def test_alert_in_progress_at_mute_time_is_kept_and_gets_no_new_rows(
+    db_session, switch
+) -> None:
+    """ADR-076 §2: an open alert is not rewritten or closed; nothing new alerts."""
+    switch("fake", True)
+    await _seed(db_session)
+    first: list[str] = []
+    await _run(db_session, [FakeDetector(episodes=at(T_EP))], alert_episode_ids=first)
+    await db_session.commit()
+    assert len(first) == 1
+    (alert_ep,) = await _episodes(db_session)
+    assert alert_ep.mode == "alert" and alert_ep.anomaly_episode_id == first[0]
+
+    await _mute(db_session)
+    later = T_EP + dt.timedelta(hours=3)
+    both = lambda bound, frame, params: at(T_EP)(bound, frame, params) + at(later)(  # noqa: E731
+        bound, frame, params
+    )
+    second: list[str] = []
+    await _run(db_session, [FakeDetector(episodes=both)], alert_episode_ids=second)
+    await db_session.commit()
+
+    assert second == []
+    assert await _alert_rows(db_session, GH) == first
+    eps = {e.onset_ts.replace(tzinfo=None): e for e in await _episodes(db_session)}
+    kept = eps[T_EP.replace(tzinfo=None)]
+    new = eps[later.replace(tzinfo=None)]
+    # The open alert keeps its mode and link; the new episode is shadow.
+    assert (kept.mode, kept.anomaly_episode_id) == ("alert", first[0])
+    assert (new.mode, new.anomaly_episode_id) == ("shadow", None)
+    assert (await _state(db_session)).state_reason == REASON_MUTED

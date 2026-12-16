@@ -7,9 +7,9 @@ Deliberately not cached: a status change must be visible as soon as it lands.
 from __future__ import annotations
 
 import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src import config
@@ -98,7 +98,10 @@ async def get_site_detectors(
     """
     enforce_tenant_access(auth_tenant, tenant_id)
     rows = await get_detector_states(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
-    # Read at request time so the value always matches the loaded config.
+    # Mutes are read per request. ``forced`` re-reads the env var per request,
+    # while SITE_DETECTOR_ALERTING_ENABLED and the runner fixed it at import:
+    # the two agree only because an env change on Railway restarts the
+    # service (an in-process env change would make them diverge).
     mutes = await list_mutes(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
     forced = forced_off_detector_ids()
     detectors = [
@@ -129,7 +132,9 @@ async def get_site_detectors(
     "/{greenhouse_id}/detectors/{detector_id}/mute", response_model=SiteDetectorMuteResponse
 )
 async def put_site_detector_mute(
-    greenhouse_id: str,
+    # Bounded like site_detector_mutes.greenhouse_id (String(255)): a longer
+    # id is a 422, not a database error.
+    greenhouse_id: Annotated[str, Path(min_length=1, max_length=255)],
     detector_id: str,
     body: SiteDetectorMuteRequest,
     db: AsyncSession = Depends(get_db),
