@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import type uPlot from "uplot";
 
 import { ChartResetButton } from "@/components/charts/ChartResetButton";
@@ -13,6 +13,11 @@ import {
 import { type ChartViewWindow, UPlotChart } from "@/components/charts/UPlotChart";
 import type { SensorRow } from "@/features/monitoring/api/readings";
 import { type AnomalyBand, computeAnomalyBands } from "@/features/monitoring/lib/anomalyBands";
+import {
+  computeAxisLayout,
+  NORMALIZED_SCALE,
+  normalizeSeries,
+} from "@/features/monitoring/lib/chartAxes";
 import { CHART_COLOR_COUNT, channelColor } from "@/lib/colors";
 
 interface SensorTimeSeriesChartProps {
@@ -66,16 +71,25 @@ export function SensorTimeSeriesChart({
   affectedByTimestamp,
   scopeKey,
 }: SensorTimeSeriesChartProps) {
+  // Only matters with 3+ visible units; then one axis of 0–100 % per series range.
+  const [normalize, setNormalize] = useState(true);
+  const layout = useMemo(
+    () => computeAxisLayout(channels, visible, normalize),
+    [channels, visible, normalize],
+  );
+  const normalized = layout.mode === "normalized";
+
   const data = useMemo(() => {
     const xs = rows.map((r) => new Date(r.timestamp).getTime() / 1000);
-    const series = channels.map((ch) =>
-      rows.map((r) => {
+    const series = channels.map((ch) => {
+      const raw = rows.map((r) => {
         const v = r[ch];
         return typeof v === "number" ? v : null;
-      }),
-    );
+      });
+      return normalized ? normalizeSeries(raw) : raw;
+    });
     return [xs, ...series] as uPlot.AlignedData;
-  }, [rows, channels]);
+  }, [rows, channels, normalized]);
 
   const bands = useMemo(
     () =>
@@ -110,6 +124,7 @@ export function SensorTimeSeriesChart({
           // draw, so channelColor's theme lookup follows a theme toggle
           // instead of freezing at whatever was active when options built.
           stroke: () => channelColor(i),
+          scale: layout.scaleByChannel[i],
           width: 1.5,
           // Past the 8-slot palette, repeat chart1..8 dashed rather than add
           // more hues — CHART_COLOR_COUNT is the single source for the wrap.
@@ -118,6 +133,29 @@ export function SensorTimeSeriesChart({
           // history and connecting them flattens the left side of the chart.
           spanGaps: false,
         })),
+      ],
+      scales: Object.fromEntries(
+        layout.axes.map((a): [string, uPlot.Scale] => [
+          a.scale,
+          a.scale === NORMALIZED_SCALE ? { range: [-5, 105] } : {},
+        ]),
+      ),
+      axes: [
+        {},
+        ...layout.axes.map((a) => {
+          const sole = a.soleChannelIndex;
+          return {
+            scale: a.scale,
+            side: a.side === "left" ? 3 : 1,
+            label: a.label,
+            labelSize: 18,
+            size: 56,
+            // Axis takes its line colour when one channel uses it (live per draw).
+            ...(sole !== null ? { stroke: () => channelColor(sole) } : {}),
+            // Only the left axis draws the grid, so lines do not double up.
+            ...(a.side === "right" ? { grid: { show: false } } : {}),
+          };
+        }),
       ],
       legend: { show: false },
       ...(canSelectRange ? { cursor: SELECT_ONLY_CURSOR } : {}),
@@ -142,15 +180,25 @@ export function SensorTimeSeriesChart({
     }),
     // channelsKey keeps options stable when the channels array identity churns.
     // Visibility is applied via seriesVisibility → setSeries (not options).
-    [channels, channelsKey, canSelectRange],
+    [channels, channelsKey, canSelectRange, layout],
   );
 
   if (rows.length === 0) return null;
   return (
     <div className="space-y-2">
-      {onRangeSelect ? (
-        <div className="flex justify-end">
-          <ChartResetButton scopeKey={scopeKey} />
+      {onRangeSelect || layout.overflow ? (
+        <div className="flex items-center justify-end gap-4">
+          {layout.overflow ? (
+            <label className="flex items-center gap-2 text-sm text-text-muted">
+              <input
+                type="checkbox"
+                checked={normalize}
+                onChange={(e) => setNormalize(e.target.checked)}
+              />
+              Normalize 0–100%
+            </label>
+          ) : null}
+          {onRangeSelect ? <ChartResetButton scopeKey={scopeKey} /> : null}
         </div>
       ) : null}
       <UPlotChart
