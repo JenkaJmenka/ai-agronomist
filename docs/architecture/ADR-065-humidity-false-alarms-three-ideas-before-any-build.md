@@ -1,9 +1,9 @@
 # ADR-065: Humidity false alarms of `stuck_tolerant`: three ideas, compared before any build
 
-- Status: **Accepted for step 1** (Eugene, 2026-12-15: "Measure first, then build A"). Step 1 of §5 is planned as
-  the tasks `HI-1`, `HI-2` and the gate `HI-G1` (§9 to §11). **The build of idea A is not planned.** It needs the
-  number of step 1 and Eugene's answer at gate `HI-G1` (§12). Ideas B and C stay proposed. §1 to §8 are the
-  brainstorm of 2026-12-15 and are unchanged.
+- Status: **Step 1 measured; gate `HI-G1` recorded `build-B`** (Eugene, 2026-12-16, §12). Step 1 was accepted on
+  2026-12-15 (Eugene: "Measure first, then build A"). The report of `HI-2` (commit `96323bc`, run
+  2026-12-16T13:23:30+00:00) reads line A `not readable` (limits missing: no_file), line B `met`, line C `met`
+  (circular). The architect plans the narrow form of idea B (§3) in a separate pass. §1 to §11 are unchanged.
 - Deciders: Eugene (which idea, if any, becomes a plan); an agronomist (the questions of §8).
 - Related: `docs/BACKLOG.md` BACKLOG-36; ADR-061 §1, §2, §11; ADR-047 D4, D5; ADR-048 D4, D5, §9; ADR-064 §14.
 - **Alerting stays off.** Nothing here changes `SITE_DETECTOR_ALERTING_FORCE_OFF`.
@@ -403,4 +403,81 @@ production data. The read of §10.1 is read-only.
 
 ## 12. Outcome
 
-Open: gate `HI-G1` writes the measured lines and Eugene's decision here.
+Recorded by gate `HI-G1` on 2026-12-16. Every figure and word below is copied from
+`tests/research/results/humidity_ideas_report.json` (task `HI-2`). Nothing is adjusted.
+
+### 12.1 Eugene's decision
+
+| Gate | Decision | Who, date | His words |
+|---|---|---|---|
+| HI-G1 | build-B | Eugene, 2026-12-16 | Decision card HI-G1, 2026-12-16 13:27 UTC: "Plan B (rest levels per season)". Then approved the ADR-090 plan: "Approve plan plus fault check". |
+
+`build-B` means: the architect plans the narrow form of idea B (§3) in a separate pass. Line B read `met` when
+Eugene decided.
+
+### 12.2 The run
+
+- `meta.commit`: `96323bce5be960d9024c376ea63b319559ef07b8`
+- `meta.run_started_utc`: `2026-12-16T13:23:30+00:00`
+- Reference recheck: `tests/research/results/real_data_recheck_deficit_min_duration.json`, commit
+  `e250d1672b0eaf0d7967bc0ceaf3760605edec20`, config source `code default`. Arm `full`, channel `humidity`
+  (quantity `relative_humidity`).
+- Reproduction (`reproduction`): episodes equal `true` (155 in the run, 155 in the reference, 0 only in the run, 0
+  only in the reference); same-level counts equal `true` (155 checked, 0 differ).
+- Counts (`counts`): true 8, false 136, unclear 11, total 155.
+
+### 12.3 The three lines
+
+| Line | f | n_false | t | n_true | Unclear cleared | False interval (Wilson 95 %) | True interval (Wilson 95 %) | Word |
+|---|---|---|---|---|---|---|---|---|
+| A | null | 136 | null | 8 | null | null | null | `not readable` |
+| B | 77 | 136 | 0 | 8 | 0 | [0.482197, 0.64652] | [0.0, 0.324408] | `met` |
+| C | 113 | 136 | 0 | 8 | 0 | [0.759003, 0.884583] | [0.0, 0.324408] | `met` |
+
+- A: reason `limits missing: no_file`. No count was made for A.
+- C: the file's note: "the read of C is circular and not sufficient: 'false' is partly rule S3, which counts
+  episodes at the same level; C also needs an agronomist's blind verdicts (ADR-065 section 5)".
+
+### 12.4 The limits
+
+Status **missing**, reason `no_file`. Source: null. obtained_on: null. setpoints_source: null.
+confirmed_by_grower: null. controls_on: null. limits_vary: null. Day window: null. Present: day lower no, day
+upper no, night lower no, night upper no. Equals a crop template: no. No limit was assumed.
+
+### 12.5 Counts beside the lines (shown, not read)
+
+| Count | true | false | unclear |
+|---|---|---|---|
+| At an edge of either regime (A) | null (not computed: limits missing) | null | null |
+| B with the list cut at 8 | 0 | 41 | 0 |
+| C, one or more earlier episodes | 1 | 121 | 2 |
+| C, three or more earlier episodes | 0 | 101 | 0 |
+
+### 12.6 Distance from 100 % in units of `dwell_width`, counts per verdict
+
+This table answers ADR-061 §9 Q3.
+
+| Verdict | up to 1 | 1 to 2 | 2 to 4 | 4 to 8 | 8 to 16 | above 16 |
+|---|---|---|---|---|---|---|
+| true | 0 | 0 | 0 | 0 | 0 | 8 |
+| false | 0 | 0 | 0 | 0 | 3 | 133 |
+| unclear | 1 | 1 | 0 | 0 | 1 | 8 |
+
+### 12.7 Seasons
+
+| Season | Clean weeks | Rest levels | Rest levels with the cut at 8 | Episodes | Episodes with too few clean weeks |
+|---|---|---|---|---|---|
+| summer | 8 | 4 | 4 | 24 | 0 |
+| winter | 11 | 13 | 8 | 131 | 0 |
+
+### 12.8 Where the Markdown report and the JSON differ (the JSON wins)
+
+No figure or word differs. The differences are of form only:
+
+1. The Markdown rounds the intervals to three decimals (B: [0.482, 0.647], C: [0.759, 0.885], true: [0.000,
+   0.324]) and the durations to one decimal. The JSON values are the ones above.
+2. The Markdown has no `meta` block: it names neither `meta.commit` nor `meta.run_started_utc`. §12.2 takes them
+   from the JSON.
+3. The Markdown writes `not computed` where the JSON has null (line A, the count at an edge of either regime).
+4. The Markdown has a table of cleared episodes per onset month. The JSON has no such table; it holds the
+   episodes one by one.

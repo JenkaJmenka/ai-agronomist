@@ -65,6 +65,8 @@ export async function fetchDriftWatchInputs(params: {
   return inputListSchema.parse(await res.json());
 }
 
+export const DRIFT_EPISODE_LIST_LIMIT = 50;
+
 export async function fetchDriftWatchEpisodes(params: {
   tenant: string;
   gh: string;
@@ -76,7 +78,7 @@ export async function fetchDriftWatchEpisodes(params: {
   const query = new URLSearchParams({
     tenant_id: params.tenant,
     greenhouse_id: params.gh,
-    limit: String(params.limit ?? 50),
+    limit: String(params.limit ?? DRIFT_EPISODE_LIST_LIMIT),
   });
   if (params.since) query.set("since", params.since);
   if (params.until) query.set("until", params.until);
