@@ -1,7 +1,9 @@
 # ADR-085: Repeat facts on the alert card (AG-1), an AI review verdict behind an off-by-default flag (AG-2), and the review in the Operator Feedback queue (AG-4)
 
 - Status: **Proposed, 2026-12-16.** Planned as tasks `AG1-1` to `AG4-1` (§9). `AG1-1` is built and passed
-  its verifier; the rest is not built yet.
+  its verifier; the rest is not built yet. **Amended in place, 2026-12-16 (AG1-R, code review
+  `docs/review/claude-project-thread-75x6lh.md`):** §3.1 "Shared onsets" (N2), one sentence in §3.5 (N1),
+  task `AG1-4` in §9, the note-by-note record in §10.
 - Date: 2026-12-16
 - Deciders: Eugene (the goal; every merge; any switch-on of the flag; AG-3); architect (everything below)
 - Follows: ADR-072 §9.1 (the KB run was read **retire**; follow-up (a): "a card field for the repeat of a
@@ -354,12 +356,11 @@ frontend-engineer's. `AG1-3` and `AG2-3` are not in `depends_on` of their parent
 
 ## 10. Code review of 2026-12-16 (`docs/review/claude-project-thread-75x6lh.md`, PASS WITH NOTES)
 
-Eugene's rule: all review notes are handled in the same PR as the reviewed work. `AG1-1` is not on
-`origin/main` yet, so `AG1-4` has `base_ref: agent/AG1-1` (its worktree starts from the reviewed code and
-its diff holds only its own change) and the orchestrator merges `agent/AG1-4` into the PR branch after its
-verifier PASS. `AG1-2` waits for it, because it maps `others_without_level` into the endpoint's response.
-The trade-off of the base: a fix made on the PR branch after `agent/AG1-1` is not in the worktree; none is
-known today.
+Eugene's rule: all review notes are handled in the same PR as the reviewed work. `AG1-4` depends
+only on `AG1-1` and carries no `base_ref`: while `AG1-1` is not on `origin/main`, the orchestrator
+dispatches it with `AGENT_BASE_REF` set to the branch that carries `AG1-1` (`dispatch.sh:90-105`), and
+merges `agent/AG1-4` into the PR branch only after its verifier PASS (lessons.md, T3). `AG1-2` waits for
+it, because it maps `others_without_level` into the endpoint's response.
 
 | Note | Decision | Where |
 |---|---|---|
