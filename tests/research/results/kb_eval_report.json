@@ -1,0 +1,365 @@
+{
+  "title": "KB keep-gate report (ADR-066 section 10)",
+  "labels_note": "The labels are REAL-1's rules, not ground truth.",
+  "source": {
+    "path": "tests/research/results/real_data_recheck_deficit_min_duration.json",
+    "commit": "e250d1672b0eaf0d7967bc0ceaf3760605edec20",
+    "tenant_sha256": "92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267"
+  },
+  "seed": 20261215,
+  "test_episodes": {
+    "true": 4,
+    "false": 68,
+    "unclear": 6
+  },
+  "keep": false,
+  "lines": {
+    "no_true_alarm_lost": {
+      "state": "met",
+      "reason": null,
+      "figures": {
+        "true_test_episodes": 4,
+        "lost": []
+      }
+    },
+    "more_false_alarms_recognised": {
+      "state": "not met",
+      "reason": "kb_lower_bound_not_above_no_kb_upper_bound",
+      "figures": {
+        "false_test_episodes": 68,
+        "z": 1.959964,
+        "kb": {
+          "likely_false_alarm": 0,
+          "n": 68,
+          "wilson_lower": 0.0,
+          "wilson_upper": 0.05347133731851496
+        },
+        "no_kb": {
+          "likely_false_alarm": 29,
+          "n": 68,
+          "wilson_lower": 0.31597243068068676,
+          "wilson_upper": 0.5448321777485067
+        },
+        "paired_test_not_read_by_the_line": {
+          "kb_only": 0,
+          "no_kb_only": 29,
+          "exact_binomial_two_sided_p": 3.725290298461914e-09
+        }
+      }
+    },
+    "verdicts_are_stable": {
+      "state": "met",
+      "reason": null,
+      "figures": {
+        "no_kb": {
+          "equal": 15,
+          "compared": 17
+        },
+        "kb": {
+          "equal": 17,
+          "compared": 17
+        }
+      }
+    }
+  },
+  "m1": {
+    "no_kb": {
+      "true": {
+        "plausible_fault": 0,
+        "likely_false_alarm": 2,
+        "cannot_tell": 2
+      },
+      "false": {
+        "plausible_fault": 0,
+        "likely_false_alarm": 29,
+        "cannot_tell": 39
+      },
+      "unclear": {
+        "plausible_fault": 0,
+        "likely_false_alarm": 0,
+        "cannot_tell": 6
+      }
+    },
+    "kb": {
+      "true": {
+        "plausible_fault": 0,
+        "likely_false_alarm": 0,
+        "cannot_tell": 4
+      },
+      "false": {
+        "plausible_fault": 0,
+        "likely_false_alarm": 0,
+        "cannot_tell": 68
+      },
+      "unclear": {
+        "plausible_fault": 0,
+        "likely_false_alarm": 0,
+        "cannot_tell": 6
+      }
+    }
+  },
+  "m2": {
+    "true": {
+      "table_no_kb_rows_kb_columns": {
+        "plausible_fault": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 0
+        },
+        "likely_false_alarm": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 2
+        },
+        "cannot_tell": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 2
+        }
+      },
+      "discordant": [
+        {
+          "episode_id": "humidity|2026-12-28T06:40:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-12-31T20:45:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        }
+      ]
+    },
+    "false": {
+      "table_no_kb_rows_kb_columns": {
+        "plausible_fault": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 0
+        },
+        "likely_false_alarm": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 29
+        },
+        "cannot_tell": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 39
+        }
+      },
+      "discordant": [
+        {
+          "episode_id": "humidity|2026-05-12T01:20:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-05-12T04:15:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-05-19T01:05:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-07-12T01:30:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-08-02T02:15:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-08-03T02:25:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-08-06T01:45:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-09-06T02:35:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-09-30T00:55:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-10-13T23:00:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-10-15T01:05:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-10-20T20:15:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-10-28T22:30:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-01T03:15:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-02T23:10:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-06T21:15:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-08T00:35:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-09T01:00:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-13T05:25:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-14T17:30:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-15T03:00:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-16T17:15:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-17T01:20:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-20T23:25:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-21T03:35:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-23T01:55:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-23T05:15:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-23T15:30:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        },
+        {
+          "episode_id": "humidity|2026-11-23T22:10:00+00:00",
+          "no_kb": "likely_false_alarm",
+          "kb": "cannot_tell"
+        }
+      ]
+    },
+    "unclear": {
+      "table_no_kb_rows_kb_columns": {
+        "plausible_fault": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 0
+        },
+        "likely_false_alarm": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 0
+        },
+        "cannot_tell": {
+          "plausible_fault": 0,
+          "likely_false_alarm": 0,
+          "cannot_tell": 6
+        }
+      },
+      "discordant": []
+    }
+  },
+  "m3": {
+    "scope": "arm kb, every record of the verdict file (runs 1 and 2)",
+    "reasons": {
+      "(none)": 95
+    },
+    "cited_per_collection": {
+      "alert_playbooks": 524,
+      "fault_patterns": 259,
+      "sensor_relations": 105
+    },
+    "cited_total": 888,
+    "cited_not_reviewed": 888,
+    "cited_licence_not_checked": 0
+  },
+  "m4": {
+    "no_kb": {
+      "equal": 15,
+      "compared": 17
+    },
+    "kb": {
+      "equal": 17,
+      "compared": 17
+    }
+  },
+  "m5_m6": "M5 and M6: not computed by this tool",
+  "m7": {
+    "no_kb": {
+      "calls": 95,
+      "input_tokens": 410072,
+      "output_tokens": 131902,
+      "input_tokens_missing": 0,
+      "output_tokens_missing": 0
+    },
+    "kb": {
+      "calls": 95,
+      "input_tokens": 1025747,
+      "output_tokens": 194048,
+      "input_tokens_missing": 0,
+      "output_tokens_missing": 0
+    }
+  },
+  "inputs": {
+    "episodes": "/Users/eugenesidorov/Projects/grovsen-kb-13/tests/research/results/kb_eval_episodes.json",
+    "verdicts": "/Users/eugenesidorov/Projects/grovsen-kb-13/tests/research/results/kb_eval_verdicts.jsonl"
+  }
+}
