@@ -11,6 +11,7 @@ entry's Status line.
 |---|---|---|---|
 | 36 | [BACKLOG-36](#backlog-36--detection-v2-site-detector-noise-on-the-real-tenant-file-2026-12-11) Detection V2 site-detector noise on the real tenant file | OPEN | `tests/research/results/real_data_recheck_ctx7.md` (CTX-7, 2026-12-11) |
 | 37 | [BACKLOG-37](#backlog-37--primary-sensor-choice-per-quantity-and-location-2026-12-16) Primary sensor choice per quantity and location | OPEN | Eugene, 2026-12-16 (thread "Improve Sensors and coverage page"); `src/models/site_detection/pair_checks.py` |
+| 38 | [BACKLOG-38](#backlog-38--turn-site-detector-alerting-back-on-2026-12-16) Turn site-detector alerting back on | OPEN | ADR-081 §6; Railway variable `SITE_DETECTOR_ALERTING_FORCE_OFF` |
 
 ## BACKLOG-36 — Detection V2 site-detector noise on the real tenant file (2026-12-11)
 
@@ -70,4 +71,22 @@ UI of CSV or API fields (Priva style) is not needed until a real greenhouse and 
 redundant checks (`pair_redundant`); what the UI shows when two sensors disagree.
 
 **Links:** ADR-041, ADR-030, `docs/architecture/ADR-081-per-detector-alerting-mute.md` (same PR thread).
+
+
+## BACKLOG-38 — Turn site-detector alerting back on (2026-12-16)
+
+**Status:** OPEN. Eugene, 2026-12-16: keep the kill switch on and write down when it comes off.
+
+**State today:** `SITE_DETECTOR_ALERTING_FORCE_OFF=all` is set on the Railway api service (since 2026-12-14). The worker service
+did not have it on 2026-12-16 (checked read-only). Setting it on the worker is a separate production change that needs
+Eugene's typed go.
+
+**Conditions to take it off:** the four conditions in ADR-081 §6 (noise measured again and accepted, each site inside its
+budget, Eugene's recorded go per detector kind, an operator who reacts).
+
+**Steps:** (1) re-run the CTX-5 recheck on the real tenant file after the BACKLOG-36 fixes; (2) Eugene records the go per
+kind; (3) remove the variable from api and worker, redeploy both; (4) check the Detectors table and the first run's
+episodes; (5) if the volume is wrong, mute the detector in the UI or set the variable back.
+
+**Links:** ADR-081 §6, ADR-030 §9 and §12, ADR-045 §5, BACKLOG-36.
 

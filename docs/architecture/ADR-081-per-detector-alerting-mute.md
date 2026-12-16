@@ -68,3 +68,28 @@ The annotation keys `anomaly_columns` and `anomaly_detectors` are **no longer in
 2026-12-16: "they are not sensors"). They are hidden in `list_site_channels` (SQL filter on `ANNOTATION_KEYS`) and
 excluded from the inventory refresh, so detector bindings, F2 mapping and evidence packs never see them. Stored rows
 are hidden, not deleted. Open: the declaration route and the events reader still reach them by key (review L4).
+
+## 6. When the kill switch may come off (Eugene, 2026-12-16)
+
+On 2026-12-16 `SITE_DETECTOR_ALERTING_FORCE_OFF=all` is set on the Railway api service. The worker service must carry the
+same value, because site detectors run in both (`src/config.py`, ADR-045 §5). Eugene wants to keep the switch on until
+the conditions below hold. This section is the checklist for taking it off. The tracked item is BACKLOG-38.
+
+Take the switch off only when all of these are true:
+
+1. **The noise is measured again and accepted.** The CTX-5 recheck runner (`tests/research/product/run_real_data_recheck.py`)
+   on the real tenant file shows, per detector kind, a false-episode share Eugene accepts. Open before that:
+   `stuck_tolerant` on `humidity` (136 false episodes after PR 301) and `pipe_*` channels, and `pair_air_canopy`
+   over budget (BACKLOG-36).
+2. **Each site is inside its own budget.** The existing rule applies: median at most 1 and p90 at most 3 episodes per
+   clean week (`SITE_DETECTOR_BUDGET_*`). A site that is over budget stays in shadow even with the switch off.
+3. **Eugene records a go per detector kind** (gate `PR-G3` of ADR-030 §12). The code table
+   `SITE_DETECTOR_ALERTING_ENABLED` is still the first switch; the mute (this ADR) is the per-greenhouse stop.
+4. **An operator can react.** Someone reads the Anomaly page or the feedback queue, and the mute toggle works
+   (it can stop one noisy detector without a deploy).
+
+How to take it off: remove the variable from the api **and** the worker, let both redeploy, then check the Detectors
+table: the "Forced off by server" note must be gone and the state text must read "Alerting on" only for rows in
+`alerting`. To go back, set the variable to `all` on both services again. A partial state (api forced off, worker not)
+is a defect: the worker can still alert.
+
