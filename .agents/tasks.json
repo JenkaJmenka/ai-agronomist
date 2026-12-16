@@ -6706,6 +6706,35 @@
       "status": "done",
       "passes": true,
       "attempts": 0
+    },
+    {
+      "id": "EV-13",
+      "title": "Fix the PR 334 pytest failure: add `verdict` to the A8 test's post-golden episode keys",
+      "spec": "ADR-082 (docs/architecture/ADR-082-pr-334-pytest-verdict-joins-the-a8-post-golden-episode-keys.md; read it first). WHY: CI `pytest (unit + integration)` on PR 334 fails tests/api/test_a8_fault_type_column.py::test_labels_match_pre_change_golden and ::test_pre_change_null_rows_keep_their_label with `$['episodes']['episodes'][0]['verdict']: extra key, actual None`. EV-2 added `verdict` to AnomalyEpisodeSummary (src/api/schemas/anomaly_episodes.py:134-137, ADR-077 D2); the golden tests/api/golden/a8_fault_labels.json predates it (no `verdict` key in it), and the test strips post-golden fields only through `_POST_GOLDEN_EPISODE_KEYS` (tests/api/test_a8_fault_type_column.py:40-47, applied to snap['episodes']['episodes'] at :117-119), which lacks `verdict`. Line numbers are of the main checkout read on 2026-12-16. STEP 0 (report the result; stop if it differs): on your base, run `scripts/agents/venv-python.sh -m pytest tests/api/test_a8_fault_type_column.py -q` and record which tests fail and with what message; expected: the two tests above, each listing only `verdict` extra-key lines under $['episodes']['episodes'][i]. If any mismatch line names another key or another snapshot path (upload_response_episodes, enriched, groups_*), stop and report it with the output: that is outside this decision (ADR-082 §2). CHANGE, in tests/api/test_a8_fault_type_column.py only: add \"verdict\" as the last element of `_POST_GOLDEN_EPISODE_KEYS`, and update the comment above the tuple so it stays true: the existing ADR-022 sentence (it says 'all four'; make the count right or drop it) plus a line naming ADR-077 D2 and why: verdict is joined from episode_verdicts and is None when the episode has no linked record or the record has no verdict, and it does not depend on fault_type, which the golden guards. Change nothing else: no other line of the file, no assertion, no helper, no tolerance. Do NOT regenerate the golden (never run with A8_WRITE_GOLDEN=1) and do not edit tests/api/golden/a8_fault_labels.json; it is in files_scope only so that the verifier can confirm it is unchanged — if you believe it must change, stop and report. SEARCH AND REPORT (no edit): grep tests/ (and tests/api/golden/) for any other test that compares the key set of an AnomalyEpisodeSummary or of a /api/anomalies/episodes item exactly — e.g. a literal list/set of all its fields, `set(ep.keys()) ==`, `sorted(ep)`, model_fields, or a golden JSON snapshot of /episodes; at least `grep -rnE 'explanation_confidence|likely_cause_label|drift_input_kind|model_fields|keys\\(\\) *==' tests/` and `grep -rln 'explanation_status' tests/api/golden tests/**/golden 2>/dev/null`. List each hit as file:line with one line saying whether it compares the full key set; the architect found none besides this file (ADR-082 §2). Fixing any such test is not in scope: report it. RUN (foreground): `scripts/agents/venv-python.sh -m pytest tests/api/test_a8_fault_type_column.py -q`, then the files your search reports as key-set comparisons if any, then `AGENT_BASE_REF=agent/EV-12 scripts/agents/affected-tests.sh`. The CI full suite on the pull request is the gate; a local subset is never the verdict. Report measured values and the raw `git status --short`. Commit on the task branch before the report.",
+      "acceptance": [
+        "`git diff agent/EV-12...HEAD --name-only` prints exactly `tests/api/test_a8_fault_type_column.py`",
+        "`git diff agent/EV-12...HEAD -- tests/api/golden/a8_fault_labels.json` prints nothing",
+        "`git diff agent/EV-12...HEAD` changes only the `_POST_GOLDEN_EPISODE_KEYS` tuple (one added element \"verdict\") and its comment block above it; the comment names ADR-077 D2 and says verdict is None when there is no linked verdict (the verifier reads the diff)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_a8_fault_type_column.py -q` exits 0 with 0 failed and lists test_labels_match_pre_change_golden and test_pre_change_null_rows_keep_their_label as passed; the verifier reports the measured counts",
+        "Mutation check by the verifier in a scratch copy under /tmp (never in the worktree): removing \"verdict\" from `_POST_GOLDEN_EPISODE_KEYS` makes test_labels_match_pre_change_golden fail with an `extra key` line for 'verdict'; and adding a new key `\"zz_probe\": 1` to snap['episodes']['episodes'][0] inside _snapshot (after the pop loop) makes it fail with an `extra key` line for 'zz_probe' (the extra-key check is not weakened)",
+        "`AGENT_BASE_REF=agent/EV-12 scripts/agents/affected-tests.sh` exits 0 and does not report a 0-test run",
+        "The worker's report holds the SEARCH AND REPORT result: each grep command run, each hit as file:line with whether it compares the full episode-summary key set, or 'no other hit'",
+        "CI `pytest (unit + integration)` of backend-tests.yml on PR 334 is green after this branch is in it; the orchestrator does not treat the task as merge-ready before that"
+      ],
+      "files_scope": [
+        "tests/api/test_a8_fault_type_column.py",
+        "tests/api/golden/a8_fault_labels.json"
+      ],
+      "depends_on": [
+        "EV-12"
+      ],
+      "base_ref": "agent/EV-12",
+      "notes": "Effort: XS. Plan of 2026-12-16, ADR-082 (CI pytest fix for PR 334). One owner: qa-engineer (tests/). STACKED ON agent/EV-12; never merge agent/EV-12 into its base before this task's verifier PASS (lessons.md, T3). After the verifier PASS agent/EV-13 is the head of the EV stack. DECISIONS THE WORKER DOES NOT REOPEN: extend the post-golden tuple; never regenerate the golden; strip only from the /episodes items. The golden path is in files_scope only so a needed edit can be reported, not made (the brief allowed it 'only if needed'; ADR-082 says it is not needed). Other key-set tests found by the search are reported, not fixed. Not run by the architect: any command; the CI log was not read, only the brief's summary. No test count is briefed; the worker and the verifier report what they measure.",
+      "assignee": "qa-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
     }
   ]
 }
