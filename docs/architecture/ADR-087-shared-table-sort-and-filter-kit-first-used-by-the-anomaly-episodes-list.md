@@ -1,8 +1,7 @@
 # ADR-087: A shared table sort/filter kit in `web/components/ui/`, first used by the "Anomaly episodes" list
 
-- Status: Proposed (plan only, 2026-12-16). Eugene set the goal and the two rules (§1); the architect chose the
-  design. Three points go beyond or against the wording of the brief and need his eye: D3 (the default order),
-  D6 (what the search reads) and D8 (three more CSV columns). See §7.
+- Status: Accepted (2026-12-16, Eugene). Eugene answered the four open points of §7 on 2026-12-16 14:04
+  ("1. Ok 2. Fine 3. Ok 4 also fine"); each is marked decided there.
 - Date: 2026-12-16
 - Deciders: Eugene (goal, "unified UI: one shared component", "options derived from the episodes, never a sensor
   list", one PR); architect (everything else)
@@ -259,13 +258,19 @@ dropped and nothing else changes (open point 4).
 
 ## 7. Open points for Eugene
 
+All four decided by Eugene on 2026-12-16 14:04 ("1. Ok 2. Fine 3. Ok 4 also fine").
+
 1. **Default order (D3).** Kept as today (server order: reading episodes by peak score, then drift, then
    site-detector). Say so if "start time, newest first" should be the default instead; it is a one-line change.
+   **Decided (Eugene, 2026-12-16, "Ok"): the default order stays the server order.**
 2. **Settings are lost on a view switch and on reload (D5).** Same as the page number today. Keeping them needs
    URL parameters; not planned.
+   **Decided (Eugene, 2026-12-16, "Fine"): the state stays in the component, not in the URL.**
 3. **Search scope (D6).** Headline plus the visible labels. The strict reading of the brief (headline only) is a
    one-line change in the episodes config.
+   **Decided (Eugene, 2026-12-16, "Ok"): the search reads the headline plus the visible labels.**
 4. **CSV columns (D8).** `detector`, `severity`, `verdict` appended. Drop them if the export must stay as is.
+   **Decided (Eugene, 2026-12-16, "also fine"): the three CSV columns are kept.**
 
 ### 7.1 Review notes applied (2026-12-16, task TSF-6)
 
