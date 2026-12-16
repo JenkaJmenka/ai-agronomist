@@ -5314,9 +5314,9 @@
       "notes": "Effort: S. Gate task, the RG-G1 pattern: it passes with any recorded decision that is Eugene's; the lines inform him, they do not decide for him. Lands on main after the HI-1 and HI-2 pull request is merged (dispatch.sh needs agent/HI-2 to be an ancestor of origin/main; this task has no base_ref for that reason). WHY A GATE AFTER 'Measure first, then build A': Eugene's choice of 2026-12-15 names the order, not the outcome of the measure; ADR-065 section 5 fixed that an idea whose read is not met stops, and section 7 item 4 names B as the second choice when the limits cannot be had or A's read is not met. So the gate asks again with the number on the card. After build-A the architect plans one ml-engineer task (src/models/site_detection/stuck_tolerant.py, src/config.py, its tests under tests/models/) and one Mac run (ADR-065 section 2, cost), still with alerting off; that plan is NOT part of this pass. If the limits were missing in HI-2, the card says so first: build-A then has no measured support, and a second HI-2 run with the grower's values is the cheaper next step (ADR-065 section 10.3); that is Eugene's call. ADDED 2026-12-16 (architect pass for ADR-090): the decision reached the architect in the goal of 2026-12-16, in paraphrase: build-B, narrow form (only add rest levels from the clean weeks of each season; keep the pooled tolerance and window), with B measured at 77 of 136 false and 0 of 8 true cleared (met), 41 of 136 with the list cut at 8. The orchestrator still dispatches this gate with `--decision` carrying Eugene's own words and the date; the row's word is build-B. The build plan is ADR-090 (tasks HI-3 to HI-7, HI-G2); HI-3 depends on this task, so the record lands before the build starts. Nothing else of this task changed. AMENDED 2026-12-16 (second architect pass, Eugene approved ADR-090 with 'Approve plan plus fault check'): the `--decision` of this gate is Eugene's choice of B on the decision card, in his words and with its date; the row's word is build-B. The build plan is now tasks HI-3 to HI-6, HI-8 to HI-10 and HI-G2 (HI-7 dropped, ADR-090 section 4). HI-3 depends on this task and on HI-8. Spec and acceptance of this task are unchanged.",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "in_progress",
-      "passes": false,
-      "attempts": 0
+      "status": "done",
+      "passes": true,
+      "attempts": 1
     },
     {
       "id": "HI-3",
@@ -5465,8 +5465,8 @@
       "notes": "Effort: S to M (reading about eight files, one ADR subsection, two task rewrites). Planned 2026-12-16 after Eugene's 'Approve plan plus fault check'. ORDER: no dependency; dispatch it now, in parallel with the HI-1/HI-2/HI-G1 line. HI-3 depends on it, so the rule is fixed before the build exists; HI-9 depends on it and must see section 9.3 (HI-9's STEP 0 reads it from origin/main, because agent/HI-5 may have branched before this task merged). OWNER: docs/architecture/ and .agents/tasks.json are the architect's. FACTS ALREADY READ by the planning pass (ADR-090 section 9.2): SiteRunDetector.prepare calibrates with explicit clean_weeks (site_run_detector.py:359-366), so under D4 the rest weeks are the 13 calibration weeks; a Grep for `season` in site_run_detector.py finds nothing and the season map comes from the stored operational config document (site_context.py:87), so the build may be INERT on the harness as it stands. Settling that is the first job of this task. Candidate before arm, not decided: the same commit with SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES set to () in-process (D1; HI-3's test_empty_table_gives_todays_detector), which gives a paired comparison on identical injected events; the alternative is the code at the build's base. Not run by the planning architect: any command.",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
