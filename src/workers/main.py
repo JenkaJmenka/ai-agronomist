@@ -32,6 +32,7 @@ from src.mq.connection import close_mq, get_mq_connection
 from src.mq.publisher import decode_message_body, publish_json, publish_raw
 from src.mq.topology import (
     ATTEMPT_HEADER,
+    LLM_AI_REVIEW_QUEUE,
     LLM_EXPLAIN_QUEUE,
     LLM_MAP_QUEUE,
     TRAINING_ONLINE_QUEUE,
@@ -44,6 +45,7 @@ from src.mq.topology import (
     retry_queue,
 )
 from src.mq.schemas import (
+    LlmAiReviewMessage,
     LlmExplainMessage,
     LlmMapMessage,
     OnlineTrainingPortionMessage,
@@ -209,6 +211,27 @@ def build_bindings() -> list[QueueBinding]:
             )
         except ImportError:
             logger.warning("llm_map_consumer not available — %s not consumed", LLM_MAP_QUEUE)
+        # AI review verdict (ADR-085 section 5.2): its own queue, one gateway call per
+        # message, so the same computed deadline.
+        try:
+            from src.workers.llm_ai_review_consumer import (
+                _terminal_llm_ai_review,
+                handle_llm_ai_review,
+            )
+
+            bindings.append(
+                QueueBinding(
+                    queue_name=LLM_AI_REVIEW_QUEUE,
+                    schema=LlmAiReviewMessage,
+                    handler=handle_llm_ai_review,
+                    on_terminal_failure=_terminal_llm_ai_review,
+                    handler_timeout=llm_timeout,
+                )
+            )
+        except ImportError:
+            logger.warning(
+                "llm_ai_review_consumer not available — %s not consumed", LLM_AI_REVIEW_QUEUE
+            )
     except ImportError:
         logger.warning("llm_explain_consumer not available — %s not consumed", LLM_EXPLAIN_QUEUE)
     except Exception:
@@ -216,9 +239,10 @@ def build_bindings() -> list[QueueBinding]:
         # fallback to defaults: a handler that raises on every message would
         # send each one to the DLQ (ADR-031 §7).
         logger.error(
-            "LLM settings are invalid — %s and %s not consumed; the other queues start",
+            "LLM settings are invalid — %s, %s and %s not consumed; the other queues start",
             LLM_EXPLAIN_QUEUE,
             LLM_MAP_QUEUE,
+            LLM_AI_REVIEW_QUEUE,
             exc_info=True,
         )
     return bindings

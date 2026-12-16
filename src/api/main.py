@@ -63,6 +63,7 @@ from src.api.routes import (
     operational_config,
     readings,
     review_queue,
+    ai_review,
     seasonal_baselines,
     site_channels,
     upload,
@@ -452,6 +453,7 @@ app.include_router(learning.router)
 app.include_router(feedback.router)
 app.include_router(feedback_integrated.router)
 app.include_router(review_queue.router)
+app.include_router(ai_review.router)
 app.include_router(kb_review.router)
 app.include_router(monitoring.router)
 app.include_router(gas_anomalies.router)
