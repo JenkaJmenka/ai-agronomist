@@ -14,17 +14,21 @@ Per ADR-039 §2 the baseline window is the episode window length clamped
 between ``BASELINE_MIN`` (6 h) and ``BASELINE_CAP`` (24 h), so a short or
 zero-length episode still gets 6 h of history.
 Per ADR-056 D3 a pair-check rule hit carries a fixed template from ``reasoning_for``.
+Per ADR-085 §3.5 the optional ``repeats`` item (``episode_repeats``) is built last, so its ref is the highest.
 """
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import math
 import re
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.services.episode_repeats import compute_repeat_facts
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.site_detectors import reasoning_for
 from src.api.services.llm.types import (
@@ -35,6 +39,8 @@ from src.api.services.llm.types import (
     Inventory,
     InventoryItem,
     LstmEvidence,
+    RepeatCount,
+    RepeatEvidence,
     RuleHit,
     Setpoint,
     WindowStats,
@@ -52,6 +58,8 @@ BASELINE_CAP = dt.timedelta(hours=24)
 BASELINE_MIN = dt.timedelta(hours=6)
 EPISODE_WINDOW_CAP = dt.timedelta(hours=24)
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+
+logger = logging.getLogger(__name__)
 
 
 class EpisodeNotFound(LookupError):
@@ -338,7 +346,35 @@ async def build_f1_evidence(
             evidence=_baseline_evidence(inc.root_cause_details, cap)[:cap],
         )
 
+    # ADR-085 §3.5: built after every other item, so its ref is the highest and
+    # no other ref moves. A failed query leaves the fact out, never the pack; the
+    # SAVEPOINT keeps a failed statement from aborting the caller's transaction.
+    repeats = None
+    try:
+        async with db.begin_nested():
+            facts = await compute_repeat_facts(
+                db, record=rec, tenant_id=tenant_id, greenhouse_id=greenhouse_id
+            )
+    except SQLAlchemyError:
+        logger.warning("f1 evidence: repeat facts query failed; repeats left out")
+        facts = None
+    if facts is not None:
+        def _count(c: Any) -> RepeatCount:
+            return RepeatCount(
+                count=c.count, earlier_count=c.earlier_count, first_onset=c.first_onset, last_onset=c.last_onset
+            )
+
+        repeats = RepeatEvidence(
+            ref=refs.next(), detector_id=facts.detector_id, channel=facts.channel,
+            window_start=facts.window_start, window_end=facts.window_end, source=facts.source,
+            includes_shadow=facts.includes_shadow, same_detector=_count(facts.same_detector),
+            same_level=_count(facts.same_level) if facts.same_level is not None else None,
+            level_rule=facts.level_rule, no_level_reason=facts.no_level_reason,
+            others_without_level=facts.others_without_level,
+        )
+
     return EvidencePack(
         episode=episode, rule_hits=rule_hits, lstm=lstm, channel_windows=channel_windows,
         inventory=inventory, setpoints=setpoints, weather=weather, baseline_hypothesis=baseline,
+        repeats=repeats,
     )
