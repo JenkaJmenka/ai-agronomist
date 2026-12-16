@@ -21,8 +21,8 @@ def _msg(**over):
 
 
 def test_llm_queues_are_last():
-    assert MAIN_QUEUES[-2:] == ("llm.explain", "llm.map")
-    assert MAIN_QUEUES[:-2] == (
+    assert MAIN_QUEUES[-3:] == ("llm.explain", "llm.map", "llm.ai_review")
+    assert MAIN_QUEUES[:-3] == (
         "upload.prepare",
         "upload.portions",
         "upload.finalize",
