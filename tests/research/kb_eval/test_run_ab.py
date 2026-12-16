@@ -6,12 +6,14 @@ real key or a real id. The inputs (episode file, retrieval file, card file) are 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import inspect
 import json
 import math
 import random
 import re
+import types
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
@@ -30,9 +32,11 @@ from src.api.services.llm.errors import (
     LlmConfigError,
     LlmDisabled,
     LlmHttpError,
+    LlmSchemaError,
     LlmTimeout,
 )
 from src.api.services.llm.gateway import LlmGateway
+from src.api.services.llm.providers.anthropic import AnthropicProvider
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import (
     ChannelWindow,
@@ -1385,7 +1389,12 @@ def test_answer_with_evidence_refs_under_checks_keeps_its_verdict_in_both_arms(
     for arm in ("no_kb", "kb"):
         expected = json.dumps({"episode_id": eid("T2"), "arm": arm, "run": 1, "raw_text": bad[arm]})
         assert lines.count(expected) == 1
-        assert '"evidence_refs"' in json.loads(expected)["raw_text"].split('"checks"', 1)[1]
+    # N3 (KB-11t): the raw_text the runner wrote, read back from --raw-out, keeps the key.
+    written = {(r["episode_id"], r["arm"], r["run"]): r["raw_text"] for r in map(json.loads, lines)}
+    for arm in ("no_kb", "kb"):
+        stored = written[(eid("T2"), arm, 1)]
+        assert stored == bad[arm]
+        assert "evidence_refs" in json.loads(stored)["checks"][0]
 
     meta = json.loads(world.meta.read_text(encoding="utf-8"))
     assert meta["answer_reading"] == run_ab.ANSWER_READING == "drop-unknown-check-keys.1"
@@ -2030,3 +2039,260 @@ def test_pilot_passes_when_every_no_kb_answer_has_evidence_refs_under_checks(
     dropped = _meta(world)["dropped_check_keys"]
     assert dropped["no_kb"] == {"records": 6, "evidence_refs": 6, "other": 0, "not_schema": 6}
     assert dropped["kb"]["records"] == 0
+
+
+# ---------------------------------------------------------------------------- KB-11t (ADR-075 section 10)
+
+
+class _AnthropicFakeClient:
+    """A client object for the REAL AnthropicProvider: ``messages.create`` answers by (episode, arm).
+
+    ``reply(name, arm)`` gives the content blocks of the message. No network: the provider calls only this.
+    """
+
+    def __init__(self: _AnthropicFakeClient, reply: Callable[[str, str], list[Any]]) -> None:
+        self.reply = reply
+        self.calls: list[tuple[str, str]] = []
+        self.messages = types.SimpleNamespace(create=self._create)
+
+    async def _create(self: _AnthropicFakeClient, **kwargs: Any) -> Any:
+        arm = "kb" if run_ab.KB_TAIL in kwargs["system"] else "no_kb"
+        doc = json.loads(kwargs["messages"][0]["content"])
+        onset = datetime.fromisoformat(doc["episode"]["onset"]).astimezone(UTC)
+        name = NAME_OF[f"humidity|{onset.isoformat()}"]
+        self.calls.append((name, arm))
+        content = self.reply(name, arm)
+        tool = any(b.type == "tool_use" for b in content)
+        return types.SimpleNamespace(
+            content=content,
+            usage=types.SimpleNamespace(input_tokens=900, output_tokens=40),
+            model="fake-client-model",
+            stop_reason="tool_use" if tool else "end_turn",
+        )
+
+
+def _text_block(text: str) -> Any:
+    return types.SimpleNamespace(type="text", text=text)
+
+
+def _tool_use_block(doc: Any) -> Any:
+    return types.SimpleNamespace(type="tool_use", id="toolu_fake", name="answer", input=doc)
+
+
+NOT_VALIDATED = "not a validated tool answer:"
+
+
+def test_text_only_answer_is_schema_with_or_without_an_unknown_check_key(
+    world: World, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-075 section 10.1 (N1): an answer the provider returns as text is schema; tool input gets the drop rule."""
+    texts = {(n, arm): _with_evidence_refs_under_checks(n, arm) if n == "T4" else good(n, arm)
+             for n in ("T3", "T4") for arm in ("no_kb", "kb")}
+    # T3's text is a valid AlertCheck: only the way it came (text, not tool input) makes it schema.
+    for arm in ("no_kb", "kb"):
+        AlertCheck.model_validate_json(texts[("T3", arm)])
+        with pytest.raises(ValidationError):
+            AlertCheck.model_validate_json(texts[("T4", arm)])
+
+    def reply(name: str, arm: str) -> list[Any]:
+        if name == "T2":
+            return [_tool_use_block(json.loads(_with_evidence_refs_under_checks("T2", arm)))]
+        if name in ("T3", "T4"):
+            return [_text_block(texts[(name, arm)])]
+        return [_tool_use_block(json.loads(good(name, arm)))]
+
+    client = _AnthropicFakeClient(reply)
+    provider = AnthropicProvider(api_key=None, model="fake-anthropic-model", client=client)
+    assert run(world, provider) == 0  # type: ignore[arg-type]
+    assert len(client.calls) == 12
+    recs = world.by_key()
+    assert len(recs) == 12
+    for arm in ("no_kb", "kb"):
+        t2 = recs[("T2", arm, 1)]
+        assert (t2["verdict"], t2["reason"]) == ("likely_false_alarm", None)
+        assert recs[("T1", arm, 1)]["reason"] is None
+        for key in (("T4", arm, 1), ("T3", arm, 1), ("T3", arm, 2)):
+            rec = recs[key]
+            assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "schema", [])
+            assert (rec["input_tokens"], rec["output_tokens"]) == (900, 40)
+
+    written = {
+        (r["episode_id"], r["arm"], r["run"]): r["raw_text"]
+        for r in map(json.loads, world.raw.read_text(encoding="utf-8").splitlines())
+    }
+    for arm in ("no_kb", "kb"):
+        assert written[(eid("T4"), arm, 1)] == texts[("T4", arm)]
+
+    out, err = capsys.readouterr()
+    assert out == ""
+    lines = err.splitlines()
+    for arm in ("no_kb", "kb"):
+        assert f"{NOT_VALIDATED} {eid('T4')} arm {arm} run 1; stored as schema" in lines
+    flagged = [line for line in lines if line.startswith(NOT_VALIDATED)]
+    assert len(flagged) == 6
+    assert sum(eid("T4") in line for line in flagged) == 2
+    assert sum(eid("T3") in line for line in flagged) == 4
+    assert not any(eid("T2") in line or eid("T1") in line for line in flagged)
+
+    assert _meta(world)["dropped_check_keys"] == {
+        arm: {"records": 2, "evidence_refs": 2, "other": 0, "not_schema": 1} for arm in ("no_kb", "kb")
+    }
+
+
+class _OneAnswerProvider:
+    name = "fake"
+
+    def __init__(self: _OneAnswerProvider, raw_text: str) -> None:
+        self.raw_text = raw_text
+
+    async def complete(self: _OneAnswerProvider, req: LlmRequest) -> LlmResponse:
+        return LlmResponse(parsed=None, raw_text=self.raw_text, provider="fake", model="fake-model-1",
+                           input_tokens=10, output_tokens=5, latency_ms=1)
+
+
+def test_only_the_gateways_validation_failure_gets_the_drop_rule(
+    world: World, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-075 section 10.1: the origin is told by an exact match on the gateway's message; fails closed."""
+    # (a) The real gateway's message for an answer that fails AlertCheck, on a request built like run_ab's.
+    req = LlmRequest(
+        task=run_ab.TASK,
+        system=run_ab.system_prompt("kb", retrieved_of("T2")),
+        evidence=pack("T2"),
+        output_schema=AlertCheck,
+        max_output_tokens=run_ab.MAX_OUTPUT_TOKENS,
+        timeout_s=run_ab.TIMEOUT_SECONDS,
+    )
+    gw = LlmGateway(LlmSettings.from_env({"LLM_ENABLED": "1"}), provider=_OneAnswerProvider(
+        _with_evidence_refs_under_checks("T2", "kb")))
+    with pytest.raises(LlmSchemaError) as caught:
+        asyncio.run(gw.complete(req, tenant_id=TENANT, greenhouse_id=GREENHOUSE))
+    assert caught.value.raw_text == _with_evidence_refs_under_checks("T2", "kb")
+    assert run_ab._rejected_by_validation(caught.value) is True
+
+    # (b) The provider's message, an empty one and two near misses are read strictly.
+    for message in (
+        "provider returned no structured answer",
+        "",
+        "answer does not match Check",
+        "answer does not match AlertCheck.",
+    ):
+        assert run_ab._rejected_by_validation(LlmSchemaError(message)) is False
+
+    # (c) Another message with an unknown check key in raw_text: schema, the exception's tokens, no message.
+    capsys.readouterr()
+    secret = "some other message"
+    bad = {arm: _with_evidence_refs_under_checks("T2", arm) for arm in ("no_kb", "kb")}
+
+    def respond(n: str, arm: str, req: LlmRequest) -> str | BaseException:
+        if n == "T2":
+            return LlmSchemaError(secret, raw_text=bad[arm], model="fake-model-1", input_tokens=1234, output_tokens=56)
+        return good(n, arm)
+
+    assert run(world, FakeProvider(respond)) == 0
+    recs = world.by_key()
+    assert len(recs) == 12
+    for arm in ("no_kb", "kb"):
+        rec = recs[("T2", arm, 1)]
+        assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "schema", [])
+        assert (rec["input_tokens"], rec["output_tokens"]) == (1234, 56)
+    lines = world.raw.read_text(encoding="utf-8").splitlines()
+    for arm in ("no_kb", "kb"):
+        assert lines.count(json.dumps({"episode_id": eid("T2"), "arm": arm, "run": 1, "raw_text": bad[arm]})) == 1
+    out, err = capsys.readouterr()
+    for path in (world.verdicts, world.meta):
+        text = path.read_text(encoding="utf-8")
+        assert text and secret not in text
+    assert err and secret not in err
+    assert secret not in out
+    for arm in ("no_kb", "kb"):
+        assert f"{NOT_VALIDATED} {eid('T2')} arm {arm} run 1; stored as schema" in err.splitlines()
+
+
+def _first_run_then_torn_line(world: World) -> str:
+    """A run whose T4 answers lose evidence_refs and whose call (T2, kb) times out; then a raw line torn
+    without a newline is appended to --raw-out. Returns the torn fragment."""
+
+    def respond(n: str, arm: str, req: LlmRequest) -> str | BaseException:
+        if (n, arm) == ("T2", "kb"):
+            return LlmTimeout("slow")
+        if n == "T4":
+            return _with_evidence_refs_under_checks(n, arm)
+        return good(n, arm)
+
+    assert run(world, FakeProvider(respond)) == 1
+    assert _meta(world)["dropped_check_keys"] == {
+        arm: {"records": 1, "evidence_refs": 1, "other": 0, "not_schema": 1} for arm in ("no_kb", "kb")
+    }
+    torn = json.dumps({"episode_id": eid("T2"), "arm": "kb", "run": 1, "raw_text": good("T2", "kb")})[:25]
+    before = world.raw.read_text(encoding="utf-8")
+    assert before.endswith("\n")
+    with open(world.raw, "a", encoding="utf-8") as f:
+        f.write(torn)
+    return torn
+
+
+def _parses(line: str) -> bool:
+    try:
+        json.loads(line)
+    except ValueError:
+        return False
+    return True
+
+
+def test_torn_raw_line_is_skipped_and_the_resumed_run_keeps_its_meta_counts_and_sheet(
+    world: World, live: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-075 section 10.2 (N2): a torn raw line is skipped and reported; the meta and the sheet are written."""
+    capsys.readouterr()
+    torn = _first_run_then_torn_line(world)
+    first_err = capsys.readouterr().err.splitlines()
+    assert not any(line.startswith("raw-out:") for line in first_err)
+
+    citation = retrieved_of("T2").items[0].citation
+    t2_kb = _doc(
+        claims=[_claim([citation], ["ev1"], text="claim of T2 kb")],
+        checks=[_check([citation], evidence_refs=["ev1"])],
+    )
+    second = FakeProvider(lambda n, arm, req: t2_kb if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, second, "--resume", "--m5-sheet", str(world.sheet)) == 0
+    assert second.calls == [("T2", "kb")]
+    meta = _meta(world)
+    assert isinstance(meta["ended_utc"], str)
+    assert meta["calls"]["kb"] == {"planned": 6, "recorded": 6, "failed": 0}
+    assert meta["dropped_check_keys"]["kb"]["records"] == 2
+    assert meta["dropped_check_keys"]["no_kb"]["records"] == 1
+    err = capsys.readouterr().err
+    assert err.splitlines().count("raw-out: skipped lines that are not JSON: 1") == 1
+    assert "is not JSON" not in err
+
+    lines = [line for line in world.raw.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert [line for line in lines if not _parses(line)] == [torn]
+    last = json.loads(lines[-1])
+    assert (last["episode_id"], last["arm"], last["run"]) == (eid("T2"), "kb", 1)
+    assert last["raw_text"] == t2_kb
+
+    sheet = world.sheet.read_text(encoding="utf-8")
+    assert sheet.splitlines()[0].startswith("4 valid claims of arm kb, run 1 existed")
+    assert "claim of T2 kb" in sheet
+
+    # read_raw_records directly: whole lines kept, a torn line and a non-object counted, blanks ignored.
+    raw = tmp_path / "direct.jsonl"
+    one, two = {"episode_id": "E1", "arm": "kb", "run": 1, "raw_text": "a"}, {"episode_id": "E2", "arm": "kb", "run": 1, "raw_text": "b"}
+    raw.write_text("\n".join([json.dumps(one), json.dumps(two)[:12], "", "[1]", json.dumps(two)]) + "\n", encoding="utf-8")
+    assert run_ab.read_raw_records(raw) == ([one, two], 2)
+    assert run_ab.read_raw_records(tmp_path / "missing.jsonl") == ([], 0)
+
+
+def test_torn_raw_line_does_not_replace_the_real_refusal(
+    world: World, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-075 section 10.2 (N2): with a torn raw line the operator still sees the real refusal."""
+    _first_run_then_torn_line(world)
+    capsys.readouterr()
+    second = FakeProvider(lambda n, arm, req: EgressViolation("email") if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, second, "--resume") == run_ab.EXIT_REFUSED == 2
+    err = capsys.readouterr().err
+    assert "egress violation" in err
+    assert "is not JSON" not in err
+    assert isinstance(_meta(world)["ended_utc"], str)

@@ -57,6 +57,11 @@ the model wrote it. The run meta names the rule in ``answer_reading`` and counts
 files at every write so that a resume covers every segment; every live run prints the same counts on
 stderr, one ``dropped keys arm <arm>: ...`` line per arm. A key name other than ``evidence_refs`` is
 counted as ``other`` and written nowhere but ``--raw-out``. The M5 sheet reads answers the same way.
+ADR-075 section 10: the drop rule runs only on an answer the gateway's validation rejected; an answer the
+model wrote as text without calling the tool is ``schema`` whatever its text holds, and stderr names it
+with ``not a validated tool answer: <episode_id> arm <arm> run <n>; stored as schema``. A line of
+``--raw-out`` that is not JSON (cut off by a kill or a full disk) is skipped by the meta and the M5 sheet
+and reported on stderr as ``raw-out: skipped lines that are not JSON: <n>``.
 
 Exit codes: 0 every planned call has a record (or a dry run); 1 the run reached its end and some
 calls failed, run again with ``--resume``; 2 refused, nothing was called, or the egress guard stopped
@@ -609,6 +614,55 @@ def read_records(path: Path) -> list[dict[str, Any]]:
     return out
 
 
+def read_raw_records(path: Path) -> tuple[list[dict[str, Any]], int]:
+    """ADR-075 section 10.2: the lines of ``--raw-out`` that parse as a JSON object, in order, and the
+    number of non-blank lines that do not (not JSON, or JSON that is not an object).
+
+    A missing file gives ``([], 0)``. Never raises Refused: a raw line cut off by a kill or a full disk
+    has no record (the raw line is written before the verdict line) and --resume makes that call again.
+    """
+    if not Path(path).is_file():
+        return [], 0
+    out: list[dict[str, Any]] = []
+    skipped = 0
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except (ValueError, RecursionError):
+            skipped += 1
+            continue
+        if not isinstance(rec, dict):
+            skipped += 1
+            continue
+        out.append(rec)
+    return out, skipped
+
+
+def _ends_without_newline(path: Path) -> bool:
+    """True when ``path`` is a file that is not empty and whose last byte is not a newline."""
+    p = Path(path)
+    if not p.is_file() or p.stat().st_size == 0:
+        return False
+    with open(p, "rb") as f:
+        f.seek(-1, os.SEEK_END)
+        return f.read(1) != b"\n"
+
+
+def _rejected_by_validation(exc: LlmSchemaError) -> bool:
+    """True exactly when ``exc`` is the gateway's validation failure for the schema the runner asks for.
+
+    ADR-075 section 10.1: LlmSchemaError has two origins, the gateway's validation of the tool input and
+    the provider when the model wrote text and called no tool; only the first gets the drop rule. The
+    exception has no field for its origin, so its message is compared with the gateway's message for
+    AlertCheck. str(exc) holds no model text (errors.py: raw_text is not part of str(exc)). Any other
+    message is read strictly, so a changed message turns the drop rule off and never on. The message is
+    compared only: never printed, stored or put into a message.
+    """
+    return str(exc) == f"answer does not match {AlertCheck.__name__}"
+
+
 def _key(rec: Mapping[str, Any]) -> tuple[str, str, int]:
     return (rec["episode_id"], rec["arm"], rec["run"])
 
@@ -649,6 +703,8 @@ async def _run_calls(
     holds the text of an exception: only class names, HTTP statuses, file names and line numbers.
     """
     in_a_row = 0
+    # ADR-075 section 10.2: a raw line torn by an earlier segment stays alone on its line.
+    heal_raw = _ends_without_newline(raw_path)
     with open(verdicts_path, "a", encoding="utf-8") as vf, open(raw_path, "a", encoding="utf-8") as rf:
         for call in plan:
             if call.key in done:
@@ -669,11 +725,19 @@ async def _run_calls(
                 raw_text = exc.raw_text or ""
                 input_tokens, output_tokens, model = exc.input_tokens, exc.output_tokens, exc.model
                 # ADR-075 section 3.2: the same rule in both arms; raw_text is stored as written.
-                cleaned, dropped = drop_unknown_check_keys(raw_text)
-                if sum(dropped.values()) > 0:
-                    verdict, reason, cited = judge(call.arm, cleaned, pack, retrieved)
+                # Section 10.1: only for an answer the gateway's validation rejected; any other is schema.
+                if _rejected_by_validation(exc):
+                    cleaned, dropped = drop_unknown_check_keys(raw_text)
+                    if sum(dropped.values()) > 0:
+                        verdict, reason, cited = judge(call.arm, cleaned, pack, retrieved)
+                    else:
+                        verdict, reason, cited = CANNOT_TELL, SCHEMA, []
                 else:
                     verdict, reason, cited = CANNOT_TELL, SCHEMA, []
+                    print(
+                        f"not a validated tool answer: {call.episode_id} arm {call.arm} run {call.run}; stored as schema",
+                        file=sys.stderr,
+                    )
             except EgressViolation as exc:
                 raise Refused(
                     f"egress violation, rule {exc.rule}, on {call.episode_id} arm {call.arm}; the run stopped"
@@ -700,6 +764,9 @@ async def _run_calls(
             in_a_row = 0
             if model:
                 progress.models.add(model)
+            if heal_raw:
+                rf.write("\n")
+                heal_raw = False
             rf.write(json.dumps({"episode_id": call.episode_id, "arm": call.arm, "run": call.run, "raw_text": raw_text}) + "\n")
             rf.flush()
             record = {
@@ -842,7 +909,8 @@ def _print_dropped(
 
 def m5_claims(verdicts_path: Path, raw_path: Path) -> list[tuple[str, int, Claim]]:
     """``(episode_id, position, claim)`` of every claim of arm kb, run 1, whose stored reason is null."""
-    raw: dict[tuple[str, str, int], str] = {_key(r): r["raw_text"] for r in read_records(raw_path)}
+    # ADR-075 section 10.2: a torn raw line is skipped, so it never refuses the sheet of a resumed run.
+    raw: dict[tuple[str, str, int], str] = {_key(r): r["raw_text"] for r in read_raw_records(raw_path)[0]}
     out: list[tuple[str, int, Claim]] = []
     for rec in read_records(verdicts_path):
         if rec["arm"] != "kb" or rec["run"] != 1 or rec["reason"] is not None:
@@ -1105,11 +1173,14 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
 
     def write_meta(
         *, ended: str | None, stopped: str | None
-    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[str, int]]]:
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[str, int]], int]:
+        """Write the meta; return the records, the summary, the dropped counts and the raw lines skipped."""
         records = read_records(args.verdicts)
         summary = _summary(plan, records, progress.failed)
         # ADR-075 section 3.3: from the files, so a --resume segment counts the earlier segments too.
-        dropped = _dropped_summary(plan, records, read_records(args.raw_out))
+        # Section 10.2: a raw line that is not JSON is skipped and counted, never a refusal.
+        raw_records, raw_skipped = read_raw_records(args.raw_out)
+        dropped = _dropped_summary(plan, records, raw_records)
         meta = {
             "commit": identity["commit"],
             "tracked_changes_at_run": tracked_changes,
@@ -1135,7 +1206,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
             "dropped_check_keys": dropped,
         }
         _write_meta(args.meta_out, meta)
-        return records, summary, dropped
+        return records, summary, dropped, raw_skipped
 
     # Before the first call, so that a run that stops, is refused or is interrupted has a meta to resume against.
     write_meta(ended=None, stopped=None)
@@ -1161,9 +1232,11 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     except Stopped as exc:
         stopped = exc.cause
     finally:
-        records, summary, dropped = write_meta(ended=datetime.now(UTC).isoformat(), stopped=stopped)
+        records, summary, dropped, raw_skipped = write_meta(ended=datetime.now(UTC).isoformat(), stopped=stopped)
         _print_measured(plan, inputs, records)
         _print_dropped(plan, records, dropped)
+        if raw_skipped:
+            print(f"raw-out: skipped lines that are not JSON: {raw_skipped}", file=sys.stderr)
 
     if stopped is not None:
         print(
