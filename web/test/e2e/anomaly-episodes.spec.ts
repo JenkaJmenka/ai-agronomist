@@ -334,3 +334,190 @@ test("a stuck-fault episode with no matching table row shows duration unknown, n
   await expect(summary).toBeVisible();
   await expect(summary).toContainText("duration unknown");
 });
+
+// ---------------------------------------------------------------------------
+// Sort/filter toolbar of the episodes list (ADR-087 D7, D9, section 4).
+// ---------------------------------------------------------------------------
+
+/** Episodes payload holding the given episodes, the rest of the envelope as the fixture. */
+function episodesPayload(episodes: readonly unknown[]) {
+  return {
+    ...EPISODES_PAYLOAD,
+    episodes,
+    episode_count: episodes.length,
+    anomaly_count: episodes.length,
+  };
+}
+
+test("the toolbar filters the list by channel and Clear filters restores it", async ({ page }) => {
+  await page.goto("/anomalies");
+
+  await expect(page.getByRole("group", { name: "Sort and filter episodes" })).toBeVisible();
+  await page.getByTestId("table-view-filter-channel").selectOption("temperature");
+
+  const summaries = page.getByTestId("episode-summary");
+  await expect(summaries).toHaveCount(1);
+  await expect(summaries).toContainText("Temperature drop");
+  await expect(page.getByTestId("table-view-count")).toHaveText("1 of 2 episodes");
+  // The window line still states the whole window, not the filtered rows.
+  await expect(page.getByTestId("episode-table")).toContainText(
+    "2 episodes merged from 13 samples",
+  );
+
+  await page.getByTestId("table-view-clear").click();
+  await expect(summaries).toHaveCount(2);
+  await expect(page.getByTestId("table-view-clear")).toHaveCount(0);
+});
+
+test("the channel options come from the loaded episodes", async ({ page }) => {
+  await page.goto("/anomalies");
+
+  await expect(page.getByTestId("table-view-filter-channel").locator("option")).toHaveText([
+    "All channels",
+    "Humidity (1)",
+    "Temperature (1)",
+  ]);
+
+  // Names the client never listed: the options follow the payload (ADR-077).
+  const [first] = EPISODES_PAYLOAD.episodes;
+  const unknown = {
+    ...first,
+    episode_id: `qq_probe_9:zz_new_check:drop:${EPISODE_START}`,
+    channel: "qq_probe_9",
+    detector: "zz_new_check",
+  };
+  await page.route("**/api/bff/anomalies/episodes**", (route) =>
+    route.fulfill({ json: episodesPayload([unknown]) }),
+  );
+  await page.reload();
+
+  await expect(page.getByTestId("table-view-filter-channel").locator("option")).toHaveText([
+    "All channels",
+    "Qq probe 9 (1)",
+  ]);
+  await expect(page.getByTestId("table-view-filter-detector").locator("option")).toContainText([
+    "zz new check (1)",
+  ]);
+});
+
+test("sorting by start time and flipping the direction reorders the episodes", async ({ page }) => {
+  // Three episodes whose server order (09:30, 09:55, 09:10) differs from both
+  // start orders, so every step below can only pass by a real sort.
+  const [humidity, temperature] = EPISODES_PAYLOAD.episodes;
+  const moved = {
+    ...temperature,
+    episode_id: "temperature:statistical:drop:2026-12-25T09:30:00+00:00",
+    start_ts: "2026-12-25T09:30:00+00:00",
+    end_ts: "2026-12-25T09:40:00+00:00",
+    peak_ts: "2026-12-25T09:30:00+00:00",
+    samples: temperature.samples.map((sample) => ({
+      ...sample,
+      timestamp: "2026-12-25T09:30:00+00:00",
+    })),
+  };
+  await page.route("**/api/bff/anomalies/episodes**", (route) =>
+    route.fulfill({ json: episodesPayload([moved, humidity, temperature]) }),
+  );
+  await page.goto("/anomalies");
+
+  const summaries = page.getByTestId("episode-summary");
+  const direction = page.getByTestId("table-view-sort-direction");
+  const expectOrder = async (starts: readonly string[]) => {
+    await expect(summaries).toHaveCount(starts.length);
+    for (const [i, start] of starts.entries()) {
+      await expect(summaries.nth(i)).toContainText(start);
+    }
+  };
+
+  // The server's order.
+  await expectOrder(["09:30", "09:55", "09:10"]);
+
+  await page.getByTestId("table-view-sort").selectOption("start");
+  // Start time sorts newest first.
+  await expectOrder(["09:55", "09:30", "09:10"]);
+
+  await direction.click();
+  await expectOrder(["09:10", "09:30", "09:55"]);
+
+  // Back to the server's order: the direction has nothing to flip.
+  await page.getByTestId("table-view-sort").selectOption("");
+  await expectOrder(["09:30", "09:55", "09:10"]);
+  await expect(direction).toBeDisabled();
+  await expect(direction).toHaveAccessibleName("Sort direction: none");
+});
+
+test("a search with no match shows the filtered-empty state", async ({ page }) => {
+  await page.goto("/anomalies");
+
+  const search = page.getByTestId("table-view-search");
+  await search.fill("zzzz");
+
+  const filterEmpty = page.getByTestId("episode-filter-empty");
+  await expect(filterEmpty).toBeVisible();
+  await expect(filterEmpty).toContainText("No episodes match the filters.");
+  await expect(page.getByTestId("episode-summary")).toHaveCount(0);
+  // The toolbar stays, so the operator can undo the search.
+  await expect(page.getByTestId("table-view-bar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(1);
+
+  await filterEmpty.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByTestId("episode-summary")).toHaveCount(2);
+  await expect(search).toHaveValue("");
+});
+
+test("the search and the filters work from the keyboard", async ({ page }) => {
+  await page.goto("/anomalies");
+
+  await page.getByTestId("table-view-search").focus();
+  await page.keyboard.type("temperature");
+  await expect(page.getByTestId("episode-summary")).toHaveCount(1);
+
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("combobox", { name: "Detector", exact: true })).toBeFocused();
+
+  // Every control is reachable by its accessible name.
+  for (const name of ["Detector", "Severity", "Channel", "Verdict", "Sort by"]) {
+    await expect(page.getByRole("combobox", { name, exact: true })).toBeVisible();
+  }
+  const searchbox = page.getByRole("searchbox", { name: "Search episodes", exact: true });
+  await expect(searchbox).toBeVisible();
+  // The placeholder alone would also yield this name (HTML-AAM fallback), but
+  // it is not a label: the name must come from aria-label.
+  await expect(searchbox).toHaveAttribute("aria-label", "Search episodes");
+});
+
+test("the Table view list has the same toolbar and the samples and grouped views have none", async ({
+  page,
+}) => {
+  await page.goto("/anomalies");
+  await page.getByRole("tab", { name: "Table view" }).click();
+
+  await expect(page.getByTestId("table-view-bar")).toBeVisible();
+  await page.getByTestId("table-view-filter-channel").selectOption("temperature");
+  await expect(page.getByTestId("episode-summary")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Grouped" }).click();
+  await expect(page.getByTestId("table-view-bar")).toHaveCount(0);
+
+  await page.goto("/anomalies");
+  await page.getByTestId("chart-anomaly-mode").getByRole("button", { name: "Samples" }).click();
+  await expect(page.getByTestId("table-view-bar")).toHaveCount(0);
+});
+
+test("the fallback and the empty window show no toolbar", async ({ page }) => {
+  await page.route("**/api/bff/anomalies/episodes**", (route) =>
+    route.fulfill({ status: 500, json: { message: "An internal server error occurred." } }),
+  );
+  await page.goto("/anomalies");
+
+  await expect(page.getByTestId("episode-fallback")).toBeVisible();
+  await expect(page.getByTestId("table-view-bar")).toHaveCount(0);
+
+  await page.route("**/api/bff/anomalies/episodes**", (route) =>
+    route.fulfill({ json: episodesPayload([]) }),
+  );
+  await page.reload();
+
+  await expect(page.getByTestId("episode-empty")).toBeVisible();
+  await expect(page.getByTestId("table-view-bar")).toHaveCount(0);
+});
