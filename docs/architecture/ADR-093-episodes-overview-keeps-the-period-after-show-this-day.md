@@ -5,7 +5,10 @@
 - Deciders: Eugene (expected behaviour: the overview keeps the whole period, the day stays selected, only the lists
   below narrow); architect (where the pinned window lives, the release rule, clearing)
 - Amends: ADR-077 D4, last bullet ("Selection of a day"). ADR-077 D1–D3, D5–D7 are unchanged.
-- Task: OV-1 (frontend-engineer) in `.agents/tasks.json`, base `origin/main`
+- Task: OV-1 (frontend-engineer) in `.agents/tasks.json`, base `origin/main`; OV-2 (frontend-engineer, code-review
+  notes, base `claude/project-thread-gqnydf`), see section 5
+- Amended 2026-12-16 after the code review `docs/review/claude-project-thread-gqnydf.md` (PASS WITH NOTES): D3, D4 and
+  D5 text updated (N1, N2); section 5 records the review decisions.
 - Number: 093 is the next number after the highest file in `docs/architecture/` of the main checkout (092) and no
   `ADR-093` exists in that checkout or in `.agents/tasks.json` (grep, 2026-12-16). The architect could not list the
   open branches (no shell); the orchestrator checks `git ls-tree` of open branches before the commit and renumbers if
@@ -72,8 +75,14 @@ previous spans kept on screen (`keepPreviousData`).
 The pin is not tracked by events; D2 is evaluated on every render. So it is released by **any** control that
 writes `from`/`to` — the period presets and the custom range of `DateRangeControls` (`web/components/ui/DateRangeControls.tsx:83-113`),
 `ChartResetButton`, `LiveToggle`, `HomeView`'s default write — as soon as the new range is not a single UTC day
-overlapping the pinned period. When D2 is false and either `overviewFrom` or `overviewTo` is present, the hook
-removes both (one URL update, history replace) so a stale pin cannot revive later.
+overlapping the pinned period. When D2 is false and either `overviewFrom` or `overviewTo` is present, both are
+removed (one URL update, history replace) so a stale pin cannot revive later. The removal runs **while the Anomaly
+Detection page is mounted, in every view**: a cleanup hook exported from `useOverviewPin.ts` is called by
+`AnomaliesBody` (always mounted, `AnomaliesView.tsx:43`) and, as before, by `useOverviewPin` inside the card. The
+card is not rendered in Table view or when the window has no readings (`AnomaliesView.tsx:183-190`, `:278`), so the
+card alone was not enough (review N2: pin → Table view → two-day range → single day inside the old period →
+Graphical revived the old pin). Both callers write the same idempotent values; a duplicate replace is harmless.
+Outside the page (another route) nothing reads the params; a later visit to the page removes them on mount.
 
 Deliberate consequences:
 
@@ -91,9 +100,13 @@ Deliberate consequences:
   in one URL update, `from = overviewFrom`, `to = overviewTo` (as dates) and removes `overviewFrom`/`overviewTo`.
   The lists widen back. Accepted: the period becomes an absolute range equal to the readings envelope of the period,
   not the preset the user had picked (e.g. "Last 30 days"); the period control shows it as a custom range, and the
-  preset is one click away. Not read: whether `/readings/window` treats `end` as inclusive; if it is exclusive, the
-  last reading of the envelope drops out on restore, which shifts `windowEnd` by one step and refetches the spans
-  once (with `keepPreviousData`).
+  preset is one click away. Settled (review N1): `/readings/window` returns rows for an **inclusive** window
+  (`src/api/routes/readings.py:72`, "Merged raw+canonical rows for an inclusive window"). The restored `to` equals the
+  last envelope timestamp, so that row stays: "Show whole period" does **not** lose the last reading, `windowEnd` does
+  not shift and the spans query key is the pinned one again.
+- Consequence of the inclusive end for "Show this day": the page window `[d 00:00, d+1 00:00]` also returns the
+  reading at `d+1 00:00` when it exists, so the day's counts include that one row. This is production behaviour
+  today for any `from`/`to` and is not changed here.
 - **No pin:** a button "Clear" (`data-testid="episode-clear-day"`) clears the local selection (no column selected,
   no day list). No URL write.
 
@@ -101,7 +114,8 @@ Deliberate consequences:
 
 - `web/features/anomalies/lib/overviewPin.ts`: the pure D2 rule and the D1 / D4 URL values; vitest.
 - `web/features/anomalies/hooks/useOverviewPin.ts`: `useQueryStates` over the four params; returns the active pin,
-  `showDay(day)`, `showPeriod()`, and removes stale params (D3); vitest with `NuqsTestingAdapter` (as in
+  `showDay(day)`, `showPeriod()`, and removes stale params (D3) through an exported cleanup hook that
+  `AnomaliesBody` also calls (D3, OV-2); vitest with `NuqsTestingAdapter` (as in
   `web/features/anomalies/hooks/useOpenExplanation.test.tsx`).
 - `EpisodeOverviewCard.tsx`: uses the hook; the `onShowDay` prop is removed; the effective window is the pin's or the
   props'. `AnomaliesView.tsx`: drop `onShowDay={onChartRangeSelect}` and the then unused `onChartRangeSelect`
@@ -130,3 +144,42 @@ constraint (nothing server-side).
 "Show whole period" restores an absolute range, not the preset that was active before the first "Show this day"
 (D4). Restoring the preset would need a fifth param (the previous `from`/`to`, which may be absent for the default
 period). Not planned unless he asks.
+
+## 5. Code-review notes N1–N5 (2026-12-16, task OV-2)
+
+Source: `docs/review/claude-project-thread-gqnydf.md` (PASS WITH NOTES). Eugene: apply all notes in the same PR.
+OV-2 branches from `claude/project-thread-gqnydf`, where `agent/OV-1` is merged (`.git/logs/HEAD`, merge entry
+`aa97428`), so `depends_on: [OV-1]` passes the `git merge-base --is-ancestor agent/OV-1 <base_ref>` check
+(ADR-083 D1: a non-`origin/` base_ref is used as it is, no fetch).
+
+- **N1 — the e2e readings mock follows the API contract.** `readingsOf` in
+  `web/test/e2e/anomaly-overview-show-day.spec.ts:26-33` returns `[start, end)`; production is inclusive (D4). The
+  mock returns hourly rows in `[start, end]` **clipped to the data the bounds mock declares**
+  (`min_timestamp`/`max_timestamp`, `:58-65`: 2026-12-01 00:00 to 2026-12-05 23:00). The clip is the fidelity part
+  that keeps the period test meaningful: production has no row after the last data row, so the default period
+  `from=12-01T00:00`, `to=12-06T00:00` still yields 120 rows and the five days 12-01..12-05 (without the clip, an
+  inclusive mock would invent a row at 12-06 00:00 and a sixth day). Expected values derived from this contract,
+  not tuned: "Show whole period" → `120 points` (review); stale-pin reload `from=12-02`, `to=12-04T00:00` → 3 day
+  columns, since `utcDaysOfWindow` includes the day that starts at `windowEnd` (`episodeOverview.ts:93-103`)
+  (review); after "Show this day" on 12-03 → `[12-03 00:00, 12-04 00:00]` = 25 rows (D4 consequence), which
+  replaces `24 points` at `:123` and `:145`. That replaces one assertion of the five-days regression test; it is a
+  correction of the mock contract, not a weakening (the period assertions of that test stay). The spans mock is
+  already inclusive (`:82-91`) and stays.
+- **N2 — stale-param cleanup while the page is mounted in any view** (D3 text above). Chosen over amending D3 to
+  "only while the card is shown", because a revived pin after a Table-view detour is the surprise D3 was written to
+  prevent. `AnomaliesView.tsx` grows by at most 2 lines for this (import and call). ADR-077 D7's "net ≤ 0" was the
+  rule for the ADR-077 change; this note accepts +2 at most, offset where N5 allows.
+- **N3 — one `DAY_MS`.** `episodeOverview.ts:12` (the older, generic UTC bucketing module) exports it;
+  `overviewPin.ts:9` drops its own declaration and imports it. No other file declares the value (grep for
+  `86_400_000`/`86400000` under `web/`, 2026-12-16: these two lines only).
+- **N4 — no fixed sleep before a positive assertion.** In `EpisodeOverviewCard.test.tsx`, `flushUrl` (`:101-105`, a
+  fixed 20 ms sleep) precedes positive checks at `:199-200`, `:252-253` and `:308-313`; those become `waitFor`. A
+  fixed sleep stays only before a negative assertion: `not.toHaveBeenCalled` (card `:327-328`, hook `:41-42`) or
+  "still called exactly N times" after a `waitFor` already saw N (hook `:62-64`). Every remaining fixed sleep in
+  both files is of that kind; if the worker finds another one before a positive check, it converts it too.
+- **N5 — the page uses `useWindowBusyCue` directly.** `AnomaliesView.tsx:115` calls `useChartRangeSelect` only for
+  `isDimmed`; its debounced `setRange` and `onChartRangeSelect` are unused since OV-1.
+  `useWindowBusyCue({ isReadingsBusy })` (`web/lib/useWindowBusyCue.ts:24-81`) returns the same `isDimmed`
+  (`useChartRangeSelect.ts:34`, `:53`), so the swap is one import and one call, with no change in behaviour.
+  `useChartRangeSelect` stays for `MonitoringView`. If the worker finds the swap is not this trivial, it leaves the
+  line and says why in its report.
