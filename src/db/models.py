@@ -984,7 +984,7 @@ class EpisodeVerdict(Base):
     stays). Deleted with its episode. The row stores the label only: it feeds
     no learner and touches no ``Incident`` (ADR-040 section 2.6).
 
-    Migrations: 038_episode_verdicts.py (table), 044_episode_verdicts_unclear.py
+    Migrations: 038_episode_verdicts.py (table), 045_episode_verdicts_unclear.py
     (third value ``unclear``, ADR-077 D3).
     """
 
