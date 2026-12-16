@@ -16,6 +16,10 @@
   `KB-11s`, runs the third pilot and reports the dropped keys.
   **Amended 2026-12-16, §10:** `KB-11t` (qa-engineer, stacked on `agent/KB-11s`) applies the three review
   notes of `KB-11s`; `KB-13` also depends on it. §10 narrows §3.2 and replaces the "known edge" of `KB-11s`.
+- **Amended by ADR-076 (2026-12-16, after the third pilot: arm `no_kb` 0 of 6 lost, the drop rule removed
+  18 keys in 5 answers; arm `kb` 2 of 6 lost to `schema`):** option C3 of §2.1 (ask again on a schema
+  failure) is now taken, once, with the identical request, in both arms, after the reading of this ADR.
+  The drop rule and its counts are unchanged; they read the stored (final) answer. Task `KB-11u`.
 - **Number.** 074 is the highest ADR in this checkout and no `ADR-075*` exists in it or in a worktree
   (Glob). `origin/main` was not listed (the architect has no shell). Before the commit the orchestrator
   runs `git fetch origin && git ls-tree --name-only origin/main docs/architecture/ | grep 'ADR-075'`; it
