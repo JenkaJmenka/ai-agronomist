@@ -137,3 +137,38 @@ test("keeps every day of the period in view A after Show this day", async ({ pag
   await expect(page.getByTestId("episode-overview-loading")).toHaveCount(0);
   await expect(page.getByTestId("episode-overview-empty")).toHaveCount(0);
 });
+
+test("Show whole period restores the period and removes the pin", async ({ page }) => {
+  await page.goto(`/anomalies?from=${PERIOD_FROM}&to=${PERIOD_TO}`);
+  await page.getByTestId(`episodes-day-${SHOWN_DAY}`).click();
+  await page.getByTestId("episode-show-day").click();
+  await expect(page.getByTestId("anomaly-count-summary")).toContainText(" 24 points");
+
+  await page.getByTestId("episode-show-period").click();
+  await expect
+    .poll(() => {
+      const params = new URL(page.url()).searchParams;
+      return [params.has("overviewFrom"), params.has("overviewTo"), params.get("from")];
+    })
+    .toEqual([false, false, PERIOD_FROM]);
+  await expect(page.getByTestId("anomaly-count-summary")).toContainText(" 119 points");
+  await expect(page.getByTestId("episodes-per-day-columns").getByRole("button")).toHaveCount(
+    DAYS.length,
+  );
+  await expect(page.getByTestId("episode-day-list")).toHaveCount(0);
+});
+
+test("a reload of a stale pin (two-day range) drops the overview params", async ({ page }) => {
+  await page.goto(
+    `/anomalies?from=2026-12-02T00:00:00.000Z&to=2026-12-04T00:00:00.000Z` +
+      `&overviewFrom=${encodeURIComponent("2026-12-01T00:00:00+00:00")}` +
+      `&overviewTo=${encodeURIComponent("2026-12-05T23:00:00+00:00")}`,
+  );
+  await expect
+    .poll(() => {
+      const params = new URL(page.url()).searchParams;
+      return [params.has("overviewFrom"), params.has("overviewTo")];
+    })
+    .toEqual([false, false]);
+  await expect(page.getByTestId("episodes-per-day-columns").getByRole("button")).toHaveCount(2);
+});
