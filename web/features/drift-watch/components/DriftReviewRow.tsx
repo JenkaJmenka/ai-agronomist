@@ -6,7 +6,7 @@ import { Chip } from "@/components/ui/Chip";
 import type { DriftWatchEpisode } from "@/features/drift-watch/api/driftWatch";
 import { DriftFeedbackButtons } from "@/features/drift-watch/components/DriftFeedbackButtons";
 import { DriftSparkline } from "@/features/drift-watch/components/DriftSparkline";
-import { formatTs, offsetText } from "@/features/drift-watch/lib/driftFormat";
+import { DASH, directionArrow, formatTs, offsetText } from "@/features/drift-watch/lib/driftFormat";
 import { statusSeverity } from "@/features/drift-watch/lib/driftInputStatus";
 import { directionWord, episodeKey } from "@/features/drift-watch/lib/driftSeries";
 
@@ -27,7 +27,7 @@ const INTERACTIVE = "button, a, input, select";
 export function DriftReviewRow({ episode, inputStatus, linked, onOpen }: DriftReviewRowProps) {
   const offsetStr = offsetText(episode);
   const dWord = directionWord(episode.direction);
-  const arrow = episode.direction === "+" ? "↑" : "↓";
+  const arrow = directionArrow(episode.direction);
 
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
     const target = event.target;
@@ -63,7 +63,7 @@ export function DriftReviewRow({ episode, inputStatus, linked, onOpen }: DriftRe
         </span>
       </td>
       <td className={`${TD_CLASS} tabular-nums text-text`}>
-        {offsetStr ?? <span className="text-text-muted">—</span>}
+        {offsetStr ?? <span className="text-text-muted">{DASH}</span>}
       </td>
       <td className={TD_CLASS}>
         <DriftSparkline

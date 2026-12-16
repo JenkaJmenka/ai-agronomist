@@ -4,16 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
 import { DriftInputHealthCard } from "@/features/drift-watch/components/DriftInputHealthCard";
 
-const input = (id: string, extra: Partial<DriftWatchInput> = {}): DriftWatchInput =>
-  ({
-    input_id: id,
-    kind: "paired_probes",
-    target_channel: `chan_${id}`,
-    status: "armed",
-    status_reason: "",
-    updated_at: "2026-12-01T00:00:00+00:00",
-    ...extra,
-  }) as DriftWatchInput;
+const input = (id: string, extra: Partial<DriftWatchInput> = {}): DriftWatchInput => ({
+  input_id: id,
+  kind: "paired_probes",
+  target_channel: `chan_${id}`,
+  status: "armed",
+  status_reason: "",
+  updated_at: "2026-12-01T00:00:00+00:00",
+  ...extra,
+});
 
 const FIVE = ["in1", "in2", "in3", "in4", "in5"].map((id) => input(id));
 
@@ -83,7 +82,7 @@ describe("DriftInputHealthCard", () => {
       "Kind",
       "Status",
       "Alert state",
-      "False alarms/mo",
+      "False alarms/mo (calibration)",
       "Detection",
       "Out of sample",
     ]);

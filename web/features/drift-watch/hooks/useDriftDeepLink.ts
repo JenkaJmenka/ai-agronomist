@@ -24,19 +24,38 @@ export interface DriftFocus {
   readonly episodeTs: string | null;
 }
 
+/** The parsed link keys (`input_id`, `episode`, `direction`) of the URL. */
+export interface DriftLinkKeys {
+  readonly inputId: string | null;
+  readonly episode: string | null;
+  readonly direction: string | null;
+}
+
 export type DriftDeepLinkState =
-  | { readonly status: "none"; readonly focus: null; readonly episode: null }
-  | { readonly status: "loading"; readonly focus: DriftFocus | null; readonly episode: null }
+  | {
+      readonly status: "none";
+      readonly focus: null;
+      readonly episode: null;
+      readonly link: DriftLinkKeys;
+    }
+  | {
+      readonly status: "loading";
+      readonly focus: DriftFocus | null;
+      readonly episode: null;
+      readonly link: DriftLinkKeys;
+    }
   | {
       readonly status: "found";
       readonly focus: DriftFocus;
       /** The matched episode; null for an input-only link. */
       readonly episode: DriftWatchEpisode | null;
+      readonly link: DriftLinkKeys;
     }
   | {
       readonly status: "missing" | "error";
       readonly focus: DriftFocus | null;
       readonly episode: null;
+      readonly link: DriftLinkKeys;
     };
 
 /** Tolerance around the linked instant: the API filters on a range, not equality. */
@@ -68,6 +87,11 @@ export function useDriftDeepLink(tenant: string, gh: string): DriftDeepLinkState
     },
     { urlKeys: DRIFT_LINK_KEYS },
   );
+  const keys: DriftLinkKeys = {
+    inputId: link.inputId,
+    episode: link.episode,
+    direction: link.direction,
+  };
 
   const episodeMs = link.episode ? Date.parse(link.episode) : Number.NaN;
   const hasEpisode = Number.isFinite(episodeMs);
@@ -94,15 +118,15 @@ export function useDriftDeepLink(tenant: string, gh: string): DriftDeepLinkState
 
   if (!ref) {
     // A link may name only an input, or carry an unparseable episode.
-    if (link.episode) return { status: "missing", focus: inputOnly, episode: null };
+    if (link.episode) return { status: "missing", focus: inputOnly, episode: null, link: keys };
     return inputOnly
-      ? { status: "found", focus: inputOnly, episode: null }
-      : { status: "none", focus: null, episode: null };
+      ? { status: "found", focus: inputOnly, episode: null, link: keys }
+      : { status: "none", focus: null, episode: null, link: keys };
   }
-  if (query.isError) return { status: "error", focus: inputOnly, episode: null };
-  if (!query.data) return { status: "loading", focus: inputOnly, episode: null };
+  if (query.isError) return { status: "error", focus: inputOnly, episode: null, link: keys };
+  if (!query.data) return { status: "loading", focus: inputOnly, episode: null, link: keys };
   const match = query.data.find((ep) => matchesLinkedEpisode(ep, ref));
   return match
-    ? { status: "found", focus: toFocus(match), episode: match }
-    : { status: "missing", focus: inputOnly, episode: null };
+    ? { status: "found", focus: toFocus(match), episode: match, link: keys }
+    : { status: "missing", focus: inputOnly, episode: null, link: keys };
 }

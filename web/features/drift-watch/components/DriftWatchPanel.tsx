@@ -7,12 +7,11 @@ import { DriftEpisodeDetails } from "@/features/drift-watch/components/DriftEpis
 import { DriftFeedbackButtons } from "@/features/drift-watch/components/DriftFeedbackButtons";
 import { DriftInputSummary } from "@/features/drift-watch/components/DriftInputSummary";
 import { DriftSeriesCharts } from "@/features/drift-watch/components/DriftSeriesCharts";
+import type { DriftPanelMode } from "@/features/drift-watch/hooks/driftPanelTypes";
 import type { DriftFocus } from "@/features/drift-watch/hooks/useDriftDeepLink";
 import { useDriftPanel } from "@/features/drift-watch/hooks/useDriftPanel";
-import { formatTs, offsetText } from "@/features/drift-watch/lib/driftFormat";
+import { DASH, directionArrow, formatTs, offsetText } from "@/features/drift-watch/lib/driftFormat";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
-
-export type DriftPanelMode = "episode" | "input" | "loading";
 
 interface DriftWatchPanelProps {
   readonly mode: DriftPanelMode;
@@ -33,10 +32,10 @@ export function DriftWatchPanel({ mode, episode, input, inputId, focus }: DriftW
   const { close } = useDriftPanel();
 
   if (mode === "episode" && episode) {
-    const arrow = episode.direction === "+" ? "↑" : "↓";
+    const arrow = directionArrow(episode.direction);
     const summary = [
       `First detected ${formatTs(episode.first_detected_ts)}`,
-      `offset ${offsetText(episode) ?? "—"}`,
+      `offset ${offsetText(episode) ?? DASH}`,
       ...(episode.ongoing ? ["ongoing"] : []),
     ].join(" · ");
     return (

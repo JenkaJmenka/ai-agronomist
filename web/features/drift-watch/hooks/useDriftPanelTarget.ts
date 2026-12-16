@@ -1,29 +1,20 @@
 "use client";
 
-import { parseAsString, useQueryStates } from "nuqs";
-
 import type { DriftWatchEpisode, DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
-import type { DriftPanelMode } from "@/features/drift-watch/components/DriftWatchPanel";
+import type { DriftPanelTarget } from "@/features/drift-watch/hooks/driftPanelTypes";
 import {
   type DriftDeepLinkState,
-  type DriftFocus,
   useDriftDeepLink,
 } from "@/features/drift-watch/hooks/useDriftDeepLink";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
-import { DRIFT_LINK_KEYS, matchesLinkedEpisode } from "@/features/drift-watch/lib/driftWatchLink";
-
-export interface DriftPanelTarget {
-  readonly mode: DriftPanelMode;
-  readonly episode: DriftWatchEpisode | null;
-  readonly input: DriftWatchInput | null;
-  readonly inputId: string;
-  readonly focus: DriftFocus | null;
-}
+import { matchesLinkedEpisode } from "@/features/drift-watch/lib/driftWatchLink";
 
 export interface DriftPanelTargetState {
   readonly deepLink: DriftDeepLinkState;
   /** What the panel shows; null when no panel is open. */
   readonly panel: DriftPanelTarget | null;
+  /** True when the page's episode list holds the linked episode (ADR-089 D1). */
+  readonly listMatched: boolean;
   /** episodeKey of the open / linked episode (row highlight). */
   readonly linkedKey: string | null;
   /** The URL's input_id when no episode is named (input mode). */
@@ -48,10 +39,11 @@ function episodeTarget(
 }
 
 /**
- * Decides which panel the Drift Watch page shows (ADR-088 D3). The URL keys
- * are the panel state: an episode found in the page's list opens at once;
- * else the deep-link lookup's match; a pending lookup shows a skeleton; an
- * input-only link opens input mode; a missing or failed lookup shows no panel.
+ * Decides which panel the Drift Watch page shows (ADR-088 D3, ADR-089 D1/D2).
+ * The URL keys are the panel state: an episode found in the page's list opens
+ * at once; else the deep-link lookup's match; a pending lookup shows a
+ * skeleton; an input-only link opens input mode once the inputs list holds
+ * that input; a missing or failed lookup, or an unknown input, shows no panel.
  */
 export function useDriftPanelTarget(
   tenant: string,
@@ -60,10 +52,7 @@ export function useDriftPanelTarget(
   episodes: readonly DriftWatchEpisode[],
 ): DriftPanelTargetState {
   const deepLink = useDriftDeepLink(tenant, gh);
-  const [link] = useQueryStates(
-    { inputId: parseAsString, episode: parseAsString, direction: parseAsString },
-    { urlKeys: DRIFT_LINK_KEYS },
-  );
+  const { link } = deepLink;
 
   const listMatch = link.episode
     ? (episodes.find((ep) =>
@@ -73,6 +62,11 @@ export function useDriftPanelTarget(
           direction: link.direction,
         }),
       ) ?? null)
+    : null;
+
+  // While the inputs list loads it is empty, so an input-only panel waits for it.
+  const linkedInput = link.inputId
+    ? (inputs.find((input) => input.input_id === link.inputId) ?? null)
     : null;
 
   let panel: DriftPanelTarget | null = null;
@@ -88,12 +82,12 @@ export function useDriftPanelTarget(
       inputId: link.inputId ?? "",
       focus: null,
     };
-  } else if (deepLink.status === "found" && link.inputId) {
+  } else if (deepLink.status === "found" && linkedInput) {
     panel = {
       mode: "input",
       episode: null,
-      input: inputs.find((input) => input.input_id === link.inputId) ?? null,
-      inputId: link.inputId,
+      input: linkedInput,
+      inputId: linkedInput.input_id,
       focus: null,
     };
   }
@@ -104,5 +98,5 @@ export function useDriftPanelTarget(
       ? (panel.focus?.episodeKey ?? null)
       : (deepLink.focus?.episodeKey ?? null);
 
-  return { deepLink, panel, linkedKey, inputOnlyId };
+  return { deepLink, panel, listMatched: listMatch != null, linkedKey, inputOnlyId };
 }

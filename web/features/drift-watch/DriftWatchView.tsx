@@ -30,7 +30,7 @@ function DriftWatchBody() {
     error: episodesErr,
   } = useDriftWatchEpisodes(tenant, gh);
   const { openEpisode, openInput } = useDriftPanel();
-  const { deepLink, panel, linkedKey, inputOnlyId } = useDriftPanelTarget(
+  const { deepLink, panel, listMatched, linkedKey, inputOnlyId } = useDriftPanelTarget(
     tenant,
     gh,
     inputs,
@@ -51,7 +51,8 @@ function DriftWatchBody() {
         </p>
       </div>
 
-      <DriftLinkNote status={deepLink.status} />
+      {/* The note means "the page cannot show the link": hidden when the list holds it (ADR-089 D1). */}
+      {listMatched ? null : <DriftLinkNote status={deepLink.status} />}
 
       <DriftSummaryTiles
         inputs={inputs}

@@ -257,8 +257,9 @@ describe("DriftWatchView — episodes", () => {
     );
 
     clickRow(armedRow as HTMLElement);
-    const details = await screen.findByTestId("drift-episode-details");
-    expect(details).toHaveTextContent("armed");
+    const panel = await screen.findByTestId("drift-panel");
+    const details = within(panel).getByTestId("drift-episode-details");
+    expect(within(panel).getByTestId("episode-alerting").textContent).toBe("armed");
     expect(details).not.toHaveTextContent("Shadow (informational)");
   });
 
@@ -399,7 +400,7 @@ describe("DriftWatchView — episodes", () => {
     await renderPage();
 
     const panel = await screen.findByTestId("drift-panel");
-    // The title falls back to the input_id until the inputs list arrives.
+    // The panel opens once the inputs list holds the linked input (ADR-089 D2).
     await waitFor(() =>
       expect(within(panel).getByRole("heading")).toHaveTextContent("Input · chan_beta"),
     );
@@ -415,6 +416,77 @@ describe("DriftWatchView — episodes", () => {
       .getAllByTestId("input-health-row")
       .find((r) => r.getAttribute("data-open") === "true");
     expect(openRow?.getAttribute("data-input-id")).toBe("input-002");
+    expect(screen.queryByTestId("drift-link-note")).toBeNull();
+  });
+
+  it("opens no panel for an input-only link to an unknown input", async () => {
+    searchParams = "?input_id=input-404";
+    const fn = mockFetch([ARMED_INPUT], []);
+    await renderPage();
+
+    await waitFor(() => expect(screen.getAllByTestId("input-health-row")).toHaveLength(1));
+    expect(screen.queryByTestId("drift-panel")).toBeNull();
+    const paths = fn.mock.calls.map(([url]) => new URL(String(url), "http://x").pathname);
+    expect(paths.some((path) => path.includes("/input-404/series"))).toBe(false);
+    expect(screen.queryByTestId("drift-link-note")).toBeNull();
+  });
+});
+
+describe("DriftWatchView — link note for a page-list episode", () => {
+  /** The page's lists answer normally; the narrow lookup (episodes with `since`) answers `lookup`. */
+  function mockLookupFetch(lookup: { ok: boolean; status: number; body: unknown }) {
+    const fn = vi.fn((url: string, _init?: RequestInit) => {
+      const u = new URL(String(url), "http://x");
+      if (u.pathname.endsWith("/episodes") && u.searchParams.has("since")) {
+        return Promise.resolve({
+          ok: lookup.ok,
+          status: lookup.status,
+          json: () => Promise.resolve(lookup.body),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(routePayload(url, [ARMED_INPUT], [ARMED_EPISODE])),
+      });
+    });
+    vi.stubGlobal("fetch", fn);
+    return fn;
+  }
+
+  const LOOKUP_KEY = [
+    "drift-watch",
+    "linked-episode",
+    "tenant_1",
+    "gh_A",
+    ARMED_EPISODE.first_detected_ts,
+  ];
+
+  async function openFromRow() {
+    await renderPage();
+    const row = await screen.findByTestId("drift-episode-row");
+    clickRow(row);
+    await waitFor(() => expect(lastUrl()?.get("episode")).toBe(ARMED_EPISODE.first_detected_ts));
+  }
+
+  it("shows no link note when the open episode comes from the page list and its lookup fails", async () => {
+    const fn = mockLookupFetch({ ok: false, status: 500, body: {} });
+    await openFromRow();
+
+    await waitFor(() => expect(queryClient.getQueryState(LOOKUP_KEY)?.status).toBe("error"));
+    expect(
+      fn.mock.calls.some(([url]) => new URL(String(url), "http://x").searchParams.has("since")),
+    ).toBe(true);
+    expect(screen.getByTestId("drift-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("drift-link-note")).toBeNull();
+  });
+
+  it("shows no link note when the open episode comes from the page list and its lookup misses", async () => {
+    mockLookupFetch({ ok: true, status: 200, body: [] });
+    await openFromRow();
+
+    await waitFor(() => expect(queryClient.getQueryState(LOOKUP_KEY)?.data).toEqual([]));
+    expect(screen.getByTestId("drift-panel")).toBeInTheDocument();
     expect(screen.queryByTestId("drift-link-note")).toBeNull();
   });
 });
@@ -502,6 +574,11 @@ describe("DriftWatchView — alert policy display", () => {
     await renderPage();
     await waitFor(() => expect(screen.getByTestId("input-oos")).toBeInTheDocument());
     expect(screen.getByTestId("input-oos")).toHaveTextContent("2 of 3 in 13 weeks");
+    // The false-alarm rate is a calibration figure, not a live one (ADR-089 D7).
+    const headers = within(screen.getByTestId("input-health-table"))
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent);
+    expect(headers).toContain("False alarms/mo (calibration)");
   });
 
   it("shows a dash instead of the out-of-sample text when oos_count is null", async () => {

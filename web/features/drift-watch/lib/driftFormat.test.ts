@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { DriftWatchEpisode } from "@/features/drift-watch/api/driftWatch";
-import { offsetText } from "@/features/drift-watch/lib/driftFormat";
+import type { DriftWatchEpisode, DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
+import {
+  DASH,
+  detectionText,
+  directionArrow,
+  falseAlarmText,
+  offsetText,
+  outOfSampleText,
+} from "@/features/drift-watch/lib/driftFormat";
 
 const episode = (extra: Partial<DriftWatchEpisode>): DriftWatchEpisode => ({
   input_id: "in1",
@@ -34,5 +41,44 @@ describe("offsetText", () => {
   it("returns null without an offset", () => {
     expect(offsetText(episode({ offset_robust: null, offset_estimate: null }))).toBeNull();
     expect(offsetText(episode({}))).toBeNull();
+  });
+});
+
+const input = (extra: Partial<DriftWatchInput>): DriftWatchInput => ({
+  input_id: "in1",
+  kind: "paired_probes",
+  target_channel: "chan_a",
+  status: "armed",
+  status_reason: "",
+  updated_at: "2026-10-01T00:00:00Z",
+  ...extra,
+});
+
+describe("input calibration texts", () => {
+  it("formats the false-alarm, detection and out-of-sample texts with a dash for missing values", () => {
+    expect(DASH).toBe("—");
+    const full = input({ false_alarm_rate: 0.55, detection_rate: 0.91, oos_count: 2, budget: 3 });
+    expect(falseAlarmText(full)).toBe("0.55/mo");
+    expect(detectionText(full)).toBe("91%");
+    expect(outOfSampleText(full)).toBe("2 of 3 in 13 weeks");
+
+    const bare = input({
+      false_alarm_rate: null,
+      detection_rate: null,
+      oos_count: null,
+      budget: 3,
+    });
+    expect(falseAlarmText(bare)).toBe("—");
+    expect(detectionText(bare)).toBe("—");
+    expect(outOfSampleText(bare)).toBe("—");
+    // A count without a budget has nothing to be measured against.
+    expect(outOfSampleText(input({ oos_count: 2 }))).toBe("—");
+  });
+});
+
+describe("directionArrow", () => {
+  it("maps a direction to an arrow", () => {
+    expect(directionArrow("+")).toBe("↑");
+    expect(directionArrow("-")).toBe("↓");
   });
 });

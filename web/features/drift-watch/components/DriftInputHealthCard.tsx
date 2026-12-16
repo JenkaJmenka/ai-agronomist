@@ -8,6 +8,12 @@ import { Chip } from "@/components/ui/Chip";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
 import {
+  DASH,
+  detectionText,
+  falseAlarmText,
+  outOfSampleText,
+} from "@/features/drift-watch/lib/driftFormat";
+import {
   alertStateSeverity,
   kindLabel,
   statusSeverity,
@@ -16,14 +22,12 @@ import {
 /** Rows shown while the card is collapsed (ADR-088 D7: a 3-row preview). */
 const PREVIEW_COUNT = 3;
 
-const DASH = "—";
-
 const COLUMNS = [
   "Channel",
   "Kind",
   "Status",
   "Alert state",
-  "False alarms/mo",
+  "False alarms/mo (calibration)",
   "Detection",
   "Out of sample",
 ] as const;
@@ -37,20 +41,6 @@ interface DriftInputHealthCardProps {
   readonly expandInputId?: string | null;
   /** The input whose panel is open; its row is highlighted. */
   readonly openInputId?: string | null;
-}
-
-function falseAlarmText(input: DriftWatchInput): string {
-  return input.false_alarm_rate != null ? `${input.false_alarm_rate.toFixed(2)}/mo` : DASH;
-}
-
-function detectionText(input: DriftWatchInput): string {
-  return input.detection_rate != null ? `${Math.round(input.detection_rate * 100)}%` : DASH;
-}
-
-function outOfSampleText(input: DriftWatchInput): string {
-  return input.oos_count != null && input.budget != null
-    ? `${input.oos_count} of ${input.budget} in 13 weeks`
-    : DASH;
 }
 
 const TH_CLASS = "pb-2 pr-4 text-xs font-semibold uppercase tracking-wide text-text-muted";
