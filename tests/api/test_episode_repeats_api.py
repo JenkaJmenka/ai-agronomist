@@ -19,6 +19,7 @@ from src.api.cache_keys import request_scoped_key_builder
 from src.api.main import app
 from src.api.schemas.anomaly_episodes import AnomalyEpisodeSpansResponse
 from src.api.schemas.episode_explanations import EpisodeExplanationResponse
+from src.api.services import readings_service
 from src.db.models import (
     AnomalyEpisodeRecord,
     Base,
@@ -226,7 +227,10 @@ async def test_repeats_route_does_not_shadow_spans_or_explanation(session, clien
     assert rep.json()["same_detector"]["count"] == 2
 
     # "spans" as an id is still the repeats route of an (unknown) episode.
-    assert client.get(_url("spans"), params=PARAMS, headers=KEY).status_code == 404
+    spans_as_id = client.get(_url("spans"), params=PARAMS, headers=KEY)
+    assert spans_as_id.status_code == 404
+    # The repeats handler answered, not a route miss.
+    assert spans_as_id.json()["message"] == "Episode not found"
 
 
 @pytest.mark.asyncio
@@ -241,6 +245,31 @@ async def test_repeats_response_is_not_cached(session, client, monkeypatch) -> N
         "_enable": True,
     }.items():
         monkeypatch.setattr(FastAPICache, name, value)
+
+    # Sanity (review Q2): the backend above is active. GET /api/anomalies/episodes
+    # carries @cache, so its second identical request must return the first,
+    # stale anomaly_count without awaiting count_flagged_rows again. If a
+    # fastapi-cache2 upgrade renamed the attributes set above, caching would be
+    # off and this fails instead of the not-cached check passing vacuously.
+    counts = itertools.count(1)
+    awaited: list[int] = []
+
+    async def fake_count_flagged_rows(*args, **kwargs) -> int:
+        n = next(counts)
+        awaited.append(n)
+        return n
+
+    monkeypatch.setattr(readings_service, "count_flagged_rows", fake_count_flagged_rows)
+    cached_params = {
+        **PARAMS, "start": (T0 - DAY).isoformat(), "end": (T0 + DAY).isoformat(),
+    }
+    cached_first = client.get("/api/anomalies/episodes", params=cached_params, headers=KEY)
+    cached_second = client.get("/api/anomalies/episodes", params=cached_params, headers=KEY)
+    assert cached_first.status_code == 200, cached_first.text
+    assert cached_second.status_code == 200, cached_second.text
+    assert cached_first.json()["anomaly_count"] == 1
+    assert cached_second.json()["anomaly_count"] == cached_first.json()["anomaly_count"]
+    assert awaited == [1]
 
     await _seed_site_record(session)
     first = client.get(_url(REC_ID), params=PARAMS, headers=KEY)

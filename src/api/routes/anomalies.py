@@ -33,7 +33,7 @@ from src.api.services.episode_repeats import (
     RepeatCountFacts,
     compute_repeat_facts,
 )
-from src.api.services.sample_enrichment import _iso
+from src.api.services.sample_enrichment import iso_or_none
 from src.config import (
     ANOMALY_ENRICHED_DEFAULT_LIMIT,
     ANOMALY_ENRICHED_MAX_LIMIT,
@@ -280,8 +280,8 @@ def _repeat_counts(c: RepeatCountFacts | None) -> dict[str, Any] | None:
     return {
         "count": c.count,
         "earlier_count": c.earlier_count,
-        "first_onset": _iso(c.first_onset),
-        "last_onset": _iso(c.last_onset),
+        "first_onset": iso_or_none(c.first_onset),
+        "last_onset": iso_or_none(c.last_onset),
     }
 
 
@@ -318,8 +318,8 @@ async def get_episode_repeats(
         "detector_id": f.detector_id,
         "channel": f.channel,
         "window_days": REPEAT_WINDOW_DAYS,
-        "window_start": _iso(f.window_start),
-        "window_end": _iso(f.window_end),
+        "window_start": iso_or_none(f.window_start),
+        "window_end": iso_or_none(f.window_end),
         "source": f.source,
         "includes_shadow": f.includes_shadow,
         "same_detector": _repeat_counts(f.same_detector),

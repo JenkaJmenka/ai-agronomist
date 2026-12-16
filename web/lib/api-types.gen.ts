@@ -3749,7 +3749,7 @@ export interface components {
             no_level_reason?: ("detector_gives_no_level" | "level_missing" | "width_missing" | "too_many_episodes") | null;
             /**
              * Others Without Level
-             * @description Counted onsets with none at the level and one without a finite level.
+             * @description Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null.
              */
             others_without_level?: number | null;
         };

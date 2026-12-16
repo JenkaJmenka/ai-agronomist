@@ -328,5 +328,5 @@ class EpisodeRepeatsResponse(BaseModel):
     )
     others_without_level: Optional[int] = Field(
         default=None,
-        description="Counted onsets with none at the level and one without a finite level.",
+        description="Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null.",
     )
