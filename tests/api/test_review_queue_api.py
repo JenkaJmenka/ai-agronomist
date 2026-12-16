@@ -459,7 +459,7 @@ async def test_incidents_open_route_unchanged(session, client) -> None:
     assert body[0]["resolved"] is False
 
 
-# --- ADR-076 D3: the third verdict 'unclear' -------------------------------------------
+# --- ADR-077 D3: the third verdict 'unclear' -------------------------------------------
 
 
 def _body_without_bool(episode_id: str, **overrides: Any) -> dict[str, Any]:

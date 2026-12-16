@@ -1,4 +1,4 @@
-"""Migration 044: episode_verdicts allows 'unclear' (SQLite chain, ADR-076 D3)."""
+"""Migration 044: episode_verdicts allows 'unclear' (SQLite chain, ADR-077 D3)."""
 
 from __future__ import annotations
 

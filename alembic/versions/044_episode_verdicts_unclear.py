@@ -1,4 +1,4 @@
-"""episode_verdicts: allow a third verdict 'unclear' (ADR-076 D3).
+"""episode_verdicts: allow a third verdict 'unclear' (ADR-077 D3).
 
 Revision ID: 044
 Revises: 043
@@ -10,7 +10,7 @@ operator can record "looked, cannot tell". The upgrade changes no row.
 SQLite and PostgreSQL: ``batch_alter_table`` (a table copy on SQLite, a plain
 ALTER on PostgreSQL), as migration 029 does for ``ck_incidents_fault_type``.
 
-The downgrade is LOSSY by design (ADR-076 D3): it DELETEs every row whose
+The downgrade is LOSSY by design (ADR-077 D3): it DELETEs every row whose
 verdict is 'unclear' before restoring the two-value constraint, because those
 rows would violate it and there is no two-value label they could become. The
 episodes concerned simply return to the open review queue.

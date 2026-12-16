@@ -985,7 +985,7 @@ class EpisodeVerdict(Base):
     no learner and touches no ``Incident`` (ADR-040 section 2.6).
 
     Migrations: 038_episode_verdicts.py (table), 044_episode_verdicts_unclear.py
-    (third value ``unclear``, ADR-076 D3).
+    (third value ``unclear``, ADR-077 D3).
     """
 
     __tablename__ = "episode_verdicts"

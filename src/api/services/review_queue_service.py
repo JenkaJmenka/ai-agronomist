@@ -8,7 +8,7 @@ The queue is the union of two disjoint sources (ADR-040 section 2.4):
   and no ``episode_verdicts`` row (ADR-040 section 2.2).
 
 Any verdict row closes the item, ``unclear`` included: it is the operator's
-answer, so the queue filter does not look at the value (ADR-076 D3).
+answer, so the queue filter does not look at the value (ADR-077 D3).
 
 ``fetch_review_queue`` runs at most four statements whatever the number of
 items (two lists, two counts; ADR-040 section 2.8). ``record_episode_verdict``

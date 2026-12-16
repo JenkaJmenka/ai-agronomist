@@ -126,12 +126,12 @@ from src.models.site_detection.registry import registered_detectors
 _STUCK_FAULT_DETECTOR: str = FaultType.STUCK_FAULT.value
 
 
-# ADR-076 D1: per-source bound of ``fetch_episode_spans``. A payload safety
+# ADR-077 D1: per-source bound of ``fetch_episode_spans``. A payload safety
 # bound (about 0.6 MB of JSON at 5000 spans, architect's estimate), not a
 # tuned value; ``truncated`` tells the client when a source hit it.
 EPISODE_SPAN_MAX = 5000
 
-# The seven fields of one span (ADR-076 D1), in response order.
+# The seven fields of one span (ADR-077 D1), in response order.
 _SPAN_FIELDS: tuple[str, ...] = (
     "episode_id", "record_id", "channel", "detector", "start_ts", "end_ts", "verdict",
 )
@@ -178,7 +178,7 @@ async def fetch_episode_spans(
     threshold: float,
     span_max: int = EPISODE_SPAN_MAX,
 ) -> tuple[list[dict[str, Any]], bool]:
-    """The episodes of ``fetch_anomaly_episodes`` as compact spans (ADR-076 D1).
+    """The episodes of ``fetch_anomaly_episodes`` as compact spans (ADR-077 D1).
 
     Same code path (grouping, gap, stuck-fault augmentation, drift and
     site-detector queries, record/explanation/verdict join), with two
@@ -277,7 +277,7 @@ async def _attach_record_and_explanation(
     used. Within the chosen group the earliest ``onset_ts`` wins (ties broken
     by id). Sets ``record_id``, ``explanation_status``,
     ``likely_cause_label``, ``explanation_confidence`` and ``verdict`` (the
-    matched row's ``episode_verdicts`` value, ADR-076 D2; None without a match
+    matched row's ``episode_verdicts`` value, ADR-077 D2; None without a match
     or without a verdict).
     Drift episodes already carry their own ``record_id`` and match on it.
     One statement (records left-joined to explanations and verdicts); none
@@ -317,7 +317,7 @@ async def _attach_record_and_explanation(
         & (EpisodeExplanation.tenant_id == tenant_id)
         & (EpisodeExplanation.greenhouse_id == greenhouse_id),
     ).outerjoin(
-        # ADR-076 D2: the verdict rides on the same statement (page stays at 5).
+        # ADR-077 D2: the verdict rides on the same statement (page stays at 5).
         EpisodeVerdict,
         (EpisodeVerdict.episode_id == AnomalyEpisodeRecord.id)
         & (EpisodeVerdict.tenant_id == tenant_id),
@@ -397,7 +397,7 @@ async def _build_reading_episodes(
     """Group, rank, cap and enrich the flagged-reading episodes.
 
     Returns the episodes and whether the cap dropped any. ``incidents=None``
-    skips sample enrichment and drops the raw sample rows (spans, ADR-076 D1).
+    skips sample enrichment and drops the raw sample rows (spans, ADR-077 D1).
     """
     minimal_rows = await _fetch_minimal_flagged_rows(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,

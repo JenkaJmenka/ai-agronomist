@@ -1,4 +1,4 @@
-"""GET /api/anomalies/episodes/spans: the merged episodes as compact spans (ADR-076 D1).
+"""GET /api/anomalies/episodes/spans: the merged episodes as compact spans (ADR-077 D1).
 
 The spans are the episodes of ``/episodes``, built by the same code, but each
 source is cut at ``EPISODE_SPAN_MAX`` instead of ``ANOMALY_EPISODE_MAX``, they

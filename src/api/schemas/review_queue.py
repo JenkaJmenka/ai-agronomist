@@ -45,7 +45,7 @@ EpisodeVerdictValue = Literal["confirmed_anomaly", "false_positive", "unclear"]
 class EpisodeVerdictRequest(BaseModel):
     """Operator verdict on one upload episode row.
 
-    Exactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-076 D3);
+    Exactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-077 D3);
     both or neither is a validation error, so the route answers 422.
     """
 
@@ -54,7 +54,7 @@ class EpisodeVerdictRequest(BaseModel):
     verdict: Optional[EpisodeVerdictValue] = Field(
         None,
         description=(
-            "The verdict to store, including 'unclear' (ADR-076 D3). Give this or "
+            "The verdict to store, including 'unclear' (ADR-077 D3). Give this or "
             "is_true_anomaly, never both: only one may be given, so neither wins over the other."
         ),
     )

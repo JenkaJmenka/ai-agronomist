@@ -1,4 +1,4 @@
-"""The verdict of the linked anomaly_episodes row on /episodes and /episodes/spans (ADR-076 D2).
+"""The verdict of the linked anomaly_episodes row on /episodes and /episodes/spans (ADR-077 D2).
 
 The verdict rides on the existing record/explanation statement, so a page
 still issues 5 statements.

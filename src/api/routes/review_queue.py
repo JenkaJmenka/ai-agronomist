@@ -4,7 +4,7 @@ GET  /api/feedback/review-queue    open items of both kinds, newest first, not c
 POST /api/feedback/episode-verdict store an operator verdict on one upload episode
 
 An episode verdict stores the label (confirmed_anomaly, false_positive or unclear,
-ADR-076 D3) and does nothing else (ADR-040 section 2.6).
+ADR-077 D3) and does nothing else (ADR-040 section 2.6).
 Incident verdicts keep using POST /api/feedback/mark-anomaly.
 """
 

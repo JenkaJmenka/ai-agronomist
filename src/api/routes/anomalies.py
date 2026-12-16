@@ -204,7 +204,7 @@ async def get_anomaly_episodes(
     }
 
 
-# Deliberately NO @cache (ADR-076 D1): a verdict given on Operator Feedback
+# Deliberately NO @cache (ADR-077 D1): a verdict given on Operator Feedback
 # must show on the next read, as on the (uncached) review queue.
 @router.get("/episodes/spans", response_model=AnomalyEpisodeSpansResponse)
 async def get_anomaly_episode_spans(
@@ -216,7 +216,7 @@ async def get_anomaly_episode_spans(
     db: AsyncSession = Depends(get_db),
     auth_tenant: str | None = Depends(require_api_key),
 ) -> dict[str, Any]:
-    """The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-076 D1).
+    """The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-077 D1).
 
     Same parameters, threshold default and tenant check as ``/episodes``.
     Same episodes, built by the same code, but each source is cut at
