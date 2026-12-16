@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { countAnomaliesByChannel } from "@/features/monitoring/lib/tileAnomalies";
+import {
+  countAnomaliesByChannel,
+  scopeCountsToFocus,
+} from "@/features/monitoring/lib/tileAnomalies";
 
 const CHANNELS = ["temperature", "humidity", "heating_temp", "root_zone_temp"];
 
@@ -55,5 +58,24 @@ describe("countAnomaliesByChannel", () => {
   it("ignores sensors that are not on this page", () => {
     const map = new Map<string, readonly string[]>([["2026-10-01T10:00:00Z", ["nox"]]]);
     expect(countAnomaliesByChannel(map, CHANNELS).size).toBe(0);
+  });
+});
+
+describe("scopeCountsToFocus", () => {
+  const counts = new Map([
+    ["humidity", 1],
+    ["temperature", 13],
+  ]);
+  it("keeps only the jumped channels", () => {
+    expect([...scopeCountsToFocus(counts, ["humidity"], true)]).toEqual([["humidity", 1]]);
+  });
+  it("keeps everything when no jump is active", () => {
+    expect(scopeCountsToFocus(counts, [], false)).toBe(counts);
+  });
+  it("shows no badge when a jump is active but matches nothing on this page", () => {
+    expect(scopeCountsToFocus(counts, [], true).size).toBe(0);
+  });
+  it("ignores a focus channel that has no count", () => {
+    expect(scopeCountsToFocus(counts, ["co2"], true).size).toBe(0);
   });
 });

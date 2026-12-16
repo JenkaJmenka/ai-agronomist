@@ -1,6 +1,7 @@
 "use client";
 
-import { channelColor } from "@/lib/colors";
+import { getChannelLabel } from "@/features/monitoring/lib/channelMeta";
+import { channelColorVar } from "@/lib/colors";
 
 interface ChannelTogglesProps {
   readonly channels: string[];
@@ -18,16 +19,17 @@ export function ChannelToggles({ channels, visible, onToggle }: ChannelTogglesPr
           <input
             type="checkbox"
             checked={visible.has(ch)}
+            data-channel={ch}
             onChange={() => onToggle(ch)}
             className="accent-current"
-            style={{ color: channelColor(i) }}
+            style={{ color: channelColorVar(i) }}
           />
           <span
             className="inline-block h-2 w-2 rounded-full"
-            style={{ background: channelColor(i) }}
+            style={{ background: channelColorVar(i) }}
             aria-hidden="true"
           />
-          {ch}
+          <span title={ch}>{getChannelLabel(ch)}</span>
         </label>
       ))}
     </div>

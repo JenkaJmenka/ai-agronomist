@@ -23,3 +23,12 @@ export function channelColor(index: number): string {
   ];
   return palette[index % palette.length];
 }
+
+/**
+ * CSS-variable form of {@link channelColor}. Use for DOM swatches: the browser
+ * resolves `var(--chart-N)` on every paint, so a theme toggle recolours them
+ * without a re-render.
+ */
+export function channelColorVar(index: number): string {
+  return `var(--chart-${(((index % CHART_COLOR_COUNT) + CHART_COLOR_COUNT) % CHART_COLOR_COUNT) + 1})`;
+}

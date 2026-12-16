@@ -36,3 +36,23 @@ export function countAnomaliesByChannel(
   for (const [ch, set] of seen) counts.set(ch, set.size);
   return counts;
 }
+
+/**
+ * After an anomaly jump, keep badges only for the anomaly's own channels.
+ * The jump window can hold unrelated detector hits on other channels; showing
+ * them makes the wrong tile look like part of the opened anomaly.
+ *
+ * `jumpActive` is true while a `channel=` param is set. If it matches no
+ * channel on this page (e.g. a humidity jump, then Gas), no tile gets a badge,
+ * the same rule `shouldPaintAnomalyHighlight` applies to bands and cells.
+ * Without a jump, badges stay window-wide.
+ */
+export function scopeCountsToFocus(
+  counts: ReadonlyMap<string, number>,
+  focus: readonly string[],
+  jumpActive: boolean,
+): ReadonlyMap<string, number> {
+  if (!jumpActive) return counts;
+  const wanted = new Set(focus);
+  return new Map([...counts].filter(([ch]) => wanted.has(ch)));
+}
