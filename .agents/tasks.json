@@ -8073,8 +8073,8 @@
       "notes": "Effort: S-M. Plan of 2026-12-16, ADR-093. One owner: frontend-engineer. New branch from origin/main (claude/project-thread-gqnydf was reset to origin/main). DECISIONS THE WORKER DOES NOT REOPEN (ADR-093): the pin lives in the URL as overviewFrom/overviewTo (parseAsString, the exact strings the card had, so the spans query key does not change and no spans request runs on 'Show this day'); 'Show this day' writes the four params in one update, not through the debounced onChartRangeSelect; the pin is a pure function of the four params, so any other control that writes a from/to which is not one UTC day inside the period releases it, and the hook removes stale overview params; a threshold change keeps the pin; 'Show whole period' restores an absolute range equal to the pinned window (not the earlier preset; open point to Eugene). E2E SANDBOX (Eugene, 2026-12-16): run Playwright with PLAYWRIGHT_BROWSERS_PATH=/tmp/pwb and an empty NODE_OPTIONS (prefix `PLAYWRIGHT_BROWSERS_PATH=/tmp/pwb NODE_OPTIONS=`); install chromium there once if missing. Not read by the architect: web/components/ui/DateRangeControls.tsx beyond its setRange lines; whether /readings/window treats end as inclusive; the anomaly-count route the page calls (the worker reads the page's fetches and mocks them). If another e2e spec turns red because of this change, stop and report (no other spec is in files_scope). The hard-rule grep is a substring match over comments too: no 'highlight' in the card, lib or hook.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
