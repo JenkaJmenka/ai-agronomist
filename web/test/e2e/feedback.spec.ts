@@ -175,7 +175,8 @@ test("episode verdict posts to episode-verdict and removes the episode optimisti
 
   await expect(page.getByTestId("verdict-result")).toContainText("do not count toward retraining");
   expect(episodeBody).not.toBeNull();
-  expect(episodeBody).toMatchObject({ episode_id: "ep-7", is_true_anomaly: false });
+  expect(episodeBody).toMatchObject({ episode_id: "ep-7", verdict: "false_positive" });
+  expect(episodeBody).not.toHaveProperty("is_true_anomaly");
   expect(markAnomalyRequests).toHaveLength(0);
   await expect(page.getByTestId("incident-inc-1")).toBeVisible();
 });
