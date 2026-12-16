@@ -1,4 +1,4 @@
-# ADR-085: A shared table sort/filter kit in `web/components/ui/`, first used by the "Anomaly episodes" list
+# ADR-087: A shared table sort/filter kit in `web/components/ui/`, first used by the "Anomaly episodes" list
 
 - Status: Proposed (plan only, 2026-12-16). Eugene set the goal and the two rules (§1); the architect chose the
   design. Three points go beyond or against the wording of the brief and need his eye: D3 (the default order),
@@ -10,10 +10,12 @@
 - Related: ADR-077 (the `verdict` field on `/episodes`, D2; the hard rule "no dependence on specific sensors"),
   ADR-046 (record-backed episodes carry placeholder count and score), ADR-025 §5.1 (the explanation panel is
   independent of the list state)
-- Number: 085 is the next free number in the main checkout, whose `HEAD` equals `refs/remotes/origin/main`
-  (`d6868f2`, read from `.git/` on 2026-12-16; the highest ADR there is 084). The architect has no shell, so
-  `git fetch` was not run and ADRs on unmerged branches were not checked. The orchestrator checks for a clash
-  before the plan commit.
+- Number: 087. This plan was first written as number 085, the next free number in the main checkout at the time
+  (`HEAD` = `refs/remotes/origin/main` = `d6868f2`, read from `.git/` on 2026-12-16; the highest ADR there was
+  084). It was renumbered on 2026-12-16, before any code or commit of TSF-1..TSF-5 existed, because the
+  agronomist-agent thread already uses number 085 on its branch; 086 is left free for that thread. Only the
+  number changed: the file name, this heading and the citations in tasks TSF-1..TSF-5. No decision changed.
+  The architect has no shell, so `git fetch` was not run.
 
 ## 1. Goal (Eugene, 2026-12-16)
 
