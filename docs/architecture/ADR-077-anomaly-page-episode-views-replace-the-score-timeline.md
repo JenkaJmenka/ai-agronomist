@@ -126,7 +126,8 @@ Eugene's bar has four buckets; the store has two values. Options:
 
 Details:
 
-- **Migration `044`** (next after `043_kb_chunk_reviews.py`; the worker checks `alembic heads`): replace the check
+- **Migration `045`** (planned and first built as `044`, next after `043_kb_chunk_reviews.py`; renumbered on
+  2026-12-16 by ADR-084 because `main` took `044` for `site_detector_mutes`; it now follows that one): replace the check
   constraint `ck_episode_verdicts_verdict` with `verdict IN ('confirmed_anomaly', 'false_positive', 'unclear')`
   (`batch_alter_table` for SQLite, as other constraint changes in the chain). Downgrade **deletes** rows with
   `verdict = 'unclear'` before restoring the two-value constraint (they would violate it); lossy by design, stated
@@ -261,7 +262,7 @@ Nothing here adds a background job, a writer of live readings or a second replic
 
 | Id | Owner | What | Base |
 |---|---|---|---|
-| EV-1 | backend-engineer | `unclear` verdict: migration 044, model, request/response schema, service; tests | origin/main |
+| EV-1 | backend-engineer | `unclear` verdict: migration 045 (built as 044; renumbered by ADR-084, EV-15), model, request/response schema, service; tests | origin/main |
 | EV-2 | backend-engineer | `verdict` in the record join and on `/episodes`; `GET /api/anomalies/episodes/spans`; tests | agent/EV-1 |
 | EV-3 | frontend-engineer | Regenerate `web/openapi.json` and `web/lib/api-types.gen.ts` | agent/EV-2 |
 | EV-4 | frontend-engineer | Operator Feedback: "Unclear" option for episodes, sent as `verdict` | agent/EV-3 |

@@ -20,7 +20,7 @@ read on 2026-12-16.
 |---|---|---|
 | N1 EV-8/EV-9 state | Nothing for the architect: `.agents/tasks.json` already shows both `done`/`passes: true` (read 2026-12-16). Status fields are the orchestrator's (via `dispatch.sh`). | — |
 | N2 ADR-077 still Proposed | Status set to **Accepted, by silence**: Eugene saw D3 and D6 in the thread on 2026-12-16 and did not object. Recorded as that, not as an explicit yes. | ADR-077 Status, §6 |
-| N3 unscoped `DELETE` in migration 044 downgrade | No change. The reviewer judged it justified (a tenant-scoped delete would make the schema downgrade fail); ADR-077 D3 already requires it and the docstring states it. | — |
+| N3 unscoped `DELETE` in migration 045 downgrade (the review calls it 044; renumbered by ADR-084) | No change. The reviewer judged it justified (a tenant-scoped delete would make the schema downgrade fail); ADR-077 D3 already requires it and the docstring states it. | — |
 | N4 uncached spans route cost | **Cheap part only (EV-10):** skip `_apply_cross_channel_recovery_tags` on the spans path. **The real month-size timing is not measured**; ADR-077 §5 now says so. | EV-10, ADR-077 §5 |
 | N5 spans before the window on the first day | Record the rule in ADR-077 D4 (deliberate; keeps sum A = total C). No code change. | ADR-077 D4 |
 | N6 hard-coded 5000 in the card | **Drop the number from the text (EV-11)**; generic wording. | EV-11, ADR-077 D5 |
