@@ -32,6 +32,8 @@ interface SensorTileProps {
    * setpoint range — it never adds a badge or count to this tile.
    */
   readonly relatedAnomalyChannel?: string | null;
+  /** Series colour — the same swatch as this channel's checkbox below the tiles. */
+  readonly color?: string;
 }
 
 /**
@@ -54,6 +56,7 @@ export function SensorTile({
   isStale,
   setpointHint,
   relatedAnomalyChannel,
+  color,
 }: SensorTileProps) {
   const prevValueRef = useRef<number | null>(null);
   const flashRef = useRef<HTMLDivElement>(null);
@@ -73,7 +76,8 @@ export function SensorTile({
     el.classList.add("tile-flash");
   }, [isLive, value]);
 
-  const label = meta?.label ?? channel;
+  // Same label function as the checkbox list, so raw keys are never shown on one side only.
+  const label = meta?.label ?? getChannelLabel(channel);
   const unit = meta?.unit ?? "";
   const decimals = meta?.decimals ?? 2;
 
@@ -152,7 +156,17 @@ export function SensorTile({
 
       {/* Channel label + provenance / anomaly badges */}
       <div className="flex flex-wrap items-center gap-1">
-        <span className="text-xs text-text-muted">{label}</span>
+        {color ? (
+          <span
+            data-testid={`sensor-tile-swatch-${channel}`}
+            className="inline-block h-2 w-2 rounded-full"
+            style={{ background: color }}
+            aria-hidden="true"
+          />
+        ) : null}
+        <span className="text-xs text-text-muted" title={channel}>
+          {label}
+        </span>
         {anomalyCount > 0 ? (
           <span
             data-testid={`sensor-tile-anomaly-${channel}`}

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { SensorRow } from "@/features/monitoring/api/readings";
 import { SensorTile } from "@/features/monitoring/components/SensorTile";
@@ -16,6 +15,7 @@ import {
   formatSetpointHint,
   getRelatedAnomalyChannel,
 } from "@/features/monitoring/lib/setpointContext";
+import { channelColorVar } from "@/lib/colors";
 
 interface SensorTilesProps {
   /** All available rows (historical + live combined). */
@@ -72,7 +72,7 @@ export function SensorTiles({
   // Pre-compute latest value + status per channel so stable memo deps.
   const tileData = useMemo(
     () =>
-      channels.map((ch) => {
+      channels.map((ch, index) => {
         const value = getLatestValue(rows, ch);
         // No range (or no value yet) → neutral, never green: "ok" must mean
         // "measured and inside a range", not "nothing to compare against".
@@ -93,7 +93,15 @@ export function SensorTiles({
           ? getRelatedAnomalyChannel(ch, effectiveCounts)
           : null;
 
-        return { channel: ch, value, status, anomalyCount, setpointHint, relatedAnomalyChannel };
+        return {
+          channel: ch,
+          index,
+          value,
+          status,
+          anomalyCount,
+          setpointHint,
+          relatedAnomalyChannel,
+        };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, channels, setpoints, effectiveCounts],
@@ -121,7 +129,7 @@ export function SensorTiles({
   return (
     <div data-testid="sensor-tiles" className="flex flex-wrap gap-3">
       {tileData.map(
-        ({ channel, value, status, anomalyCount, setpointHint, relatedAnomalyChannel }) => (
+        ({ channel, index, value, status, anomalyCount, setpointHint, relatedAnomalyChannel }) => (
           <SensorTile
             key={channel}
             channel={channel}
@@ -133,6 +141,7 @@ export function SensorTiles({
             isStale={isStale}
             setpointHint={setpointHint}
             relatedAnomalyChannel={relatedAnomalyChannel}
+            color={channelColorVar(index)}
           />
         ),
       )}
