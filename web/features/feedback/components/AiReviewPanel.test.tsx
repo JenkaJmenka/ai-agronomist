@@ -30,11 +30,14 @@ interface Routes {
   readonly get: Answer;
   readonly post?: Answer;
   readonly repeats?: Answer;
+  /** What every GET answers once any POST was made, whatever the POST answered. */
+  readonly getAfterPost?: Answer;
 }
 
 function stub(routes: Routes) {
   const calls: { method: string; url: string }[] = [];
   let posted = false;
+  let postedAny = false;
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -43,10 +46,13 @@ function stub(routes: Routes) {
       ? (routes.repeats ?? { status: 200, body: REPEATS })
       : method === "POST"
         ? (routes.post ?? PENDING)
-        : // As the server: once a POST was accepted, the review is pending.
-          posted
-          ? PENDING
-          : routes.get;
+        : routes.getAfterPost && postedAny
+          ? routes.getAfterPost
+          : // As the server: once a POST was accepted, the review is pending.
+            posted
+            ? PENDING
+            : routes.get;
+    if (method === "POST") postedAny = true;
     if (method === "POST" && answer !== "never" && answer.status === 202) posted = true;
     if (answer === "never") return new Promise<Response>(() => {});
     return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
@@ -194,6 +200,65 @@ describe("AiReviewPanel", () => {
       "cannot be reviewed",
     );
     expect(screen.queryByTestId("ai-review-disabled")).toBeNull();
+    expect(screen.getByTestId("ai-review-request-trigger")).toBeTruthy();
+  });
+
+  it("a 503 publish_failed says the review could not be started and keeps the action", async () => {
+    const calls = stub({
+      get: { status: 404 },
+      post: { status: 503, body: { detail: "publish_failed" } },
+      getAfterPost: {
+        status: 200,
+        body: { episode_id: "ep-1", status: "failed", error: "publish_failed" },
+      },
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByTestId("ai-review-request-trigger"));
+    fireEvent.click(screen.getByTestId("ai-review-request-confirm"));
+    const postIndex = () => calls.findIndex((c) => c.method === "POST");
+    const reviewGetAfterPost = () =>
+      calls.slice(postIndex() + 1).some((c) => c.method === "GET" && c.url.includes("/ai-review?"));
+    // Wait for the refetch after the POST to land: the failed row replaces the empty state.
+    await waitFor(() => {
+      expect(postIndex()).toBeGreaterThanOrEqual(0);
+      expect(reviewGetAfterPost()).toBe(true);
+      expect(screen.getByTestId("ai-review-failed")).toBeTruthy();
+    });
+    expect(screen.getByTestId("ai-review-request-error").textContent).toBe(
+      "The AI review could not be started. Try again in a minute.",
+    );
+    expect(screen.getByTestId("ai-review-request-trigger")).toBeTruthy();
+  });
+
+  it("a 500 without detail keeps the generic request error", async () => {
+    stub({ get: { status: 404 }, post: { status: 500 } });
+    renderPanel();
+    fireEvent.click(await screen.findByTestId("ai-review-request-trigger"));
+    fireEvent.click(screen.getByTestId("ai-review-request-confirm"));
+    expect((await screen.findByTestId("ai-review-request-error")).textContent).toBe(
+      "Could not request the AI review. Try again.",
+    );
+  });
+
+  it("an unrecognised status says the status is not known, with no verdict or action", async () => {
+    stub({ get: { status: 200, body: { episode_id: "ep-1", status: "queued_later" } } });
+    renderPanel();
+    expect((await screen.findByTestId("ai-review-status-unknown")).textContent).toBe(
+      "AI review status is not known.",
+    );
+    expect(screen.getByTestId("ai-review-label").textContent).toBe(LABEL);
+    expect(screen.queryByTestId("ai-review-error")).toBeNull();
+    expect(screen.queryByTestId("ai-review-verdict")).toBeNull();
+    expect(screen.queryByTestId("ai-review-request")).toBeNull();
+  });
+
+  it("a missing status also says the status is not known", async () => {
+    stub({ get: { status: 200, body: { episode_id: "ep-1" } } });
+    renderPanel();
+    expect((await screen.findByTestId("ai-review-status-unknown")).textContent).toBe(
+      "AI review status is not known.",
+    );
+    expect(screen.queryByTestId("ai-review-result")).toBeNull();
   });
 
   it("shows the repeat facts", async () => {

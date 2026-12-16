@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NO_LEVEL_REASONS } from "@/features/feedback/api/ai-review";
-import { NO_LEVEL_SENTENCES, RepeatFacts } from "@/features/feedback/components/RepeatFacts";
+import { RepeatFacts } from "@/features/feedback/components/RepeatFacts";
 
 vi.mock("@/lib/useScope", () => ({ useScope: () => ({ tenant: "tenant_1", gh: "gh_1" }) }));
 
@@ -85,12 +85,25 @@ describe("RepeatFacts", () => {
     expect(screen.queryByTestId("repeat-facts-no-level")).toBeNull();
   });
 
-  it.each(NO_LEVEL_REASONS)("renders the sentence for no_level_reason %s", async (reason) => {
+  // Literal copies of the sentences in RepeatFacts.tsx: a changed word there must fail here.
+  const NO_LEVEL_TEXT: Record<string, string> = {
+    detector_gives_no_level: "This detector gives no level.",
+    level_missing: "This episode has no recorded level, so levels cannot be compared.",
+    width_missing: "The level width is not known, so levels cannot be compared.",
+    too_many_episodes: "There are too many episodes to compare levels.",
+  };
+
+  it("has a literal sentence for every no_level_reason", () => {
+    expect(Object.keys(NO_LEVEL_TEXT).sort()).toEqual([...NO_LEVEL_REASONS].sort());
+  });
+
+  it.each(
+    Object.entries(NO_LEVEL_TEXT),
+  )("renders the sentence for no_level_reason %s", async (reason, sentence) => {
     respond(200, { ...BASE, no_level_reason: reason });
     renderFacts();
     const line = await screen.findByTestId("repeat-facts-no-level");
-    expect(line.textContent).toBe(NO_LEVEL_SENTENCES[reason]);
-    expect(line.textContent?.length ?? 0).toBeGreaterThan(0);
+    expect(line.textContent).toBe(sentence);
   });
 
   it("says 'This detector gives no level.' for detector_gives_no_level", async () => {

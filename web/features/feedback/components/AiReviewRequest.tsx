@@ -8,6 +8,14 @@ function requestErrorText(error: Error): string {
   if (error instanceof AiReviewHttpError && error.detail === "not_reviewable") {
     return "This episode cannot be reviewed by the AI.";
   }
+  // The server could not hand the job to the worker; it marks the row failed (publish_failed).
+  if (
+    error instanceof AiReviewHttpError &&
+    error.status === 503 &&
+    error.detail === "publish_failed"
+  ) {
+    return "The AI review could not be started. Try again in a minute.";
+  }
   return "Could not request the AI review. Try again.";
 }
 

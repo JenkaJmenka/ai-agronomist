@@ -11,7 +11,8 @@ export type AiReviewVerdict = (typeof AI_REVIEW_VERDICTS)[number];
 const aiReviewSchema = z
   .object({
     episode_id: z.string(),
-    status: z.enum(["pending", "reviewed", "unknown", "failed"]),
+    // An unexpected or missing status shows as "status not known", never as a wrong state.
+    status: z.enum(["pending", "reviewed", "unknown", "failed"]).nullish().catch(null),
     // An unexpected verdict or confidence shows as no verdict, never as a wrong word.
     verdict: z.enum(AI_REVIEW_VERDICTS).nullish().catch(null),
     reason: z.string().nullish(),

@@ -38,6 +38,14 @@ export function ReviewQueue({ items, openCount, onSubmit, isSubmitting }: Review
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   // At most one AI review panel on the page; opening another row replaces it (ADR-085 §6).
   const [aiReviewId, setAiReviewId] = useState<string | null>(null);
+  // The panel closes when its episode leaves the queue. The state is cleared, not just hidden,
+  // so a row that comes back does not reopen it (guarded reset during render).
+  if (
+    aiReviewId !== null &&
+    !items.some((item) => item.kind === "episode" && item.id === aiReviewId)
+  ) {
+    setAiReviewId(null);
+  }
 
   if (items.length === 0) {
     return (
