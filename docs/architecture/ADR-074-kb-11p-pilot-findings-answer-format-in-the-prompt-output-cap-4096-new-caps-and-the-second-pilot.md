@@ -16,6 +16,11 @@
   `KB-11p`, runs the second pilot and uses the new caps. **Amended 2026-12-16, later the same day:**
   `KB-11q` (qa-engineer, new, stacked on `agent/KB-11p`) applies the five code-review notes of `KB-11p`
   in the same pull request; `KB-13` also depends on it. §7.1.
+- **Amended by ADR-075 (2026-12-16, after the second pilot):** arm `kb` lost 0 of 6 answers, arm `no_kb`
+  6 of 6 to `evidence_refs` under `checks` although the block of §2.1 forbids it. The option "drop unknown
+  keys before the check", refused in the table of §2.1, is now taken for the items of `checks`, in the
+  runner only; and the sentence of §4 that a third pilot needs a new prompt version no longer holds (the
+  prompt is unchanged). Task `KB-11s`.
 - **Number.** 073 is the highest ADR in this checkout and no `ADR-074*` exists in it or in a worktree
   (Glob). `origin/main` was not listed (the architect has no shell). Before the commit the orchestrator
   runs `git fetch origin && git ls-tree --name-only origin/main docs/architecture/ | grep 'ADR-074'`; it
