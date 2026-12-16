@@ -945,6 +945,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/feedback/episodes/{episode_id}/ai-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Review
+         * @description The current AI review of one alert card. Read only; not cached.
+         */
+        get: operations["get_ai_review_api_feedback_episodes__episode_id__ai_review_get"];
+        put?: never;
+        /**
+         * Post Ai Review
+         * @description Request the AI review of one alert card; the worker runs it.
+         */
+        post: operations["post_ai_review_api_feedback_episodes__episode_id__ai_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/kb/review/chunks": {
         parameters: {
             query?: never;
@@ -2379,6 +2403,49 @@ export interface components {
              * @description Path to the model checkpoint file
              */
             checkpoint_path: string;
+        };
+        /**
+         * AiReviewResponse
+         * @description The AI review of one alert card, as shown to the operator.
+         *
+         *     The answer fields (``verdict``, ``reason``, ``confidence``,
+         *     ``evidence_refs``) are set only when ``status`` is ``reviewed``; a
+         *     ``pending`` or ``failed`` review never shows an earlier answer.
+         */
+        AiReviewResponse: {
+            /**
+             * Label
+             * @default AI review, not a human agronomist
+             * @constant
+             */
+            label: "AI review, not a human agronomist";
+            /** Episode Id */
+            episode_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "reviewed" | "unknown" | "failed";
+            /** Verdict */
+            verdict?: ("plausible_fault" | "likely_false_alarm" | "cannot_tell") | null;
+            /** Reason */
+            reason?: string | null;
+            /** Confidence */
+            confidence?: ("low" | "medium" | "high") | null;
+            /** Evidence Refs */
+            evidence_refs?: string[] | null;
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
+            /** Requested At */
+            requested_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Unknown Reason */
+            unknown_reason?: string | null;
+            /** Error */
+            error?: string | null;
         };
         /**
          * AnomalyEpisodeSample
@@ -7620,6 +7687,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpisodeVerdictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_review_api_feedback_episodes__episode_id__ai_review_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ai_review_api_feedback_episodes__episode_id__ai_review_post: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiReviewResponse"];
                 };
             };
             /** @description Validation Error */
