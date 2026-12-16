@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,7 +97,7 @@ function lastUrl(onUrlUpdate: ReturnType<typeof renderCard>["onUrlUpdate"]): URL
   return event.searchParams;
 }
 
-/** Let the nuqs update queue flush and the card re-read the URL. */
+/** Let the nuqs update queue flush; only before a negative assertion. */
 async function flushUrl(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -196,8 +196,7 @@ describe("EpisodeOverviewCard", () => {
     expect(items[1]?.textContent).toBe("beta twosensor_b09:15–10:45False");
 
     fireEvent.click(screen.getByRole("button", { name: "Show this day" }));
-    await flushUrl();
-    expect(onUrlUpdate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
     const url = lastUrl(onUrlUpdate);
     expect(url.get("from")).toBe("2026-12-02T00:00:00.000Z");
     expect(url.get("to")).toBe("2026-12-03T00:00:00.000Z");
@@ -249,8 +248,7 @@ describe("EpisodeOverviewCard", () => {
     const { rerender, onUrlUpdate } = renderCard({ spans: SPANS });
     fireEvent.click(screen.getByTestId("episodes-day-2026-12-03"));
     fireEvent.click(screen.getByTestId("episode-show-day"));
-    await flushUrl();
-    expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-03T00:00:00.000Z");
+    await waitFor(() => expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-03T00:00:00.000Z"));
 
     // The page window narrows to the day and its readings refetch.
     rerender(
@@ -305,9 +303,8 @@ describe("EpisodeOverviewCard", () => {
       )}&overviewTo=${encodeURIComponent(WINDOW_END)}`,
     );
     fireEvent.click(screen.getByTestId("episode-show-period"));
-    await flushUrl();
+    await waitFor(() => expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-01T00:00:00.000Z"));
     const url = lastUrl(onUrlUpdate);
-    expect(url.get("from")).toBe("2026-12-01T00:00:00.000Z");
     expect(url.get("to")).toBe("2026-12-05T12:00:00.000Z");
     expect(url.has("overviewFrom")).toBe(false);
     expect(url.has("overviewTo")).toBe(false);

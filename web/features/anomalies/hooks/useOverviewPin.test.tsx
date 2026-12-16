@@ -3,7 +3,10 @@ import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useOverviewPin } from "@/features/anomalies/hooks/useOverviewPin";
+import {
+  useOverviewPin,
+  useStaleOverviewPinCleanup,
+} from "@/features/anomalies/hooks/useOverviewPin";
 import { useDateRange } from "@/lib/useDateRange";
 
 afterEach(cleanup);
@@ -128,5 +131,45 @@ describe("useOverviewPin", () => {
     expect(params.has("overviewFrom")).toBe(false);
     expect(params.has("overviewTo")).toBe(false);
     await waitFor(() => expect(result.current.pin).toBeNull());
+  });
+});
+
+describe("useStaleOverviewPinCleanup", () => {
+  function renderCleanup(searchParams: string) {
+    const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
+    // No `hasMemory`: its mount-time re-render resets the nuqs queue and would
+    // drop a write made in the first effect, as this hook's is.
+    function wrapper({ children }: { readonly children: ReactNode }) {
+      return (
+        <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
+          {children}
+        </NuqsTestingAdapter>
+      );
+    }
+    renderHook(() => useStaleOverviewPinCleanup(), { wrapper });
+    return onUrlUpdate;
+  }
+
+  it("removes both stale overview params in one history replace", async () => {
+    const onUrlUpdate = renderCleanup(
+      `?from=2026-12-02T00:00:00.000Z&to=2026-12-04T00:00:00.000Z&overviewFrom=${encodeURIComponent(
+        PERIOD_START,
+      )}&overviewTo=${encodeURIComponent(PERIOD_END)}`,
+    );
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
+    const params = lastParams(onUrlUpdate);
+    expect(params.has("overviewFrom")).toBe(false);
+    expect(params.has("overviewTo")).toBe(false);
+    expect(params.get("from")).toBe("2026-12-02T00:00:00.000Z");
+    expect(params.get("to")).toBe("2026-12-04T00:00:00.000Z");
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].options.history).toBe("replace");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onUrlUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing while the pin is active", async () => {
+    const onUrlUpdate = renderCleanup(PINNED_DAY);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onUrlUpdate).not.toHaveBeenCalled();
   });
 });
