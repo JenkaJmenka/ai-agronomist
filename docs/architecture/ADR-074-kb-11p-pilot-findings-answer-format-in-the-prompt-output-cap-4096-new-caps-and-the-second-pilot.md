@@ -21,6 +21,10 @@
   keys before the check", refused in the table of §2.1, is now taken for the items of `checks`, in the
   runner only; and the sentence of §4 that a third pilot needs a new prompt version no longer holds (the
   prompt is unchanged). Task `KB-11s`.
+- **Amended by ADR-076 (2026-12-16, after the third pilot):** the option "retry a call whose answer fails
+  the schema", refused in the table of §2.1, is now taken by Eugene's decision: once, with the identical
+  request, in both arms, for the reason `schema` below the answer cap only. The caps of §3 gain a retry
+  budget and a cap with retries (ADR-076 §6). Task `KB-11u`.
 - **Number.** 073 is the highest ADR in this checkout and no `ADR-074*` exists in it or in a worktree
   (Glob). `origin/main` was not listed (the architect has no shell). Before the commit the orchestrator
   runs `git fetch origin && git ls-tree --name-only origin/main docs/architecture/ | grep 'ADR-074'`; it

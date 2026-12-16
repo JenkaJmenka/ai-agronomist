@@ -24,6 +24,11 @@
   was read):** §4.3 (the runner drops unknown keys of the items under `checks` before an answer is judged,
   in both arms, and counts them) and §4.6 (a third pilot, same episodes, same pass rule). **§5 is not
   changed.** Task `KB-11s`; `KB-13` also depends on it.
+- **Amended by ADR-076 (2026-12-16, after the third pilot lost 2 of 6 `kb` answers to `schema`; no test
+  episode was read):** §4.3 (one retry with the identical request when an answer is lost to `schema` below
+  the answer cap, in both arms; first-try and final losses counted), §4.6 (a fourth pilot, same episodes,
+  same pass rule on the final records) and §6 (a retry budget of 95 and a cap with retries; at most about
+  USD 55.2 in all). **§5 is not changed.** Task `KB-11u`; `KB-13` also depends on it.
 - Tasks: `KB-9`, `KB-10`, `KB-11`, `KB-12` (qa-engineer, build, no paid call), `KB-G1` (architect, gate),
   `KB-13` (the run, by a person on Eugene's Mac). No agent wiring, no product code, no change under `src/`.
 - **Number.** 071 is the highest ADR in this checkout and no `ADR-072*` exists in it or in a worktree
@@ -207,6 +212,12 @@ cleaned answer goes through the checks above, unchanged, in its arm. The removed
 it is never a citation and never support for a claim. The raw answer is stored as the model wrote it. The
 run meta holds `answer_reading` and, per arm, `dropped_check_keys`.
 
+Amended on 2026-12-16 by ADR-076 §3 and §4: when the reading of an answer ends with `schema` and its
+output is below the answer cap, the runner sends the identical request once more, in both arms; the second
+answer is read by the same rules and is final. The raw file keeps both answers; the meta holds
+`form_retry_rule` and, per arm, `form_retry` (first-try and final losses, retries). At most 95 retries per
+run.
+
 Added by ADR-073 C1 and C3: the run stops itself (exit 3, records kept) on an error that is not an
 `LlmError`, on a configuration error, on HTTP 401 or 403, and after 3 failed calls in a row. `--resume`
 refuses (exit 2) when the earlier run's meta is missing, unreadable or of another experiment.
@@ -289,6 +300,11 @@ Added on 2026-12-16 by ADR-075 §7: the second pilot passed in arm `kb` (0 of 6 
 `no_kb` (6 of 6 lost to `schema`: `evidence_refs` on items of `checks`, against the prompt); step 7 was
 not run. A third pilot runs on the same 6 development episodes with the same prompt and the answer
 reading of ADR-075, under the same pass rule.
+
+Added on 2026-12-16 by ADR-076 §7: the third pilot lost 0 of 6 in arm `no_kb` and 2 of 6 in arm `kb`
+(`schema`: `claims` written as a string, not a cut-off); step 7 was not run. A fourth pilot runs on the
+same 6 development episodes with the one retry of ADR-076, under the same pass rule, read on the final
+records; the first-try losses are reported beside it.
 
 ## 5. D7: keep, hold, retire (fixed here, before any run)
 
@@ -389,6 +405,12 @@ Hard caps: at most 210 calls; at most 3 300 000 estimated input tokens **at the 
 (`est_scaled_input_tokens`); so at most 860 160 output tokens. The caps allow at most USD 30.4 for step 7
 and about USD 33 with both pilots. The ceiling stays USD 60. Where the bullets below say 2.0 million and
 "1 % below", read these figures.
+
+**Amended again on 2026-12-16 by ADR-076 §6, which holds the figures in force now.** One retry per call
+on `schema`, at most 95 per run (`MAX_FORM_RETRIES`); a new cap of 5 800 000 estimated input tokens at the
+factor 1.62 on the plan plus its 95 largest calls; output at most (210 + 95) × 4 096 tokens. The caps
+allow at most about USD 48.2 for step 7 and about USD 55.2 with the four pilots; the expectation for step 7
+is about USD 24 to 26. The ceiling stays USD 60.
 
 - **Eugene reads the real price of the model in the Anthropic console before the gate.** The gate records
   it (§9).
