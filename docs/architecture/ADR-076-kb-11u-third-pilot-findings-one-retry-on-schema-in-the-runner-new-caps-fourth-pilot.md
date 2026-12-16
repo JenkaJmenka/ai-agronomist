@@ -3,7 +3,8 @@
 - Status: Accepted for build (2026-12-16). No paid call is made by this ADR or by `KB-11u`. The fourth pilot
   and the run are made by `KB-13`, on reviewed code on main. Amended 2026-12-16 (§11): two existing tests
   may change after the worker's block, `form_retry` has eight keys, and review notes F3 to F7 of
-  `KB-11u` are applied in the same task; no decision D1 to D9, cap or threshold changed.
+  `KB-11u` are applied in the same task; no decision D1 to D9, cap or threshold changed. Amended again
+  2026-12-16 (§12): the second review's notes N1 and N2 go into the same PR through `KB-11v` (one test).
 - Date: 2026-12-16
 - Deciders: Eugene (decision card, 2026-12-16 07:43 UTC: "Retry once in the runner"; no product change, no
   strict tool mode now; one retry, identical request, the same rule in both arms; K6 and the pilot rule read
@@ -402,3 +403,19 @@ Read for this amendment: the worker's and the verifier's done files, the review,
 
 Nothing else changes: no threshold, cap, budget, price or cost figure of §6, no decision D1 to D9, and
 `KB-13` is not touched. The worker continues on `agent/KB-11u` from its two WIP commits.
+
+## 12. Amendment, 2026-12-16: the second review of `KB-11u` (PASS WITH NOTES, N1 and N2)
+
+**Why.** `KB-11u` passed its verifier; the second review (`docs/review/agent-KB-11u.md`) is PASS WITH
+NOTES. Eugene's rule: every review note, optional ones too, is applied in the same PR.
+
+Read: the review, `run_ab.py` `:1165-1212` (`m5_claims`, `build_m5_sheet`) and `:1524-1530`, and
+`test_run_ab.py` `:207`, `:251-254`, `:2336-2462` and `:1943-1965`, in the `KB-11u` worktree. Nothing was run.
+
+| # | Decision | Trade-off |
+|---|---|---|
+| B1 (N1) | One new test in `test_run_ab.py`, task `KB-11v` stacked on `agent/KB-11u` (same branch line, same PR): a `kb` run-1 call whose first answer is the pilot-3 shape and whose retry is a valid answer with its own claim text, run with `--m5-sheet`. The sheet and `m5_claims` hold the retry's claim and no text of the first answer. So §4.2's "the last line of a key is the stored answer, and `m5_claims` takes the last line" is pinned: reading the first line per key makes the test fail. `run_ab.py` does not change. | A new test rather than an edit of test (A): test (A) stays as the verifier passed it, and the verifier of `KB-11v` checks that no existing line was removed. Changing `m5_claims` to pick the line with the highest `attempt` would not depend on order, but changes code the review found correct; the test is enough to stop a regression. |
+| B2 (N2) | No code change. The PR description says: (1) the stderr line `not a validated tool answer: ...` is now printed after the call's raw and verdict lines, not inside the `except LlmSchemaError` branch before them (§3.2: it names the stored answer, known only after the retry); same text, other position; no test depends on the order. (2) A5: an exception raised by `judge` or `drop_unknown_check_keys` on the first answer now stops the run cleanly (exit 3, `stopped: unexpected ...`, meta written) instead of going up uncaught. The text is in the notes of `KB-11v`, so the orchestrator carries it into the PR. | Pinning the line order by a test would freeze an order that no reader depends on. |
+
+`KB-13` also depends on `KB-11v`. No threshold, cap, budget, price, cost figure or decision D1 to D9
+changes.
