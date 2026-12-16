@@ -344,6 +344,8 @@ returned.
 | `AG1-4` | backend-engineer | `AG1-1` | Review notes (AG1-R): shared-onset rule of §3.1 and its test (N2); type hints (N4); docstring reflow (N6) |
 | `AG1-2` | backend-engineer | `AG1-1`, `AG1-4` | The read endpoint and its schema; tests |
 | `AG1-3` | frontend-engineer | (stacked on `agent/AG1-2`) | Regenerate `web/openapi.json` and `web/lib/api-types.gen.ts` only |
+| `AG1-5` | backend-engineer | (stacked on `agent/AG1-3`) | Review notes AG1-R2 (§11): index migration 046 (P1), `iso_or_none` (T1), test asserts (Q1, Q2), `others_without_level` description (D1) |
+| `AG1-6` | frontend-engineer | (stacked on `agent/AG1-5`) | Regenerate the snapshot and types for D1 only |
 | `AG2-1` | backend-engineer | `AG1-1` | Flag, table and migration, prompt, schema, validator, `run_ai_review` service; tests with a fake provider |
 | `AG2-2` | backend-engineer | `AG2-1` | POST and GET routes, queue `llm.ai_review`, consumer, worker binding; tests |
 | `AG2-3` | frontend-engineer | (stacked on `agent/AG2-2`) | Regenerate the snapshot and types only |
@@ -370,3 +372,30 @@ it, because it maps `others_without_level` into the endpoint's response.
 | N4: `_count(c: Any)`, `model: Any`, `RepeatFacts.level_rule: str \| None` | Narrowed as the review names them; no behaviour change | `AG1-4` |
 | N5: 2 to 5 statements per pack; a ±180-day range scan on the site index | No change. An index on `(tenant_id, greenhouse_id, detector_id, channel, onset_ts)` is a later migration, only with a measured latency reason | — |
 | N6: docstring line breaks in `explain_enqueue.py:26-28` | Reflowed, words unchanged | `AG1-4` |
+
+## 11. Code review of AG1-2 + AG1-3 (2026-12-16, same file, PASS WITH NOTES), amendment AG1-R2
+
+Eugene's rule again: every note in the same PR. `AG1-5` (backend-engineer) is stacked on `agent/AG1-3`
+(`base_ref`), `AG1-6` (frontend-engineer) regenerates the snapshot on `agent/AG1-5` (the AG1-3 pattern). R1
+(CI green on the combined PR) is the orchestrator's gate, not a task.
+
+| Note | Decision | Where |
+|---|---|---|
+| P1: the linked-row lookup (`episode_repeats.py:114-125`) filters on `anomaly_episode_id`, which no index covers | Index `ix_site_detector_episodes_tenant_gh_episode` on `(tenant_id, greenhouse_id, anomaly_episode_id)`, migration `046`, same `Index` in `models.py` | `AG1-5`; decision below |
+| T1: `_iso` of `sample_enrichment` imported by three other modules | Renamed `iso_or_none` (public), no `_iso` alias left; every importer updated. `readings_service._iso` and `scripts/drift_alert_dryrun.py:_iso` are separate functions and stay | `AG1-5` |
+| Q1: the `spans`-as-id 404 asserts only the status | Also asserts `message == "Episode not found"` | `AG1-5` |
+| Q2: the not-cached test could pass vacuously if `fastapi-cache2` renames its private attributes | Inside the same setup, a cached sibling (`GET /api/anomalies/episodes`, `@cache` at `anomalies.py:137`) must return a stale value first; if the backend is inactive that assertion fails | `AG1-5` |
+| D1: `others_without_level` description unclear | "Counted onsets with no row at this level and at least one row without a finite level; null when same_level is null." Published in the snapshot by `AG1-6` | `AG1-5`, `AG1-6` |
+
+**P1 index, the choice.**
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| **Plain index on `(tenant_id, greenhouse_id, anomaly_episode_id)` (chosen)** | Matches the lookup's three equalities exactly; the 039 index pattern; no dialect-specific `WHERE` to keep in step (the 041 review N2 risk) | Indexes the NULL ids of shadow rows too, so it is larger than needed | **yes** |
+| Partial index `WHERE anomaly_episode_id IS NOT NULL` | Smaller: shadow rows are left out | Needs `postgresql_where` and `sqlite_where` in step and a test for each; the saving does not matter at current volumes | no |
+| Index on `anomaly_episode_id` alone | Smallest key | Every lookup also filters tenant and greenhouse; a tenant-leading key keeps the table's index convention | no |
+
+A plain `CREATE INDEX` (not `CONCURRENTLY`), as 041: `site_detector_episodes` holds detector episodes,
+not readings, so the build lock is short. Downgrade drops the index. The migration takes number `046`
+after the single head `045` of `agent/AG1-3`; `AG2-1` reads the head of its own base in its STEP 0, so it
+takes the number after whatever is there then (the "045 here" of §5.2 no longer holds once `AG1-5` merges).
