@@ -7,6 +7,7 @@ real key or a real id. The inputs (episode file, retrieval file, card file) are 
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import math
 import random
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
+from pydantic import ValidationError
 
 from src.api.services.kb.embedder import HASH_TEST_MODEL_ID
 from src.api.services.kb.retrieve import RetrievalResult, RetrievedItem
@@ -1356,23 +1358,43 @@ def _with_evidence_refs_under_checks(name: str, arm: str) -> str:
     return json.dumps(doc)
 
 
-def test_answer_with_evidence_refs_under_checks_is_schema_in_both_arms(world: World, live: None) -> None:
+def test_answer_with_evidence_refs_under_checks_keeps_its_verdict_in_both_arms(
+    world: World, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-075 D1 to D3: the key is dropped in both arms, the answer is judged, the raw answer is kept."""
     bad = {arm: _with_evidence_refs_under_checks("T2", arm) for arm in ("no_kb", "kb")}
     for arm in ("no_kb", "kb"):
-        # Without the extra key the answer is valid, so the key alone makes it fail.
+        # Without the extra key the answer is valid, so the key alone makes it fail the strict schema.
         AlertCheck.model_validate_json(good("T2", arm))
+        with pytest.raises(ValidationError):
+            AlertCheck.model_validate_json(bad[arm])
     fake = FakeProvider(lambda n, arm, req: bad[arm] if n == "T2" else good(n, arm))
     assert run(world, fake) == 0
     recs = world.by_key()
     assert len(recs) == 12
     for arm in ("no_kb", "kb"):
         rec = recs[("T2", arm, 1)]
-        assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "schema", [])
+        assert (rec["verdict"], rec["reason"]) == ("likely_false_alarm", None)
         assert recs[("T3", arm, 1)]["reason"] is None
-        assert recs[("T3", arm, 1)]["verdict"] == "likely_false_alarm"
-    raw = {(NAME_OF[r["episode_id"]], r["arm"]): r["raw_text"] for r in map(json.loads, world.raw.read_text().splitlines())}
-    assert raw[("T2", "no_kb")] == bad["no_kb"]
-    assert raw[("T2", "kb")] == bad["kb"]
+    kb_cited = recs[("T2", "kb", 1)]["cited"]
+    assert [c["citation"] for c in kb_cited] == [retrieved_of("T2").items[0].citation]
+    assert recs[("T2", "no_kb", 1)]["cited"] == []
+
+    # --raw-out holds the answers as the fake gave them, with the key.
+    lines = world.raw.read_text(encoding="utf-8").splitlines()
+    for arm in ("no_kb", "kb"):
+        expected = json.dumps({"episode_id": eid("T2"), "arm": arm, "run": 1, "raw_text": bad[arm]})
+        assert lines.count(expected) == 1
+        assert '"evidence_refs"' in json.loads(expected)["raw_text"].split('"checks"', 1)[1]
+
+    meta = json.loads(world.meta.read_text(encoding="utf-8"))
+    assert meta["answer_reading"] == run_ab.ANSWER_READING == "drop-unknown-check-keys.1"
+    assert meta["dropped_check_keys"] == {
+        arm: {"records": 1, "evidence_refs": 1, "other": 0, "not_schema": 1} for arm in ("no_kb", "kb")
+    }
+    err = capsys.readouterr().err.splitlines()
+    for arm in ("no_kb", "kb"):
+        assert f"dropped keys arm {arm}: evidence_refs 1, other 0, in 1 of 6 records; not schema 1" in err
 
 
 def test_cap_reads_the_estimate_at_the_measured_factor(
@@ -1698,3 +1720,313 @@ def test_live_run_prints_the_wait_warning_once_before_the_first_call(
     assert got.err.startswith("refused: ")
     assert line not in got.out and line not in got.err
     assert fake.calls == []
+
+
+# ---------------------------------------------------------------------------- KB-11s (ADR-075 D1 to D5)
+
+
+A_CITATION = RESULT_0.items[0].citation  # pb-reviewed@1
+B_CITATION = RESULT_0.items[2].citation  # fp-third@1
+
+
+def _doc(
+    verdict: str = "likely_false_alarm",
+    claims: Sequence[dict[str, Any]] = (),
+    checks: Sequence[Any] = (),
+    **top: Any,
+) -> str:
+    """An answer built key by key, so a test can put any key on any item."""
+    return json.dumps({"verdict": verdict, "claims": list(claims), "checks": list(checks), "kb_gap": None, **top})
+
+
+def _claim(chunk_ids: Sequence[str] = (), refs: Sequence[str] = ("ev1",), text: str = "The level stays flat.", **extra: Any) -> dict[str, Any]:
+    return {"text": text, "chunk_ids": list(chunk_ids), "evidence_refs": list(refs), **extra}
+
+
+def _check(chunk_ids: Sequence[str] = (), text: str = "Look at the vent.", **extra: Any) -> dict[str, Any]:
+    return {"text": text, "chunk_ids": list(chunk_ids), **extra}
+
+
+def _meta(world: World) -> dict[str, Any]:
+    return json.loads(world.meta.read_text(encoding="utf-8"))
+
+
+def _zero() -> dict[str, int]:
+    return {"evidence_refs": 0, "other": 0}
+
+
+def test_drop_unknown_check_keys_rule() -> None:
+    drop = run_ab.drop_unknown_check_keys
+    assert list(inspect.signature(drop).parameters) == ["raw_text"]
+    assert run_ab.DROPPED_NAMED == ("evidence_refs",) and run_ab.DROPPED_OTHER == "other"
+
+    # A valid answer comes back as the very same string, with both counts zero.
+    valid = good("T2", "kb")
+    text, counts = drop(valid)
+    assert text is valid
+    assert counts == _zero()
+
+    # Two check items with evidence_refs, one of them also with `note`.
+    original = {
+        "verdict": "likely_false_alarm",
+        "claims": [_claim(["c@1"], ["ev1", "ev2"])],
+        "checks": [
+            _check(["c@1"], text="first", evidence_refs=["ev1"]),
+            _check(["d@1"], text="second", evidence_refs=["ev2", "ev3"], note="n"),
+            _check(["e@1"], text="third"),
+        ],
+        "kb_gap": "gap",
+    }
+    raw = json.dumps(original)
+    with pytest.raises(ValidationError):
+        AlertCheck.model_validate_json(raw)
+    text, counts = drop(raw)
+    assert counts == {"evidence_refs": 2, "other": 1}
+    expected = json.loads(raw)
+    del expected["checks"][0]["evidence_refs"]
+    del expected["checks"][1]["evidence_refs"]
+    del expected["checks"][1]["note"]
+    assert json.loads(text) == expected
+    assert json.loads(text) != original
+    AlertCheck.model_validate_json(text)
+
+    # An unknown key on a claim item, or at the top level, is left; the answer still fails the schema.
+    for unchanged in (
+        _doc(claims=[_claim(["c@1"], note="x")], checks=[_check(["c@1"])]),
+        _doc(claims=[_claim(["c@1"])], checks=[_check(["c@1"])], extra_top="x"),
+    ):
+        text, counts = drop(unchanged)
+        assert text is unchanged
+        assert counts == _zero()
+        with pytest.raises(ValidationError):
+            AlertCheck.model_validate_json(text)
+
+    # Not JSON, not an object, no `checks`, `checks` not a list, items that are not objects.
+    for other in ("not json", "[]", "{}", json.dumps({"checks": "x"}), json.dumps({"checks": ["a", 1]})):
+        text, counts = drop(other)
+        assert text is other
+        assert counts == _zero()
+
+    # A check item with an unknown key that lacks chunk_ids loses the key, is counted, and still fails.
+    lacking = _doc(claims=[_claim(["c@1"])], checks=[{"text": "t", "evidence_refs": ["ev1"]}])
+    text, counts = drop(lacking)
+    assert counts == {"evidence_refs": 1, "other": 0}
+    assert json.loads(text)["checks"] == [{"text": "t"}]
+    with pytest.raises(ValidationError):
+        AlertCheck.model_validate_json(text)
+
+    # The kept keys are the fields of Check, read from the model.
+    fields = list(Check.model_fields)
+    assert fields
+    assert "evidence_refs" not in fields
+    item_doc = {name: f"value of {name}" for name in fields}
+    full = json.dumps({"checks": [{**item_doc, "zz": 1, "evidence_refs": []}]})
+    text, counts = drop(full)
+    assert counts == {"evidence_refs": 1, "other": 1}
+    assert json.loads(text)["checks"] == [item_doc]
+    assert list(json.loads(text)["checks"][0]) == fields
+
+
+def test_a_dropped_key_is_never_a_citation_and_never_support(world: World, live: None) -> None:
+    retrieved = {i.citation for i in retrieved_of("T2").items}
+    # Both A and B are in the retrieved set of T2 and T3, so B would be listed if it were read.
+    assert A_CITATION != B_CITATION and {A_CITATION, B_CITATION} <= retrieved
+    assert retrieved_of("T3") is retrieved_of("T2")
+    t4 = retrieved_of("T4").items[0].citation
+    answers = {
+        # (1) kb: a citation under an unknown key of a check is not read.
+        ("T2", "kb"): _doc(
+            claims=[_claim([A_CITATION])],
+            checks=[_check([A_CITATION], evidence_refs=["ev999"], citations=[B_CITATION])],
+        ),
+        # (2) kb: a check with an empty chunk_ids list is still uncited, whatever another key holds.
+        ("T3", "kb"): _doc(claims=[_claim([A_CITATION])], checks=[_check([], sources=[A_CITATION])]),
+        # (3) no_kb: a citation under an unknown key of a check is not a citation.
+        ("T2", "no_kb"): _doc(claims=[_claim()], checks=[_check([], citations=[A_CITATION])]),
+        # (4) both arms: an unknown ref in a claim is still unknown_evidence_ref.
+        ("T3", "no_kb"): _doc(claims=[_claim([], ["ev999"])], checks=[_check([], evidence_refs=["ev1"])]),
+        ("T4", "kb"): _doc(claims=[_claim([t4], ["ev999"])], checks=[_check([t4], evidence_refs=["ev1"])]),
+        # (5) a second schema fault (an unknown key on a claim) stays schema.
+        ("T4", "no_kb"): _doc(claims=[_claim(note="x")], checks=[_check([], evidence_refs=["ev1"])]),
+    }
+    for raw in answers.values():
+        with pytest.raises(ValidationError):
+            AlertCheck.model_validate_json(raw)
+    fake = FakeProvider(lambda n, arm, req: answers.get((n, arm)) or good(n, arm))
+    assert run(world, fake) == 0
+    recs = world.by_key()
+    assert len(recs) == 12
+
+    one = recs[("T2", "kb", 1)]
+    assert (one["verdict"], one["reason"]) == ("likely_false_alarm", None)
+    assert [c["citation"] for c in one["cited"]] == [A_CITATION]
+    assert B_CITATION not in json.dumps(one)
+    assert (recs[("T3", "kb", 1)]["verdict"], recs[("T3", "kb", 1)]["reason"]) == ("cannot_tell", "uncited_claim")
+    three = recs[("T2", "no_kb", 1)]
+    assert (three["verdict"], three["reason"], three["cited"]) == ("likely_false_alarm", None, [])
+    for key in (("T3", "no_kb", 1), ("T4", "kb", 1)):
+        assert (recs[key]["verdict"], recs[key]["reason"]) == ("cannot_tell", "unknown_evidence_ref")
+    five = recs[("T4", "no_kb", 1)]
+    assert (five["verdict"], five["reason"], five["cited"]) == ("cannot_tell", "schema", [])
+
+    # T3 is repeated: run 2 gets the same answers as run 1 and the same records.
+    for arm in ("no_kb", "kb"):
+        assert {k: recs[("T3", arm, 2)][k] for k in ("verdict", "reason")} == {
+            k: recs[("T3", arm, 1)][k] for k in ("verdict", "reason")
+        }
+    # no_kb: T2 (other 1, kept), T3 twice (evidence_refs 1, unknown_evidence_ref), T4 (evidence_refs 1, schema).
+    # kb: T2 (evidence_refs 1, other 1), T3 twice (other 1), T4 (evidence_refs 1); none is schema.
+    assert _meta(world)["dropped_check_keys"] == {
+        "no_kb": {"records": 4, "evidence_refs": 3, "other": 1, "not_schema": 3},
+        "kb": {"records": 4, "evidence_refs": 2, "other": 3, "not_schema": 4},
+    }
+
+
+def test_other_dropped_key_names_are_written_nowhere(world: World, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    name = "SECRETKEYNAME77"
+    doc = json.loads(good("T2", "kb"))
+    doc["checks"][0][name] = ["x"]
+    odd = json.dumps(doc)
+    fake = FakeProvider(lambda n, arm, req: odd if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(world, fake) == 0
+    rec = world.by_key()[("T2", "kb", 1)]
+    assert (rec["verdict"], rec["reason"]) == ("likely_false_alarm", None)
+    dropped = _meta(world)["dropped_check_keys"]
+    assert dropped["kb"] == {"records": 1, "evidence_refs": 0, "other": 1, "not_schema": 1}
+    assert dropped["no_kb"] == {"records": 0, "evidence_refs": 0, "other": 0, "not_schema": 0}
+    assert name in world.raw.read_text(encoding="utf-8")
+    for path in (world.verdicts, world.meta):
+        text = path.read_text(encoding="utf-8")
+        assert text and name not in text
+    out, err = capsys.readouterr()
+    assert "dropped keys arm kb: evidence_refs 0, other 1, in 1 of 6 records; not schema 1" in err.splitlines()
+    assert name not in out and name not in err
+
+
+def test_m5_sheet_holds_the_claims_of_an_answer_with_a_dropped_check_key(
+    world: World, live: None, tmp_path: Path
+) -> None:
+    value = "DROPPEDVALUE55"
+    citation = retrieved_of("T2").items[0].citation
+    t2_kb = _doc(
+        claims=[_claim([citation], ["ev1"], text="claim of T2 kb")],
+        checks=[_check([citation], evidence_refs=[value])],
+    )
+    with pytest.raises(ValidationError):
+        AlertCheck.model_validate_json(t2_kb)
+    fake = FakeProvider(lambda n, arm, req: t2_kb if (n, arm) == ("T2", "kb") else good(n, arm, text=f"claim of {n} {arm}"))
+    assert run(world, fake, "--m5-sheet", str(world.sheet)) == 0
+    assert world.by_key()[("T2", "kb", 1)]["reason"] is None
+    sheet = world.sheet.read_text(encoding="utf-8")
+    assert sheet.splitlines()[0].startswith("4 valid claims of arm kb, run 1 existed")
+    assert "claim of T2 kb" in sheet
+    assert value not in sheet
+    assert value in world.raw.read_text(encoding="utf-8")
+    for path in (world.verdicts, world.meta):
+        text = path.read_text(encoding="utf-8")
+        assert text and value not in text
+
+    # m5_claims on files of the _m5_files kind: the record kept after a drop gives its claims.
+    sub = tmp_path / "m5"
+    sub.mkdir()
+    verdicts, raw = sub / "v.jsonl", sub / "r.jsonl"
+    rows = [("E00", t2_kb), ("E01", answer("likely_false_alarm", claims=[("VALID E01", [citation], ["ev1"])]))]
+    vlines, rlines = [], []
+    for episode, text in rows:
+        key = {"episode_id": episode, "arm": "kb", "run": 1}
+        vlines.append(json.dumps({**key, "verdict": "likely_false_alarm", "reason": None, "cited": [],
+                                  "input_tokens": 1, "output_tokens": 1}))
+        rlines.append(json.dumps({**key, "raw_text": text}))
+    verdicts.write_text("\n".join(vlines) + "\n")
+    raw.write_text("\n".join(rlines) + "\n")
+    claims = run_ab.m5_claims(verdicts, raw)
+    assert [(e, p, c.text) for e, p, c in claims] == [("E00", 0, "claim of T2 kb"), ("E01", 0, "VALID E01")]
+    assert claims[0][2].chunk_ids == [citation]
+
+
+def test_dropped_counts_cover_every_segment_of_a_resumed_run(
+    world: World, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: dict[tuple[str, str], int] = {}
+
+    def first_respond(n: str, arm: str, req: LlmRequest) -> str | BaseException:
+        if (n, arm) == ("T2", "kb"):
+            return LlmTimeout("slow")
+        seen[(n, arm)] = seen.get((n, arm), 0) + 1
+        # Only the first answer of T1 in each arm (run 1) carries the key.
+        if n == "T1" and seen[(n, arm)] == 1:
+            return _with_evidence_refs_under_checks(n, arm)
+        return good(n, arm)
+
+    assert run(world, FakeProvider(first_respond)) == 1
+    assert len(world.records()) == 11
+    assert _meta(world)["dropped_check_keys"] == {
+        arm: {"records": 1, "evidence_refs": 1, "other": 0, "not_schema": 1} for arm in ("no_kb", "kb")
+    }
+    capsys.readouterr()
+
+    second = FakeProvider(lambda n, arm, req: _with_evidence_refs_under_checks(n, arm))
+    assert run(world, second, "--resume") == 0
+    assert second.calls == [("T2", "kb")]
+    assert _meta(world)["dropped_check_keys"] == {
+        "no_kb": {"records": 1, "evidence_refs": 1, "other": 0, "not_schema": 1},
+        "kb": {"records": 2, "evidence_refs": 2, "other": 0, "not_schema": 2},
+    }
+    err = capsys.readouterr().err.splitlines()
+    assert "dropped keys arm kb: evidence_refs 2, other 0, in 2 of 6 records; not schema 2" in err
+    assert "dropped keys arm no_kb: evidence_refs 1, other 0, in 1 of 6 records; not schema 1" in err
+
+
+def test_strict_answers_report_zero_dropped_keys(
+    tmp_path: Path, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    zero = {"records": 0, "evidence_refs": 0, "other": 0, "not_schema": 0}
+    (tmp_path / "live").mkdir()
+    w = World(tmp_path / "live")
+    early: list[dict[str, Any]] = []
+
+    def respond(name: str, arm: str, req: LlmRequest) -> str:
+        if not early:
+            early.append(_meta(w))
+        return good(name, arm)
+
+    assert run(w, FakeProvider(respond)) == 0
+    assert len(early) == 1
+    assert early[0]["answer_reading"] == run_ab.ANSWER_READING
+    assert early[0]["dropped_check_keys"] == {arm: zero for arm in run_ab.ARMS}
+    meta = _meta(w)
+    assert meta["answer_reading"] == run_ab.ANSWER_READING
+    assert meta["dropped_check_keys"] == {arm: zero for arm in run_ab.ARMS}
+    assert list(meta)[-3:] == ["stopped", "answer_reading", "dropped_check_keys"]
+    out, err = capsys.readouterr()
+    assert out == ""
+    lines = [line for line in err.splitlines() if line.startswith("dropped keys")]
+    assert lines == [
+        f"dropped keys arm {arm}: evidence_refs 0, other 0, in 0 of 6 records; not schema 0" for arm in run_ab.ARMS
+    ]
+
+    for name in LIVE_VARS:
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "dry").mkdir()
+    assert run(World(tmp_path / "dry"), FakeProvider(), "--dry-run") == 0
+    out, err = capsys.readouterr()
+    assert out.strip()
+    for stream in (out, err):
+        assert not any(line.startswith("dropped keys") for line in stream.splitlines())
+
+
+def test_pilot_passes_when_every_no_kb_answer_has_evidence_refs_under_checks(
+    world: World, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeProvider(
+        lambda n, arm, req: _with_evidence_refs_under_checks(n, arm) if arm == "no_kb" else good(n, arm)
+    )
+    assert run(world, fake, "--pilot") == 0
+    assert {n for n, _ in fake.calls} == set(PILOT_NAMES) and len(fake.calls) == 12
+    out = capsys.readouterr().out.splitlines()
+    assert "pilot arm no_kb: 0 of 6 records lost to form (0.0 %)" in out
+    assert "pilot form check: PASS" in out
+    assert sum(line.startswith("pilot") for line in out) == 5
+    dropped = _meta(world)["dropped_check_keys"]
+    assert dropped["no_kb"] == {"records": 6, "evidence_refs": 6, "other": 0, "not_schema": 6}
+    assert dropped["kb"]["records"] == 0

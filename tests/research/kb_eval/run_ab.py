@@ -47,6 +47,17 @@ check changes no exit code. A normal run prints no pilot line. Every other messa
 ``call failed:``, ``stopped:``, the measured against estimated input tokens, the M5 sheet and completion
 lines) goes to stderr. No message holds the text of an exception or the value of an environment variable.
 
+Answers with unknown keys under ``checks`` (ADR-075): when the gateway rejects an answer, the runner removes
+every key that is not a field of ``Check`` from each object of the top-level list ``checks``
+(drop_unknown_check_keys) and, when at least one key was removed, judges what is left by the unchanged
+rules; otherwise the record is ``schema`` as before. The rule is the same in both arms and knows no arm.
+A removed key's value is thrown away: never a citation, never support. ``--raw-out`` keeps the answer as
+the model wrote it. The run meta names the rule in ``answer_reading`` and counts per arm in
+``dropped_check_keys`` (``records``, ``evidence_refs``, ``other``, ``not_schema``), recomputed from the
+files at every write so that a resume covers every segment; every live run prints the same counts on
+stderr, one ``dropped keys arm <arm>: ...`` line per arm. A key name other than ``evidence_refs`` is
+counted as ``other`` and written nowhere but ``--raw-out``. The M5 sheet reads answers the same way.
+
 Exit codes: 0 every planned call has a record (or a dry run); 1 the run reached its end and some
 calls failed, run again with ``--resume``; 2 refused, nothing was called, or the egress guard stopped
 the run; 3 the run stopped itself, the records so far are kept, read the ``stopped:`` line.
@@ -85,6 +96,7 @@ from src.api.services.kb.citations import (
     UNKNOWN_EVIDENCE_REF,
     VERDICTS_NEEDING_A_CLAIM,
     AlertCheck,
+    Check,
     Claim,
     validate_alert_check,
 )
@@ -190,6 +202,12 @@ TASK = "f1_explain"
 ARMS = ("no_kb", "kb")
 PILOT_PER_LABEL = 2
 M5_SAMPLE = 20
+# ADR-075 D4: the name of the reading rule in the run meta; not an identity key.
+ANSWER_READING = "drop-unknown-check-keys.1"
+# ADR-075 section 3.3: a key name is model text, so only this name is ever written; every other dropped
+# key is counted under DROPPED_OTHER.
+DROPPED_NAMED = ("evidence_refs",)
+DROPPED_OTHER = "other"
 
 EXIT_OK = 0
 EXIT_INCOMPLETE = 1
@@ -425,6 +443,39 @@ def judge(
     return verdict, reason, []
 
 
+def drop_unknown_check_keys(raw_text: str) -> tuple[str, dict[str, int]]:
+    """ADR-075 section 3.1: ``(text, counts)``, the answer without the unknown keys of its check items.
+
+    For every object in the top-level list ``checks``, every key that is not a field of ``Check`` (read
+    from ``Check.model_fields``) is removed with its value and counted: under its own name when the name is
+    in DROPPED_NAMED, else under DROPPED_OTHER. ``counts`` always has exactly those keys. Nothing else is
+    touched: no top-level key, no item of ``claims``, no value of a kept key, no item that is not an
+    object. When the text is not JSON, not an object, or its ``checks`` is missing or not a list, or when no
+    key is removed, the very string given comes back with all counts zero; otherwise the JSON of the
+    cleaned document.
+
+    ADR-075 D2: the value of a removed key is thrown away; it is never a citation, never support for a
+    claim and never checked against the card. The function knows no arm, no episode and no card.
+    """
+    counts = dict.fromkeys((*DROPPED_NAMED, DROPPED_OTHER), 0)
+    try:
+        doc = json.loads(raw_text)
+    except (TypeError, ValueError, RecursionError):
+        return raw_text, counts
+    if not isinstance(doc, dict) or not isinstance(doc.get("checks"), list):
+        return raw_text, counts
+    kept = Check.model_fields
+    for entry in doc["checks"]:
+        if not isinstance(entry, dict):
+            continue
+        for name in [k for k in entry if k not in kept]:
+            del entry[name]
+            counts[name if name in DROPPED_NAMED else DROPPED_OTHER] += 1
+    if sum(counts.values()) == 0:
+        return raw_text, counts
+    return json.dumps(doc), counts
+
+
 # ---------------------------------------------------------------------------- inputs
 
 
@@ -617,7 +668,12 @@ async def _run_calls(
             except LlmSchemaError as exc:
                 raw_text = exc.raw_text or ""
                 input_tokens, output_tokens, model = exc.input_tokens, exc.output_tokens, exc.model
-                verdict, reason, cited = CANNOT_TELL, SCHEMA, []
+                # ADR-075 section 3.2: the same rule in both arms; raw_text is stored as written.
+                cleaned, dropped = drop_unknown_check_keys(raw_text)
+                if sum(dropped.values()) > 0:
+                    verdict, reason, cited = judge(call.arm, cleaned, pack, retrieved)
+                else:
+                    verdict, reason, cited = CANNOT_TELL, SCHEMA, []
             except EgressViolation as exc:
                 raise Refused(
                     f"egress violation, rule {exc.rule}, on {call.episode_id} arm {call.arm}; the run stopped"
@@ -727,6 +783,60 @@ def _summary(plan: Sequence[Call], records: Sequence[Mapping[str, Any]], failed:
     return {"calls": calls, "tokens": tokens, "reasons": reasons, "missing": len(planned) - len(mine)}
 
 
+def _dropped_summary(
+    plan: Sequence[Call], records: Sequence[Mapping[str, Any]], raw_records: Sequence[Mapping[str, Any]]
+) -> dict[str, dict[str, int]]:
+    """ADR-075 section 3.3: per arm of ARMS, over the records of _planned_records of that arm, the counts of
+    drop_unknown_check_keys on each record's raw text.
+
+    The raw text of a key is that of the LAST line of ``raw_records`` with that key and a string
+    ``raw_text``; a record without one counts nothing. ``records``: records whose raw text loses at least
+    one key; ``evidence_refs`` and ``other``: the dropped keys; ``not_schema``: those records whose stored
+    reason is not ``schema`` (the answers a strict reading would have stored as ``schema``).
+    """
+    raw: dict[tuple[str, str, int], str] = {}
+    for line in raw_records:
+        if not isinstance(line, Mapping) or not isinstance(line.get("raw_text"), str):
+            continue
+        try:
+            raw[_key(line)] = line["raw_text"]
+        except KeyError:
+            continue
+    mine = _planned_records(plan, records)
+    out: dict[str, dict[str, int]] = {}
+    for arm in ARMS:
+        totals = dict.fromkeys((*DROPPED_NAMED, DROPPED_OTHER), 0)
+        n_records = not_schema = 0
+        for k, rec in mine.items():
+            if k[1] != arm or k not in raw:
+                continue
+            _, counts = drop_unknown_check_keys(raw[k])
+            if sum(counts.values()) == 0:
+                continue
+            n_records += 1
+            for name, value in counts.items():
+                totals[name] += value
+            if rec.get("reason") != SCHEMA:
+                not_schema += 1
+        out[arm] = {"records": n_records, **totals, "not_schema": not_schema}
+    return out
+
+
+def _print_dropped(
+    plan: Sequence[Call], records: Sequence[Mapping[str, Any]], dropped: Mapping[str, Mapping[str, int]]
+) -> None:
+    """ADR-075 section 3.3: one stderr line per arm of ARMS with the counts of _dropped_summary."""
+    mine = _planned_records(plan, records)
+    for arm in ARMS:
+        d = dropped[arm]
+        n = sum(1 for k in mine if k[1] == arm)
+        print(
+            f"dropped keys arm {arm}: evidence_refs {d['evidence_refs']}, other {d[DROPPED_OTHER]}, "
+            f"in {d['records']} of {n} records; not schema {d['not_schema']}",
+            file=sys.stderr,
+        )
+
+
 # ---------------------------------------------------------------------------- M5 sheet
 
 
@@ -740,6 +850,9 @@ def m5_claims(verdicts_path: Path, raw_path: Path) -> list[tuple[str, int, Claim
         text = raw.get(_key(rec))
         if text is None:
             continue
+        if isinstance(text, str):
+            # ADR-075 D5: the same reading as the runner, so an answer kept after a drop is in the draw.
+            text = drop_unknown_check_keys(text)[0]
         try:
             answer = AlertCheck.model_validate_json(text)
         except ValidationError:
@@ -990,9 +1103,13 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     for path in (args.verdicts, args.raw_out, args.meta_out):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
 
-    def write_meta(*, ended: str | None, stopped: str | None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    def write_meta(
+        *, ended: str | None, stopped: str | None
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[str, int]]]:
         records = read_records(args.verdicts)
         summary = _summary(plan, records, progress.failed)
+        # ADR-075 section 3.3: from the files, so a --resume segment counts the earlier segments too.
+        dropped = _dropped_summary(plan, records, read_records(args.raw_out))
         meta = {
             "commit": identity["commit"],
             "tracked_changes_at_run": tracked_changes,
@@ -1014,9 +1131,11 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
             "ended_utc": ended,
             "estimate": est,
             "stopped": stopped,
+            "answer_reading": ANSWER_READING,
+            "dropped_check_keys": dropped,
         }
         _write_meta(args.meta_out, meta)
-        return records, summary
+        return records, summary, dropped
 
     # Before the first call, so that a run that stops, is refused or is interrupted has a meta to resume against.
     write_meta(ended=None, stopped=None)
@@ -1042,8 +1161,9 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     except Stopped as exc:
         stopped = exc.cause
     finally:
-        records, summary = write_meta(ended=datetime.now(UTC).isoformat(), stopped=stopped)
+        records, summary, dropped = write_meta(ended=datetime.now(UTC).isoformat(), stopped=stopped)
         _print_measured(plan, inputs, records)
+        _print_dropped(plan, records, dropped)
 
     if stopped is not None:
         print(
