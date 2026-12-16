@@ -1,6 +1,6 @@
 /**
  * Stamps the session operator into the JSON body of the routes that record
- * who did something (review PR-328 M1, ADR-076 §2 "Operator id"): channel
+ * who did something (review PR-328 M1, ADR-081 §2 "Operator id"): channel
  * declaration, channel-mapping runs and proposal decisions, the detector mute,
  * and the feedback verdicts. The browser keeps sending `operator_id`; the BFF
  * value always wins, the same overwrite-don't-reject rule as `tenant_id`

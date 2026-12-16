@@ -59,9 +59,7 @@ is a different tool: an operator's daily control, scoped to one greenhouse. Both
   (M1); no email in INFO logs (M2); wipe deletes mutes (M3); `write_alert_rows` skips linking alert episodes of a
   muted kind (M4); concurrent mute returns 200, not 500 (L1). Owners: backend-engineer (`src/api/`), frontend-engineer
   (`web/`), qa-engineer for the missing tests.
-- Unmute is one click (review L5). Decision needed from Eugene: keep it one click (it re-arms only the code switch,
-  and the runner still checks the budget) or add the two-step confirm `web/AGENTS.md` asks for. Recommendation:
-  two-step, to stay unified with mute.
+- Unmute uses the same two-step confirm as mute (review L5, `web/AGENTS.md` rule); built in PR 328.
 - No audit history: once unmuted, who muted is gone. Accepted to keep personal data short-lived.
 
 ## 5. Reversal of ADR-038 §7 q1
