@@ -206,7 +206,9 @@ test("opening the panel does not change the page width: the panel overlaps it", 
   const before = await table.boundingBox();
   await page.getByTestId("explanation-line").click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  await page
+    .getByRole("dialog")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const after = await table.boundingBox();
   const dialog = await page.getByRole("dialog").boundingBox();
   expect(after?.width).toBe(before?.width);
