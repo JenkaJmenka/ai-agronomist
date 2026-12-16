@@ -7,7 +7,8 @@
   of AG2-1, same file, PR 348):** one sentence in §5 (W1), one sentence in §5.2 and §6 (`requested_at`, C3),
   task `AG2-4` and the amended `AG2-2` in §9, the note-by-note record in §12. **Amended in place, 2026-12-16
   (AG2-R2, code review of AG2-2 + AG2-3, same file, PR 350):** the AG2-R2 record at the end of §12, task
-  `AG2-5`.
+  `AG2-5`. **AG4-R (code review of AG4-1, same file, PR 351):** decided in ADR-093 (task `AG4-2`); §6
+  gains the 503 `publish_failed` message, close-on-row-leave and the neutral unknown-status state.
 - Date: 2026-12-16
 - Deciders: Eugene (the goal; every merge; any switch-on of the flag; AG-3); architect (everything below)
 - Follows: ADR-072 §9.1 (the KB run was read **retire**; follow-up (a): "a card field for the repeat of a
