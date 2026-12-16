@@ -2462,6 +2462,29 @@ def test_schema_answer_is_retried_once_with_the_identical_request_in_both_arms(
     assert NOT_VALIDATED not in err
 
 
+def test_m5_sheet_reads_the_stored_answer_of_a_retried_call(world: World, live: None) -> None:
+    """ADR-076 section 12 (B1), review N1 of KB-11u: the M5 sheet takes the attempt-2 line, the stored answer."""
+    retry_text = "claim of the T2 kb retry"
+    fake = FakeProvider(_by_attempt({("T2", "kb"): [_pilot3_shape(), good("T2", "kb", text=retry_text)]}))
+    assert run(world, fake, "--m5-sheet", str(world.sheet)) == 0
+    assert world.by_key()[("T2", "kb", 1)]["reason"] is None
+
+    # The key really has two raw lines, the first try first, so first-line-wins would read the lost answer.
+    lines = [json.loads(line) for line in _raw_of(world, "T2", "kb")]
+    assert [doc.get("attempt") for doc in lines] == [1, 2]
+    assert FIRST_TRY_MARKER in lines[0]["raw_text"]
+    assert retry_text in lines[1]["raw_text"]
+
+    assert world.sheet.exists()
+    sheet = world.sheet.read_text(encoding="utf-8")
+    assert retry_text in sheet
+    assert FIRST_TRY_MARKER not in sheet
+
+    claims = run_ab.m5_claims(world.verdicts, world.raw)
+    assert claims
+    assert [c.text for e, _, c in claims if e == eid("T2")] == [retry_text]
+
+
 def test_retry_is_made_at_most_once_and_its_answer_is_final(
     tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
