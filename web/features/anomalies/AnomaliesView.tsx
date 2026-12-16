@@ -111,8 +111,8 @@ function AnomaliesBody() {
     [rows, channels, setpoints, anomalyChannels, isRefetching],
   );
 
-  // Dim + debounced URL write for chart drag-select / scroll-zoom.
-  const { isDimmed, onChartRangeSelect } = useChartRangeSelect({ isReadingsBusy: isRefetching });
+  // Dim while the readings of a new window load.
+  const { isDimmed } = useChartRangeSelect({ isReadingsBusy: isRefetching });
   const { onTableRowSelect } = useChartViewWindow({ from, to });
 
   if (isError) {
@@ -194,7 +194,6 @@ function AnomaliesBody() {
             windowEnd={windowEnd}
             threshold={threshold}
             enabled={rows.length > 0 && !isRefetching}
-            onShowDay={onChartRangeSelect}
           />
           <Card title={chartMode === "episodes" ? "Anomaly episodes" : "Top anomalies"}>
             <div
