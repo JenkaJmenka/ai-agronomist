@@ -7,6 +7,9 @@ The queue is the union of two disjoint sources (ADR-040 section 2.4):
 - open upload ``anomaly_episodes`` rows: ``path = 'upload'``, not synthetic,
   and no ``episode_verdicts`` row (ADR-040 section 2.2).
 
+Any verdict row closes the item, ``unclear`` included: it is the operator's
+answer, so the queue filter does not look at the value (ADR-076 D3).
+
 ``fetch_review_queue`` runs at most four statements whatever the number of
 items (two lists, two counts; ADR-040 section 2.8). ``record_episode_verdict``
 stores the label and does nothing else (ADR-040 section 2.6): no learner, no
@@ -32,6 +35,7 @@ from src.db.models import AnomalyEpisodeRecord, EpisodeExplanation, EpisodeVerdi
 QUEUE_PATH = "upload"
 VERDICT_CONFIRMED = "confirmed_anomaly"
 VERDICT_FALSE_POSITIVE = "false_positive"
+VERDICT_UNCLEAR = "unclear"
 
 _KIND_ORDER = {"episode": 0, "incident": 1}
 
@@ -199,7 +203,10 @@ async def _load_episode(db: AsyncSession, *, tenant_id: str, episode_id: str) ->
 async def _upsert_verdict(
     db: AsyncSession, record: AnomalyEpisodeRecord, request: EpisodeVerdictRequest
 ) -> EpisodeVerdict:
-    verdict = VERDICT_CONFIRMED if request.is_true_anomaly else VERDICT_FALSE_POSITIVE
+    if request.verdict is not None:
+        verdict = request.verdict
+    else:
+        verdict = VERDICT_CONFIRMED if request.is_true_anomaly else VERDICT_FALSE_POSITIVE
     now = dt.datetime.now(dt.timezone.utc)
     existing = (
         await db.execute(

@@ -457,3 +457,85 @@ async def test_incidents_open_route_unchanged(session, client) -> None:
     assert [item["id"] for item in body] == ["inc-1"]
     assert "resolved" in body[0]
     assert body[0]["resolved"] is False
+
+
+# --- ADR-076 D3: the third verdict 'unclear' -------------------------------------------
+
+
+def _body_without_bool(episode_id: str, **overrides: Any) -> dict[str, Any]:
+    body = _verdict_body(episode_id, **overrides)
+    del body["is_true_anomaly"]
+    return body
+
+
+@pytest.mark.asyncio
+async def test_unclear_verdict_is_stored_and_closes_the_queue_item(session, client) -> None:
+    session.add_all([
+        _record("ep-1", onset=T0),
+        _record("ep-2", onset=T0 - dt.timedelta(hours=1)),
+    ])
+    await session.commit()
+    before = _queue(client)
+    assert {item["id"] for item in before["items"]} == {"ep-1", "ep-2"}
+
+    body = _body_without_bool("ep-1", verdict="unclear")
+    assert "is_true_anomaly" not in body
+    r = client.post(VERDICT, json=body, headers=KEY)
+    assert r.status_code == 200, r.text
+    assert r.json()["verdict"] == "unclear"
+    assert r.json()["episode_id"] == "ep-1"
+
+    rows = await _verdict_rows(session)
+    assert [(row.episode_id, row.verdict) for row in rows] == [("ep-1", "unclear")]
+
+    after = _queue(client)
+    assert [item["id"] for item in after["items"]] == ["ep-2"]
+    assert after["open_count"] == before["open_count"] - 1
+
+
+@pytest.mark.asyncio
+async def test_verdict_request_needs_exactly_one_of_verdict_and_is_true_anomaly(
+    session, client
+) -> None:
+    session.add(_record("ep-1", onset=T0))
+    await session.commit()
+
+    neither = _body_without_bool("ep-1")
+    both = _verdict_body("ep-1", verdict="unclear", is_true_anomaly=True)
+    unknown = _body_without_bool("ep-1", verdict="maybe")
+    for case, body in (("neither", neither), ("both", both), ("unknown", unknown)):
+        r = client.post(VERDICT, json=body, headers=KEY)
+        assert r.status_code == 422, (case, r.status_code, r.text)
+        assert await _verdict_rows(session) == [], case
+
+    # The episode is still open: no rejected request closed it.
+    assert [item["id"] for item in _queue(client)["items"]] == ["ep-1"]
+
+
+@pytest.mark.asyncio
+async def test_verdict_field_and_bool_store_the_same_values(session, client) -> None:
+    session.add_all([_record(f"ep-{i}", onset=T0 - dt.timedelta(hours=i)) for i in range(4)])
+    await session.commit()
+
+    posts = {
+        "ep-0": _body_without_bool("ep-0", verdict="confirmed_anomaly"),
+        "ep-1": _verdict_body("ep-1", is_true_anomaly=True),
+        "ep-2": _body_without_bool("ep-2", verdict="false_positive"),
+        "ep-3": _verdict_body("ep-3", is_true_anomaly=False),
+    }
+    responses = {}
+    for episode_id, body in posts.items():
+        r = client.post(VERDICT, json=body, headers=KEY)
+        assert r.status_code == 200, r.text
+        responses[episode_id] = r.json()["verdict"]
+
+    stored = {row.episode_id: row.verdict for row in await _verdict_rows(session)}
+    assert stored == {
+        "ep-0": "confirmed_anomaly",
+        "ep-1": "confirmed_anomaly",
+        "ep-2": "false_positive",
+        "ep-3": "false_positive",
+    }
+    assert responses == stored
+    assert stored["ep-0"] == stored["ep-1"]
+    assert stored["ep-2"] == stored["ep-3"]

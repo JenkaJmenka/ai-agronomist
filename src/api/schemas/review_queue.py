@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class ReviewQueueItem(BaseModel):
@@ -39,16 +39,42 @@ class ReviewQueueResponse(BaseModel):
     open_count: int = Field(..., ge=0)
 
 
+EpisodeVerdictValue = Literal["confirmed_anomaly", "false_positive", "unclear"]
+
+
 class EpisodeVerdictRequest(BaseModel):
-    """Operator verdict on one upload episode row."""
+    """Operator verdict on one upload episode row.
+
+    Exactly one of ``verdict`` and ``is_true_anomaly`` must be given (ADR-076 D3);
+    both or neither is a validation error, so the route answers 422.
+    """
 
     tenant_id: str = Field(..., min_length=1)
     episode_id: str = Field(..., min_length=1)
-    is_true_anomaly: bool
+    verdict: Optional[EpisodeVerdictValue] = Field(
+        None,
+        description=(
+            "The verdict to store, including 'unclear' (ADR-076 D3). Give this or "
+            "is_true_anomaly, never both: only one may be given, so neither wins over the other."
+        ),
+    )
+    is_true_anomaly: Optional[bool] = Field(
+        None,
+        description=(
+            "Kept for existing clients: true stores 'confirmed_anomaly', false stores "
+            "'false_positive'. Give this or verdict, never both."
+        ),
+    )
     operator_id: str = Field(..., min_length=1, max_length=255)
     operator_confidence: float = Field(0.8, ge=0.0, le=1.0)
     pattern_type_observed: Optional[str] = Field(None, max_length=255)
     actual_root_cause: Optional[str] = Field(None, max_length=1024)
+
+    @model_validator(mode="after")
+    def _exactly_one_verdict_field(self) -> "EpisodeVerdictRequest":
+        if (self.verdict is None) == (self.is_true_anomaly is None):
+            raise ValueError("give exactly one of 'verdict' and 'is_true_anomaly'")
+        return self
 
 
 class EpisodeVerdictResponse(BaseModel):
@@ -56,7 +82,7 @@ class EpisodeVerdictResponse(BaseModel):
 
     status: str = "verdict_recorded"
     episode_id: str
-    verdict: Literal["confirmed_anomaly", "false_positive"]
+    verdict: EpisodeVerdictValue
     operator_id: str
     updated_at: datetime.datetime
     learning_triggered: bool = False
