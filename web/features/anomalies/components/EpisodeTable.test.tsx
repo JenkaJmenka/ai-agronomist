@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import {
 } from "@/features/anomalies/components/EpisodeTable";
 import type { AnomalyEpisodesState } from "@/features/anomalies/hooks/useAnomalyEpisodes";
 
-const mocks = vi.hoisted(() => ({ episodes: vi.fn() }));
+const mocks = vi.hoisted(() => ({ episodes: vi.fn(), exportCsv: vi.fn() }));
 
 vi.mock("@/features/monitoring/hooks/useReadingsBounds", () => ({
   useReadingsBounds: () => ({ minTimestamp: null, maxTimestamp: null }),
@@ -23,6 +23,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/features/anomalies/hooks/useAnomalyEpisodes", () => ({
   useAnomalyEpisodes: mocks.episodes,
 }));
+vi.mock("@/lib/exportCsv", () => ({ exportCsv: mocks.exportCsv }));
 vi.mock("@/features/anomalies/hooks/useEpisodeExplanation", () => ({
   useEpisodeExplanation: () => ({ data: null, isLoading: true, isError: false, error: null }),
 }));
@@ -207,5 +208,242 @@ describe("EpisodeTable — site-detector episodes (ADR-046)", () => {
     expect(rows[0][EXPORT_HEADERS.indexOf("headline")]).toBe(
       "Sensor check (pair air canopy): air temperature",
     );
+  });
+});
+
+const ELEVEN_HEADERS = [
+  "start",
+  "end",
+  "duration_seconds",
+  "channel",
+  "direction",
+  "samples",
+  "peak_score",
+  "first_value",
+  "peak_value",
+  "trend",
+  "headline",
+];
+
+/**
+ * Episode number `n`: unique id, start (n minutes after midnight) and channel
+ * `rowNN`, shown in its summary as "RowNN" so the rendered order can be read.
+ */
+function numbered(n: number, fields: Partial<AnomalyEpisode> = {}): AnomalyEpisode {
+  const tag = String(n).padStart(2, "0");
+  const start = new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+  return {
+    ...episode(),
+    episode_id: `episode-${tag}`,
+    channel: `row${tag}`,
+    start_ts: start,
+    end_ts: start,
+    peak_ts: start,
+    ...fields,
+  };
+}
+
+function list(count: number, fields: (n: number) => Partial<AnomalyEpisode> = () => ({})) {
+  return Array.from({ length: count }, (_, n) => numbered(n, fields(n)));
+}
+
+/** Row numbers of the shown episode summaries, top to bottom. */
+function shownRows(): string[] {
+  return screen
+    .queryAllByTestId("episode-summary")
+    .map((el) => /Row(\d\d)/.exec(el.textContent ?? "")?.[1] ?? "?");
+}
+
+function choose(testId: string, value: string) {
+  fireEvent.change(screen.getByTestId(testId), { target: { value } });
+}
+
+function goToPage2() {
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  expect(screen.getByTestId("table-pagination-page").textContent).toContain("Page 2 of");
+}
+
+const SCOPE = "?tenant=t&gh=g";
+
+describe("EpisodeTable — sort and filter (ADR-087)", () => {
+  beforeEach(() => {
+    mocks.episodes.mockReset();
+    mocks.exportCsv.mockReset();
+  });
+
+  it("shows the toolbar above a loaded list and not in the loading, error, fallback or empty states", () => {
+    const states: Partial<AnomalyEpisodesState>[] = [
+      { isLoading: true },
+      { isError: true, error: new Error("boom") },
+      {},
+    ];
+    for (const state of states) {
+      renderTable(state, SCOPE);
+      expect(screen.queryByTestId("table-view-bar")).toBeNull();
+      cleanup();
+    }
+    renderTable({ isError: true, error: new Error("boom") }, SCOPE, <p>per-sample</p>);
+    expect(screen.getByTestId("episode-fallback")).toBeTruthy();
+    expect(screen.queryByTestId("table-view-bar")).toBeNull();
+    cleanup();
+
+    renderTable({ episodes: list(2) }, SCOPE);
+    const table = screen.getByTestId("episode-table");
+    expect(table.firstElementChild).toBe(screen.getByTestId("table-view-bar"));
+  });
+
+  it("filters before paginating: a filter on a 15-episode list shows only its 3 matches and no pager", () => {
+    renderTable(
+      { episodes: list(15, (n) => ({ detector: n < 12 ? "alpha_check" : "beta_check" })) },
+      SCOPE,
+    );
+    expect(shownRows()).toEqual(["00", "01", "02", "03", "04", "05", "06", "07", "08", "09"]);
+    expect(screen.getByTestId("table-pagination")).toBeTruthy();
+
+    choose("table-view-filter-detector", "beta_check");
+    expect(shownRows()).toEqual(["12", "13", "14"]);
+    expect(screen.queryByTestId("table-pagination")).toBeNull();
+  });
+
+  it("returns to page 1 when a filter changes", () => {
+    renderTable(
+      { episodes: list(15, (n) => ({ detector: n < 12 ? "alpha_check" : "beta_check" })) },
+      SCOPE,
+    );
+    goToPage2();
+    // 12 matches still span two pages, so only the reset can bring page 1 back.
+    choose("table-view-filter-detector", "alpha_check");
+    expect(screen.getByTestId("table-pagination-page").textContent).toContain("Page 1 of 2");
+    expect(shownRows()[0]).toBe("00");
+  });
+
+  it("returns to page 1 when the sort changes", () => {
+    renderTable({ episodes: list(15) }, SCOPE);
+    goToPage2();
+    choose("table-view-sort", "start");
+    expect(screen.getByTestId("table-pagination-page").textContent).toContain("Page 1 of 2");
+    expect(shownRows()[0]).toBe("14");
+  });
+
+  it("sorts the rows by the chosen key and flips with the direction button", () => {
+    const durations = [600, 3600, 60, 1800];
+    renderTable({ episodes: list(4, (n) => ({ duration_seconds: durations[n] })) }, SCOPE);
+    choose("table-view-sort", "duration");
+    expect(shownRows()).toEqual(["01", "03", "00", "02"]);
+    fireEvent.click(screen.getByTestId("table-view-sort-direction"));
+    expect(shownRows()).toEqual(["02", "00", "03", "01"]);
+  });
+
+  it("the default order is the order the hook returned", () => {
+    const order = [3, 0, 4, 1, 2];
+    renderTable({ episodes: order.map((n) => numbered(n)) }, SCOPE);
+    expect(shownRows()).toEqual(["03", "00", "04", "01", "02"]);
+  });
+
+  it("the verdict filter Not reviewed matches a null verdict and a missing key", () => {
+    const withoutKey = numbered(3);
+    delete withoutKey.verdict;
+    expect("verdict" in withoutKey).toBe(false);
+    renderTable(
+      {
+        episodes: [
+          numbered(0, { verdict: "confirmed_anomaly" }),
+          numbered(1, { verdict: null }),
+          numbered(2, { verdict: "false_positive" }),
+          withoutKey,
+          numbered(4, { verdict: "unclear" }),
+        ],
+      },
+      SCOPE,
+    );
+    choose("table-view-filter-verdict", "not_reviewed");
+    expect(shownRows()).toEqual(["01", "03"]);
+  });
+
+  it("offers a detector the client never listed", () => {
+    renderTable({ episodes: [numbered(0), numbered(1, { detector: "zz_new_check" })] }, SCOPE);
+    const select = screen.getByTestId("table-view-filter-detector") as HTMLSelectElement;
+    const values = Array.from(select.options).map((o) => o.value);
+    expect(values).toContain("zz_new_check");
+    choose("table-view-filter-detector", "zz_new_check");
+    expect(shownRows()).toEqual(["01"]);
+  });
+
+  it("shows the filtered-empty state and Clear filters restores the list", () => {
+    renderTable({ episodes: list(3) }, SCOPE);
+    fireEvent.change(screen.getByTestId("table-view-search"), {
+      target: { value: "no episode says this" },
+    });
+    const empty = screen.getByTestId("episode-filter-empty");
+    expect(empty.textContent).toContain("No episodes match the filters.");
+    expect(screen.queryAllByTestId("episode-summary")).toHaveLength(0);
+    expect(screen.getByTestId("table-view-bar")).toBeTruthy();
+    expect(screen.getByText("3 episodes")).toBeTruthy();
+
+    fireEvent.click(within(empty).getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByTestId("episode-filter-empty")).toBeNull();
+    expect(shownRows()).toEqual(["00", "01", "02"]);
+  });
+
+  it("keeps the loaded-total count line while filtered", () => {
+    renderTable(
+      { episodes: list(15, (n) => ({ detector: n < 12 ? "alpha_check" : "beta_check" })) },
+      SCOPE,
+    );
+    choose("table-view-filter-detector", "beta_check");
+    expect(screen.getByText("15 episodes")).toBeTruthy();
+    expect(screen.getByTestId("table-view-count").textContent).toBe("3 of 15 episodes");
+  });
+
+  it("exports the filtered rows in the shown order across all pages", () => {
+    // 14 "keep" episodes interleaved with 11 "drop" ones, input not in start order.
+    const episodes = list(25, (n) => ({ detector: n % 2 === 0 || n === 23 ? "keep" : "drop" }));
+    episodes.reverse();
+    [episodes[0], episodes[7]] = [episodes[7], episodes[0]];
+    renderTable({ episodes }, SCOPE);
+    choose("table-view-filter-detector", "keep");
+    choose("table-view-sort", "start");
+    expect(screen.getByTestId("table-pagination")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("export-episodes-csv"));
+    expect(mocks.exportCsv).toHaveBeenCalledTimes(1);
+    const { rows } = mocks.exportCsv.mock.calls[0][0] as { rows: unknown[][] };
+    expect(rows).toHaveLength(14);
+    const starts = rows.map((row) => row[0] as string);
+    const expected = episodes
+      .filter((e) => e.detector === "keep")
+      .map((e) => e.start_ts)
+      .sort()
+      .reverse();
+    expect(starts).toEqual(expected);
+  });
+
+  it("the export ends with detector, severity and verdict and keeps the first eleven columns", () => {
+    expect(EXPORT_HEADERS.slice(0, 11)).toEqual(ELEVEN_HEADERS);
+    expect(EXPORT_HEADERS.slice(11)).toEqual(["detector", "severity", "verdict"]);
+    expect(EXPORT_HEADERS).toHaveLength(14);
+
+    const reviewed = numbered(0, {
+      detector: "range_check",
+      severity: "critical",
+      verdict: "unclear",
+    });
+    const unreviewed = numbered(1);
+    delete unreviewed.verdict;
+    const [first, second] = buildExportRows([reviewed, unreviewed]);
+    expect(first.slice(-3)).toEqual(["range_check", "critical", "unclear"]);
+    expect(second.slice(-3)).toEqual(["statistical", "warning", ""]);
+    expect(first.slice(0, 4)).toEqual([reviewed.start_ts, reviewed.end_ts, 2700, "row00"]);
+    expect(first[10]).toBe("Unexpected humidity drop");
+  });
+
+  it("keeps the explanation panel open while a filter empties the list", () => {
+    renderTable({ episodes: list(3) }, OPEN);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    fireEvent.change(screen.getByTestId("table-view-search"), {
+      target: { value: "no episode says this" },
+    });
+    expect(screen.getByTestId("episode-filter-empty")).toBeTruthy();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 });
