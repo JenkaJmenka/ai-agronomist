@@ -666,7 +666,11 @@ def test_unparsable_answer_is_schema_with_its_tokens(world: World, live: None) -
         assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "schema", [])
         assert rec["input_tokens"] > 1000 and rec["output_tokens"] == 50
     raw = [json.loads(line) for line in world.raw.read_text().splitlines()]
-    assert [r["raw_text"] for r in raw if NAME_OF[r["episode_id"]] == "T2"] == ["Sorry, no JSON here."] * 2
+    s = "Sorry, no JSON here."
+    # ADR-076 A2: schema below the cap in both arms, so each T2 call was retried once (section 4.2).
+    assert [(r["arm"], r["raw_text"], r["attempt"]) for r in raw if NAME_OF[r["episode_id"]] == "T2"] == [
+        ("no_kb", s, 1), ("no_kb", s, 2), ("kb", s, 1), ("kb", s, 2)
+    ]
     assert "fake-model-1" in json.loads(world.meta.read_text())["models_answered"]
 
 
@@ -1143,6 +1147,8 @@ def test_a_record_resets_the_failure_count(world: World, live: None, capsys: pyt
 
     def respond(name: str, arm: str, req: LlmRequest) -> str | BaseException:
         # ADR-076: a form retry is the identical request; it gets the first attempt's answer and is not counted.
+        # This rule (a request equal to the previous one is a retry) holds only while no two consecutive
+        # planned calls have the same (episode_id, arm): asserted on EXPECTED_PLAN below (ADR-076 A8).
         if previous and previous[-1][0] == req:
             return previous[-1][1]
         calls.append(1)
@@ -1153,6 +1159,7 @@ def test_a_record_resets_the_failure_count(world: World, live: None, capsys: pyt
         previous.append((req, out))
         return out
 
+    assert all(a[:2] != b[:2] for a, b in zip(EXPECTED_PLAN, EXPECTED_PLAN[1:]))
     fake = FakeProvider(respond)
     assert run(world, fake) == 1
     planned = [(n, a) for n, a, _ in EXPECTED_PLAN]
@@ -2026,7 +2033,7 @@ def test_strict_answers_report_zero_dropped_keys(
     meta = _meta(w)
     assert meta["answer_reading"] == run_ab.ANSWER_READING
     assert meta["dropped_check_keys"] == {arm: zero for arm in run_ab.ARMS}
-    assert list(meta)[-3:] == ["stopped", "answer_reading", "dropped_check_keys"]
+    assert list(meta)[-5:] == ["stopped", "answer_reading", "dropped_check_keys", "form_retry_rule", "form_retry"]
     out, err = capsys.readouterr()
     assert out == ""
     lines = [line for line in err.splitlines() if line.startswith("dropped keys")]

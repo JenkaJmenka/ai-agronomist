@@ -76,7 +76,12 @@ first answers' tokens), from the files at every write; every live run prints one
 ...`` line per arm on stderr. At most MAX_FORM_RETRIES retries per run, counted over every segment; after
 that a lost answer is stored without a retry and stderr says so once. Before the first call the plan's
 scaled estimate plus that of its largest calls, one per possible retry, is checked against
-MAX_EST_INPUT_TOKENS_WITH_RETRIES.
+MAX_EST_INPUT_TOKENS_WITH_RETRIES. Since one reader reads both attempts inside the call's ``try``, an
+exception raised while the first answer is read (by judge or drop_unknown_check_keys) stops the run with
+exit 3 and a ``stopped: unexpected ...`` line, the meta written (before ADR-076 it went up uncaught;
+ADR-076 A5). A process killed between a retried call's raw lines and its verdict line leaves one paid retry
+that a ``--resume`` does not count toward MAX_FORM_RETRIES, since the counts read only keys with a verdict
+record (ADR-076 section 8 item 6).
 
 Exit codes: 0 every planned call has a record (or a dry run); 1 the run reached its end and some
 calls failed, run again with ``--resume``; 2 refused, nothing was called, or the egress guard stopped
@@ -419,7 +424,15 @@ def retry_bound(plan: Sequence[Call], inputs: Inputs) -> dict[str, int]:
     """
     calls = len(plan)
     retries = min(MAX_FORM_RETRIES, calls)
-    singles = sorted((estimate([c], inputs)["total"]["est_scaled_input_tokens"] for c in plan), reverse=True)
+    # ADR-076 A7 (review note F6): one figure per distinct (episode_id, arm), each from inputs that hold only
+    # that call's pack, so a pack is serialised a bounded number of times; runs 1 and 2 send the same request.
+    per_pair: dict[tuple[str, str], int] = {}
+    for c in plan:
+        pair = (c.episode_id, c.arm)
+        if pair not in per_pair:
+            only = dataclasses.replace(inputs, packs={c.episode_id: inputs.packs[c.episode_id]})
+            per_pair[pair] = estimate([c], only)["total"]["est_scaled_input_tokens"]
+    singles = sorted((per_pair[(c.episode_id, c.arm)] for c in plan), reverse=True)
     scaled = estimate(plan, inputs)["total"]["est_scaled_input_tokens"] + sum(singles[: max(retries, 0)])
     return {"retries": retries, "est_scaled_input_tokens": scaled, "output_tokens": (calls + retries) * MAX_OUTPUT_TOKENS}
 
@@ -830,7 +843,9 @@ async def _run_calls(
                     except Exception as exc:  # noqa: BLE001 - every kind is handled after the write, below
                         # ADR-076 D3: the first answer is stored and the retry counts as used.
                         retry_error = exc
-                        raw_lines = [{**ids, "raw_text": first.raw_text, "attempt": 1, "retry_failed": _failure_kind(exc)}]
+                        # ADR-076 A4 (review note F3): _failure_kind reads only an LlmError.
+                        kind = _failure_kind(exc) if isinstance(exc, LlmError) else type(exc).__name__
+                        raw_lines = [{**ids, "raw_text": first.raw_text, "attempt": 1, "retry_failed": kind}]
                     else:
                         stored = second
                         answered.append(second)
