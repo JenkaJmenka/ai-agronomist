@@ -6885,7 +6885,8 @@
         "tests/api/test_episode_repeats_api.py"
       ],
       "depends_on": [
-        "AG1-1"
+        "AG1-1",
+        "AG1-4"
       ],
       "notes": "Effort: S. ADR-085 section 4. One owner: backend-engineer. Sibling task AG1-3 (frontend-engineer) regenerates web/openapi.json and web/lib/api-types.gen.ts on top of agent/AG1-2 after this task's verifier PASS; both go in one PR. Never merge agent/AG1-3 into agent/AG1-2 before AG1-2's PASS, nor agent/AG1-2 into its base before its PASS (lessons.md, T3). Not read by the architect: the auth test helpers of tests/api/test_episode_explanations_api.py beyond its file name.",
       "assignee": "backend-engineer",
@@ -7038,6 +7039,38 @@
       ],
       "notes": "Effort: M. ADR-085 section 6, goal AG-4 of Eugene: show the AI verdict in the Operator Feedback queue with the one shared right-side panel and the label 'AI review, not a human agronomist'. One owner: frontend-engineer (web/). files_scope is the feedback feature folder and the one e2e spec; SidePanel.tsx and TwoStepConfirm.tsx (web/components/ui/) are used, not edited. depends_on AG1-3 and AG2-3 because they carry the generated types, and each merges with its backend parent (AG1-2, AG2-2), so both backends are on origin/main when this task starts. If a needed token is missing in web/app/globals.css (lessons.md, Tailwind), stop and report: globals.css is not in scope. No real backend, no LLM call: everything is mocked. The flag stays off in production, so after deploy the panel shows 'AI review is switched off.' on request until Eugene switches it on.",
       "assignee": "frontend-engineer",
+      "assignee_model": "claude-opus-5-5",
+      "status": "todo",
+      "passes": false,
+      "attempts": 0
+    },
+    {
+      "id": "AG1-4",
+      "title": "AG1-1 review notes: an onset with any row at the level counts only at the level, type hints, docstring reflow",
+      "spec": "Code review docs/review/claude-project-thread-75x6lh.md (notes N2, N4, N6) and ADR-085 section 3.1, paragraph 'Shared onsets' (amendment AG1-R); read both first. Builds on AG1-1 (its code must be in your base). WHY: in src/api/services/episode_repeats.py:209-217 `at_level` and `without_level` are sets of distinct onsets filled per row; when two bindings of stuck_tolerant on one channel share an onset and one row has a finite frozen_level within w while the other has none, that onset lands in BOTH sets, so same_level.count + others_without_level can exceed same_detector.count. ADR-085 now decides: an onset with any row at the level counts only at the level. Line numbers are of the main checkout on 2026-12-16; find places by content if they moved. STEP 0: `git status --short` is empty; `grep -n 'without_level' src/api/services/episode_repeats.py` shows the set built in the level-scan loop (expected near :210-217); `grep -n '_count(c: Any)' src/api/services/llm/evidence.py` shows the helper (expected near :362). If either is missing, stop: blocked. CHANGE 1 (N2), src/api/services/episode_repeats.py: after the loop, remove from the without-level onsets every onset that is in the at-level onsets (e.g. `without_level -= at_level`) before `len(without_level)` is returned; nothing else in the counting changes (an onset whose rows are all finite and outside w stays in neither set). Update the module docstring or a comment at that point with one line citing ADR-085 section 3.1 'Shared onsets'. CHANGE 2 (N4), type hints only, no behaviour change: (a) src/api/services/llm/evidence.py:362 `_count(c: Any)` becomes `_count(c: RepeatCountFacts)`, imported from src.api.services.episode_repeats (keep `Any` imported only if still used elsewhere in the module); (b) src/api/services/episode_repeats.py:127 `model: Any` becomes `model: type[SiteDetectorEpisode] | type[AnomalyEpisodeRecord]` (adjust the else branch's assignment if needed; no `# type: ignore`); (c) `RepeatFacts.level_rule` becomes `Literal[\"frozen_level_within_dwell_width\"] | None`, matching RepeatEvidence.level_rule in src/api/services/llm/types.py:147 (a module-level alias is fine; LEVEL_RULE stays the value). src/api/services/llm/types.py is in scope only if the alias is shared from there; otherwise do not edit it. CHANGE 3 (N6), src/api/services/llm/explain_enqueue.py:26-28: reflow the docstring sentence '... That hash leaves the pack's ``repeats`` item out (ADR-085 D4), so a new neighbouring episode / alone never re-queues a row.' so lines break at normal width; wording unchanged; no code change in this file. CHANGE 4, tests/api/test_episode_repeats.py: add test_shared_onset_with_mixed_level_counts_only_at_level as named in the acceptance, using the module's helpers (_linked_setup, _site with binding='b2' for the second binding, _facts). Do not edit or remove any existing test. Run in the foreground: tests/api/test_episode_repeats.py, tests/api/llm/, then `scripts/agents/affected-tests.sh`. Never --no-verify. Report: STEP 0 results, measured summaries, raw `git status --short`, `git diff --stat` against your base. Commit on the task branch before the report.",
+      "acceptance": [
+        "`scripts/agents/venv-python.sh -m pytest tests/api/test_episode_repeats.py -q` passes with none skipped, and the file contains test_shared_onset_with_mixed_level_counts_only_at_level: a stuck_tolerant record linked from a site row with level L and dwell_width w; other rows: at onset T0-2d one row of binding b1 with frozen_level L and one row of binding b2 with no frozen_level; at T0-1d one row with no frozen_level; it asserts same_detector.count == 2, same_level.count == 1, others_without_level == 1, and same_level.count + others_without_level <= same_detector.count",
+        "Mutation check by the verifier in a scratch copy under /tmp (never in the worktree): with the line that removes at-level onsets from the without-level onsets deleted, test_shared_onset_with_mixed_level_counts_only_at_level fails",
+        "`grep -n '_count(c: RepeatCountFacts)' src/api/services/llm/evidence.py` prints one line; `grep -n 'model: Any' src/api/services/episode_repeats.py` prints nothing; `grep -n 'level_rule' src/api/services/episode_repeats.py` shows the RepeatFacts field typed with the literal 'frozen_level_within_dwell_width' (directly or through an alias), not `str | None`",
+        "`git diff agent/AG1-1...HEAD -- src/api/services/llm/explain_enqueue.py` changes only docstring lines and the joined text of the changed docstring paragraph is word-for-word the same before and after (read by the verifier)",
+        "`git diff agent/AG1-1...HEAD -- tests/api/test_episode_repeats.py` only adds lines (no existing line removed or changed)",
+        "`scripts/agents/venv-python.sh -m pytest tests/api/llm -q` passes (incl. the golden packs, unchanged: `git diff agent/AG1-1...HEAD -- tests/fixtures/` prints nothing); `scripts/agents/affected-tests.sh` exits 0 and does not report a 0-test run",
+        "`git diff agent/AG1-1...HEAD --name-only` lists only paths inside files_scope; `git status --short` is empty",
+        "CI `pytest (unit + integration)` of backend-tests.yml is green on the PR that carries this branch together with AG1-1; the orchestrator does not treat the task as merge-ready before that"
+      ],
+      "files_scope": [
+        "src/api/services/episode_repeats.py",
+        "src/api/services/llm/evidence.py",
+        "src/api/services/llm/types.py",
+        "src/api/services/llm/explain_enqueue.py",
+        "tests/api/test_episode_repeats.py"
+      ],
+      "depends_on": [
+        "AG1-1"
+      ],
+      "base_ref": "agent/AG1-1",
+      "notes": "Effort: S. Plan of 2026-12-16, goal AG1-R (Eugene: all review notes in the same PR as AG1-1). ADR-085 amended in place (section 3.1 'Shared onsets', section 3.5 N1 sentence, section 9 row, section 10 table of review notes). N1 is ADR-only, N3 and N5 need no change (Eugene). One owner: backend-engineer. Stacked on agent/AG1-1 (base_ref; the RQ-2 / F1-FIX pattern): AG1-1 has passed but is not on origin/main, and Eugene wants the review notes in the same PR. Never merge this task's branch into its base before its verifier PASS (lessons.md, T3). Expected effect on existing tests by reading: test_others_without_level_counted and test_statement_count_does_not_grow_with_episodes use one binding, so no onset is in both sets and they are unchanged. No test count is briefed. Not run by the architect: any command (no shell).",
+      "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
       "status": "todo",
       "passes": false,

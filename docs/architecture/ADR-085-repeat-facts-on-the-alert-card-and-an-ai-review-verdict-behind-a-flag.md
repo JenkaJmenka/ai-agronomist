@@ -1,6 +1,7 @@
 # ADR-085: Repeat facts on the alert card (AG-1), an AI review verdict behind an off-by-default flag (AG-2), and the review in the Operator Feedback queue (AG-4)
 
-- Status: **Proposed, 2026-12-16.** Planned as tasks `AG1-1` to `AG4-1` (§9). Nothing is built yet.
+- Status: **Proposed, 2026-12-16.** Planned as tasks `AG1-1` to `AG4-1` (§9). `AG1-1` is built and passed
+  its verifier; the rest is not built yet.
 - Date: 2026-12-16
 - Deciders: Eugene (the goal; every merge; any switch-on of the flag; AG-3); architect (everything below)
 - Follows: ADR-072 §9.1 (the KB run was read **retire**; follow-up (a): "a card field for the repeat of a
@@ -98,7 +99,7 @@ For one persisted episode `E` (detector `d = E.detector`, sensor `c = E.channel`
 | `same_level` | the same four fields, for the counted episodes whose level is within the width of `E`'s level; **null** when no level comparison is possible |
 | `level_rule` | `frozen_level_within_dwell_width` when `same_level` is set, else null |
 | `no_level_reason` | null when `same_level` is set; else one of `detector_gives_no_level`, `level_missing`, `width_missing`, `too_many_episodes` |
-| `others_without_level` | for `stuck_tolerant` only: counted episodes whose own `frozen_level` is missing or not finite (never counted at the same level); else null |
+| `others_without_level` | for `stuck_tolerant` only: counted onsets that have a row whose own `frozen_level` is missing or not finite and **no** row at the same level (see "Shared onsets" below); else null |
 
 No level, width or value is in the card: the channel windows already show the episode's readings, and a width
 next to a count would only invite arithmetic. The card says *how many* and *when*, not *where*.
@@ -106,6 +107,20 @@ next to a count would only invite arithmetic. The card says *how many* and *when
 "Other" means: not `E` itself and not an episode with `E`'s onset. Counts are of distinct onset times, so
 two bindings of one kind on one channel with the same onset count once (the `write_alert_rows` rule,
 `site_detection_alerts.py:284-287`).
+
+**Shared onsets (amendment AG1-R, review N2).** The level is judged per onset, not per row. When several
+counted rows share one onset (two bindings of `stuck_tolerant` on one channel), the onset counts at the same
+level if **any** of its rows has a finite `frozen_level` within `w` of `L`, and then it is **not** counted in
+`others_without_level`, even if another of its rows has no finite level. An onset counts in
+`others_without_level` only when none of its rows is at the level and at least one has no finite level. So
+`same_level.count + others_without_level <= same_detector.count` always holds (equality when no onset's rows
+are all finite and outside `w`).
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| **An onset with any row at the level counts only at the level (chosen)** | One onset is one episode (the distinct-onset rule above), so it lands in one bucket; the sum never exceeds `same_detector.count`; a row with a level is better evidence than a sibling row without one | A row without a level is hidden behind its sibling | **yes** |
+| Count the onset in both buckets (AG1-1 as built) | No extra rule | The sum can exceed `same_detector.count`; a reader of the card sees more episodes than exist | no |
+| Count the onset only as "without level" when any row lacks one | Conservative | Discards a measured level for a missing one; contradicts S3, which needs only one level per episode | no |
 
 ### 3.2 D2: where the episodes are counted
 
@@ -171,6 +186,10 @@ sensor changes the pack of all its neighbours. Each is a paid F1 call on the nex
 | **The hash leaves `repeats` out (chosen):** `EvidencePack.hash_json()` is `to_json()` without the key `repeats`; the enqueue comparison and the consumer use it | Old hashes stay valid (the JSON without `repeats` is byte-identical to today's, because the item is numbered last); no re-queue wave; the explanation is redone only when the episode's own evidence changes | An F1 answer can be older than the repeat facts beside it; the stored `evidence` shows the facts of the call | **yes** |
 | Hash everything | One rule | Two paid re-queue sources above, under no one's decision | no |
 | Keep `repeats` out of the F1 pack; give it only to AG-2 | No F1 change at all | The goal names the F1 pack; F1 would keep the gap §1 describes | no |
+
+A null `repeats` is left out of `to_json()` (amendment AG1-R, review N1; `types.py:183-194`), so `hash_json()` of any pack
+equals `to_json()` of the same pack with `repeats` null, and the gateway payload of a pack without repeat
+facts is byte-identical to the payload before this ADR.
 
 The gateway's log line keeps hashing the full payload (`gateway.py:80-81`); it is a log key, not a decision.
 The F1 prompt (`f1.py:81`) is **not** changed: the item's field names describe it, the answer contract is the
@@ -320,7 +339,8 @@ returned.
 | Task | Owner | Depends on | What |
 |---|---|---|---|
 | `AG1-1` | backend-engineer | — | `episode_repeats.py`, the pack item, `build_f1_evidence`, `hash_json` in enqueue and consumer; tests; golden packs regenerated |
-| `AG1-2` | backend-engineer | `AG1-1` | The read endpoint and its schema; tests |
+| `AG1-4` | backend-engineer | `AG1-1` | Review notes (AG1-R): shared-onset rule of §3.1 and its test (N2); type hints (N4); docstring reflow (N6) |
+| `AG1-2` | backend-engineer | `AG1-1`, `AG1-4` | The read endpoint and its schema; tests |
 | `AG1-3` | frontend-engineer | (stacked on `agent/AG1-2`) | Regenerate `web/openapi.json` and `web/lib/api-types.gen.ts` only |
 | `AG2-1` | backend-engineer | `AG1-1` | Flag, table and migration, prompt, schema, validator, `run_ai_review` service; tests with a fake provider |
 | `AG2-2` | backend-engineer | `AG2-1` | POST and GET routes, queue `llm.ai_review`, consumer, worker binding; tests |
@@ -331,3 +351,21 @@ One owner per task (CLAUDE.md ownership table): `src/api/`, `src/db/`, `src/work
 are backend-engineer's, with the tests of its own change listed in `files_scope`; `web/` is
 frontend-engineer's. `AG1-3` and `AG2-3` are not in `depends_on` of their parent: they merge in the same PR
 (the RQ-2 precedent); the orchestrator dispatches each after its parent's verifier PASS.
+
+## 10. Code review of 2026-12-16 (`docs/review/claude-project-thread-75x6lh.md`, PASS WITH NOTES)
+
+Eugene's rule: all review notes are handled in the same PR as the reviewed work. `AG1-1` is not on
+`origin/main` yet, so `AG1-4` has `base_ref: agent/AG1-1` (its worktree starts from the reviewed code and
+its diff holds only its own change) and the orchestrator merges `agent/AG1-4` into the PR branch after its
+verifier PASS. `AG1-2` waits for it, because it maps `others_without_level` into the endpoint's response.
+The trade-off of the base: a fix made on the PR branch after `agent/AG1-1` is not in the worktree; none is
+known today.
+
+| Note | Decision | Where |
+|---|---|---|
+| N1: `to_json()` drops a null `repeats`, against the AG1-1 spec text | The behaviour is right and stays; recorded | §3.5; no code change |
+| N2: `same_level` and `others_without_level` can overlap on a shared onset | An onset with any row at the level counts only at the level | §3.1; code and one test in `AG1-4` |
+| N3: the SAVEPOINT around `compute_repeat_facts` flushes first and is untested with a real failed statement | No change. The callers only read at that point; SQLite cannot reproduce Postgres's aborted transaction. Any code added to this path later stays read-only | — |
+| N4: `_count(c: Any)`, `model: Any`, `RepeatFacts.level_rule: str \| None` | Narrowed as the review names them; no behaviour change | `AG1-4` |
+| N5: 2 to 5 statements per pack; a ±180-day range scan on the site index | No change. An index on `(tenant_id, greenhouse_id, detector_id, channel, onset_ts)` is a later migration, only with a measured latency reason | — |
+| N6: docstring line breaks in `explain_enqueue.py:26-28` | Reflowed, words unchanged | `AG1-4` |
