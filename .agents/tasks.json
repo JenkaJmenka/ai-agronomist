@@ -7342,8 +7342,8 @@
       "notes": "Effort: M. ADR-085 section 6, goal AG-4 of Eugene: show the AI verdict in the Operator Feedback queue with the one shared right-side panel and the label 'AI review, not a human agronomist'. One owner: frontend-engineer (web/). files_scope is the feedback feature folder and the one e2e spec; SidePanel.tsx and TwoStepConfirm.tsx (web/components/ui/) are used, not edited. depends_on AG1-3 and AG2-3 because they carry the generated types, and each merges with its backend parent (AG1-2, AG2-2), so both backends are on origin/main when this task starts. If a needed token is missing in web/app/globals.css (lessons.md, Tailwind), stop and report: globals.css is not in scope. No real backend, no LLM call: everything is mocked. The flag stays off in production, so after deploy the panel shows 'AI review is switched off.' on request until Eugene switches it on.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
