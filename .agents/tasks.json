@@ -6199,8 +6199,8 @@
       "notes": "Effort: S. Plan of 2026-12-16, ADR-076. One owner: backend-engineer (src/api/, src/db/, alembic/), with the tests of its own change. First task of the EV stack (one pull request); base origin/main. DECISIONS THE WORKER DOES NOT REOPEN (ADR-076 D3): unclear is a third stored value, not derived; an unclear verdict closes the queue item; the downgrade deletes unclear rows; incidents keep their bool. EUGENE'S YES ON D3 IS ASKED WITH THE PLAN (ADR-076 section 6 item 1): if he refuses, this task is dropped. Single replica: a constraint swap only, nothing scales. NOT READ by the architect: tests/api/_alembic_chain.py and a constraint-change precedent in the alembic chain; the fixtures of tests/api/test_review_queue_api.py beyond its test names. No test count is briefed; the worker reports what it measures.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6230,8 +6230,8 @@
       "notes": "Effort: M. Plan of 2026-12-16, ADR-076 D1, D2. One owner: backend-engineer, with the tests of its own change. STACKED ON agent/EV-1: dispatch after EV-1's verifier PASS; never merge agent/EV-1 into its base before (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: a list of spans and client-side aggregation, not server buckets; one join, no extra statement; no cache on the spans route; the bound lives in the service module, not src/config.py. NOT READ by the architect: build_episodes and _enrich_episode_samples internals (how to skip the sample work cleanly), the fixture builders of the existing episode tests, how other tests exercise enforce_tenant_access. NOT MEASURED: the size and time of a spans response for a month of real data (5000 spans about 0.6 MB is the architect's estimate). No test count is briefed; the worker reports what it measures.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6256,35 +6256,39 @@
       "notes": "Effort: XS. Plan of 2026-12-16, ADR-076. The RQ-2 pattern. STACKED ON agent/EV-2: dispatch after EV-2's verifier PASS; never merge agent/EV-2 into its base before. Not read by the architect: scripts/dump_openapi.py.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
       "id": "EV-4",
       "title": "Operator Feedback: offer Unclear for upload episodes and send episode verdicts as the verdict field",
-      "spec": "ADR-076 D3 (read it first). WHY: the review-status bar counts unclear verdicts; the operator needs a way to give one. Line numbers are of the main checkout read on 2026-12-16. STEP 0 (stop and report if a check fails): web/features/feedback/components/VerdictForm.tsx has two radios bound to isTrueAnomaly (:19, :41-63); web/features/feedback/api/feedback.ts has VerdictInput.isTrueAnomaly (:66-75), submitVerdict sending is_true_anomaly to /api/bff/feedback/mark-anomaly (:90-112) and submitEpisodeVerdict sending is_true_anomaly to /api/bff/feedback/episode-verdict (:127-149), episodeVerdictResponseSchema with verdict z.string() (:114-121); web/features/feedback/hooks/useReviewQueue.ts picks the function by kind (:40-42); web/openapi.json on your base holds the field verdict of EpisodeVerdictRequest. CHANGES: (1) feedback.ts: export `EPISODE_VERDICTS = ['confirmed_anomaly', 'false_positive', 'unclear'] as const` and its type; VerdictInput replaces isTrueAnomaly by `verdict: EpisodeVerdict`. submitEpisodeVerdict sends `verdict` and does NOT send is_true_anomaly. submitVerdict (incidents) sends is_true_anomaly = (verdict === 'confirmed_anomaly') and throws an Error before any fetch when verdict is 'unclear' (incidents have no third value). episodeVerdictResponseSchema reads verdict as z.enum(EPISODE_VERDICTS). (2) VerdictForm.tsx: one state `verdict`, default 'confirmed_anomaly'; radios True anomaly, False positive and, only when kind === 'episode', Unclear; the submitted input carries verdict. Keep the existing look (same classes, accent-accent); light and dark follow the existing tokens. (3) useReviewQueue.ts and ReviewQueue.tsx / EpisodeQueueRow.tsx only as far as the type change needs. TESTS (vitest; every assertion must be able to fail): new web/features/feedback/components/VerdictForm.test.tsx: test 'offers Unclear only for episodes' (kind episode: three radios, kind incident: two); test 'submits the chosen verdict' (choosing Unclear on an episode calls onSubmit with verdict 'unclear'; default submit gives 'confirmed_anomaly'). New web/features/feedback/api/feedback.test.ts with a mocked fetch: test 'episode verdict sends verdict and no is_true_anomaly' (the body parsed as JSON has verdict 'unclear' and has no key is_true_anomaly); test 'incident verdict maps to is_true_anomaly' (confirmed_anomaly gives true, false_positive gives false); test 'incident verdict refuses unclear' (rejects and fetch is not called). Update web/features/feedback/components/ReviewQueue.test.tsx only where it builds an input with isTrueAnomaly; no assertion is removed or weakened. Run `corepack pnpm lint`, `typecheck`, `test` from web/. Commit on the task branch before the report.",
+      "spec": "ADR-076 D3 (read it first). WHY: the review-status bar counts unclear verdicts; the operator needs a way to give one. Line numbers are of the main checkout read on 2026-12-16. STEP 0 (stop and report if a check fails): web/features/feedback/components/VerdictForm.tsx has two radios bound to isTrueAnomaly (:19, :41-63); web/features/feedback/api/feedback.ts has VerdictInput.isTrueAnomaly (:66-75), submitVerdict sending is_true_anomaly to /api/bff/feedback/mark-anomaly (:90-112) and submitEpisodeVerdict sending is_true_anomaly to /api/bff/feedback/episode-verdict (:127-149), episodeVerdictResponseSchema with verdict z.string() (:114-121); web/features/feedback/hooks/useReviewQueue.ts picks the function by kind (:40-42); web/openapi.json on your base holds the field verdict of EpisodeVerdictRequest. CHANGES: (1) feedback.ts: export `EPISODE_VERDICTS = ['confirmed_anomaly', 'false_positive', 'unclear'] as const` and its type; VerdictInput replaces isTrueAnomaly by `verdict: EpisodeVerdict`. submitEpisodeVerdict sends `verdict` and does NOT send is_true_anomaly. submitVerdict (incidents) sends is_true_anomaly = (verdict === 'confirmed_anomaly') and throws an Error before any fetch when verdict is 'unclear' (incidents have no third value). episodeVerdictResponseSchema reads verdict as z.enum(EPISODE_VERDICTS). (2) VerdictForm.tsx: one state `verdict`, default 'confirmed_anomaly'; radios True anomaly, False positive and, only when kind === 'episode', Unclear; the submitted input carries verdict. Keep the existing look (same classes, accent-accent); light and dark follow the existing tokens. (3) useReviewQueue.ts and ReviewQueue.tsx / EpisodeQueueRow.tsx only as far as the type change needs. TESTS (vitest; every assertion must be able to fail): new web/features/feedback/components/VerdictForm.test.tsx: test 'offers Unclear only for episodes' (kind episode: three radios, kind incident: two); test 'submits the chosen verdict' (choosing Unclear on an episode calls onSubmit with verdict 'unclear'; default submit gives 'confirmed_anomaly'). New web/features/feedback/api/feedback.test.ts with a mocked fetch: test 'episode verdict sends verdict and no is_true_anomaly' (the body parsed as JSON has verdict 'unclear' and has no key is_true_anomaly); test 'incident verdict maps to is_true_anomaly' (confirmed_anomaly gives true, false_positive gives false); test 'incident verdict refuses unclear' (rejects and fetch is not called). Update web/features/feedback/components/ReviewQueue.test.tsx only where it builds an input with isTrueAnomaly; no assertion is removed or weakened. (4) E2E (ADR-077; the first run FAILED tests_red here, tasks/done/verifier-EV-4.json): web/test/e2e/feedback.spec.ts:178 asserts `expect(episodeBody).toMatchObject({ episode_id: \"ep-7\", is_true_anomaly: false })`; CI runs the whole Playwright suite (.github/workflows/web-ci.yml:112), so it would go red. Change that line to `toMatchObject({ episode_id: \"ep-7\", verdict: \"false_positive\" })` and add directly after it `expect(episodeBody).not.toHaveProperty(\"is_true_anomaly\");`. Change nothing else in the spec: :167-168 (getByLabel(\"False positive\").check()) and :190-191 (submit with the default) stay valid with three radios and default confirmed_anomaly, and EPISODE_VERDICT_OK.verdict (:68) is 'false_positive', valid under z.enum(EPISODE_VERDICTS). Then run `grep -rnE 'is_true_anomaly|isTrueAnomaly|True anomaly|False positive|episode-verdict|label-ep' web/test/e2e` and report its output: the architect found only feedback.spec.ts lines 138, 153, 167, 168, 178, 185, 190 (2026-12-16); if any other spec uses is_true_anomaly or the two-radio episode form, stop and report (do not edit it). Run `corepack pnpm lint`, `typecheck`, `test` from web/; run `corepack pnpm build` and `corepack pnpm exec playwright test test/e2e/feedback.spec.ts` if Playwright browsers are installed, else say so. Commit on the task branch before the report.",
       "acceptance": [
         "`corepack pnpm --dir web test -- features/feedback` passes and lists the five new tests of the spec; the verifier reads them and confirms each asserts what its name says and can fail",
         "`corepack pnpm --dir web lint` and `corepack pnpm --dir web typecheck` pass; `corepack pnpm --dir web test` passes",
         "`grep -n 'is_true_anomaly' web/features/feedback/api/feedback.ts` prints exactly one line, inside submitVerdict (the verifier reads it)",
         "No existing assertion was removed: `git diff agent/EV-3...HEAD -- web/features/feedback/components/ReviewQueue.test.tsx` removes no line with expect( (the verifier reads every removed line)",
         "Mutation check by the verifier in a scratch copy under /tmp: rendering the Unclear radio for incidents too makes 'offers Unclear only for episodes' fail",
-        "`git diff agent/EV-3...HEAD --name-only` lists only paths under web/features/feedback/"
+        "`grep -rn 'is_true_anomaly' web/test/e2e` prints only one line, the added `not.toHaveProperty(\"is_true_anomaly\")` in web/test/e2e/feedback.spec.ts; `grep -n 'verdict: \"false_positive\" })' web/test/e2e/feedback.spec.ts` prints the toMatchObject line with episode_id \"ep-7\"",
+        "The e2e edit is minimal: `git diff agent/EV-3...HEAD -- web/test/e2e/feedback.spec.ts` removes exactly one line (the old :178 toMatchObject) and adds the new toMatchObject line and the not.toHaveProperty line; the verifier reads the diff and confirms no other assertion was removed or weakened",
+        "e2e: when Playwright browsers are available, `corepack pnpm --dir web build && corepack pnpm --dir web exec playwright test test/e2e/feedback.spec.ts` passes; otherwise the verifier says so and the web-ci job on the pull request is the check. In either case the verifier confirms by a scratch-copy vitest repro (the method of the first verdict) that the body submitEpisodeVerdict sends for false_positive on ep-7 satisfies both new e2e assertions",
+        "`git diff agent/EV-3...HEAD --name-only` lists only paths under web/features/feedback/ and web/test/e2e/feedback.spec.ts"
       ],
       "files_scope": [
-        "web/features/feedback/"
+        "web/features/feedback/",
+        "web/test/e2e/feedback.spec.ts"
       ],
       "depends_on": [
         "EV-3"
       ],
       "base_ref": "agent/EV-3",
-      "notes": "Effort: S. Plan of 2026-12-16, ADR-076 D3. One owner: frontend-engineer. STACKED ON agent/EV-3; never merge agent/EV-3 into its base before EV-3's verifier PASS. Dropped together with EV-1 if Eugene refuses D3. No UI to revisit an unclear episode is planned (ADR-076 D3). Not read by the architect: ReviewQueue.tsx, EpisodeQueueRow.tsx, ReviewQueue.test.tsx beyond grep.",
+      "notes": "Effort: S. Plan of 2026-12-16, ADR-076 D3. One owner: frontend-engineer. STACKED ON agent/EV-3; never merge agent/EV-3 into its base before EV-3's verifier PASS. Dropped together with EV-1 if Eugene refuses D3. No UI to revisit an unclear episode is planned (ADR-076 D3). Not read by the architect: ReviewQueue.tsx, EpisodeQueueRow.tsx, ReviewQueue.test.tsx beyond grep. AMENDED 2026-12-16 by ADR-077 after the verifier FAIL (tests_red, tasks/done/verifier-EV-4.json): web/test/e2e/feedback.spec.ts added to files_scope (frontend-engineer's web/ row), spec step (4) and three acceptance checks added; the FAIL came from the plan's scope, not the work. The architect read web/test/e2e/feedback.spec.ts in full and grepped the rest of web/test/e2e/. EV-5..EV-7 unchanged.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "failed",
       "passes": false,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "EV-5",
