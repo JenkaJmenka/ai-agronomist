@@ -113,6 +113,7 @@ from src.db.models import (
     DriftWatchEpisode,
     DriftWatchInput,
     EpisodeExplanation,
+    EpisodeVerdict,
 )
 from src.models.drift_watch import DriftInputSpec, InputKind
 from src.models.episode_grouper import _parse_iso
@@ -123,6 +124,17 @@ from src.models.site_detection.registry import registered_detectors
 # fault_classification.py and anomaly_episode_writer.py, which both key off
 # the same value rather than a second hardcoded literal.
 _STUCK_FAULT_DETECTOR: str = FaultType.STUCK_FAULT.value
+
+
+# ADR-077 D1: per-source bound of ``fetch_episode_spans``. A payload safety
+# bound (about 0.6 MB of JSON at 5000 spans, architect's estimate), not a
+# tuned value; ``truncated`` tells the client when a source hit it.
+EPISODE_SPAN_MAX = 5000
+
+# The seven fields of one span (ADR-077 D1), in response order.
+_SPAN_FIELDS: tuple[str, ...] = (
+    "episode_id", "record_id", "channel", "detector", "start_ts", "end_ts", "verdict",
+)
 
 
 async def fetch_anomaly_episodes(
@@ -147,26 +159,92 @@ async def fetch_anomaly_episodes(
     clamps the window to "now": readings can be future-dated
     (project_future_dated_readings).
     """
-    reading_episodes = await _build_reading_episodes(
+    episodes, _truncated = await _collect_episodes(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
         start=start, end=end, threshold=threshold, sample_limit=sample_limit,
-        gap_seconds=gap_seconds, deadband=deadband, episode_max=episode_max,
+        gap_seconds=gap_seconds, deadband=deadband, limit=episode_max,
+        incidents=incidents,
+    )
+    return episodes
+
+
+async def fetch_episode_spans(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    start: datetime,
+    end: datetime,
+    threshold: float,
+    span_max: int = EPISODE_SPAN_MAX,
+) -> tuple[list[dict[str, Any]], bool]:
+    """The episodes of ``fetch_anomaly_episodes`` as compact spans (ADR-077 D1).
+
+    Same code path (grouping, gap, stuck-fault augmentation, drift and
+    site-detector queries, record/explanation/verdict join), with two
+    differences: each of the three sources is cut at ``span_max`` instead of
+    ``ANOMALY_EPISODE_MAX``, and no samples are collected or enriched.
+    Returns the spans (exactly ``_SPAN_FIELDS``) sorted by ``start_ts`` then
+    ``episode_id``, and ``truncated``: True when any source had more than
+    ``span_max`` episodes.
+    """
+    episodes, truncated = await _collect_episodes(
+        db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+        start=start, end=end, threshold=threshold, sample_limit=0,
+        gap_seconds=ANOMALY_EPISODE_GAP_SECONDS,
+        deadband=ANOMALY_TREND_FLAT_DEADBAND, limit=span_max, incidents=None,
+    )
+    spans = [{field: ep[field] for field in _SPAN_FIELDS} for ep in episodes]
+    # Compare parsed instants, not strings: a stuck-fault end/start and a
+    # reading start may be formatted by different paths.
+    spans.sort(key=lambda sp: (_parse_iso(sp["start_ts"]), sp["episode_id"]))
+    return spans, truncated
+
+
+async def _collect_episodes(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    start: datetime,
+    end: datetime,
+    threshold: float,
+    sample_limit: int,
+    gap_seconds: int,
+    deadband: float,
+    limit: int,
+    incidents: list[dict[str, Any]] | None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Build the merged episode list; each source cut at ``limit``.
+
+    Shared by ``fetch_anomaly_episodes`` and ``fetch_episode_spans``.
+    ``incidents=None`` skips sample enrichment (the samples are dropped).
+    Returns the episodes and whether any source had more than ``limit``.
+    """
+    reading_episodes, reading_cut = await _build_reading_episodes(
+        db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+        start=start, end=end, threshold=threshold, sample_limit=sample_limit,
+        gap_seconds=gap_seconds, deadband=deadband, episode_max=limit,
         incidents=incidents,
     )
     # Drift-watch alerts come straight from ``anomaly_episodes``: no sensor
     # produced a flagged reading for them, so none is fabricated. They are
     # appended AFTER the peak_score ranking and cap above (they carry no
     # score), newest start first, and are not recovery-tagged.
+    # Each source is read with ``limit + 1`` so an overflow is detectable.
     drift_episodes = await _fetch_drift_alert_episodes(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-        start=start, end=end, limit=episode_max,
+        start=start, end=end, limit=limit + 1,
     )
     # ADR-030 §9.3: site-detector alert rows, one statement per page, like
     # the drift alerts above (no flagged reading, no score, not ranked).
     site_episodes = await _fetch_site_detector_alert_episodes(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-        start=start, end=end, limit=episode_max,
+        start=start, end=end, limit=limit + 1,
     )
+    truncated = reading_cut or len(drift_episodes) > limit or len(site_episodes) > limit
+    drift_episodes = drift_episodes[:limit]
+    site_episodes = site_episodes[:limit]
     # ADR-018 §7.2: one record/explanation join for the whole page. A drift
     # or site-detector episode IS its persisted row, so it matches by its own
     # id (site-detector episodes already carry ``record_id``).
@@ -176,7 +254,7 @@ async def fetch_anomaly_episodes(
     await _attach_record_and_explanation(
         db, episodes, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
     )
-    return episodes
+    return episodes, truncated
 
 
 async def _attach_record_and_explanation(
@@ -198,15 +276,19 @@ async def _attach_record_and_explanation(
     the name the upload merge persists); with none, the other eligible rows are
     used. Within the chosen group the earliest ``onset_ts`` wins (ties broken
     by id). Sets ``record_id``, ``explanation_status``,
-    ``likely_cause_label`` and ``explanation_confidence`` (None without a match).
+    ``likely_cause_label``, ``explanation_confidence`` and ``verdict`` (the
+    matched row's ``episode_verdicts`` value, ADR-077 D2; None without a match
+    or without a verdict).
     Drift episodes already carry their own ``record_id`` and match on it.
-    One statement (records left-joined to explanations); none without episodes.
+    One statement (records left-joined to explanations and verdicts); none
+    without episodes.
     """
     for episode in episodes:
         episode.setdefault("record_id", None)
         episode.setdefault("explanation_status", None)
         episode.setdefault("likely_cause_label", None)
         episode.setdefault("explanation_confidence", None)
+        episode.setdefault("verdict", None)
     if not episodes:
         return
 
@@ -228,11 +310,17 @@ async def _attach_record_and_explanation(
         EpisodeExplanation.status,
         EpisodeExplanation.likely_cause_label,
         EpisodeExplanation.confidence,
+        EpisodeVerdict.verdict,
     ).outerjoin(
         EpisodeExplanation,
         (EpisodeExplanation.episode_id == AnomalyEpisodeRecord.id)
         & (EpisodeExplanation.tenant_id == tenant_id)
         & (EpisodeExplanation.greenhouse_id == greenhouse_id),
+    ).outerjoin(
+        # ADR-077 D2: the verdict rides on the same statement (page stays at 5).
+        EpisodeVerdict,
+        (EpisodeVerdict.episode_id == AnomalyEpisodeRecord.id)
+        & (EpisodeVerdict.tenant_id == tenant_id),
     ).where(
         AnomalyEpisodeRecord.tenant_id == tenant_id,
         AnomalyEpisodeRecord.greenhouse_id == greenhouse_id,
@@ -243,7 +331,7 @@ async def _attach_record_and_explanation(
         (
             r.id, r.channel, set(r.channels or ()), _as_utc(r.onset_ts),
             _as_utc(r.end_ts), (r.status, r.likely_cause_label, r.confidence),
-            r.path, r.source, r.detector, set(r.detectors or ()),
+            r.path, r.source, r.detector, set(r.detectors or ()), r.verdict,
         )
         for r in (await db.execute(stmt)).all()
     ]
@@ -262,7 +350,7 @@ async def _attach_record_and_explanation(
             for rec in records:  # earliest onset first, then id
                 (
                     _id, rec_channel, rec_channels, onset, rec_end, _summary,
-                    rec_path, rec_source, rec_detector, rec_detectors,
+                    rec_path, rec_source, rec_detector, rec_detectors, _verdict,
                 ) = rec
                 if onset > ep_end or rec_end < ep_start:
                     continue
@@ -283,6 +371,7 @@ async def _attach_record_and_explanation(
         if hit is None:
             continue
         episode["record_id"] = hit[0]
+        episode["verdict"] = hit[10]
         if hit[5][0] is not None:
             (
                 episode["explanation_status"],
@@ -303,15 +392,19 @@ async def _build_reading_episodes(
     gap_seconds: int,
     deadband: float,
     episode_max: int,
-    incidents: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Group, rank, cap and enrich the flagged-reading episodes."""
+    incidents: list[dict[str, Any]] | None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Group, rank, cap and enrich the flagged-reading episodes.
+
+    Returns the episodes and whether the cap dropped any. ``incidents=None``
+    skips sample enrichment and drops the raw sample rows (spans, ADR-077 D1).
+    """
     minimal_rows = await _fetch_minimal_flagged_rows(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
         start=start, end=end, threshold=threshold,
     )
     if not minimal_rows:
-        return []
+        return [], False
 
     row_dicts = [
         _row_dict_from_minimal(
@@ -331,7 +424,7 @@ async def _build_reading_episodes(
         window_start=start, window_end=end,
     )
     if not episodes:
-        return []
+        return [], False
 
     await _augment_stuck_fault_episodes(
         db, episodes, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
@@ -342,6 +435,7 @@ async def _build_reading_episodes(
     # fracture contiguous events that only look separate under a score
     # cutoff (the constraint this module must not violate).
     episodes.sort(key=lambda ep: ep["peak_score"], reverse=True)
+    cut = len(episodes) > episode_max
     episodes = episodes[:episode_max]
 
     # Task 5: tag cross-channel recovery hits. Runs on the capped list --
@@ -353,8 +447,12 @@ async def _build_reading_episodes(
         start=start, end=end,
     )
 
-    _enrich_episode_samples(episodes, incidents)
-    return episodes
+    if incidents is None:
+        for episode in episodes:
+            episode.pop("sample_row_dicts", None)
+    else:
+        _enrich_episode_samples(episodes, incidents)
+    return episodes, cut
 
 
 async def _fetch_stuck_fault_episode_records(
