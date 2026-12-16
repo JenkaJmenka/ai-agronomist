@@ -2328,3 +2328,476 @@ def test_torn_raw_line_does_not_replace_the_real_refusal(
     assert "egress violation" in err
     assert "is not JSON" not in err
     assert isinstance(_meta(world)["ended_utc"], str)
+
+
+# ---------------------------------------------------------------------------- KB-11u (ADR-076): one form retry
+
+FIRST_TRY_MARKER = "FIRSTTRY77"
+
+
+def _pilot3_shape(marker: str = FIRST_TRY_MARKER) -> str:
+    """The third pilot's lost answer: ``claims`` is one string holding broken JSON, and ``checks`` is missing."""
+    broken = '[{"text": "' + marker + ' the level stays flat", "chunk_ids": ["pb-reviewed@1"], "evidence_refs": ["ev1"'
+    return json.dumps({"verdict": "likely_false_alarm", "claims": broken, "kb_gap": None})
+
+
+def _by_attempt(answers: dict[tuple[str, str], Sequence[str | BaseException]]) -> Responder:
+    """The n-th provider request of (episode name, arm) gets answers[key][n - 1]; every other request good(...)."""
+    seen: dict[tuple[str, str], int] = {}
+
+    def respond(name: str, arm: str, req: LlmRequest) -> str | BaseException:
+        i = seen.get((name, arm), 0)
+        seen[(name, arm)] = i + 1
+        seq = answers.get((name, arm), ())
+        return seq[i] if i < len(seq) else good(name, arm)
+
+    return respond
+
+
+def _input_tokens_of(fake: FakeProvider, name: str, arm: str, nth: int = 1) -> int:
+    """FakeProvider's input_tokens for the nth request of (name, arm): 1000 + its position in fake.calls."""
+    positions = [i for i, c in enumerate(fake.calls, start=1) if c == (name, arm)]
+    assert len(positions) >= nth
+    return 1000 + positions[nth - 1]
+
+
+def _raw_lines(world: World) -> list[str]:
+    return [line for line in world.raw.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _raw_of(world: World, name: str, arm: str, run_no: int = 1) -> list[str]:
+    """The raw lines of one key, in file order, as written."""
+    out = []
+    for line in _raw_lines(world):
+        doc = json.loads(line)
+        if (doc["episode_id"], doc["arm"], doc["run"]) == (eid(name), arm, run_no):
+            out.append(line)
+    return out
+
+
+def _ids(name: str, arm: str, run_no: int = 1) -> dict[str, Any]:
+    return {"episode_id": eid(name), "arm": arm, "run": run_no}
+
+
+def _form_line(arm: str, f: int, n: int, r: int, x: int, b: int, lost: int, i: int, o: int) -> str:
+    return (
+        f"form retry arm {arm}: first try lost {f} of {n}, retries {r} (failed {x}, not made for the budget {b}), "
+        f"final lost {lost} of {n}; first-try tokens input {i}, output {o}"
+    )
+
+
+def _no_retry(records: int, lost: int = 0) -> dict[str, int]:
+    return {
+        "records": records, "retries": 0, "retry_failed": 0, "budget_skipped": 0, "final_lost": lost,
+        "first_try_lost": lost, "first_try_input_tokens": 0, "first_try_output_tokens": 0,
+    }
+
+
+def test_schema_answer_is_retried_once_with_the_identical_request_in_both_arms(
+    world: World, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = _pilot3_shape()
+    with pytest.raises(ValidationError):
+        AlertCheck.model_validate_json(first)
+    assert list(inspect.signature(run_ab.wants_form_retry).parameters) == ["reason", "output_tokens"]
+
+    fake = FakeProvider(_by_attempt({("T2", "no_kb"): [first], ("T2", "kb"): [first]}))
+    assert run(world, fake) == 0
+
+    # Each T2 call asked twice in a row, every other call once: 12 planned + 2 retries.
+    expected_calls: list[tuple[str, str]] = []
+    for n, a, _ in EXPECTED_PLAN:
+        expected_calls += [(n, a)] * (2 if n == "T2" else 1)
+    assert fake.calls == expected_calls and len(fake.calls) == 14
+    for arm in ("no_kb", "kb"):
+        i = fake.calls.index(("T2", arm))
+        assert fake.calls[i + 1] == ("T2", arm)
+        assert fake.requests[i] == fake.requests[i + 1]  # the identical request
+    for req in fake.requests:
+        assert FIRST_TRY_MARKER not in req.system
+        assert req.payload_json is not None and FIRST_TRY_MARKER not in req.payload_json
+
+    # The second answer is the record, with its own tokens.
+    recs = world.by_key()
+    assert len(recs) == 12
+    for arm in ("no_kb", "kb"):
+        rec = recs[("T2", arm, 1)]
+        assert (rec["verdict"], rec["reason"]) == ("likely_false_alarm", None)
+        assert (rec["input_tokens"], rec["output_tokens"]) == (_input_tokens_of(fake, "T2", arm, 2), 50)
+    assert [c["citation"] for c in recs[("T2", "kb", 1)]["cited"]] == [retrieved_of("T2").items[0].citation]
+    assert recs[("T2", "no_kb", 1)]["cited"] == []
+
+    # Raw file: both answers of a retried call, keys in the order of ADR-076 section 4.2.
+    lines = _raw_lines(world)
+    assert len(lines) == 14
+    for arm in ("no_kb", "kb"):
+        assert _raw_of(world, "T2", arm) == [
+            json.dumps({**_ids("T2", arm), "raw_text": first, "attempt": 1}),
+            json.dumps({
+                **_ids("T2", arm), "raw_text": good("T2", arm), "attempt": 2,
+                "first_try_input_tokens": _input_tokens_of(fake, "T2", arm, 1), "first_try_output_tokens": 50,
+            }),
+        ]
+        assert json.loads(_raw_of(world, "T2", arm)[0])["raw_text"] == first  # byte for byte
+    for line in lines:
+        doc = json.loads(line)
+        if doc["episode_id"] != eid("T2"):
+            assert list(doc) == ["episode_id", "arm", "run", "raw_text"]
+
+    meta = _meta(world)
+    assert meta["form_retry_rule"] == run_ab.FORM_RETRY_RULE
+    assert meta["form_retry"] == {
+        arm: {
+            "records": 6, "retries": 1, "retry_failed": 0, "budget_skipped": 0, "final_lost": 0,
+            "first_try_lost": 1, "first_try_input_tokens": _input_tokens_of(fake, "T2", arm, 1),
+            "first_try_output_tokens": 50,
+        }
+        for arm in run_ab.ARMS
+    }
+    out, err = capsys.readouterr()
+    assert out == ""
+    for arm in ("no_kb", "kb"):
+        assert _form_line(arm, 1, 6, 1, 0, 0, 0, _input_tokens_of(fake, "T2", arm, 1), 50) in err.splitlines()
+    assert NOT_VALIDATED not in err
+
+
+def test_retry_is_made_at_most_once_and_its_answer_is_final(
+    tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "lost").mkdir()
+    w = World(tmp_path / "lost")
+    fake = FakeProvider(lambda n, arm, req: "not json" if (n, arm) == ("T3", "kb") else good(n, arm))
+    assert run(w, fake) == 0
+    assert fake.calls.count(("T3", "kb")) == 4  # runs 1 and 2, two requests each, never a third
+    assert len(fake.calls) == 14
+    positions = [i for i, c in enumerate(fake.calls) if c == ("T3", "kb")]
+    assert positions[1] == positions[0] + 1 and positions[3] == positions[2] + 1
+    recs = w.by_key()
+    for run_no in (1, 2):
+        rec = recs[("T3", "kb", run_no)]
+        assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "schema", [])
+        assert [json.loads(line)["attempt"] for line in _raw_of(w, "T3", "kb", run_no)] == [1, 2]
+    kb = _meta(w)["form_retry"]["kb"]
+    assert (kb["retries"], kb["first_try_lost"], kb["final_lost"]) == (2, 2, 2)
+    assert _meta(w)["form_retry"]["no_kb"] == _no_retry(6)
+
+    (tmp_path / "good").mkdir()
+    w = World(tmp_path / "good")
+    fake = FakeProvider()
+    assert run(w, fake) == 0
+    assert len(fake.calls) == 12
+    assert _meta(w)["form_retry"] == {arm: _no_retry(6) for arm in run_ab.ARMS}
+    err = capsys.readouterr().err
+    for arm in ("no_kb", "kb"):
+        assert _form_line(arm, 0, 6, 0, 0, 0, 0, 0, 0) in err.splitlines()
+
+
+def test_no_retry_for_citation_reasons_failed_calls_or_an_answer_at_the_cap(
+    tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The pure rule: only schema below the cap, None and a non-integer count as below.
+    want = run_ab.wants_form_retry
+    for reason, tokens in (("schema", None), ("schema", 4095), ("schema", "4096")):
+        assert want(reason, tokens) is True
+    for reason, tokens in (("schema", 4096), ("schema", 5000), (None, 10)):
+        assert want(reason, tokens) is False
+    for reason in ("uncited_claim", "unknown_citation", "unknown_evidence_ref", "no_claim"):
+        assert want(reason, 10) is False
+
+    # Citation reasons, no_claim and an answer the drop rule keeps: one request each.
+    answers = {
+        ("T1", "kb"): answer("plausible_fault", claims=[("Flat for hours.", [], ["ev1"])]),
+        ("T1", "no_kb"): answer("plausible_fault", claims=[("Flat line.", ["pb-reviewed@1"], ["ev1"])]),
+        ("T2", "no_kb"): answer("likely_false_alarm", claims=[("Baseline is the same.", [], ["ev999"])]),
+        ("T4", "no_kb"): answer("likely_false_alarm"),
+        ("T2", "kb"): _with_evidence_refs_under_checks("T2", "kb"),
+    }
+    (tmp_path / "reasons").mkdir()
+    w = World(tmp_path / "reasons")
+    fake = FakeProvider(lambda n, arm, req: answers.get((n, arm)) or good(n, arm))
+    assert run(w, fake) == 0
+    assert fake.calls == [(n, a) for n, a, _ in EXPECTED_PLAN]
+    recs = w.by_key()
+    expected = {
+        ("T1", "kb"): "uncited_claim", ("T1", "no_kb"): "unknown_citation",
+        ("T2", "no_kb"): "unknown_evidence_ref", ("T4", "no_kb"): "no_claim", ("T2", "kb"): None,
+    }
+    for (n, a), reason in expected.items():
+        assert recs[(n, a, 1)]["reason"] == reason
+    assert recs[("T2", "kb", 1)]["verdict"] == "likely_false_alarm"
+    # kb: T1 runs 1 and 2 uncited; no_kb: T1 runs 1 and 2 unknown_citation, T2 unknown_evidence_ref.
+    assert _meta(w)["form_retry"] == {"kb": _no_retry(6, 2), "no_kb": _no_retry(6, 3)}
+    assert all("attempt" not in json.loads(line) and "retry_skipped" not in json.loads(line) for line in _raw_lines(w))
+    capsys.readouterr()
+
+    # Schema at the cap: one request, counted at the cap by the pilot; one token below: two requests.
+    for sub, tokens, requests in (("cap", 4096, 1), ("below", 4095, 2)):
+        (tmp_path / sub).mkdir()
+        w = World(tmp_path / sub)
+        fake = FakeProvider(
+            lambda n, arm, req: "not json" if (n, arm) == ("Dt2", "kb") else good(n, arm),
+            output_tokens=lambda n, arm, t=tokens: t if (n, arm) == ("Dt2", "kb") else 50,
+        )
+        assert run(w, fake, "--pilot") == 0
+        assert fake.calls.count(("Dt2", "kb")) == requests
+        assert len(fake.calls) == 11 + requests
+        rec = w.by_key()[("Dt2", "kb", 1)]
+        assert (rec["reason"], rec["output_tokens"]) == ("schema", tokens)
+        out = capsys.readouterr().out.splitlines()
+        assert f"pilot arm kb: {1 if tokens == 4096 else 0} of 6 records at the output cap of 4096 tokens" in out
+        assert _meta(w)["form_retry"]["kb"]["retries"] == requests - 1
+
+    # A failed call: the gateway's own retries, no record and no form retry.
+    (tmp_path / "timeout").mkdir()
+    w = World(tmp_path / "timeout")
+    fake = FakeProvider(lambda n, arm, req: LlmTimeout("slow") if (n, arm) == ("T2", "kb") else good(n, arm))
+    assert run(w, fake) == 1
+    assert fake.calls.count(("T2", "kb")) == run_ab.MAX_RETRIES + 1
+    assert len(fake.calls) == 11 + run_ab.MAX_RETRIES + 1
+    assert ("T2", "kb", 1) not in w.by_key()
+    assert _meta(w)["form_retry"] == {"kb": _no_retry(5), "no_kb": _no_retry(6)}
+
+
+def test_a_retry_that_fails_keeps_the_first_answer(
+    tmp_path: Path, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def files_text(w: World) -> str:
+        return "".join(p.read_text(encoding="utf-8") for p in (w.verdicts, w.raw, w.meta) if p.exists())
+
+    # World 1: HTTP 400 on the retry, not fatal: the first answer is stored and the run goes on.
+    (tmp_path / "400").mkdir()
+    w = World(tmp_path / "400")
+    fake = FakeProvider(_by_attempt({("T2", "kb"): ["not json", LlmHttpError(400, "SECRET-TEXT")]}))
+    assert run(w, fake) == 0
+    assert fake.calls.count(("T2", "kb")) == 2
+    rec = w.by_key()[("T2", "kb", 1)]
+    assert (rec["verdict"], rec["reason"], rec["cited"]) == ("cannot_tell", "schema", [])
+    assert (rec["input_tokens"], rec["output_tokens"]) == (_input_tokens_of(fake, "T2", "kb", 1), 50)
+    assert _raw_of(w, "T2", "kb") == [
+        json.dumps({**_ids("T2", "kb"), "raw_text": "not json", "attempt": 1, "retry_failed": "LlmHttpError HTTP 400"})
+    ]
+    out, err = capsys.readouterr()
+    assert f"form retry failed: {eid('T2')} arm kb run 1: LlmHttpError HTTP 400; the first answer is stored" in err.splitlines()
+    assert "call failed:" not in err and "stopped:" not in err
+    meta = _meta(w)
+    assert meta["calls"]["kb"]["failed"] == 0 and meta["calls"]["kb"]["recorded"] == 6
+    kb = meta["form_retry"]["kb"]
+    assert (kb["retries"], kb["retry_failed"], kb["first_try_lost"], kb["final_lost"]) == (1, 1, 1, 1)
+    assert (kb["first_try_input_tokens"], kb["first_try_output_tokens"]) == (0, 0)
+    for text in (out, err, files_text(w)):
+        assert "SECRET-TEXT" not in text
+
+    # World 2: HTTP 401 on the retry is fatal: the record first, then the stop; a resume does not ask again.
+    (tmp_path / "401").mkdir()
+    w = World(tmp_path / "401")
+    fake = FakeProvider(_by_attempt({("T2", "kb"): ["not json", LlmHttpError(401, "SECRET-TEXT")]}))
+    assert run(w, fake) == 3
+    out, err = capsys.readouterr()
+    stopped = [line for line in err.splitlines() if line.startswith("stopped:")]
+    assert len(stopped) == 1 and stopped[0].startswith("stopped: HTTP 401")
+    assert ("T2", "kb", 1) in w.by_key() and len(w.records()) == 4
+    assert json.loads(_raw_of(w, "T2", "kb")[-1])["retry_failed"] == "LlmHttpError HTTP 401"
+    for text in (out, err, files_text(w)):
+        assert "SECRET-TEXT" not in text
+    second = FakeProvider()
+    assert run(w, second, "--resume") == 0
+    assert ("T2", "kb") not in second.calls
+    assert second.calls == [(n, a) for n, a, _ in EXPECTED_PLAN[4:]]
+    assert w.by_key()[("T2", "kb", 1)]["reason"] == "schema"
+    capsys.readouterr()
+
+    # World 3 (ADR-076 A4): a retry that raises what is not an LlmError: record first, then a stop.
+    (tmp_path / "runtime").mkdir()
+    w = World(tmp_path / "runtime")
+    fake = FakeProvider(_by_attempt({("T2", "kb"): ["not json", RuntimeError("SECRET-TEXT")]}))
+    assert run(w, fake) == 3
+    out, err = capsys.readouterr()
+    assert any(line.startswith("stopped: unexpected RuntimeError") for line in err.splitlines())
+    rec = w.by_key()[("T2", "kb", 1)]
+    assert (rec["verdict"], rec["reason"]) == ("cannot_tell", "schema")
+    assert _raw_of(w, "T2", "kb") == [
+        json.dumps({**_ids("T2", "kb"), "raw_text": "not json", "attempt": 1, "retry_failed": "RuntimeError"})
+    ]
+    for text in (out, err, files_text(w)):
+        assert "SECRET-TEXT" not in text
+
+    # An egress violation on the retry (ADR-076 section 2.2): the record first, then today's refusal.
+    (tmp_path / "egress").mkdir()
+    w = World(tmp_path / "egress")
+    fake = FakeProvider(_by_attempt({("T2", "kb"): ["not json", EgressViolation("email", "SECRET-TEXT")]}))
+    assert run(w, fake) == 2
+    out, err = capsys.readouterr()
+    assert "egress violation, rule email" in err
+    assert w.by_key()[("T2", "kb", 1)]["reason"] == "schema" and len(w.records()) == 4
+    assert json.loads(_raw_of(w, "T2", "kb")[-1])["retry_failed"] == "EgressViolation"
+    for text in (out, err, files_text(w)):
+        assert "SECRET-TEXT" not in text
+
+    # World 4 (ADR-076 A5): judge raises while reading the first answer: a clean stop, the meta written.
+    (tmp_path / "judge").mkdir()
+    w = World(tmp_path / "judge")
+    real_judge = run_ab.judge
+
+    def judge(arm: str, raw_text: str, p: EvidencePack, retrieved: RetrievalResult) -> Any:
+        if arm == "kb" and NAME_OF[f"humidity|{p.episode.onset.isoformat()}"] == "T2":
+            raise RuntimeError("SECRET-TEXT")
+        return real_judge(arm, raw_text, p, retrieved)
+
+    monkeypatch.setattr(run_ab, "judge", judge)
+    fake = FakeProvider()
+    assert run(w, fake) == 3
+    out, err = capsys.readouterr()
+    assert any(line.startswith("stopped: unexpected RuntimeError") for line in err.splitlines())
+    assert _meta(w)["stopped"].startswith("unexpected RuntimeError")
+    assert fake.calls.count(("T2", "kb")) == 1
+    assert ("T2", "kb", 1) not in w.by_key() and len(w.records()) == 3
+    assert _raw_of(w, "T2", "kb") == []
+    for text in (out, err, files_text(w)):
+        assert "SECRET-TEXT" not in text
+
+
+def test_form_retry_counts_cover_every_segment_and_the_budget(
+    tmp_path: Path, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Two segments: the counts of the first stay in the meta and on stderr after a --resume.
+    (tmp_path / "resume").mkdir()
+    w = World(tmp_path / "resume")
+    respond = _by_attempt({("T2", "no_kb"): ["not json"]})
+    fake = FakeProvider(lambda n, arm, req: LlmTimeout("slow") if (n, arm) == ("T2", "kb") else respond(n, arm, req))
+    assert run(w, fake) == 1
+    first_input = _input_tokens_of(fake, "T2", "no_kb", 1)
+    assert _meta(w)["form_retry"]["no_kb"]["retries"] == 1
+    capsys.readouterr()
+    second = FakeProvider()
+    assert run(w, second, "--resume") == 0
+    assert second.calls == [("T2", "kb")]
+    no_kb = _meta(w)["form_retry"]["no_kb"]
+    assert (no_kb["retries"], no_kb["first_try_lost"], no_kb["final_lost"]) == (1, 1, 0)
+    assert no_kb["first_try_input_tokens"] == first_input
+    err = capsys.readouterr().err
+    assert _form_line("no_kb", 1, 6, 1, 0, 0, 0, first_input, 50) in err.splitlines()
+
+    # The budget: one retry, then answers lost to schema are stored without one.
+    monkeypatch.setattr(run_ab, "MAX_FORM_RETRIES", 1)
+    budget_line = (
+        "form retries: the budget of 1 is used up; a later answer lost to schema is stored without a retry"
+    )
+    (tmp_path / "budget").mkdir()
+    w = World(tmp_path / "budget")
+    fake = FakeProvider(_by_attempt({("T2", "no_kb"): ["not json"], ("T4", "kb"): ["not json"], ("T4", "no_kb"): ["not json"]}))
+    assert run(w, fake) == 0
+    assert fake.calls.count(("T2", "no_kb")) == 2
+    assert fake.calls.count(("T4", "kb")) == 1 and fake.calls.count(("T4", "no_kb")) == 1
+    for arm in ("kb", "no_kb"):
+        assert _raw_of(w, "T4", arm) == [json.dumps({**_ids("T4", arm), "raw_text": "not json", "retry_skipped": "budget"})]
+        assert w.by_key()[("T4", arm, 1)]["reason"] == "schema"
+    err = capsys.readouterr().err
+    assert err.splitlines().count(budget_line) == 1
+    form = _meta(w)["form_retry"]
+    assert (form["no_kb"]["retries"], form["no_kb"]["budget_skipped"], form["no_kb"]["first_try_lost"]) == (1, 1, 2)
+    assert (form["kb"]["retries"], form["kb"]["budget_skipped"], form["kb"]["final_lost"]) == (0, 1, 1)
+
+    # The budget is counted from the files: a resume does not get a fresh one.
+    (tmp_path / "budget_resume").mkdir()
+    w = World(tmp_path / "budget_resume")
+    respond = _by_attempt({("T2", "no_kb"): ["not json"]})
+    fake = FakeProvider(lambda n, arm, req: LlmTimeout("slow") if (n, arm) == ("T2", "kb") else respond(n, arm, req))
+    assert run(w, fake) == 1
+    assert fake.calls.count(("T2", "no_kb")) == 2
+    capsys.readouterr()
+    second = FakeProvider(lambda n, arm, req: "not json")
+    assert run(w, second, "--resume") == 0
+    assert second.calls == [("T2", "kb")]
+    assert _raw_of(w, "T2", "kb") == [json.dumps({**_ids("T2", "kb"), "raw_text": "not json", "retry_skipped": "budget"})]
+    assert budget_line in capsys.readouterr().err.splitlines()
+    assert _meta(w)["form_retry"]["kb"]["budget_skipped"] == 1
+
+
+def test_pilot_reads_the_final_answers_and_reports_the_first_try(
+    tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lost = {("Dt2", "kb"), ("Df1", "kb")}
+
+    # The shape of the third pilot: two kb first answers lost, their retries good.
+    (tmp_path / "retried").mkdir()
+    w = World(tmp_path / "retried")
+    fake = FakeProvider(_by_attempt({k: [_pilot3_shape()] for k in lost}))
+    assert run(w, fake, "--pilot") == 0
+    assert len(fake.calls) == 14
+    out, err = capsys.readouterr()
+    lines = out.splitlines()
+    assert "pilot arm kb: 0 of 6 records lost to form (0.0 %)" in lines
+    assert "pilot form check: PASS" in lines
+    assert sum(line.startswith("pilot") for line in lines) == 5
+    tokens = sum(_input_tokens_of(fake, n, a, 1) for n, a in lost)
+    assert _form_line("kb", 2, 6, 2, 0, 0, 0, tokens, 100) in err.splitlines()
+    assert _form_line("no_kb", 0, 6, 0, 0, 0, 0, 0, 0) in err.splitlines()
+
+    # The same pilot when the retries are lost again: the word reads the final records.
+    (tmp_path / "again").mkdir()
+    w = World(tmp_path / "again")
+    fake = FakeProvider(_by_attempt({k: [_pilot3_shape(), _pilot3_shape()] for k in lost}))
+    assert run(w, fake, "--pilot") == 0
+    assert len(fake.calls) == 14
+    out, err = capsys.readouterr()
+    assert "pilot form check: FAIL (arm kb: 2 of 6 records lost to form)" in out.splitlines()
+    assert any(line.startswith("form retry arm kb: first try lost 2 of 6, retries 2 ") and "final lost 2 of 6" in line
+               for line in err.splitlines())
+
+
+def test_caps_and_dry_run_count_the_retries(
+    tmp_path: Path, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (run_ab.FORM_RETRY_RULE, run_ab.MAX_FORM_RETRIES, run_ab.MAX_EST_INPUT_TOKENS_WITH_RETRIES) == (
+        "retry-once-on-schema.1", 95, 5800000
+    )
+    (tmp_path / "inputs").mkdir()
+    w = World(tmp_path / "inputs")
+    inputs, plan = run_ab.load_inputs(run_ab._parser().parse_args(w.argv()), pilot=False)
+    assert len(plan) == 12
+    singles = sorted((run_ab.estimate([c], inputs)["total"]["est_scaled_input_tokens"] for c in plan), reverse=True)
+    assert all(x > 0 for x in singles) and len(set(singles)) > 1
+    plan_scaled = run_ab.estimate(plan, inputs)["total"]["est_scaled_input_tokens"]
+    s = plan_scaled + sum(singles[:12])
+    expected = {"retries": 12, "est_scaled_input_tokens": s, "output_tokens": 24 * 4096}
+
+    # ADR-076 A7 (review note F6): the packs are serialised a bounded number of times, result unchanged.
+    real_to_json = EvidencePack.to_json
+    serialised: list[int] = []
+
+    def counting(self: EvidencePack) -> str:
+        serialised.append(1)
+        return real_to_json(self)
+
+    monkeypatch.setattr(EvidencePack, "to_json", counting)
+    assert run_ab.retry_bound(plan, inputs) == expected
+    pairs = {(c.episode_id, c.arm) for c in plan}
+    assert len(pairs) == 8
+    assert 0 < len(serialised) <= len(inputs.packs) + len(pairs)
+    monkeypatch.setattr(EvidencePack, "to_json", real_to_json)
+
+    # A live run over the cap with retries is refused before any request; at the cap it runs.
+    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS_WITH_RETRIES", s - 1)
+    (tmp_path / "over").mkdir()
+    fake = FakeProvider()
+    assert run(World(tmp_path / "over"), fake) == 2
+    assert fake.calls == []
+    assert "MAX_EST_INPUT_TOKENS_WITH_RETRIES=" in capsys.readouterr().err
+    monkeypatch.setattr(run_ab, "MAX_EST_INPUT_TOKENS_WITH_RETRIES", s)
+    (tmp_path / "at").mkdir()
+    fake = FakeProvider()
+    assert run(World(tmp_path / "at"), fake) == 0
+    assert len(fake.calls) == 12
+    capsys.readouterr()
+
+    # With no budget the dry run's bound is the plan's own estimate.
+    for name in LIVE_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(run_ab, "MAX_FORM_RETRIES", 0)
+    (tmp_path / "dry").mkdir()
+    assert run(World(tmp_path / "dry"), FakeProvider(), "--dry-run") == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == (
+        f"form retries: at most 0 of at most 0; with them, estimated input tokens at the measured factor "
+        f"{plan_scaled} of at most {s}, output at most {12 * 4096} tokens"
+    )
