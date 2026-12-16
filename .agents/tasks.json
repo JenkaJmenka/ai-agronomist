@@ -6891,8 +6891,8 @@
       "notes": "Effort: S. ADR-085 section 4. One owner: backend-engineer. Sibling task AG1-3 (frontend-engineer) regenerates web/openapi.json and web/lib/api-types.gen.ts on top of agent/AG1-2 after this task's verifier PASS; both go in one PR. Never merge agent/AG1-3 into agent/AG1-2 before AG1-2's PASS, nor agent/AG1-2 into its base before its PASS (lessons.md, T3). Not read by the architect: the auth test helpers of tests/api/test_episode_explanations_api.py beyond its file name.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -6915,8 +6915,8 @@
       "notes": "Effort: XS. Stacked on agent/AG1-2: dispatch only after AG1-2's verifier PASS; never merge agent/AG1-2 into its base before (lessons.md, T3). Not in depends_on on purpose (the RQ-2 / T5 precedent): it can merge only together with AG1-2. The goal says AG-1 is backend only: this task changes no UI, it is the mechanical snapshot CI requires for a new route.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
