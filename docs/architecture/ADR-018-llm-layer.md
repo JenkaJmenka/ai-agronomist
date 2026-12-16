@@ -3,6 +3,8 @@
 **Status:** Proposed (2026-12-08), revised the same day with Eugene's answers to the §13 questions (§0.6). Product
 decisions below are Eugene's; the technical decisions wait for his acceptance.
 **Date:** 2026-12-08
+**Amended by ADR-085 (2026-12-16, proposed):** §4.1 — the F1 pack gains the optional item `repeats` (repeat
+facts of the episode), numbered last and left out of the hash that drives the F1 re-queue (ADR-085 §3.5).
 **Deciders:** architect (for Eugene)
 **Scope:** a new LLM gateway and explainer under `src/api/services/llm/`, persisted episodes for every path
 (`src/api/services/anomaly_episode_writer.py`, `src/live/`), a new table `episode_explanations` (`src/db/`, `alembic/`),
