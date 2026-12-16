@@ -131,6 +131,40 @@ class AnomalyEpisodeSummary(BaseModel):
     explanation_status: Optional[Literal["pending", "explained", "unknown", "failed"]] = None
     likely_cause_label: Optional[str] = None
     explanation_confidence: Optional[Literal["low", "medium", "high"]] = None
+    # ADR-076 D2: the verdict of the linked anomaly_episodes row (record_id),
+    # from episode_verdicts in the same join; None when there is none (no
+    # linked row, or a row without a verdict).
+    verdict: Optional[Literal["confirmed_anomaly", "false_positive", "unclear"]] = None
+
+
+class EpisodeSpan(BaseModel):
+    """One episode of the merged list as a compact span (ADR-076 D1).
+
+    The same episodes as ``AnomalyEpisodeSummary`` on ``/episodes``, without
+    samples or detail; ``verdict`` as in ADR-076 D2.
+    """
+
+    episode_id: str
+    record_id: Optional[str] = None
+    channel: str
+    detector: str
+    start_ts: str
+    end_ts: str
+    verdict: Optional[Literal["confirmed_anomaly", "false_positive", "unclear"]] = None
+
+
+class AnomalyEpisodeSpansResponse(BaseModel):
+    """Response body for GET /api/anomalies/episodes/spans (ADR-076 D1).
+
+    ``spans`` sorted by ``start_ts`` then ``episode_id``; ``truncated`` is True
+    when any source (reading, drift-watch, site-detector episodes) had more
+    than ``EPISODE_SPAN_MAX`` episodes and was cut.
+    """
+
+    spans: list[EpisodeSpan]
+    span_count: int
+    truncated: bool
+    threshold: float
 
 
 class DriftInfoItem(BaseModel):

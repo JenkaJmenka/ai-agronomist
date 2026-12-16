@@ -10,10 +10,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auth import enforce_tenant_access, require_api_key
 from src.api.query_params import parse_iso_param
-from src.api.schemas.anomaly_episodes import AnomalyEpisodesResponse
+from src.api.schemas.anomaly_episodes import (
+    AnomalyEpisodeSpansResponse,
+    AnomalyEpisodesResponse,
+)
 from src.api.schemas.episode_explanations import EpisodeExplanationResponse
 from src.api.services import episode_explanation_service, readings_service
-from src.api.services.anomaly_episode_service import fetch_anomaly_episodes, fetch_drift_info_items
+from src.api.services.anomaly_episode_service import (
+    fetch_anomaly_episodes,
+    fetch_drift_info_items,
+    fetch_episode_spans,
+)
 from src.api.services.anomaly_group_service import (
     _build_sorted_incidents,
     _enrich_samples_fast,
@@ -194,6 +201,43 @@ async def get_anomaly_episodes(
         "threshold": effective_threshold,
         "score_scale_version": 2,
         "drift_info_items": drift_info_items,
+    }
+
+
+# Deliberately NO @cache (ADR-076 D1): a verdict given on Operator Feedback
+# must show on the next read, as on the (uncached) review queue.
+@router.get("/episodes/spans", response_model=AnomalyEpisodeSpansResponse)
+async def get_anomaly_episode_spans(
+    tenant_id: str = Query(..., min_length=1),
+    greenhouse_id: str = Query(default="default"),
+    start: str = Query(...),
+    end: str = Query(...),
+    threshold: Optional[float] = Query(default=None, ge=0.0, le=1.0),
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> dict[str, Any]:
+    """The episodes of ``/episodes`` as compact spans, for client aggregation (ADR-076 D1).
+
+    Same parameters, threshold default and tenant check as ``/episodes``.
+    Same episodes, built by the same code, but each source is cut at
+    ``EPISODE_SPAN_MAX`` instead of ``ANOMALY_EPISODE_MAX`` (``truncated``
+    says when), without samples, and with the verdict of the linked row.
+    """
+    enforce_tenant_access(auth_tenant, tenant_id)
+    effective_threshold = threshold if threshold is not None else CANONICAL_ANOMALY_THRESHOLD
+    spans, truncated = await fetch_episode_spans(
+        db,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        start=_parse_iso(start, "start"),
+        end=_parse_iso(end, "end"),
+        threshold=effective_threshold,
+    )
+    return {
+        "spans": spans,
+        "span_count": len(spans),
+        "truncated": truncated,
+        "threshold": effective_threshold,
     }
 
 
