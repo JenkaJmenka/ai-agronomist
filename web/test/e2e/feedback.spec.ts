@@ -2,6 +2,9 @@ import { expect, type Request, test } from "@playwright/test";
 
 /** P5 Operator Feedback — review queue (ADR-040), optimistic verdict + rollback, BFF mocked. */
 
+/** The e2e session's email (global-setup.ts): verdicts send it as operator_id. */
+const OPERATOR_ID = "e2e@ai-agronomist.test";
+
 const QUEUE_ROUTE = "**/api/bff/feedback/review-queue**";
 
 const INCIDENTS = [
@@ -165,6 +168,8 @@ test("episode verdict posts to episode-verdict and removes the episode optimisti
   await expect(row).toContainText("Vent stuck closed");
 
   await page.getByTestId("label-ep-7").click();
+  // The operator id comes from the session, as on Sensors & coverage: no field to fill.
+  await expect(page.getByLabel("Operator ID")).toHaveCount(0);
   await page.getByLabel("False positive").check();
   const submitTime = Date.now();
   await page.getByTestId("verdict-submit").click();
@@ -175,7 +180,11 @@ test("episode verdict posts to episode-verdict and removes the episode optimisti
 
   await expect(page.getByTestId("verdict-result")).toContainText("do not count toward retraining");
   expect(episodeBody).not.toBeNull();
-  expect(episodeBody).toMatchObject({ episode_id: "ep-7", is_true_anomaly: false });
+  expect(episodeBody).toMatchObject({
+    episode_id: "ep-7",
+    is_true_anomaly: false,
+    operator_id: OPERATOR_ID,
+  });
   expect(markAnomalyRequests).toHaveLength(0);
   await expect(page.getByTestId("incident-inc-1")).toBeVisible();
 });

@@ -28,4 +28,11 @@ describe("useOperatorId", () => {
   it("never exceeds the API's 255-character cap", () => {
     expect(operatorIdFor(`${"a".repeat(300)}@example.com`)).toHaveLength(255);
   });
+
+  it("cuts by code points, never splitting a surrogate pair", () => {
+    const id = operatorIdFor(`${"a".repeat(254)}\u{1F600}tail@example.com`);
+    expect(Array.from(id)).toHaveLength(255);
+    expect(id.endsWith("\u{1F600}")).toBe(true);
+    expect(id).not.toMatch(/[\uD800-\uDBFF]$/);
+  });
 });

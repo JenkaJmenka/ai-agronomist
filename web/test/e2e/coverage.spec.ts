@@ -248,7 +248,7 @@ test("lists channels with unclassified first and detectors", async ({ page }) =>
   await mockBff(page);
   await page.goto("/coverage");
 
-  // Three distinct locations (compartment:1, compartment:2, meteo): the column shows.
+  // A weather-station channel (meteo) and two compartments: the column shows.
   await expect(page.getByTestId("channels-table").getByRole("columnheader")).toContainText([
     "Location",
   ]);
@@ -562,15 +562,24 @@ test("cancel after arming sends no mute", async ({ page }) => {
   await expect(row.getByTestId("detector-alerting")).toHaveText("Alerting on");
 });
 
-test("unmute is one click and shows the result", async ({ page }) => {
+test("unmute needs two clicks and says alerting can resume from the next run", async ({ page }) => {
   const mocks = await mockBff(page, { rangeMuted: true });
   await page.goto("/coverage");
   const row = page.getByTestId(RANGE_ROW);
   await expect(row.getByTestId("detector-alerting")).toHaveText("Muted by operator");
-  await row.getByTestId("detector-mute-range-Kas_2_RH-unmute").click();
+  await expect(
+    row.getByRole("button", { name: "Unmute: detector range, binding Kas_2_RH" }),
+  ).toBeVisible();
 
+  // First click only arms.
+  await row.getByTestId("detector-mute-range-Kas_2_RH-unmute-trigger").click();
+  await expect(row.getByRole("alertdialog")).toContainText("next run");
+  await page.waitForTimeout(300);
+  expect(mocks.mutesIssued).toBe(0);
+
+  await row.getByTestId("detector-mute-range-Kas_2_RH-unmute-confirm").click();
   await expect(row.getByTestId("detector-mute-result")).toHaveText(
-    "Unmuted. Alerting is on again.",
+    "Unmuted. Alerting can resume from the next run, and only if the site is within its alert budget.",
   );
   expect(mocks.mutes).toEqual([
     {

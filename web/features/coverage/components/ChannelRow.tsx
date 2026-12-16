@@ -8,7 +8,7 @@ interface ChannelRowProps {
   readonly channel: SiteChannel;
   readonly isOpen: boolean;
   readonly onOpen: (key: string) => void;
-  /** False when every channel shares one location (or none has one). */
+  /** False when no channel is on meteo and at most one location is used (`showLocationColumn`). */
   readonly showLocation?: boolean;
 }
 

@@ -1,13 +1,13 @@
 "use client";
 
-import { Button } from "@/components/ui/Button";
 import { TwoStepConfirm } from "@/components/ui/TwoStepConfirm";
 import type { SiteDetector } from "@/features/coverage/api/coverage";
 import { useDetectorMute } from "@/features/coverage/hooks/useCoverage";
 import {
-  ALERTING_LABELS,
-  ALERTING_TITLES,
+  alertingLabel,
   alertingState,
+  alertingTitle,
+  alertsNow,
   muteResultText,
 } from "@/features/coverage/lib/alerting";
 import { useOperatorId } from "@/lib/SessionOperatorContext";
@@ -20,13 +20,19 @@ interface DetectorAlertingCellProps {
 
 /**
  * Alerting state of one detector row plus the mute control. Mute only: the
- * operator can stop alerts, never turn on a kind that code or the server keeps off.
+ * operator can stop alerts, never turn on a kind that code or the server
+ * keeps off. "Alerting on" only when the row alerts right now; a row whose
+ * switch allows alerting but that is still calibrating or in shadow says so
+ * (review PR-328 M5). Mute and unmute both need two clicks (web/AGENTS.md).
  */
 export function DetectorAlertingCell({ detector, tenant, gh }: DetectorAlertingCellProps) {
   const operatorId = useOperatorId();
   const mute = useDetectorMute(tenant, gh);
   const state = alertingState(detector);
+  const title = alertingTitle(detector, state);
   const testId = `detector-mute-${detector.detector_id}-${detector.binding_key}`;
+  const subject = `detector ${detector.detector_id}, binding ${detector.binding_key}`;
+  const isOn = state !== null && alertsNow(detector, state);
 
   function send(muted: boolean) {
     mute.mutate({
@@ -42,38 +48,44 @@ export function DetectorAlertingCell({ detector, tenant, gh }: DetectorAlertingC
     <div className="space-y-2">
       <span
         data-testid="detector-alerting"
-        data-state={state}
-        title={ALERTING_TITLES[state]}
-        className={state === "on" ? "" : "text-text-muted"}
+        data-state={state ?? "unknown"}
+        title={title}
+        className={isOn ? "" : "text-text-muted"}
       >
-        {ALERTING_LABELS[state]}
+        {alertingLabel(detector, state)}
       </span>
-      {state === "forced_off" ? null : <span className="sr-only">{ALERTING_TITLES[state]}</span>}
-      {state === "forced_off" ? (
-        <span className="block text-xs text-text-muted" data-testid="detector-forced-off-note">
-          Locked: {ALERTING_TITLES.forced_off}
+      {state === "allowed" && !isOn ? (
+        <span className="block text-xs text-text-muted" data-testid="detector-alerting-now">
+          Not alerting now: {detector.state}
         </span>
       ) : null}
-      {state === "on" ? (
+      {state === "forced_off" ? null : <span className="sr-only">{title}</span>}
+      {state === "forced_off" ? (
+        <span className="block text-xs text-text-muted" data-testid="detector-forced-off-note">
+          Locked: {title}
+        </span>
+      ) : null}
+      {state === "allowed" ? (
         <TwoStepConfirm
           testId={testId}
+          subject={subject}
           triggerLabel="Mute alerting"
           confirmLabel="Mute alerting"
-          warning={`Stop alerts from ${detector.detector_id} at this greenhouse? This applies to all bindings of this detector until an operator unmutes it.`}
+          warning={`Stop alerts from ${detector.detector_id} at this greenhouse? From the next run this applies to all bindings of this detector until an operator unmutes it.`}
           isBusy={mute.isPending}
           onConfirm={() => send(true)}
         />
       ) : null}
       {state === "muted" ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={mute.isPending}
-          onClick={() => send(false)}
-          data-testid={`${testId}-unmute`}
-        >
-          {mute.isPending ? "Working…" : "Unmute"}
-        </Button>
+        <TwoStepConfirm
+          testId={`${testId}-unmute`}
+          subject={subject}
+          triggerLabel="Unmute"
+          confirmLabel="Unmute"
+          warning={`Let ${detector.detector_id} alert again at this greenhouse? This applies to all bindings of this detector. Alerting can resume from the next run, only if it is enabled and the site is within its alert budget.`}
+          isBusy={mute.isPending}
+          onConfirm={() => send(false)}
+        />
       ) : null}
       {mute.isSuccess ? (
         <p role="status" className="text-xs text-sev-normal" data-testid="detector-mute-result">

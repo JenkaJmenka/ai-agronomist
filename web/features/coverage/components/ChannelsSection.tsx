@@ -2,7 +2,7 @@ import { Card } from "@/components/ui/Card";
 import type { SiteChannel } from "@/features/coverage/api/coverage";
 import { ChannelRow } from "@/features/coverage/components/ChannelRow";
 import { SectionState } from "@/features/coverage/components/SectionState";
-import { hasDistinctLocations, sortChannels } from "@/features/coverage/lib/vocabulary";
+import { showLocationColumn, sortChannels } from "@/features/coverage/lib/vocabulary";
 
 export const CHANNELS_EMPTY_TEXT =
   "No channels known for this greenhouse yet. Upload data or connect a live source.";
@@ -19,8 +19,9 @@ const HEADERS = ["Channel", "Role", "Quantity", "Unit", "Location", "Status", "L
 
 /**
  * Every channel of the greenhouse, unclassified ones first. The Location
- * column shows only when the channels sit in two or more distinct places;
- * it stays editable in the edit panel either way.
+ * column shows when any channel is on the weather station (meteo) or the
+ * channels sit in two or more places (`showLocationColumn`); it stays
+ * editable in the edit panel either way.
  */
 export function ChannelsSection({
   channels,
@@ -30,7 +31,7 @@ export function ChannelsSection({
   onOpen,
 }: ChannelsSectionProps) {
   const rows = sortChannels(channels ?? []);
-  const showLocation = hasDistinctLocations(rows);
+  const showLocation = showLocationColumn(rows);
   const headers = showLocation ? HEADERS : HEADERS.filter((h) => h !== "Location");
   return (
     <Card title="Channels">

@@ -118,7 +118,7 @@ describe("ChannelsSection location column", () => {
     return screen.getByTestId("channels-table");
   }
 
-  it("hides the column when every located channel shares one location", () => {
+  it("hides the column when every located channel shares one non-meteo location", () => {
     const table = renderSection([
       channel({ channel_key: "a", location: "compartment:1" }),
       channel({ channel_key: "b", location: "compartment:1" }),
@@ -140,6 +140,20 @@ describe("ChannelsSection location column", () => {
     ]);
     expect(within(table).queryByRole("columnheader", { name: "Location" })).toBeNull();
     expect(within(table).queryByTestId("channel-location")).toBeNull();
+  });
+
+  it("shows the column when the only located channels are on the weather station", () => {
+    const table = renderSection([
+      channel({ channel_key: "a", location: null }),
+      channel({ channel_key: "b", location: "meteo" }),
+    ]);
+    expect(within(table).getByRole("columnheader", { name: "Location" })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("channel-row-b")).getByTestId("channel-location"),
+    ).toHaveTextContent("meteo");
+    expect(
+      within(screen.getByTestId("channel-row-a")).getByTestId("channel-location"),
+    ).toHaveTextContent("—");
   });
 
   it("shows the column when two or more distinct locations exist", () => {

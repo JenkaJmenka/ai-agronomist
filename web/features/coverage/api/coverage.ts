@@ -35,8 +35,12 @@ export const siteDetectorSchema = z
     alerting_enabled: z.boolean(),
     /** Operator mute of this detector kind at this greenhouse (all bindings). */
     muted: z.boolean().default(false),
-    /** Server-wide switch SITE_DETECTOR_ALERTING_FORCE_OFF; wins over everything. */
-    forced_off: z.boolean().default(false),
+    /**
+     * Server-wide switch SITE_DETECTOR_ALERTING_FORCE_OFF; wins over everything.
+     * No default: a payload without it (older API) is unknown, and the UI then
+     * offers no mute button rather than assuming the switch is off.
+     */
+    forced_off: z.boolean().optional(),
   })
   .loose();
 

@@ -85,23 +85,43 @@ describe("Detector alerting cell states", () => {
     expect(within(row(d)).queryByRole("button")).toBeNull();
   });
 
-  it("on: 'Alerting on' with a Mute alerting trigger", () => {
+  it("alerting row: 'Alerting on' with a Mute alerting trigger", () => {
     const d = detector({});
     renderSection([d]);
     expect(within(row(d)).getByTestId("detector-alerting")).toHaveTextContent("Alerting on");
+    expect(within(row(d)).queryByTestId("detector-alerting-now")).toBeNull();
     expect(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-trigger")).toHaveTextContent(
       "Mute alerting",
     );
   });
 
-  it("muted: 'Muted by operator' with an Unmute button", () => {
+  it.each([
+    ["calibrating", null],
+    ["shadow", "shadow: budget not yet met"],
+  ])("%s row: 'Alerting allowed', shows the state, never claims it alerts", (state, reason) => {
+    const d = detector({ state, state_reason: reason });
+    renderSection([d]);
+    const label = within(row(d)).getByTestId("detector-alerting");
+    expect(label).toHaveTextContent("Alerting allowed");
+    expect(label).not.toHaveTextContent("Alerting on");
+    expect(label.getAttribute("title")).not.toContain("This detector sends alerts");
+    expect(within(row(d)).getByTestId("detector-alerting-now")).toHaveTextContent(
+      `Not alerting now: ${state}`,
+    );
+    // The switch still allows alerting, so the mute is still offered.
+    expect(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-trigger")).toBeInTheDocument();
+  });
+
+  it("muted: 'Muted by operator' with an Unmute trigger", () => {
     const d = detector({ alerting_enabled: false, muted: true });
     renderSection([d]);
     expect(within(row(d)).getByTestId("detector-alerting")).toHaveTextContent("Muted by operator");
-    expect(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-unmute")).toBeInTheDocument();
+    expect(
+      within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-unmute-trigger"),
+    ).toHaveTextContent("Unmute");
   });
 
-  it("parses an old payload without muted/forced_off as not muted, not forced off", async () => {
+  it("parses an old payload: muted defaults to false, forced_off stays unknown", async () => {
     const { siteDetectorSchema } = await import("@/features/coverage/api/coverage");
     const parsed = siteDetectorSchema.parse({
       detector_id: "range",
@@ -110,7 +130,30 @@ describe("Detector alerting cell states", () => {
       alerting_enabled: true,
     });
     expect(parsed.muted).toBe(false);
-    expect(parsed.forced_off).toBe(false);
+    expect(parsed.forced_off).toBeUndefined();
+  });
+
+  it("a payload without forced_off offers no mute button", () => {
+    const d = detector({ forced_off: undefined });
+    renderSection([d]);
+    expect(within(row(d)).getByTestId("detector-alerting")).toHaveTextContent("Alerting unknown");
+    expect(within(row(d)).queryByRole("button")).toBeNull();
+  });
+
+  it("each row's buttons have a unique accessible name with detector and binding", () => {
+    const a = detector({});
+    const b = detector({ binding_key: "Kas_3_RH" });
+    const c = detector({ detector_id: "flatline", alerting_enabled: false, muted: true });
+    renderSection([a, b, c]);
+    expect(
+      screen.getByRole("button", { name: "Mute alerting: detector range, binding Kas_2_RH" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Mute alerting: detector range, binding Kas_3_RH" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Unmute: detector flatline, binding Kas_2_RH" }),
+    ).toBeInTheDocument();
   });
 
   it("explains under the table that a mute applies to all bindings", () => {
@@ -156,15 +199,17 @@ describe("Detector mute calls", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("unmute is one click, PUTs muted=false and shows the result", async () => {
+  it("unmute needs two clicks, PUTs muted=false and says when alerting can resume", async () => {
     const fetchMock = vi.fn(async () => muteReply(false, true));
     vi.stubGlobal("fetch", fetchMock);
     const d = detector({ alerting_enabled: false, muted: true });
     renderSection([d]);
-    fireEvent.click(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-unmute"));
+    fireEvent.click(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-unmute-trigger"));
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-unmute-confirm"));
     await waitFor(() =>
       expect(within(row(d)).getByTestId("detector-mute-result")).toHaveTextContent(
-        "Unmuted. Alerting is on again.",
+        "Unmuted. Alerting can resume from the next run, and only if the site is within its alert budget.",
       ),
     );
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -178,7 +223,8 @@ describe("Detector mute calls", () => {
     );
     const d = detector({ alerting_enabled: false, muted: true });
     const invalidate = renderSection([d]);
-    fireEvent.click(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-unmute"));
+    fireEvent.click(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-unmute-trigger"));
+    fireEvent.click(within(row(d)).getByTestId("detector-mute-range-Kas_2_RH-unmute-confirm"));
     const error = await within(row(d)).findByRole("alert");
     expect(error).toHaveTextContent("unknown detector");
     expect(invalidate).not.toHaveBeenCalled();
