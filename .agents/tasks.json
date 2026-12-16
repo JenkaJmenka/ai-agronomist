@@ -6863,8 +6863,8 @@
       "notes": "Effort: M. Plan of 2026-12-16, ADR-085 (goal AG-1 of Eugene; the existing task id AG-1 is the agronomist dispatch role, so this goal's tasks are AG1-*, AG2-*, AG4-*). One owner: backend-engineer (src/api/, src/workers/), with the tests of its own change under tests/ listed (CLAUDE.md). DECISIONS THE WORKER DOES NOT REOPEN (ADR-085): the list endpoint is not changed (ADR-021 exact statement budget); the window is +/-180 d; level only for stuck_tolerant; the hash for F1 re-queue leaves repeats out; F1's prompt is unchanged. No LLM call: tests use fake providers or none. No test count is briefed; the worker and the verifier report what they measure. Not run by the architect: any command (no shell); that the golden diff is only the added item is expected from reading build_f1_evidence (the item is numbered last and to_json sorts keys).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
