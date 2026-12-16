@@ -19,6 +19,13 @@ export const EPISODE_MOVEMENTS = ["rising", "falling", "steady"] as const;
 export type EpisodeMovement = (typeof EPISODE_MOVEMENTS)[number];
 
 /**
+ * Operator Feedback verdict of an episode (ADR-076 D2/D3). Defined here, not
+ * imported from features/feedback, so the anomalies feature owns its contract.
+ */
+export const EPISODE_VERDICT_VALUES = ["confirmed_anomaly", "false_positive", "unclear"] as const;
+export type EpisodeVerdictValue = (typeof EPISODE_VERDICT_VALUES)[number];
+
+/**
  * Mirrors ANOMALY_EPISODE_MAX in src/config.py (default 200). The backend
  * ranks episodes by peak_score and caps the returned list at this many —
  * episode_count already reflects the capped length, so an episode list at
@@ -121,9 +128,24 @@ const episodeSchema = z.object({
   explanation_status: z.enum(["pending", "explained", "unknown", "failed"]).nullish().optional(),
   likely_cause_label: z.string().nullish().optional(),
   explanation_confidence: z.enum(["low", "medium", "high"]).nullish().optional(),
+  /**
+   * ADR-076 D2 verdict of the linked `anomaly_episodes` row; null when none.
+   * `.nullish()` for the same 300s cache-staleness reason as frozen_sample_count;
+   * a missing key parses to null.
+   */
+  verdict: z
+    .enum(EPISODE_VERDICT_VALUES)
+    .nullish()
+    .transform((value) => value ?? null),
 });
 
-export type AnomalyEpisode = z.infer<typeof episodeSchema>;
+/**
+ * The parser always sets `verdict` (null when absent); the type keeps the key
+ * optional so episode objects built before the field existed stay valid.
+ */
+export type AnomalyEpisode = Omit<z.infer<typeof episodeSchema>, "verdict"> & {
+  verdict?: EpisodeVerdictValue | null;
+};
 export type AnomalyEpisodeSample = z.infer<typeof episodeSampleSchema>;
 
 /**
