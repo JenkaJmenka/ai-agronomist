@@ -124,4 +124,13 @@ describe("useTableView", () => {
     expect(result.current.totalCount).toBe(4);
     expect(ids(result.current.rows)).toEqual(["a", "b", "c", "d"]);
   });
+
+  it("setFilter on an unknown key leaves isFiltered and viewKey unchanged", () => {
+    const { result } = renderHook(() => useTableView(ROWS, CONFIG));
+    const before = result.current.viewKey;
+    act(() => result.current.setFilter("nope", "x"));
+    expect(ids(result.current.rows)).toEqual(["a", "b", "c"]);
+    expect(result.current.isFiltered).toBe(false);
+    expect(result.current.viewKey).toBe(before);
+  });
 });

@@ -19,6 +19,12 @@ interface TableViewBarProps<T> {
   readonly searchLabel?: string;
   /** Text of the "no sort" choice; default "Default order". */
   readonly defaultSortLabel?: string;
+  /**
+   * When true the toolbar's "Clear filters" button is not rendered, whatever
+   * `view.isFiltered` says; for an adopter whose own empty state already offers
+   * one (ADR-087 §7.1 N5). The count stays. Default false.
+   */
+  readonly hideClear?: boolean;
 }
 
 /**
@@ -31,14 +37,26 @@ export function TableViewBar<T>({
   rowLabel,
   searchLabel,
   defaultSortLabel = "Default order",
+  hideClear = false,
 }: TableViewBarProps<T>) {
   const sortSelectId = useId();
   const searchName = searchLabel ?? `Search ${rowLabel}`;
   const sort = view.state.sort;
-  const directionLabel =
-    sort?.direction === "desc"
-      ? "Sort direction: descending. Switch to ascending"
-      : "Sort direction: ascending. Switch to descending";
+  // While no sort is set the (disabled) button names no direction (ADR-087 §7.1 N4).
+  const direction =
+    sort === null
+      ? { label: "Sort direction: none", glyph: "↕", text: "Direction" }
+      : sort.direction === "desc"
+        ? {
+            label: "Sort direction: descending. Switch to ascending",
+            glyph: "↓",
+            text: "Descending",
+          }
+        : {
+            label: "Sort direction: ascending. Switch to descending",
+            glyph: "↑",
+            text: "Ascending",
+          };
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: ADR-087 D9 / TSF-2 specify a div with role group; a fieldset brings UA border, padding and flex quirks and no legend is wanted.
@@ -105,19 +123,17 @@ export function TableViewBar<T>({
             variant="secondary"
             size="sm"
             data-testid="table-view-sort-direction"
-            aria-label={directionLabel}
+            aria-label={direction.label}
             disabled={sort === null}
             onClick={view.toggleSortDirection}
           >
-            <span aria-hidden="true">{sort?.direction === "desc" ? "↓" : "↑"}</span>
-            <span aria-hidden="true">
-              {sort?.direction === "desc" ? "Descending" : "Ascending"}
-            </span>
+            <span aria-hidden="true">{direction.glyph}</span>
+            <span aria-hidden="true">{direction.text}</span>
           </Button>
         </span>
       )}
 
-      {view.isFiltered && (
+      {view.isFiltered && !hideClear && (
         <Button
           type="button"
           variant="ghost"

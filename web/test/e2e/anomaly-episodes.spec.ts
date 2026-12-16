@@ -401,22 +401,49 @@ test("the channel options come from the loaded episodes", async ({ page }) => {
 });
 
 test("sorting by start time and flipping the direction reorders the episodes", async ({ page }) => {
+  // Three episodes whose server order (09:30, 09:55, 09:10) differs from both
+  // start orders, so every step below can only pass by a real sort.
+  const [humidity, temperature] = EPISODES_PAYLOAD.episodes;
+  const moved = {
+    ...temperature,
+    episode_id: "temperature:statistical:drop:2026-12-25T09:30:00+00:00",
+    start_ts: "2026-12-25T09:30:00+00:00",
+    end_ts: "2026-12-25T09:40:00+00:00",
+    peak_ts: "2026-12-25T09:30:00+00:00",
+    samples: temperature.samples.map((sample) => ({
+      ...sample,
+      timestamp: "2026-12-25T09:30:00+00:00",
+    })),
+  };
+  await page.route("**/api/bff/anomalies/episodes**", (route) =>
+    route.fulfill({ json: episodesPayload([moved, humidity, temperature]) }),
+  );
   await page.goto("/anomalies");
 
-  const first = page.getByTestId("episode-summary").first();
+  const summaries = page.getByTestId("episode-summary");
   const direction = page.getByTestId("table-view-sort-direction");
+  const expectOrder = async (starts: readonly string[]) => {
+    await expect(summaries).toHaveCount(starts.length);
+    for (const [i, start] of starts.entries()) {
+      await expect(summaries.nth(i)).toContainText(start);
+    }
+  };
+
+  // The server's order.
+  await expectOrder(["09:30", "09:55", "09:10"]);
 
   await page.getByTestId("table-view-sort").selectOption("start");
   // Start time sorts newest first.
-  await expect(first).toContainText("09:55");
+  await expectOrder(["09:55", "09:30", "09:10"]);
 
   await direction.click();
-  await expect(first).toContainText("09:10");
+  await expectOrder(["09:10", "09:30", "09:55"]);
 
   // Back to the server's order: the direction has nothing to flip.
   await page.getByTestId("table-view-sort").selectOption("");
-  await expect(first).toContainText("09:55");
+  await expectOrder(["09:30", "09:55", "09:10"]);
   await expect(direction).toBeDisabled();
+  await expect(direction).toHaveAccessibleName("Sort direction: none");
 });
 
 test("a search with no match shows the filtered-empty state", async ({ page }) => {
@@ -431,6 +458,7 @@ test("a search with no match shows the filtered-empty state", async ({ page }) =
   await expect(page.getByTestId("episode-summary")).toHaveCount(0);
   // The toolbar stays, so the operator can undo the search.
   await expect(page.getByTestId("table-view-bar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(1);
 
   await filterEmpty.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByTestId("episode-summary")).toHaveCount(2);

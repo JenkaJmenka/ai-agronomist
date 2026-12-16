@@ -12,6 +12,9 @@
  * - Sort `null` keeps input order. Numbers compare numerically, strings with
  *   `localeCompare` (numeric, base sensitivity). `null` (and NaN) sorts last in
  *   both directions. Equal values keep input order. Input is never mutated.
+ * - `isTableViewFiltered` and `tableViewKey` take the same config and ignore
+ *   what `applyTableView` ignores: a filter key with no definition, a search
+ *   when the config has no `searchText`, and a sort key with no sort option.
  */
 
 export type SortDirection = "asc" | "desc";
@@ -182,25 +185,35 @@ export function filterOptions<T>(
   return options;
 }
 
-/** True when a filter value or a non-blank search is set; a sort alone is not filtering. */
-export function isTableViewFiltered(state: TableViewState): boolean {
-  if (state.search.trim() !== "") return true;
-  return Object.values(state.filters).some((value) => value !== "");
+/**
+ * True when `applyTableView` with the same `config` would narrow the rows: a
+ * non-empty value of a filter defined in `config.filters`, or a non-blank
+ * search while `config.searchText` is set. A sort alone is not filtering.
+ */
+export function isTableViewFiltered<T>(state: TableViewState, config: TableViewConfig<T>): boolean {
+  if (config.searchText !== undefined && state.search.trim() !== "") return true;
+  return activeFilters(state, config).length > 0;
 }
 
 /**
- * A string equal for equal states; independent of filter key order, and an
- * empty filter value equals an absent key. Use it as a page-reset dependency.
+ * A string equal for states that `applyTableView` treats alike under `config`;
+ * independent of filter key order, and an empty filter value equals an absent
+ * key. Filters without a definition, a search without `config.searchText` and
+ * a sort key without a sort option are left out. Use it as a page-reset key.
  */
-export function tableViewKey(state: TableViewState): string {
-  const filters = Object.entries(state.filters)
-    .filter(([, value]) => value !== "")
+export function tableViewKey<T>(state: TableViewState, config: TableViewConfig<T>): string {
+  const filters = activeFilters(state, config)
+    .map(({ def, value }): [string, string] => [def.key, value])
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const sort =
+    state.sort !== null && config.sortOptions.some((o) => o.key === state.sort?.key)
+      ? state.sort
+      : null;
   return JSON.stringify([
-    state.sort?.key ?? null,
-    state.sort?.direction ?? null,
+    sort?.key ?? null,
+    sort?.direction ?? null,
     filters,
-    state.search.trim(),
+    config.searchText !== undefined ? state.search.trim() : "",
   ]);
 }
 

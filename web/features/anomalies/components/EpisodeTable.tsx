@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { ExportCsvButton } from "@/components/ui/ExportCsvButton";
@@ -132,11 +132,11 @@ export function EpisodeTable({
   const driftWatchHref = useDriftWatchHref();
   const [openRecordId, setOpenRecordId] = useOpenExplanation();
   const view = useTableView(state.episodes, EPISODE_TABLE_VIEW);
-  const [pageIndex, setPageIndex] = useState(0);
   // Any change of window, threshold, sort, filter or search returns to page 1.
-  useEffect(() => {
-    setPageIndex(0);
-  }, [windowStart, windowEnd, threshold, view.viewKey]);
+  // Derived during render, so no frame shows the old page of a new list (N7).
+  const resetKey = JSON.stringify([windowStart, windowEnd, threshold, view.viewKey]);
+  const [page, setPage] = useState({ key: resetKey, index: 0 });
+  const pageIndex = page.key === resetKey ? page.index : 0;
 
   // The explanation panel does not depend on the list, so it is rendered once,
   // beside whichever list body the current state produces (ADR-025 §5.1).
@@ -185,7 +185,12 @@ export function EpisodeTable({
 
     return (
       <div className="space-y-3" data-testid="episode-table">
-        <TableViewBar view={view} config={EPISODE_TABLE_VIEW} rowLabel="episodes" />
+        <TableViewBar
+          view={view}
+          config={EPISODE_TABLE_VIEW}
+          rowLabel="episodes"
+          hideClear={view.rows.length === 0}
+        />
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted tabular-nums">
           <span>
             {state.episodes.length.toLocaleString()} episode
@@ -214,44 +219,46 @@ export function EpisodeTable({
           </span>
         </div>
 
-        {view.rows.length === 0 ? (
-          <div data-testid="episode-filter-empty" className="space-y-2 py-8 text-center">
-            <p className="text-sm text-text-muted">No episodes match the filters.</p>
-            <Button type="button" variant="secondary" size="sm" onClick={view.clearFilters}>
-              Clear filters
-            </Button>
-          </div>
-        ) : (
-          <RefetchingBlock isRefetching={state.isRefetching} className="space-y-3">
-            {pageItems.map((episode) => (
-              <EpisodeRow
-                key={episode.episode_id}
-                episode={episode}
-                setpoints={setpoints}
-                onOpenExplanation={(id) => setOpenRecordId(id)}
-                onZoomToSpan={
-                  onWindowSelect
-                    ? () => {
-                        const win = episodeChartWindow(episode);
-                        if (win) onWindowSelect(win.from, win.to);
-                      }
-                    : undefined
-                }
-                driftWatchHref={driftWatchHref({
-                  inputId: episode.drift_input_id,
-                  episode: episode.drift_first_detected_ts ?? episode.start_ts,
-                })}
+        <RefetchingBlock isRefetching={state.isRefetching} className="space-y-3">
+          {view.rows.length === 0 ? (
+            <div data-testid="episode-filter-empty" className="space-y-2 py-8 text-center">
+              <p className="text-sm text-text-muted">No episodes match the filters.</p>
+              <Button type="button" variant="secondary" size="sm" onClick={view.clearFilters}>
+                Clear filters
+              </Button>
+            </div>
+          ) : (
+            <>
+              {pageItems.map((episode) => (
+                <EpisodeRow
+                  key={episode.episode_id}
+                  episode={episode}
+                  setpoints={setpoints}
+                  onOpenExplanation={(id) => setOpenRecordId(id)}
+                  onZoomToSpan={
+                    onWindowSelect
+                      ? () => {
+                          const win = episodeChartWindow(episode);
+                          if (win) onWindowSelect(win.from, win.to);
+                        }
+                      : undefined
+                  }
+                  driftWatchHref={driftWatchHref({
+                    inputId: episode.drift_input_id,
+                    episode: episode.drift_first_detected_ts ?? episode.start_ts,
+                  })}
+                />
+              ))}
+              <TablePagination
+                pageIndex={safePage}
+                pageCount={pageCount}
+                totalRows={view.rows.length}
+                onPageChange={(index) => setPage({ key: resetKey, index })}
+                label="episodes"
               />
-            ))}
-            <TablePagination
-              pageIndex={safePage}
-              pageCount={pageCount}
-              totalRows={view.rows.length}
-              onPageChange={setPageIndex}
-              label="episodes"
-            />
-          </RefetchingBlock>
-        )}
+            </>
+          )}
+        </RefetchingBlock>
 
         {/* Drift info items are NOT alerts. Rendered in a separate collapsible
           section below episodes so alert scanning is uninterrupted. */}

@@ -4,6 +4,8 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { paginateItems } from "@/components/ui/TablePagination";
+
 import type { AnomalyEpisode } from "@/features/anomalies/api/episodes";
 import {
   buildExportRows,
@@ -24,6 +26,11 @@ vi.mock("@/features/anomalies/hooks/useAnomalyEpisodes", () => ({
   useAnomalyEpisodes: mocks.episodes,
 }));
 vi.mock("@/lib/exportCsv", () => ({ exportCsv: mocks.exportCsv }));
+// Pass-through spy: records the page index of every render (ADR-087 §7.1 N7).
+vi.mock("@/components/ui/TablePagination", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/components/ui/TablePagination")>();
+  return { ...original, paginateItems: vi.fn(original.paginateItems) };
+});
 vi.mock("@/features/anomalies/hooks/useEpisodeExplanation", () => ({
   useEpisodeExplanation: () => ({ data: null, isLoading: true, isError: false, error: null }),
 }));
@@ -69,22 +76,29 @@ function episode(): AnomalyEpisode {
   };
 }
 
+interface TableInputs {
+  readonly windowStart?: string;
+  readonly threshold?: number;
+}
+
 function renderTable(state: Partial<AnomalyEpisodesState>, search: string, fallback?: ReactNode) {
   mocks.episodes.mockReturnValue({ ...BASE, ...state });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const tree = ({ windowStart = "2026-01-01T00:00:00Z", threshold = 0.5 }: TableInputs = {}) => (
     <NuqsTestingAdapter searchParams={search}>
       <QueryClientProvider client={client}>
         <EpisodeTable
-          windowStart="2026-01-01T00:00:00Z"
+          windowStart={windowStart}
           windowEnd="2026-01-02T00:00:00Z"
-          threshold={0.5}
+          threshold={threshold}
           anomalyCount={null}
           fallback={fallback}
         />
       </QueryClientProvider>
-    </NuqsTestingAdapter>,
+    </NuqsTestingAdapter>
   );
+  const result = render(tree());
+  return { ...result, rerenderWith: (inputs: TableInputs) => result.rerender(tree(inputs)) };
 }
 
 const OPEN = "?explanation=rec-1&tenant=t&gh=g";
@@ -379,6 +393,8 @@ describe("EpisodeTable — sort and filter (ADR-087)", () => {
     expect(screen.queryAllByTestId("episode-summary")).toHaveLength(0);
     expect(screen.getByTestId("table-view-bar")).toBeTruthy();
     expect(screen.getByText("3 episodes")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Clear filters" })).toHaveLength(1);
+    expect(screen.queryByTestId("table-view-clear")).toBeNull();
 
     fireEvent.click(within(empty).getByRole("button", { name: "Clear filters" }));
     expect(screen.queryByTestId("episode-filter-empty")).toBeNull();
@@ -445,5 +461,53 @@ describe("EpisodeTable — sort and filter (ADR-087)", () => {
     });
     expect(screen.getByTestId("episode-filter-empty")).toBeTruthy();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("shows the toolbar clear button while a filter still matches rows", () => {
+    renderTable(
+      { episodes: list(5, (n) => ({ detector: n < 2 ? "alpha_check" : "beta_check" })) },
+      SCOPE,
+    );
+    expect(screen.queryByTestId("table-view-clear")).toBeNull();
+    choose("table-view-filter-detector", "alpha_check");
+    expect(shownRows()).toEqual(["00", "01"]);
+    expect(screen.getByTestId("table-view-clear")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Clear filters" })).toHaveLength(1);
+  });
+
+  it("the filtered-empty state shows the refetch cue", () => {
+    renderTable({ episodes: list(3), isRefetching: true }, SCOPE);
+    fireEvent.change(screen.getByTestId("table-view-search"), {
+      target: { value: "no episode says this" },
+    });
+    expect(screen.getByTestId("episode-filter-empty").closest('[aria-busy="true"]')).not.toBeNull();
+  });
+
+  it("never renders the old page after a filter change", () => {
+    const spy = vi.mocked(paginateItems);
+    renderTable(
+      { episodes: list(15, (n) => ({ detector: n < 12 ? "alpha_check" : "beta_check" })) },
+      SCOPE,
+    );
+    goToPage2();
+    spy.mockClear();
+    // 12 matches still span two pages, so page index 1 would be a valid old page.
+    choose("table-view-filter-detector", "alpha_check");
+    expect(screen.getByTestId("table-pagination-page").textContent).toContain("Page 1 of 2");
+    expect(spy.mock.calls.length).toBeGreaterThan(0);
+    expect(spy.mock.calls.map((call) => call[1])).toEqual(spy.mock.calls.map(() => 0));
+  });
+
+  it("returns to page 1 when the window or the threshold changes", () => {
+    const { rerenderWith } = renderTable({ episodes: list(15) }, SCOPE);
+    goToPage2();
+    rerenderWith({ windowStart: "2026-01-01T06:00:00Z" });
+    expect(screen.getByTestId("table-pagination-page").textContent).toContain("Page 1 of 2");
+    expect(shownRows()[0]).toBe("00");
+
+    goToPage2();
+    rerenderWith({ windowStart: "2026-01-01T06:00:00Z", threshold: 0.7 });
+    expect(screen.getByTestId("table-pagination-page").textContent).toContain("Page 1 of 2");
+    expect(shownRows()[0]).toBe("00");
   });
 });
