@@ -189,7 +189,7 @@ def test_forced_off_ids_match_after_force_off(raw) -> None:
 
 @pytest.mark.asyncio
 async def test_mute_logs_no_operator_id(session, client, caplog) -> None:
-    """ADR-076 §2: the operator id (an email) is never logged at INFO."""
+    """ADR-081 §2: the operator id (an email) is never logged at INFO."""
     await _seed_states(session)
     email = "anna.grower@example.org"
     with caplog.at_level(logging.INFO, logger="src.api.services.site_detector_mutes"):

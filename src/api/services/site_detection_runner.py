@@ -688,7 +688,7 @@ async def _detect_detector(
     # A muted kind writes no new alert-mode episodes, whatever its stored state
     # (the calibration of this run already stored it as shadow). An alert-mode
     # episode that was open at mute time keeps its mode (upsert_episodes) and
-    # runs out; write_alert_rows gives no muted kind a new row (ADR-076 §2).
+    # runs out; write_alert_rows gives no muted kind a new row (ADR-081 §2).
     is_muted = detector_id in muted
     # Demotion weeks: the two newest complete UTC weeks ending at or before span_end.
     last_end = _monday_floor(span_end)
@@ -896,7 +896,7 @@ async def run_site_detectors(
     try:
         async with db.begin_nested():
             # One mute snapshot per run, shared by calibration, detection and
-            # the alert rows (ADR-076 §2).
+            # the alert rows (ADR-081 §2).
             muted = await muted_detector_ids(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
             written = await _run(
                 db,
@@ -911,7 +911,7 @@ async def run_site_detectors(
                 muted=muted,
             )
             # ADR-030 §9.3: alert-mode episodes get their anomaly_episodes row;
-            # a muted kind gets no new one (ADR-076 §2).
+            # a muted kind gets no new one (ADR-081 §2).
             inserted_alert_ids = await write_alert_rows(
                 db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, trigger=trigger, muted=muted
             )

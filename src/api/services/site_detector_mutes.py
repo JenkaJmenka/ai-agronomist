@@ -70,7 +70,7 @@ async def set_detector_mute(
     Muting an already muted kind keeps the first ``muted_by`` / ``muted_at``:
     the insert is ``ON CONFLICT DO NOTHING`` on the primary key, so two
     concurrent mutes both succeed and the first one wins. ``operator_id`` (an
-    email) is stored only while muted and never logged (ADR-076 §2).
+    email) is stored only while muted and never logged (ADR-081 §2).
     Flushes, never commits.
     """
     where = (

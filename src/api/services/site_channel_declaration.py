@@ -126,7 +126,7 @@ async def declare_site_channel(
     """
     if action not in ACTIONS:
         raise ValueError(f"unknown action: {action!r}")
-    # Annotation keys are not channels (ADR-076 §5): a row stored under one
+    # Annotation keys are not channels (ADR-081 §5): a row stored under one
     # by an earlier refresh is hidden, so it cannot be declared either.
     if channel_key in ANNOTATION_KEYS:
         raise ChannelNotFound(channel_key)

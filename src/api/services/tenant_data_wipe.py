@@ -195,7 +195,7 @@ async def wipe_tenant_data(
     # Site detectors (ADR-030 section 5): episodes and events before the
     # detector rows they belong to (events also cascade, but SQLite enforces
     # the FK only with PRAGMA foreign_keys=ON). Operator mutes go too
-    # (ADR-076 section 2): a wiped greenhouse must not recalibrate silently
+    # (ADR-081 section 2): a wiped greenhouse must not recalibrate silently
     # muted, and muted_by is personal data kept only while muted.
     for site_detector_model in (
         SiteDetectorEpisode,

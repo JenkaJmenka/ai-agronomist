@@ -127,7 +127,7 @@ async def test_mute_is_scoped_to_tenant_greenhouse_and_kind(db_session) -> None:
 async def test_alert_in_progress_at_mute_time_is_kept_and_gets_no_new_rows(
     db_session, switch
 ) -> None:
-    """ADR-076 §2: an open alert is not rewritten or closed; nothing new alerts."""
+    """ADR-081 §2: an open alert is not rewritten or closed; nothing new alerts."""
     switch("fake", True)
     await _seed(db_session)
     first: list[str] = []

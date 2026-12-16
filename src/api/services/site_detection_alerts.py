@@ -23,7 +23,7 @@ Rules:
 - De-duplication: a ``stuck_tolerant`` episode overlapped in time by a
   ``stuck_fault`` row on the same channel (the exact rule already told the
   grower) gets no row and stays unlinked; the reason goes to the log only.
-- Operator mute (ADR-076 §2): an unlinked episode of a kind muted at this
+- Operator mute (ADR-081 §2): an unlinked episode of a kind muted at this
   greenhouse gets no row and no link (so nothing is enqueued for an LLM
   explanation). An episode linked before the mute is not rewritten; its row
   keeps following the episode's end until it runs out.

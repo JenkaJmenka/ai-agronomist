@@ -4,7 +4,7 @@ import type { DetectorMuteResult, SiteDetector } from "@/features/coverage/api/c
  * What the Alerting cell shows for one detector row. The server switch wins,
  * then a kind that is not enabled in code (a mute cannot turn alerting on),
  * then the operator mute. `allowed` is the switch only: whether the row
- * alerts right now also depends on its state (ADR-076 §4, review PR-328 M5).
+ * alerts right now also depends on its state (ADR-081 §4, review PR-328 M5).
  */
 export type AlertingState = "forced_off" | "off_in_code" | "allowed" | "muted";
 

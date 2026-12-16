@@ -299,7 +299,7 @@ async def test_wipe_removes_detector_rows_of_that_tenant_only(db) -> None:
 
 
 async def test_wipe_removes_operator_mutes_of_that_scope_only(db) -> None:
-    """ADR-076 §2: Clear all data deletes the greenhouse's mutes (and muted_by)."""
+    """ADR-081 §2: Clear all data deletes the greenhouse's mutes (and muted_by)."""
     scopes = ((TENANT, GH), (OTHER, GH), (TENANT, OTHER_GH))
     for tenant, gh in scopes:
         for det in ("stuck_tolerant", "pair_redundant"):

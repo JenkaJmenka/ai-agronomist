@@ -1,4 +1,4 @@
-# ADR-076: Per-detector alerting mute (addendum to ADR-030 §9.1 and ADR-045 §5)
+# ADR-081: Per-detector alerting mute (addendum to ADR-030 §9.1 and ADR-045 §5)
 
 - Status: Accepted in principle by Eugene (mute-only toggle on Sensors & coverage, 2026-12-16); defaults below are the
   architect's and wait for his read
