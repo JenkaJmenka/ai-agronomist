@@ -8118,8 +8118,8 @@
       "notes": "Effort: S. Plan of 2026-12-16, ADR-093 section 5. One owner: frontend-engineer. base_ref is the local branch claude/project-thread-gqnydf (ADR-083 D1: dispatch.sh uses a non-origin/ base_ref as it is, no fetch; agent/OV-1 is merged into it at aa97428, so the depends_on check passes). If the local branch is missing where the task is dispatched, stop: the architect changes base_ref to origin/claude/project-thread-gqnydf after the branch is pushed. DECISIONS THE WORKER DOES NOT REOPEN: the readings mock is inclusive and clipped to the bounds mock's data range; the expected counts are 120 (whole period), 3 days (stale-pin reload), 25 (one day); the cleanup is called from AnomaliesBody and from useOverviewPin (duplicate idempotent replace accepted); DAY_MS lives in episodeOverview.ts. E2E SANDBOX (Eugene, 2026-12-16): PLAYWRIGHT_BROWSERS_PATH=/tmp/pwb and an empty NODE_OPTIONS. The hard-rule grep is a substring match over comments too: no 'highlight' in overviewPin.ts or useOverviewPin.ts. If another e2e spec turns red because of this change, stop and report (no other spec is in files_scope). Not read by the architect: the DateRangeControls markup (select/options) the Table-view e2e test drives, and where the count summary's 'points' figure comes from (useAnomalies); the worker reads both. AMENDMENT 2026-12-16 (N6, ADR-093 section 6, Eugene approved fixing it in this PR): the worker blocked with N1-N5 committed at 0dfcc7f on agent/OV-2; dispatch.sh reuses the existing worktree .claude/worktrees/OV-2 (dispatch.sh:241-252), so the worker resumes there on agent/OV-2 at 0dfcc7f and adds only N6. DECISION THE WORKER DOES NOT REOPEN: reset the local selection during render when its key changes (not in the showDay/showPeriod handlers, not a useEffect). If the reset makes any existing vitest or e2e test fail other than the targeted one turning green, stop and report the test and the measured result; do not tune it.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "failed",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
