@@ -1,11 +1,16 @@
-# ADR-076: Remove the Thresholds page; hide System Metrics from the operator nav
+# ADR-080: Remove the Thresholds page; hide System Metrics from the operator nav
 
 - Status: Accepted (Eugene, 2026-12-16: decisions 1 and 2 below are his; the architect chose how)
 - Date: 2026-12-16
 - Deciders: Eugene (what goes); architect (the minimal way, the task split)
-- Tasks: TH-1 (frontend-engineer), TH-2 (backend-engineer, docs), TH-3 (qa-engineer)
-- Number: 076 is the next free number in this checkout (highest seen: ADR-075). The architect has no shell and
-  did not read `origin/main`; if 076 is taken there, the orchestrator renumbers this file before the PR.
+- Tasks: TH-1 (frontend-engineer), TH-2 (backend-engineer, docs), TH-3 (qa-engineer), TH-4 (backend-engineer,
+  docs review follow-up), TH-5 (frontend-engineer, renumbering of two e2e comments)
+- Number: 080, renumbered on 2026-12-16 (Eugene). This file was first merged as ADR-076, which clashed with
+  `ADR-076-kb-11u-...` (the KB third-pilot ADR) on `main`. The KB file keeps 076, and every ADR-076 reference in
+  ADR-072/074/075 and in the KB tasks means the KB ADR. 077-079 and 081 are reserved by other threads. The file
+  was renamed with `git mv`; tasks TH-1..TH-4 in `.agents/tasks.json` were updated to ADR-080 by the architect;
+  the two comments in `web/test/e2e/smoke.spec.ts` (`:143`, `:154`) are TH-5. Cost: links or notes outside the
+  repo that say "ADR-076" for this decision now point to the KB ADR; none are known.
 
 ## 1. Context (read on 2026-12-16 in the main checkout)
 
@@ -101,6 +106,8 @@ left alone they tell operators to use a page that 404s. `MIGRATION_PLAN.md:26` i
 | TH-1 | frontend-engineer | Delete the web Thresholds page, remove both nav entries, update the smoke spec and the stale comments in `web/` | — |
 | TH-2 | backend-engineer | Update `docs/USER_GUIDE.md` and `README.md` | — |
 | TH-3 | qa-engineer | Delete `tests/dashboard/test_thresholds_page.py` | — |
+| TH-4 | backend-engineer | Docs review follow-up (user-guide sidebar diagram, catalog anchor) | — |
+| TH-5 | frontend-engineer | Renumber the two `ADR-076` comments in `web/test/e2e/smoke.spec.ts` to `ADR-080` | — |
 
 The three share no file and can run in parallel; they belong in one PR. Not planned: the `src/dashboard/`
 deletion (D5, no owner), a `/thresholds` redirect (D1), admin gating (D4).
