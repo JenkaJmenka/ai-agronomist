@@ -1,0 +1,473 @@
+# ADR-092: Data-driven sensor relation discovery on the tenant_1 year — every channel pair, direction tests, controller-aware methods, a second period, pre-registered (offline research)
+
+- Status: **Proposed, 2026-12-16 (plan only).** Nothing runs before the orchestrator dispatches with Eugene's go.
+- Date: 2026-12-16
+- Deciders: Eugene (the goal, the go, the owner of the new research directory §8, the questions of §11); architect
+  (design, the fixed rules of §3–§6, tasks)
+- Goal, as given (Eugene, 2026-12-16, paraphrased by the orchestrator): "detect as many relationships as possible".
+  Offline research on the real tenant_1 file on the Mac (`~/Projects/ai-agronomist-data`; the 2025 data was shifted
+  into 2026; treat "now" as January 2027). Clean and fix units; day/night and per-season splits; every channel pair
+  with lagged cross-correlation (0 to 6 h), mutual information, Granger / transfer entropy for direction;
+  controller-aware methods (relations on setpoint changes, residuals, partial correlation holding a third channel
+  fixed); a stability check on a second period; each link scored for strength, lag, direction and confidence; each
+  link marked physics-expected (it matches the ADR-064 catalogue) or new; a report table. No paid LLM. No product
+  code, nothing merged into `src/`.
+- Related: ADR-064 (catalogue-first relation graph, §5 validation, §14 outcome: stop), ADR-029 (relation spike, the
+  clean-week split), ADR-016 A.1 (the tenant file, the clean weeks, the crop changeover), ADR-047 D5 (what a
+  committed result may hold), ADR-048 D5 and ADR-064 §16 (day and night from the light channel).
+- Tasks: `SRD-1` … `SRD-8` in `.agents/tasks.json`. All new. No existing task is changed.
+
+**Nothing in this plan changes `src/`, an alert, a detector, a switch, a migration or `web/`.** All code is research
+and test code in one new directory under `tests/research/`. It imports from `src/` read-only; nothing under `src/`
+imports it. No LLM is called (§2 D9).
+
+## 0. What was read, what was not run
+
+Read on 2026-12-16 in the main checkout: `CLAUDE.md`; `.agents/rules/common.md`, `lessons.md`, `progress.md` (all
+of it: eight entries), `README.md`; ADR-064 §0–§15.3 (lines 1–1217 of 1849; §16–§18 only through their summaries in
+the status block and in the task records); ADR-NUMBERING-2026-12-11; ADR-016 A.1 (`:484-515`); ADR-091 §4 (the
+numbering check); the task records `RG-5` … `RG-9`, `RG-G1`, `DW-5` in `.agents/tasks.json`;
+`scripts/agents/tasktool.py:30-130`; `src/models/site_detection/relation_validation.py` (names, `:120-245`);
+`src/models/site_detection/relation_catalogue.py` (names, `:40-139`, `:380-421`);
+`src/vendors/channel_vocabulary.py:1-125`; `src/vendors/channel_roles.py:60-139`; `src/vendors/csv_adapter.py:60-134`,
+`:358`, `:425-539`; `src/api/services/cold_run_upload.py:176-196`, `:290-331`; `src/config.py:1636-1646` (`OOB_LIMITS`),
+`:2271-2287` (`DEFAULT_SEASON_MAP`); `src/models/operational_config_store.py:46-67`;
+`src/models/site_detection/site_context.py:45-51`, `:129-132`; `tests/research/relation_graph/frame.py`,
+`inventory.py` and the file list of that directory; `tests/research/injection/corpus.py`, `weeks.py`, the
+signatures of `metrics.py`; `tests/research/f2_mapping/harness.py` (names); `tests/fixtures/native_july_clearsky.csv:1-2`;
+`requirements.txt` (numpy, pandas, scipy, scikit-learn; no statsmodels); `.gitignore` (`results/`); the result files
+present under `tests/research/results/` (names only).
+
+Not run: any command, test or git command (the architect has no shell). Not read: the tenant file (it exists only on
+Eugene's Mac); `origin/main` itself; the remote branches. **ADR number:** `docs/architecture/` of this checkout ends
+at ADR-091, and no `ADR-092` string exists in it, but the remote branches were not listed. The orchestrator checks
+before committing the plan: `for b in $(git branch -r --format='%(refname:short)'); do git ls-tree -r --name-only
+"$b" -- docs/architecture/ | grep -q 'ADR-092' && echo "$b"; done` must print nothing; if it prints a branch,
+renumber this file and the references in `SRD-1` … `SRD-8`. Every task starts with a STEP 0 that checks its edit
+points by content.
+
+## 1. Where we are
+
+1. **ADR-064 tested a catalogue, not the data.** Of 21 catalogue hypotheses at tenant_1, 6 were confirmed (2 of them
+   identity links) and all 6 held on the test weeks; arbitrary pairs were confirmed about as often (4 of 19
+   non-identity against 15 of 92 `control_other`; the intervals overlap). The validation rule (§5 there) only looked
+   for a link of a fixed sign inside a typed lag range, on calibration weeks, with a 14-value day-shift null and a
+   fixed |r| ≥ 0.3. Many links the data may hold were never asked for (ADR-064 §14.5, §14.9).
+2. **Control hides links.** `vent_cools_air` read `wrong_sign` (r +0.404: the vents open *because* it is warm), and
+   `pipe_heats_air`, `pipe_dries_air` and both setpoint entries were rejected. A feedback loop makes the marginal
+   correlation of an actuator and its controlled variable small or of the wrong sign (ADR-064 §12, "control loops
+   can reverse a physical sign"). A method that looks only at marginal correlation cannot see these links.
+3. **The tenant file.** One Connext greenhouse, one year at 5 minutes (105120 rows, 0 missing on the grid, ADR-064
+   §14.2), 13 data columns: outdoor temperature, humidity deficit, relative humidity, plant temperature, air
+   temperature, calculated heating temperature (role `setpoint`), pipe 1 and pipe 2, screen 1, leeward vent 2,
+   light (W/m²), wind speed, rain (`tests/fixtures/native_july_clearsky.csv:1`, the same header). Rain is dropped at
+   parse (`csv_adapter.py:358`); the other twelve become product channels. The crop changeover runs from 2026-11-12
+   to 2026-12-25 (ADR-016 A.1). The dates are 2026 because the 2025 data was shifted; the whole year lies in the
+   past ("now" is January 2027), so nothing in the method depends on today's date.
+4. **What can be reused.** `relation_validation.anomalies` (trailing 7-day time-of-day profile, causal),
+   `light_key_of` and `dark_level_of` (day and night as `stuck_tolerant` defines them), `expand_catalogue` (the
+   physics labels), the production inventory through `tests/research/relation_graph/inventory.py`, the production
+   parse `parse_raw_rows` (light unit conversion), `wilson_interval`. No new dependency is needed: numpy, pandas,
+   scipy and scikit-learn are in `requirements.txt`.
+
+## 2. Decision summary
+
+| # | Decision |
+|---|---|
+| D1 | **Discovery, not validation.** Every pair of channels is tested by every method; the catalogue is used only afterwards, to label each found link `expected` or `new` (§5.5). The catalogue never chooses what is tested, a sign or a lag range |
+| D2 | **Data preparation through the production parse**, a regular grid, fixed plausibility ranges, two fixed cleaning rules, a unit check that stops the run on a suspect unit (§3.1) |
+| D3 | **Strata**: two periods (A: 2026-01-01 → 2026-07-02; B: 2026-07-02 → 2026-11-12) × season (all, winter, summer by the product's `DEFAULT_SEASON_MAP`) × light (all, day, night). 18 strata (§3.2) |
+| D4 | **Seven methods in three families**: association (lagged rank cross-correlation, mutual information), direction (Granger, transfer entropy), controller-aware (partial correlation holding all other channels fixed, correlation with the residual after the controller channels, response to setpoint and actuator steps). Single-third-channel partial correlations are reported as mediator and suppressor diagnostics (§4) |
+| D5 | **One null for every method**: the driver shifted by whole days inside its block, which keeps every daily rhythm and breaks the coupling of the same hours. p-values from 99 shifts; Benjamini–Hochberg at q 0.05 per method and period over all pairs and strata (§4.5) |
+| D6 | **The second period is the stability check, both ways.** A link found in one period is `replicated` when the same method, stratum and sign give p < 0.05 in the other period with a lag within 60 min (§5.2) |
+| D7 | **Each link gets strength, lag, direction, confidence** by fixed rules; confidence is `high`, `medium`, `low` from the number of method families and replication; `suggestive` pairs are listed apart and not counted as found (§5) |
+| D8 | **A null site measures the false-link rate on the real data**: every channel shifted by its own number of days, then association and direction run on it; the count of links it "finds" is reported beside the real count (§5.6) |
+| D9 | **No LLM, no paid call.** No module of the new directory imports `src.api.services.llm` or a provider SDK; a test and an acceptance check enforce it |
+| D10 | **All fixed values live in one module written by the first task** (`params.py`); later tasks import it and may not edit it (their `files_scope` excludes it). A change after a number was seen needs Eugene's word and a new ADR (§9) |
+| D11 | **Owner of the new directory**: qa-engineer, by the `tests/` row, as ADR-064 §10 decided for `tests/research/relation_graph/`; Eugene may move it to ml-engineer (research) before dispatch (§8) |
+| D12 | **One run on the Mac by a person** (`SRD-8`), the SN-6 / RG-8 pattern: preflight, run, check, commit four result files (§7) |
+
+Why not extend ADR-064's code: its rules are pre-registered for a different question (does a typed hypothesis hold
+well enough to detect a broken link) and its gate recorded `stop`. Changing them after its numbers were seen would be
+tuning (ADR-064 §12). This plan asks a new question with its own fixed rules and reuses only helpers whose behaviour
+it does not change.
+
+## 3. Data
+
+### 3.1 D2: preparation ("clean and unit fix")
+
+All of this is `prep.py` (`SRD-1`). It reports counts only, never a level.
+
+1. **Parse as the product does.** The file is read in chunks as `cold_run_upload._read_chunks` reads it
+   (`src/api/services/cold_run_upload.py:176-183`, the reader kwargs of `_detect_csv_properties`), and each chunk goes
+   through `parse_raw_rows` (`src/vendors/csv_adapter.py:425`). So channel keys are the stored keys and the light
+   column is in canonical W/m², converted by the product's own code from its header unit (`:515-529`). The detected
+   light unit is recorded.
+2. **Raw-only channels.** A numeric column that `parse_raw_rows` skips *only* because its lower-cased header holds
+   `rain` (`_NON_DATA_PATTERNS`, `:358`) is added from the raw reader (`tests/research/injection/corpus.py`
+   `read_raw_csv`, `channel_columns`) with origin `raw_only`. Serial, number, source and id columns stay out. At
+   tenant_1 this adds rain, so all 13 measured columns are analysed.
+3. **Roles and units from the production inventory** (`tests/research/relation_graph/inventory.py` `site_rows`, the
+   F2 harness's upload on a scratch database). A channel without an inventory row (rain) has role
+   `not_in_inventory`. Unclassified channels and every status are analysed too: discovery asks the data, not the
+   inventory, which channels matter.
+4. **Grid.** Duplicate timestamps keep the first row (as `ON CONFLICT DO NOTHING` does). The median interval must
+   be `EXPECTED_INTERVAL_MINUTES` (5) and no timestamp may lie off its grid; otherwise the run stops (exit 3). The
+   frame is reindexed to the full grid; missing samples are NaN and counted. Nothing is resampled or filled.
+5. **Plausibility ranges** per quantity (`PLAUSIBLE_RANGES`, fixed here; the first four are `OOB_LIMITS`,
+   `src/config.py:1637-1646`):
+
+   | quantity | range | | quantity | range |
+   |---|---|---|---|---|
+   | air_temperature, canopy_temperature | −40 … 80 | | vent_position, screen_position | 0 … 100 |
+   | relative_humidity | 0 … 100 | | humidity_deficit | 0 … 60 |
+   | global_radiation | 0 … 2000 | | vapour_pressure_deficit | 0 … 10 |
+   | co2 | 0 … 5000 | | wind_speed | 0 … 60 |
+   | pipe_temperature, heating_temperature_setpoint | −10 … 130 | | par | 0 … 3000 |
+   | ventilation_temperature_setpoint | −10 … 60 | | rain (raw_only) | ≥ 0 |
+
+   A finite value outside its range becomes NaN and is counted. A channel whose quantity has no range is
+   `no_range` and is not range-checked.
+6. **Unit check.** A channel is `unit_suspect` when its inventory unit is not `None` and not in
+   `QUANTITY_UNITS[quantity]` (`src/vendors/channel_vocabulary.py:100`), or when more than 1 % of its finite samples
+   fell outside its range in item 5. **Any `unit_suspect` channel stops the run** (exit 3, one line per channel with
+   the reason and the share): a wrong unit is fixed in the data or by a decision, never by the harness. The unit
+   table (key, quantity, unit, light source unit, share outside range) is part of the preflight output and of the
+   prep report.
+7. **Spikes.** On channels of quantity air_temperature, canopy_temperature, relative_humidity, humidity_deficit and
+   pipe_temperature only, a single sample whose jumps to both neighbours exceed `SPIKE_FACTOR` (8) × the channel's
+   robust SD of first differences (MAD × 1.4826, over the whole year), with opposite signs, becomes NaN. Never on a
+   setpoint, an actuator, light, wind or rain: their real steps look like spikes.
+8. **Fill artefacts.** A run of at least `FILL_RUN_MIN_SAMPLES` (12, one hour) samples during which at least
+   `FILL_SHARE` (half) of the channels of the item-7 quantities plus weather air_temperature have an exactly zero
+   second difference at the same time is a gap that something filled by a straight line or a held value. All
+   channels become NaN in that run. Counted as runs and samples.
+9. **Outside both periods** (the changeover from 2026-11-12, and anything after it) is dropped before any method.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Production parse plus fixed ranges, two fixed cleaning rules, stop on a suspect unit (chosen) | Units are converted by the product's own code; the cleaning cannot be tuned after the run; a wrong unit stops the run visibly | A real but rare excursion beyond a range is lost; the spike rule can drop a real single-sample event on five quantities | **yes** |
+| The raw reader of ADR-064 (`frame.py`) | Already tested | Converts no unit; a lux light column would enter as lux | no |
+| Aggressive cleaning (stuck runs, rolling-z outliers) | Removes more faults | A controller holds actuators and setpoints flat on purpose; removing flat runs removes control behaviour, which is what this plan looks for | no |
+| Only the 25 clean weeks of ADR-016 A.1 | Weeks known to hold no fault | 25 of 45 usable weeks; period B would hold two winter weeks (41, 42), so winter could not be replicated | no |
+
+### 3.2 D3: periods, seasons, day and night
+
+- **Period A** = 2026-01-01T00:00Z → 2026-07-02T00:00Z (weeks 0–25). **Period B** = 2026-07-02T00:00Z →
+  2026-11-12T00:00Z (weeks 26–44; the changeover starts at week 45, ADR-016 A.1).
+- **Season** of a sample = `DEFAULT_SEASON_MAP[str(UTC month)]` (`src/config.py:2271-2287`: winter = October to
+  April, summer = May to September), imported, never copied. Strata `all`, `winter`, `summer`. Period A holds winter
+  January–April and summer May–June; period B summer July–September and winter October to 11 November. Every season
+  occurs in both periods, so each can be replicated.
+- **Day and night** from the light channel: `relation_validation.light_key_of(nodes)` and `dark_level_of` over the
+  weeks of period A (one frame per week, ADR-064 §16.1), then `condition_mask`. Strata `all`, `day`, `night`. No
+  light channel: the day and night strata are `untestable` and say so.
+- **A stratum selects the target sample** (the response at time t). Lagged driver values may lie outside it. A
+  (method, pair, stratum) with fewer than `MIN_STRATUM_SAMPLES` usable target samples (2016, seven days at 5 minutes;
+  672 at the 15-minute grid of §4.2) is `untestable` with that reason.
+- The **primary stratum** of a period is (season `all`, light `all`).
+
+Timestamps are UTC as the upload path stores them (it localises naive stamps to UTC); a Connext file is in local
+time, so "hour of day" and the seasons are shifted by the site's UTC offset. Months are not affected beyond the
+boundary hours. Stated, not corrected (§9).
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Chronological halves, product season map (chosen) | A true out-of-time check; every season in both periods; the seasons are the ones the product uses | Winter B is only ~6 weeks; spring and autumn transitions fall inside winter | **yes** |
+| Four meteorological seasons | Finer | Each season-period cell would hold 4–8 weeks; replication would test noise | no |
+| Odd and even weeks | Balanced seasons | Adjacent weeks share the weather; the second "period" is not a second period | no |
+
+## 4. D4, D5: methods
+
+Every method works on the **anomalies** of the cleaned frame: `relation_validation.anomalies` (value minus the
+median of the same time-of-day bin over the 7 days before, `relation_validation.py:123-166`). This removes the shared
+daily cycle that made every pair correlate in ADR-064 (§1 item 1) and that ADR-041 §4 met. Before a statistic, each
+series is turned into **normal scores** within the stratum (rank, then the standard normal quantile: the Gaussian
+copula), so the methods are rank-based and insensitive to units and outliers.
+
+Notation: for an ordered pair x → y, a lag ℓ > 0 means x at t − ℓ against y at t. For an unordered pair the
+association scans ℓ from −360 to +360 min; a positive peak lag means the first key (sorted) leads.
+
+### 4.1 Association (family `association`)
+
+- **`xcorr`**: Pearson correlation of the normal scores of x(t − ℓ) and y(t) over target samples of the stratum where
+  both are finite, for ℓ = −360 … +360 min in 5-min steps (145 lags), per unordered pair. Statistic T = max over ℓ of
+  |r(ℓ)|; reported: T, the sign and lag ℓ* of the peak, n. The surrogates take the same maximum, so the lag search is
+  paid for in the null. (Masked FFT sums make this cheap; the worker chooses the implementation, the definition is
+  this one.)
+- **`mi`**: mutual information in bits, by `MI_BINS` (8) quantile bins per variable, on the 15-minute series of
+  §4.2, max over coarse lags −24 … +24 (±6 h). Also reported, not tested: `mi_excess` = MI at its lag minus the
+  Gaussian MI implied by r at the same lag (−½ log₂(1 − r²)); a large excess marks a non-monotone link (a vent that
+  matters only near closure).
+
+### 4.2 Direction (family `direction`)
+
+Both run on the **15-minute series**: the mean of each 15-minute block of anomalies when at least 2 of its 3 samples
+are finite, else NaN (`COARSE_MINUTES`, `COARSE_MIN_FINITE`). Per ordered pair, in both directions.
+
+- **`granger`**: restricted model y_t on y_{t−1…t−p}; full model adds x_{t−1…t−p} (lag 0 is never used: direction).
+  p from `GRANGER_ORDERS` (1, 2, 4, 8, 12, 24 steps: 15 min to 6 h) by the smallest BIC of the full model on the
+  stratum. Statistic T = ln(RSS_restricted / RSS_full). Ordinary least squares on the normal scores (numpy); the F
+  test's p is reported beside the surrogate p and is not used (it assumes independent residuals).
+- **`te`**: transfer entropy with `TE_BINS` (4) quantile bins: T = max over ℓ = 1 … 24 steps of
+  I(y_t ; x_{t−ℓ} | y_{t−1}), in bits. Nonlinear where Granger is linear; the two are complements, not repeats.
+
+### 4.3 Controller-aware (family `controller`)
+
+Controller channels are those with role `setpoint`, `actuator_state` or `heating_circuit` (`CONTROLLER_ROLES`). At
+tenant_1: the calculated heating temperature, both pipes, the screen and the vent.
+
+- **`partial_all`** ("hold the others fixed"): partial correlation of x(t − ℓ) and y(t) given every other channel at
+  lags `CONDITIONING_LAGS_MINUTES` (0, 30, 60, 120) before t, on the 15-minute series, for ℓ in
+  `CONDITIONAL_LAGS_MINUTES` (0, 15, 30, 60, 90, 120, 180, 240, 300, 360); T = max over ℓ of |partial r|. A link that
+  survives this is direct with respect to every measured channel. Why it can unmask a control link: the controller
+  moves the actuator *with* the disturbance, so holding the disturbance and the setpoint fixed separates the
+  actuator's own effect.
+- **`controller_residual`**: y's normal scores regressed on the controller channels other than x at the
+  conditioning lags; x(t − ℓ) correlated with that residual over the same ℓ grid; T = max |r|. This is the plant
+  equation read the other way: what is left of y after the control moves, against a disturbance or another actuator.
+- **`event_response`** ("relations on setpoint changes"): only for x with a controller role. Events = 15-minute
+  changes of x (on the 5-minute grid) whose size is at or above the `EVENT_QUANTILE` (0.95) of |Δ15| of x in the
+  period and above 0, at least `EVENT_MIN_GAP_MINUTES` (120) after the previous event; up and down events are pooled
+  with the response sign-flipped for down events. Response of y at horizon h ∈ 15 … 360 min (15-min steps) = mean of
+  y's anomaly over [t₀ + h − 15, t₀ + h) minus its mean over [t₀ − 60, t₀) (`EVENT_PRE_MINUTES`), divided by the robust
+  SD (MAD × 1.4826) of y's 6-hour anomaly changes in the period (so it has no unit). T = max over h of |mean response|;
+  sign and h* reported. The null is not a day shift but matched controls: the same number of non-event times, each
+  with the hour of day of its event within ±30 min (`EVENT_MATCH_MINUTES`), the same season stratum and at least 120
+  min from any event, drawn `N_SURROGATES` times with the fixed seed. Fewer than `EVENT_MIN_COUNT` (10) events in a
+  stratum: `untestable`.
+
+**Diagnostics, not tests** (reported per found link at its peak lag, in the primary strata): for each third channel z
+at its own best lag to y (0 … 360 min), the partial correlation r_xy·z. `mediator` = the z that lowers |r| most, with
+the share it removes; `suppressor` = the z that raises |r| most, with the rise. These answer "is light → humidity
+only light → temperature → humidity?" and "which channel hides this link?". They carry no p and do not grade.
+
+### 4.4 What each method can and cannot see (stated before the run)
+
+| Method | Sees | Misses or confuses |
+|---|---|---|
+| xcorr | Monotone links at any lag to 6 h, either sign | Links a controller cancels; a common driver reads as a link |
+| mi | Non-monotone links | Weaker than xcorr for linear links; no sign |
+| granger, te | Which side predicts the other | Feedback reads `both`; a hidden common driver with different lags reads as direction |
+| partial_all | Direct links among the measured channels | Collinear channels (two pipes) share and lose their effect; unmeasured drivers |
+| controller_residual | Disturbance links the control hides | Needs controller channels; with none it equals xcorr on y |
+| event_response | The effect of a setpoint or actuator step | Steps at sunrise or sunset share timing with light (matched on hour of day, not on light) |
+
+### 4.5 D5: the null and the error rate
+
+- **Day-shift surrogates.** The driver (x; for an unordered pair the first key) is shifted circularly by d whole
+  days inside its **block**: the contiguous span of the stratum's period and season (for season `all` the whole
+  period). 1 ≤ |d| ≤ half the block's days. `N_SURROGATES` (99) distinct signed d are drawn with
+  `SURROGATE_SEED` (20261216); when the block allows fewer, all are used and the count is reported. The same shifts
+  are used for every pair of a block. A whole-day shift keeps the daily rhythm and the season of both series and
+  removes the coupling of the same hours (ADR-064 §5.4 used 14 shifts).
+- **p-values.** `p_emp` = (1 + #{null ≥ T}) / (1 + N). With N = 99 its floor is 0.01, too coarse for a correction
+  over about 1400 tests, so the p used is the **Gaussian tail** `p_tail` = 1 − Φ((T − mean_null) / sd_null); both are
+  written. A surrogate distribution far from normal makes `p_tail` wrong in either direction; the null site (§5.6)
+  measures the net effect on this file.
+- **FDR.** Benjamini–Hochberg at `FDR_Q` (0.05) per method and per period, over every tested (pair, stratum) of that
+  method and period. q-values are written. Untestable cells are not tests.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Day shifts, Gaussian tail of 99 surrogates, BH per method and period (chosen) | One null for all methods; keeps the daily cycle; the lag search is inside the null; FDR fits "as many links as possible" better than a family-wise bound | `p_tail` is an approximation; BH assumes positive dependence among tests, which holds roughly for correlations | **yes** |
+| 999 surrogates and empirical p | Exact | Ten times the run time on the Mac, for every method | no |
+| Analytic p (Fisher z, F test) | Free | Autocorrelated series at 5 minutes: n overstates the information several hundred times; nearly every pair would pass | no |
+| Bonferroni | Strict | Opposite of the goal; with ~1400 tests per method a real but moderate link is lost | no |
+
+## 5. D6, D7, D8: scoring each link
+
+### 5.1 The unit of the report
+
+A **link** is an unordered pair of channels. Its evidence is every (method, direction, period, stratum) cell. A
+link is **found** when at least one cell is FDR-significant (q ≤ 0.05) in period A or in period B.
+
+### 5.2 Replication (the stability check)
+
+A found link is **replicated** when at least one of its FDR-significant cells has, in the *other* period, the same
+method, the same stratum and direction: p_tail < `REPLICATION_P` (0.05), the same sign (for the signed statistics:
+xcorr, partial_all, controller_residual, event_response) and, where the method gives a lag, a lag within
+`REPLICATION_LAG_TOL_MINUTES` (60) of the first. Symmetric: a link found only in B can replicate on A. A cell that is
+untestable in the other period cannot replicate. The report gives, per link, which cells replicated.
+
+### 5.3 Strength, lag, direction
+
+- **Strength**: |r| at ℓ* of `xcorr` in the primary stratum of each period (`r_A`, `r_B`), the MI of each period,
+  and the largest |r| of any stratum with its stratum. A link found by another method only still shows its xcorr
+  figures.
+- **Lag**: ℓ* of `xcorr` in the primary stratum of the period where the link is strongest; beside it the lag of
+  every significant lagged cell.
+- **Direction**, in this order:
+  1. `a→b` (or `b→a`) when at least one directional cell (`granger`, `te`, `event_response`) is FDR-significant in
+     that direction and none in the other;
+  2. `both` when directional cells are significant in both directions (a feedback loop; expected for control);
+  3. `lead:a→b` when no directional cell is significant but the `xcorr` peak lag is at least `LEAD_MIN_MINUTES`
+     (15) in the primary stratum, with that sign, in every period where it is significant;
+  4. `undetermined` otherwise.
+
+### 5.4 Confidence
+
+Families: `association` (xcorr, mi), `direction` (granger, te), `controller` (partial_all, controller_residual,
+event_response).
+
+| Grade | Rule |
+|---|---|
+| `high` | FDR-significant in at least 2 families **and** replicated |
+| `medium` | replicated with 1 family, **or** at least 2 families without replication |
+| `low` | 1 family, not replicated |
+| `suggestive` | not found, but some cell has p_tail < `SUGGESTIVE_P` (0.01) in one period and p_tail < 0.05 with the same sign in the other; **listed apart, never counted as found** |
+
+Nothing else (strength, the number of strata) changes a grade: one rule, read off the table.
+
+### 5.5 Physics label (against the ADR-064 catalogue)
+
+`expand_catalogue(nodes)` over the production inventory nodes gives the catalogue pairs with their entry
+(`relation_catalogue.py:384-421`). For each found link:
+
+- `identity` when a matching entry's kind is `identity` (the deficit and humidity, the deficit and temperature);
+- `expected` when (a, b) or (b, a) is a catalogue pair, with `direction_agrees` (yes, no, or `undetermined` when the
+  direction is not known), `sign_agrees` (the xcorr sign against the entry's; `either` reads n/a), `lag_in_range`
+  (ℓ* inside the entry's lag range) and `condition_agrees` (an entry for `day` or `night` against the light strata
+  where the link is significant);
+- `new` otherwise;
+- `no_role` when a channel is not in the inventory (rain). Catalogue entry 17 `rain_closes_vent` is named beside
+  such a link as the nearest entry, but the label stays `no_role`: the catalogue binds by role and quantity.
+
+Also reported: every catalogue hypothesis **not** found (with its best p and its grade if `suggestive`), and, when
+`tests/research/results/relation_graph.json` exists, ADR-064's status of the same hypothesis beside it. The
+catalogue is still UNVERIFIED (ADR-064 §3.1): "expected" means "the architect's list holds it", not "an agronomist
+confirmed it". Every report says so in its second line.
+
+### 5.6 D8: the null site
+
+The same cleaned frame with every channel k (in sorted key order, index i) shifted circularly by `7·(i+1) + 3` whole
+days inside each period (`NULL_SITE_SHIFT`): each channel keeps its own daily and seasonal behaviour and loses every
+coupling with every other channel. `xcorr`, `mi`, `granger` and `te` run on it in the **primary strata only**, with
+the same surrogates and FDR. The count of FDR-significant cells and of pairs with any is reported as
+`null_site_links` beside the real site's count for the same methods and strata. It is the empirical false-link
+figure of this pipeline on this file; it is a reading, not a pass mark.
+
+### 5.7 What is committed (ADR-047 D5)
+
+Counts, shares, correlations, partial correlations, MI and TE in bits, Granger log ratios, lags, p and q values,
+standardised event responses, channel keys, roles, quantities, units, catalogue ids, settings, dates. **Never** a
+level, a slope in channel units, a row, a series, a vendor header, the tenant ids. A `forbidden_keys` check (the
+pattern of `tests/research/relation_graph/graph.py`) makes the runner raise.
+
+## 6. The report (no target, no gate line)
+
+`relation_discovery.md` (and its JSON), in this order:
+
+1. The headline counts: links found per grade; per physics label × grade; `suggestive`; the null site's count beside
+   the real site's for the same methods and strata; tests run and untestable per method.
+2. Directly under it: `catalogue adr-064.1: UNVERIFIED, … entries unreviewed`, built from the module.
+3. **The link table**, one row per found link, sorted by grade then strength: channel a, channel b, roles, physics
+   label (and catalogue id), strength (r_A, r_B, MI), lag, direction, confidence, families and methods significant,
+   replicated (yes / no, which cells), strata where significant (season × light), mediator and suppressor.
+4. The catalogue hypotheses not found, with ADR-064's status beside each.
+5. The `suggestive` pairs.
+6. Per stratum: the number of links significant, so the day / night and winter / summer differences are visible.
+7. Prep: the unit table, the counts of every cleaning rule, rows, missing samples, weeks per period and season.
+8. The limits of §9 that apply.
+
+There is **no met / not met line and no stop rule**: the goal is a map of the relations, not a go for a product.
+What follows from it is Eugene's decision after he reads it (§11).
+
+## 7. D12: the run on the Mac
+
+`SRD-8`, run by a person (the RG-8 pattern), in a detached worktree at `origin/agent/SRD-7`:
+
+1. `--preflight`: prints `frame:` (interval, rows, missing, off grid), the unit table, `plan:` (channels, pairs,
+   tests per method) and an estimated wall time from timing one pair; writes nothing. Exit 3 on any block rule.
+2. The run: `run_discovery --out-dir <results> --jobs <cores − 1>`; resumable from a work directory outside the
+   repository; prints the wall time per stage.
+3. `check_report` on the JSON (no tenant file needed).
+4. Commit four files with `git add -f` (`.gitignore` has `results/`): `relation_discovery_prep.json`,
+   `relation_discovery_tests.json`, `relation_discovery.json`, `relation_discovery.md`.
+
+If the preflight estimate is above 12 hours, the person stops and reports it: the architect then cuts strata or
+surrogates in a new pass, **before** any figure exists. The tenant file must have the sha256 recorded in
+`tests/research/results/real_data_check.json` (the file every earlier run used).
+
+## 8. Ownership (D11)
+
+| Path | Owner (`CLAUDE.md` table) |
+|---|---|
+| `tests/research/relation_discovery/` (new) | qa-engineer (row `tests/`) |
+| `tests/research/results/relation_discovery_*` (force-added) | qa-engineer (row `tests/`) |
+| this ADR, `.agents/tasks.json` | architect |
+
+**The ownership point the goal raised.** The goal says "ml-engineer research owns `tests/research/relation*/`". The
+`CLAUDE.md` row is narrower: ml-engineer (research) writes `tests/research/relation/`, `foundation/` and `lstm/` for
+the ADR-029 spikes RR-3 … RR-8 only, and a `files_scope` prefix `tests/research/relation/` does not cover
+`tests/research/relation_discovery/`. So the new directory falls under the `tests/` row, exactly as ADR-064 §10
+decided for `tests/research/relation_graph/` (the RG-5 … RG-7 harness that this plan reuses). No edit point is
+without an owner.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| qa-engineer by the existing `tests/` row (chosen) | The table as it stands; the PreToolUse hook already allows it; the same owner as the harness it reuses; same model (Opus) | The work is statistics, which ml-engineer owns in `src/models/` | **yes** |
+| ml-engineer (research): a new row `tests/research/relation_discovery/` and its result files | Matches the goal's wording; the statistician owns the statistics | Needs the orchestrator to edit `CLAUDE.md` and the hook table before dispatch; the result files then need a row too | Eugene's choice; if he takes it, the architect changes only `assignee` of `SRD-1` … `SRD-8` (`files_scope` stays) |
+| Put it inside `tests/research/relation/` | Covered by the ml research prefix | That row is scoped to the ADR-029 spikes; mixing a new study into the spike package muddles both | no |
+
+## 9. Risks and limits
+
+- **Fixed values without data.** Every number in §3–§5 (ranges, 8 × spike, 1 h fill runs, 5 / 15-min grids, 6 h,
+  bins, BIC orders, 0.95 event quantile, 99 surrogates, q 0.05, p 0.05 / 0.01, 60-min lag tolerance) is typed here
+  before any run, not taken from a source. They are fixed so they cannot be tuned. A second run with other values
+  is a new, in-sample decision and needs Eugene's word.
+- **Multiplicity.** About 78 pairs (156 ordered) × 9 strata × 7 methods × 2 periods. BH controls the expected share
+  of false links among the found ones per method and period, not across methods. A link found by one method only and
+  not replicated (`low`) is the grade most likely to be false; the null site gives the scale.
+- **The anomaly transform hides slow links.** A 7-day trailing profile removes the daily cycle and leaves weather
+  swings of hours to days; a link that acts only through the daily cycle (light → temperature *as a daily shape*)
+  is removed with it. ADR-064's `radiation_heats_air` still confirmed on the same anomalies, so not every such link is
+  lost. Stated, not corrected.
+- **Common drivers.** Two channels driven by the weather correlate without a link between them. `partial_all`
+  separates them only when the driver is measured.
+- **Two pipes and one setpoint** are close to collinear; `partial_all` may show neither pipe as direct. The
+  diagnostics name the channel that takes the effect.
+- **Events at fixed hours.** Screens and vents move at sunrise and sunset; matching on hour of day controls the
+  clock, not the light that day. An event response that is really a light response can pass.
+- **UTC, not local time** (§3.2): hours of day are shifted by the site's offset; it changes nothing for the methods
+  (they compare like with like) but a reader must not read "day" as clock hours.
+- **One site, one vendor, one year**, as every earlier study. Period B is not unseen by every earlier study, but it
+  is unseen by this method's choices.
+- **Run time is not known.** The preflight estimates it; above 12 h the run stops before a number exists (§7).
+- **The catalogue is unverified** (ADR-064 §3.1); `expected` and `new` are relative to an unreviewed list.
+- **"As many as possible" against "true".** The plan maximises the number of links *at a controlled error rate*.
+  Lowering q, dropping the replication or counting `suggestive` pairs would find more and mean less; those choices
+  are fixed now.
+
+## 10. Tasks
+
+One stack, each task on the branch of the one before it (the RG pattern), so nothing is merged into `main` before
+the whole harness has passed; the person's run is last.
+
+| Task | Owner | Base | What |
+|---|---|---|---|
+| `SRD-1` | qa-engineer | `origin/main` | `params.py` (every fixed value of this ADR), `prep.py` (§3), `synthetic.py` (a simulated site with planted links for every later test) |
+| `SRD-2` | qa-engineer | `agent/SRD-1` | `nulls.py` (surrogates, p, BH, the null site) and `association.py` (xcorr, mi) |
+| `SRD-3` | qa-engineer | `agent/SRD-2` | `direction.py` (granger, te) |
+| `SRD-4` | qa-engineer | `agent/SRD-3` | `conditional.py` (partial_all, controller_residual, mediator and suppressor diagnostics) |
+| `SRD-5` | qa-engineer | `agent/SRD-4` | `events.py` (event_response) |
+| `SRD-6` | qa-engineer | `agent/SRD-5` | `links.py`: found, replicated, strength, lag, direction, confidence, physics label (§5) |
+| `SRD-7` | qa-engineer | `agent/SRD-6` | `run_discovery.py` (preflight, stages, jobs, resume, null site), `report_markdown.py`, `check_report.py` |
+| `SRD-8` | qa-engineer's files, **run by a person on the Mac** | `agent/SRD-7` | The run on the tenant file; four result files |
+
+`SRD-3`, `SRD-4` and `SRD-5` share no file and depend in content only on `SRD-1` and `SRD-2`; they sit in one line
+only so that `SRD-6` has one base. If speed matters more, the orchestrator may ask the architect for a second line.
+One pull request for `SRD-1` … `SRD-8` after the code review, a green CI full suite and Eugene's yes; it adds files
+under `tests/research/` only.
+
+## 11. Questions for Eugene
+
+1. **Go for dispatch?** Nothing is dispatched before it.
+2. **Owner of the new directory** (§8): qa-engineer (as planned) or ml-engineer (research) with a new `CLAUDE.md`
+   row. If the latter, before `SRD-1` is dispatched.
+3. **"Unit fix"**: the plan converts units with the product's own parse and stops on a suspect unit (§3.1 items 1
+   and 6). If you meant a specific known defect in the file (a column in the wrong unit, a known scale error), name it
+   and the column before `SRD-1`; it then becomes one fixed rule in `params.py`, not a harness repair after the run.
+4. **After the report**: an AI agronomist review of the `new` links (the agronomist agent, `docs/agronomy/`, no
+   paid API) would say which of them make greenhouse sense. Not planned; a separate brief after `SRD-8` if you want
+   it.
