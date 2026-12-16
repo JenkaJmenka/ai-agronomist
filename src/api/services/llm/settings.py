@@ -50,6 +50,8 @@ class LlmSettings:
     relations_max_channels: int = 40
     relations_max_edges: int = 60
     relations_max_novel: int = 10
+    # ADR-085 D7: the AI review verdict is off by default; effective only with `enabled`.
+    ai_review_enabled: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "LlmSettings":
@@ -77,4 +79,5 @@ class LlmSettings:
             relations_max_channels=_int(e, "LLM_RELATIONS_MAX_CHANNELS", 40),
             relations_max_edges=_int(e, "LLM_RELATIONS_MAX_EDGES", 60),
             relations_max_novel=_int(e, "LLM_RELATIONS_MAX_NOVEL", 10),
+            ai_review_enabled=_bool(e.get("LLM_AI_REVIEW_ENABLED")),
         )
