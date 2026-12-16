@@ -21,9 +21,19 @@ PRIMARY = ("A|all|all", "B|all|all")
 N_SURR = 19
 
 
+# ADR-092 §12 (amended 2026-12-16): temperature integrates light (thermal time constant of
+# about 3 h), so the cross-correlation peak lies 20 to 60 min AFTER the planted delay.
+PEAK_AFTER_DELAY_MINUTES = (20, 60)
+
+
+@pytest.fixture(scope="module")
+def synthetic_truth() -> dict:
+    return synthetic.synthetic_site(seed=0)[2]
+
+
 @pytest.fixture(scope="module")
 def site() -> prep.Site:
-    frame, channels, _ = synthetic.synthetic_site()
+    frame, channels, _ = synthetic.synthetic_site(seed=0)
     return prep.build_site(frame=frame, channels=channels, periods=PERIODS)
 
 
@@ -53,15 +63,24 @@ def test_full_run_covers_every_pair_and_stratum(site, full_run):
     assert {c.reason for c in full_run if c.stratum.startswith("B|winter")} == {"no_data_in_period"}
 
 
-def test_xcorr_finds_the_planted_lag_and_sign(full_run):
+def test_xcorr_finds_the_planted_lag_and_sign(full_run, synthetic_truth):
+    planted = [
+        link for link in synthetic_truth["links"]
+        if (link["driver"], link["response"]) == ("light", "temperature")
+    ]
+    assert len(planted) == 1, planted
+    delay = planted[0]["lag_minutes"]
+    assert planted[0]["sign"] == 1 and delay > 0, planted
+    low, high = delay + PEAK_AFTER_DELAY_MINUTES[0], delay + PEAK_AFTER_DELAY_MINUTES[1]
     for stratum in PRIMARY:
         cell = _find(full_run, "xcorr", "light", "temperature", stratum)
         assert cell.status == "tested", cell
         assert cell.sign == 1, cell
         assert cell.lag_minutes > 0, cell  # light (the first key) leads
         assert cell.significant, cell
-        assert abs(cell.lag_minutes - 30) <= 10, (
-            f"{stratum}: xcorr peak lag {cell.lag_minutes} min, planted delay 30 min (T={cell.T:.3f})"
+        assert low <= cell.lag_minutes <= high, (
+            f"{stratum}: xcorr peak lag {cell.lag_minutes} min, planted delay {delay} min, "
+            f"allowed {low}..{high} (T={cell.T:.3f})"
         )
 
 
