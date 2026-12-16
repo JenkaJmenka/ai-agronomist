@@ -53,6 +53,7 @@ from src.api.services.site_detector_store import (
     upsert_detector_state,
     upsert_episodes,
 )
+from src.api.services.site_detector_mutes import muted_detector_ids
 from src.api.services.site_inventory import list_site_channels
 from src.config import (
     SITE_DETECTOR_ALERTING_ENABLED,
@@ -80,6 +81,9 @@ _RUNNABLE_STATES = ("shadow", "alerting")
 REASON_OVER_BUDGET = "shadow: over budget"
 REASON_BUDGET_NOT_MET = "shadow: budget not yet met"
 REASON_NOT_ENABLED = "shadow: alerting not enabled"
+# An operator muted the kind at this greenhouse (site_detector_mutes): shadow,
+# exactly as with the switch off. A mute never turns alerting on.
+REASON_MUTED = "shadow: muted by operator"
 # load_channel_frame reads [since, until); the detection frame includes span_end.
 _INCLUSIVE_END = dt.timedelta(microseconds=1)
 
@@ -500,12 +504,17 @@ async def _calibrate_detector(
             total[week] += int(count)
     kind_meets_budget = meets_budget(budget_stats(list(total.values())))
     switch_on = SITE_DETECTOR_ALERTING_ENABLED.get(detector_id) is True
+    muted = detector_id in await muted_detector_ids(
+        db, tenant_id=tenant_id, greenhouse_id=greenhouse_id
+    )
 
     for c in candidates:
         if c.sticky_over_budget:
             state, reason = "shadow", REASON_OVER_BUDGET
         elif not switch_on:
             state, reason = "shadow", REASON_NOT_ENABLED
+        elif muted:
+            state, reason = "shadow", REASON_MUTED
         elif not kind_meets_budget:
             state, reason = "shadow", REASON_BUDGET_NOT_MET
         else:
@@ -669,6 +678,11 @@ async def _detect_detector(
     detector = plan.detector
     detector_id = detector.detector_id
     written = 0
+    # A muted kind never writes alert-mode episodes, whatever its stored state
+    # (the calibration of this run already stored it as shadow).
+    muted = detector_id in await muted_detector_ids(
+        db, tenant_id=tenant_id, greenhouse_id=greenhouse_id
+    )
     # Demotion weeks: the two newest complete UTC weeks ending at or before span_end.
     last_end = _monday_floor(span_end)
     demotion_weeks = [(last_end - 2 * WEEK, last_end - WEEK), (last_end - WEEK, last_end)]
@@ -685,7 +699,7 @@ async def _detect_detector(
         shadow_only = [ep for ep in keep if getattr(ep, "shadow_only", False)]
         regular = [ep for ep in keep if not getattr(ep, "shadow_only", False)]
         groups = (
-            (regular, "alert" if row.state == "alerting" else "shadow"),
+            (regular, "alert" if row.state == "alerting" and not muted else "shadow"),
             (shadow_only, "shadow"),
         )
         for group, mode in groups:
@@ -716,7 +730,7 @@ async def _detect_detector(
         if not isinstance(entry, Bound):
             continue
         row = stored.get(entry.binding_key)
-        if row is None or row.state != "alerting":
+        if row is None or row.state != "alerting" or muted:
             continue
         counts = await _alert_counts_by_week(
             db,

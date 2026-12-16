@@ -5,14 +5,19 @@ from __future__ import annotations
 import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SiteDetectorItem(BaseModel):
     """One ``site_detectors`` row, without tenant or greenhouse id and without ``params``.
 
     ``params`` is internal and can be large, so it is never returned.
-    ``alerting_enabled`` is the kind's switch in ``SITE_DETECTOR_ALERTING_ENABLED``.
+    ``alerting_enabled`` is the effective value: the kind's code switch in
+    ``SITE_DETECTOR_ALERTING_ENABLED`` is on, the env kill switch does not
+    force it off, and no operator muted it at this greenhouse. ``muted`` is
+    the operator mute of the kind at this greenhouse; ``forced_off`` is true
+    when the ``SITE_DETECTOR_ALERTING_FORCE_OFF`` env kill switch forces the
+    kind off. A mute can only take alerting away, never turn it on.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -28,6 +33,33 @@ class SiteDetectorItem(BaseModel):
     budget: Optional[Any] = None
     evaluated_to: Optional[datetime.datetime] = None
     updated_at: datetime.datetime
+    alerting_enabled: bool
+    muted: bool
+    forced_off: bool
+
+
+class SiteDetectorMuteRequest(BaseModel):
+    """Body of PUT /api/greenhouses/{id}/detectors/{detector_id}/mute."""
+
+    tenant_id: str = Field(..., min_length=1)
+    muted: bool
+    operator_id: str = Field(..., min_length=1, max_length=255)
+
+
+class SiteDetectorMuteResponse(BaseModel):
+    """The mute of one detector kind at one greenhouse after the request.
+
+    ``muted_by`` and ``muted_at`` are null when the kind is not muted.
+    ``alerting_enabled`` is the effective value, as in ``SiteDetectorItem``.
+    """
+
+    tenant_id: str
+    greenhouse_id: str
+    detector_id: str
+    muted: bool
+    muted_by: Optional[str] = None
+    muted_at: Optional[datetime.datetime] = None
+    forced_off: bool
     alerting_enabled: bool
 
 

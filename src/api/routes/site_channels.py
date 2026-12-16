@@ -23,6 +23,8 @@ from src.api.schemas.site_channels import (
 )
 from src.api.schemas.site_detectors import (
     SiteDetectorEpisodesResponse,
+    SiteDetectorMuteRequest,
+    SiteDetectorMuteResponse,
     SiteDetectorsResponse,
 )
 from src.api.services.site_channel_declaration import (
@@ -31,6 +33,12 @@ from src.api.services.site_channel_declaration import (
     NotSuspect,
     declare_site_channel,
     rerun_site_detectors_after_declaration,
+)
+from src.api.services.site_detector_mutes import (
+    effective_alerting,
+    forced_off_detector_ids,
+    list_mutes,
+    set_detector_mute,
 )
 from src.api.services.site_detector_store import get_detector_states, list_episodes
 from src.api.services.site_inventory import (
@@ -91,7 +99,8 @@ async def get_site_detectors(
     enforce_tenant_access(auth_tenant, tenant_id)
     rows = await get_detector_states(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
     # Read at request time so the value always matches the loaded config.
-    alerting = config.SITE_DETECTOR_ALERTING_ENABLED
+    mutes = await list_mutes(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+    forced = forced_off_detector_ids()
     detectors = [
         {
             "detector_id": row.detector_id,
@@ -105,11 +114,58 @@ async def get_site_detectors(
             "budget": row.budget,
             "evaluated_to": row.evaluated_to,
             "updated_at": row.updated_at,
-            "alerting_enabled": bool(alerting.get(row.detector_id, False)),
+            "alerting_enabled": effective_alerting(
+                row.detector_id, muted=mutes, forced_off=forced
+            ),
+            "muted": row.detector_id in mutes,
+            "forced_off": row.detector_id in forced,
         }
         for row in rows
     ]
     return {"tenant_id": tenant_id, "greenhouse_id": greenhouse_id, "detectors": detectors}
+
+
+@router.put(
+    "/{greenhouse_id}/detectors/{detector_id}/mute", response_model=SiteDetectorMuteResponse
+)
+async def put_site_detector_mute(
+    greenhouse_id: str,
+    detector_id: str,
+    body: SiteDetectorMuteRequest,
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Any:
+    """Mute or unmute one detector kind's alerting at one greenhouse.
+
+    A muted kind runs in shadow from its next run on, exactly as if its code
+    switch were off; unmuting only removes the mute, so the kind alerts again
+    only when its code switch is on, the env kill switch does not force it
+    off and the site meets its budget. An unknown detector id gives 404.
+    """
+    enforce_tenant_access(auth_tenant, body.tenant_id)
+    if detector_id not in config.SITE_DETECTOR_ALERTING_ENABLED:
+        raise HTTPException(status_code=404, detail="Detector not found")
+    row = await set_detector_mute(
+        db,
+        tenant_id=body.tenant_id,
+        greenhouse_id=greenhouse_id,
+        detector_id=detector_id,
+        muted=body.muted,
+        operator_id=body.operator_id,
+    )
+    await db.commit()
+    forced = forced_off_detector_ids()
+    muted = {detector_id} if row is not None else set()
+    return {
+        "tenant_id": body.tenant_id,
+        "greenhouse_id": greenhouse_id,
+        "detector_id": detector_id,
+        "muted": row is not None,
+        "muted_by": row.muted_by if row is not None else None,
+        "muted_at": row.muted_at if row is not None else None,
+        "forced_off": detector_id in forced,
+        "alerting_enabled": effective_alerting(detector_id, muted=muted, forced_off=forced),
+    }
 
 
 @router.get("/{greenhouse_id}/detectors/episodes", response_model=SiteDetectorEpisodesResponse)
