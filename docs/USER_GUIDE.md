@@ -217,6 +217,7 @@ ACTIVE MONITORING
 
 DETECTION
   Anomaly Detection   — flagged readings, grouping, diagnosis
+  Drift Watch (Beta)  — input drift episodes, shadow / test mode
 
 OPERATIONS
   Configuration       — crop setpoints, seasons, CO₂ flag
