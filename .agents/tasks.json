@@ -6005,8 +6005,8 @@
       "notes": "Effort: S. Gate task, the KB-G0 pattern: it passes with any recorded decision that is Eugene's. It needs no code and can be recorded while KB-9 to KB-12 are built; KB-13 needs it on origin/main with the word go. The figures on the decision card are the estimate of ADR-072 section 6 (arithmetic and assumptions of 2026-12-15, nothing measured; the card size of 4000 tokens is assumed and is measured by KB-13 step 4 before any paid call). The architect does not know the price of the agronomist's model; the two price lines are old Opus prices from memory. After `change`, the architect amends ADR-072 and the tasks in a new pass, and this gate is dispatched again for the next decision. AMENDED 2026-12-15 in the gate pass itself (ADR-072 section 9, last bullet): the goal brief asked for the to-dos of section 10 and for the console price check in KB-13, which the task as first written did not allow; step 3 of the spec, the fourth and fifth acceptance lines and a sixth were changed or added for that. The verifier checks the record against criteria changed in the same commit and can see the change in the diff of this file. passes is set by dispatch.sh after a verifier PASS, never by the architect.",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "failed",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 2
     },
     {
