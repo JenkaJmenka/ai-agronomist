@@ -214,16 +214,27 @@ async def post_ai_review(
             )
         except Exception:
             logger.warning("ai review publish failed for episode %s", episode_id, exc_info=True)
-            await db.execute(
-                update(EpisodeAiReview)
-                .where(
-                    EpisodeAiReview.episode_id == episode_id,
-                    EpisodeAiReview.tenant_id == tenant_id,
-                    EpisodeAiReview.greenhouse_id == greenhouse_id,
+            try:
+                async with db.begin_nested():
+                    # Only a row still pending: the broker may have accepted the message
+                    # before the timeout, and a consumer that finished it is not overwritten.
+                    await db.execute(
+                        update(EpisodeAiReview)
+                        .where(
+                            EpisodeAiReview.episode_id == episode_id,
+                            EpisodeAiReview.tenant_id == tenant_id,
+                            EpisodeAiReview.greenhouse_id == greenhouse_id,
+                            EpisodeAiReview.status == "pending",
+                        )
+                        .values(status="failed", error=PUBLISH_FAILED)
+                    )
+                await db.commit()
+            except Exception:
+                logger.warning(
+                    "could not mark ai review publish_failed for episode %s", episode_id, exc_info=True
                 )
-                .values(status="failed", error=PUBLISH_FAILED)
-            )
-            await db.commit()
+                await db.rollback()
+            # Always 503, also when the mark failed: never a 500 for a failed publish.
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=PUBLISH_FAILED)
 
     row = await _load(db, **ids)

@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -328,6 +329,51 @@ async def test_publish_failure_marks_failed(session, client, llm_on, monkeypatch
     assert r.json()["message"] == "publish_failed"
     row = await _row(session)
     assert (row.status, row.error) == ("failed", "publish_failed")
+
+
+async def test_publish_failure_does_not_overwrite_finished_row(session, client, llm_on, monkeypatch, factory):
+    # The broker accepted the message before the publish failed for the route; the
+    # consumer finished the row first. The publish_failed mark must leave it alone.
+    await _seed(session)
+
+    async def finished_then_broken(routing_key, payload, *, attempt=0):
+        async with factory() as other:
+            await other.execute(
+                update(EpisodeAiReview)
+                .where(EpisodeAiReview.episode_id == payload.episode_id)
+                .values(status="reviewed", verdict=ANSWER["verdict"], reason=ANSWER["reason"], error=None)
+            )
+            await other.commit()
+        raise ConnectionError("broker down")
+
+    monkeypatch.setattr(f"{ROUTES}.publish_json", finished_then_broken)
+    r = _post(client)
+    assert r.status_code == 503
+    assert r.json()["message"] == "publish_failed"
+    row = await _row(session)
+    assert (row.status, row.verdict, row.reason, row.error) == (
+        "reviewed", ANSWER["verdict"], ANSWER["reason"], None
+    )
+
+
+async def test_publish_failure_mark_error_still_returns_503(session, client, llm_on, monkeypatch):
+    # The publish_failed mark itself fails: the client still gets 503, never 500.
+    await _seed(session)
+
+    def broken_update(*args: Any, **kwargs: Any):
+        raise SQLAlchemyError("mark write failed")
+
+    async def broken(routing_key, payload, *, attempt=0):
+        # request_pending has already run: only the mark write sees the broken update().
+        monkeypatch.setattr(f"{ROUTES}.update", broken_update)
+        raise ConnectionError("broker down")
+
+    monkeypatch.setattr(f"{ROUTES}.publish_json", broken)
+    r = _post(client)
+    assert r.status_code == 503
+    assert r.json()["message"] == "publish_failed"
+    row = await _row(session)
+    assert (row.status, row.error) == ("pending", None)
 
 
 async def test_re_request_keeps_first_requested_at(session, client, llm_on, published):
