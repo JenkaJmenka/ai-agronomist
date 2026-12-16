@@ -211,29 +211,63 @@ describe("filterOptions", () => {
 
 describe("state helpers", () => {
   it("isTableViewFiltered ignores the sort", () => {
-    expect(isTableViewFiltered(EMPTY_TABLE_VIEW)).toBe(false);
-    expect(isTableViewFiltered(view({ sort: { key: "size", direction: "asc" } }))).toBe(false);
-    expect(isTableViewFiltered(view({ filters: { group: "" }, search: "  " }))).toBe(false);
-    expect(isTableViewFiltered(view({ filters: { group: "north" } }))).toBe(true);
-    expect(isTableViewFiltered(view({ search: " x " }))).toBe(true);
+    expect(isTableViewFiltered(EMPTY_TABLE_VIEW, CONFIG)).toBe(false);
+    expect(isTableViewFiltered(view({ sort: { key: "size", direction: "asc" } }), CONFIG)).toBe(
+      false,
+    );
+    expect(isTableViewFiltered(view({ filters: { group: "" }, search: "  " }), CONFIG)).toBe(false);
+    expect(isTableViewFiltered(view({ filters: { group: "north" } }), CONFIG)).toBe(true);
+    expect(isTableViewFiltered(view({ search: " x " }), CONFIG)).toBe(true);
   });
 
   it("tableViewKey changes with sort, direction, filter and search and ignores key order", () => {
-    const base = tableViewKey(EMPTY_TABLE_VIEW);
-    const asc = tableViewKey(view({ sort: { key: "size", direction: "asc" } }));
-    const desc = tableViewKey(view({ sort: { key: "size", direction: "desc" } }));
-    const other = tableViewKey(view({ sort: { key: "name", direction: "asc" } }));
-    const filtered = tableViewKey(view({ filters: { group: "north" } }));
-    const filtered2 = tableViewKey(view({ filters: { group: "south" } }));
-    const searched = tableViewKey(view({ search: "abc" }));
+    const base = tableViewKey(EMPTY_TABLE_VIEW, CONFIG);
+    const asc = tableViewKey(view({ sort: { key: "size", direction: "asc" } }), CONFIG);
+    const desc = tableViewKey(view({ sort: { key: "size", direction: "desc" } }), CONFIG);
+    const other = tableViewKey(view({ sort: { key: "name", direction: "asc" } }), CONFIG);
+    const filtered = tableViewKey(view({ filters: { group: "north" } }), CONFIG);
+    const filtered2 = tableViewKey(view({ filters: { group: "south" } }), CONFIG);
+    const searched = tableViewKey(view({ search: "abc" }), CONFIG);
     const all = [base, asc, desc, other, filtered, filtered2, searched];
     expect(new Set(all).size).toBe(all.length);
 
-    expect(tableViewKey(view({ filters: { group: "north", color: "red" } }))).toBe(
-      tableViewKey(view({ filters: { color: "red", group: "north" } })),
+    expect(tableViewKey(view({ filters: { group: "north", color: "red" } }), CONFIG)).toBe(
+      tableViewKey(view({ filters: { color: "red", group: "north" } }), CONFIG),
     );
-    expect(tableViewKey(view({ filters: { group: "" } }))).toBe(base);
-    expect(tableViewKey(view({ search: "  abc " }))).toBe(searched);
+    expect(tableViewKey(view({ filters: { group: "" } }), CONFIG)).toBe(base);
+    expect(tableViewKey(view({ search: "  abc " }), CONFIG)).toBe(searched);
+  });
+
+  it("isTableViewFiltered and tableViewKey ignore what applyTableView ignores", () => {
+    const base = tableViewKey(EMPTY_TABLE_VIEW, CONFIG);
+
+    const unknownFilter = view({ filters: { unknown: "zzz" } });
+    expect(ids(applyTableView(ROWS, unknownFilter, CONFIG))).toEqual(ids(ROWS));
+    expect(isTableViewFiltered(unknownFilter, CONFIG)).toBe(false);
+    expect(tableViewKey(unknownFilter, CONFIG)).toBe(base);
+
+    const noSearchConfig: TableViewConfig<Item> = {
+      sortOptions: CONFIG.sortOptions,
+      filters: CONFIG.filters,
+    };
+    const searched = view({ search: " x " });
+    expect(ids(applyTableView(ROWS, searched, noSearchConfig))).toEqual(ids(ROWS));
+    expect(isTableViewFiltered(searched, noSearchConfig)).toBe(false);
+    expect(tableViewKey(searched, noSearchConfig)).toBe(
+      tableViewKey(EMPTY_TABLE_VIEW, noSearchConfig),
+    );
+
+    const unknownSort = view({ sort: { key: "nope", direction: "asc" } });
+    expect(tableViewKey(unknownSort, CONFIG)).toBe(base);
+
+    const defined = view({ filters: { unknown: "zzz", group: "north" } });
+    expect(isTableViewFiltered(defined, CONFIG)).toBe(true);
+    expect(tableViewKey(defined, CONFIG)).toBe(
+      tableViewKey(view({ filters: { group: "north" } }), CONFIG),
+    );
+    expect(tableViewKey(defined, CONFIG)).not.toBe(base);
+    expect(isTableViewFiltered(searched, CONFIG)).toBe(true);
+    expect(tableViewKey(searched, CONFIG)).not.toBe(base);
   });
 
   it("ariaSortValue names the direction only for the sorted key", () => {

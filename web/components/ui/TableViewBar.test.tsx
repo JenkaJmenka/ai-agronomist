@@ -42,11 +42,17 @@ const NO_SORT: TableViewConfig<Thing> = {
   searchText: CONFIG.searchText,
 };
 
-function Harness({ config = CONFIG }: { readonly config?: TableViewConfig<Thing> }) {
+function Harness({
+  config = CONFIG,
+  hideClear,
+}: {
+  readonly config?: TableViewConfig<Thing>;
+  readonly hideClear?: boolean;
+}) {
   const view = useTableView(ROWS, config);
   return (
     <>
-      <TableViewBar view={view} config={config} rowLabel="things" />
+      <TableViewBar view={view} config={config} rowLabel="things" hideClear={hideClear} />
       <ol data-testid="row-ids">
         {view.rows.map((row) => (
           <li key={row.id}>{row.id}</li>
@@ -68,6 +74,7 @@ const optionTexts = (select: HTMLElement): string[] =>
 
 const ASC_NAME = "Sort direction: ascending. Switch to descending";
 const DESC_NAME = "Sort direction: descending. Switch to ascending";
+const NONE_NAME = "Sort direction: none";
 
 describe("TableViewBar", () => {
   it("names every control", () => {
@@ -86,7 +93,7 @@ describe("TableViewBar", () => {
     expect(within(group).getByRole("combobox", { name: "Sort by" })).toBe(
       screen.getByTestId("table-view-sort"),
     );
-    expect(within(group).getByRole("button", { name: ASC_NAME })).toBe(
+    expect(within(group).getByRole("button", { name: NONE_NAME })).toBe(
       screen.getByTestId("table-view-sort-direction"),
     );
   });
@@ -213,5 +220,39 @@ describe("TableViewBar", () => {
     expect(screen.queryByTestId("table-view-sort-direction")).toBeNull();
     expect(screen.queryByText("Sort by")).toBeNull();
     expect(screen.getByTestId("table-view-search")).not.toBeNull();
+  });
+
+  it("the disabled direction button names no direction", () => {
+    render(<Harness />);
+    const button = screen.getByTestId("table-view-sort-direction") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-label")).toBe(NONE_NAME);
+    expect(screen.getByRole("button", { name: NONE_NAME })).toBe(button);
+    expect(button.textContent).toContain("Direction");
+    expect(button.textContent).toContain("↕");
+    expect(button.textContent).not.toContain("Ascending");
+    expect(button.textContent).not.toContain("Descending");
+
+    fireEvent.change(screen.getByTestId("table-view-sort"), { target: { value: "name" } });
+    expect(screen.getByRole("button", { name: ASC_NAME })).toBe(
+      screen.getByTestId("table-view-sort-direction"),
+    );
+    expect(screen.getByTestId("table-view-sort-direction").textContent).toContain("Ascending");
+    expect(screen.queryByRole("button", { name: NONE_NAME })).toBeNull();
+  });
+
+  it("hideClear removes the clear button while filtered", () => {
+    render(<Harness hideClear />);
+    fireEvent.change(screen.getByTestId("table-view-filter-kind"), { target: { value: "wood" } });
+    expect(rowIds()).toEqual(["t2", "t4"]);
+    expect(screen.queryByTestId("table-view-clear")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(screen.getByTestId("table-view-count").textContent).toBe("2 of 5 things");
+    cleanup();
+
+    render(<Harness hideClear={false} />);
+    fireEvent.change(screen.getByTestId("table-view-filter-kind"), { target: { value: "wood" } });
+    expect(screen.getByTestId("table-view-clear")).toBeTruthy();
+    expect(screen.getByTestId("table-view-count").textContent).toBe("2 of 5 things");
   });
 });
