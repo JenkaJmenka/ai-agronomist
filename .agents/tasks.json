@@ -7183,8 +7183,8 @@
       "notes": "Effort: M. ADR-085 section 5, goal AG-2 of Eugene: verdict, reason, confidence on alert cards only, behind an off-by-default flag, no KB, through LlmGateway. One owner: backend-engineer (src/api/, src/db/, alembic/), tests of its own change listed. alembic/versions/ is a prefix only so the new file can be created: the worker adds exactly one new file there and edits no existing migration (the verifier checks with git diff --name-status: one A line under alembic/versions/). DECISIONS NOT REOPENED: own table, own prompt version, the product model setting (not the agent file), the shared daily cap, the hash INCLUDING repeats for this feature (unlike F1). No paid call: the flag stays off in every environment; switching it on is Eugene's decision (ADR-085 section 8). AG-3 (evaluation) and F4 (chat) are not planned. Not read by the architect: src/api/services/llm/usage.py beyond its function names (reserve_call, release_call, calls_today).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
