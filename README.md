@@ -82,7 +82,7 @@ cd web && corepack pnpm exec playwright test            # e2e (needs a build)
 
 ## First run
 
-1. **Configuration** — pick your crop, set the day/night window (**UTC**), set
+1. **Greenhouse Profile** — pick your crop, set the day/night window (**UTC**), set
    the CO₂ enrichment flag, review setpoint bands. Do this *before* uploading.
 2. **Upload & Operations** — upload a CSV with *Ingest data + train model*.
 3. **Job Monitoring** — wait for `completed`. Cold-start training takes minutes.
@@ -169,9 +169,11 @@ runs, and the first-fired rule takes fault-type precedence. Details:
 | **Monitoring** | All channels, sensor tiles, live SSE streaming, anomaly bands |
 | **Climate Data** | Temperature / humidity only |
 | **Gas Monitoring** | Gas channels (exact match — never climate CO₂) |
-| **Anomaly Detection** | Score timeline, top/all anomalies, server- or client-side grouping |
+| **Anomaly Detection** | Episode views (per day, calendar, detector × week), review-status bar, top/all anomalies, grouping; AI conclusion in a side panel when the LLM explainer is on (off by default) |
 | **System Metrics** | Detection counters, FP rate, pattern distribution. Not in the sidebar: open it by URL (`/metrics`) |
-| **Configuration** | Crop profile, day/night window, CO₂ flag, setpoint bands, season map |
+| **Greenhouse Profile** | Crop profile, day/night window, CO₂ flag, setpoint bands, season map |
+| **Sensors & coverage** | Channel roles, optional AI mapping suggestions (off by default), per-detector alert mute |
+| **App Configuration** | Home layout preferences (this browser) |
 | **Upload & Operations** | CSV upload, model registry, synthetic anomalies, data wipes |
 | **Job Monitoring** | Background job progress (SSE with polling fallback) |
 | **Operator Feedback** | Review queue, verdict labelling, retrain progress |

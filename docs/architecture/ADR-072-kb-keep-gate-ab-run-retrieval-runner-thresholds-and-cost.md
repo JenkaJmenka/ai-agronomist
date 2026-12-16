@@ -570,7 +570,8 @@ prompt, the limits or the model) is exploration and is never a gate reading (§5
 **Open, follow-ups (none is planned by this record; no task is added):**
 
 - (a) A card field for the repeat of a level would be a new plan: a new ADR and new tasks, with a new
-  test set or a run stated as exploration (the paragraph above).
+  test set or a run stated as exploration (the paragraph above). *Planned on 2026-12-16 by ADR-085 (the
+  card field and an AI review behind a flag; no KB, no run).*
 - (b) A licence check of the outside sources is not needed while the KB is retired (ADR-066 §16). The
   chunks of `kb/` stay `unreviewed`.
 - (c) Two ADR files carry the number 076: the KB one

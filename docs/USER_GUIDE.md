@@ -23,7 +23,7 @@ the workflows that connect them.
 9. [Gas Monitoring](#9-gas-monitoring)
 10. [Anomaly Detection](#10-anomaly-detection)
 11. [System Metrics](#11-system-metrics)
-12. [Configuration](#12-configuration)
+12. [Configuration](#12-configuration) (Greenhouse Profile; also [Sensors & coverage](#12a-sensors--coverage) and [App Configuration](#12b-app-configuration))
 13. [Upload & Operations](#13-upload--operations)
 14. [Job Monitoring](#14-job-monitoring)
 15. [Operator Feedback](#15-operator-feedback)
@@ -59,6 +59,23 @@ analysis, confidence scoring, and a recommendation engine — plus incident memo
 (find similar past cases) and active learning (your verdicts retrain the model).
 
 Every anomaly type is documented in the [Anomaly Catalog](ANOMALY_CATALOG.md).
+
+## What it does not do (as of 2026-12-16)
+
+- **Data comes by file upload only.** There is no live connector to Priva or any
+  other climate system.
+- **It reads and analyses only.** It does not control the greenhouse.
+
+## Feature status
+
+| Feature | State |
+|---------|-------|
+| Rule detectors, crop bands, episodes, Operator Feedback | On |
+| LSTM-VAE | Switchable with `LSTM_VAE_ENABLED`. Set to `false` in production: the rules keep running, the badge reads *Live · rules only*. Keep-or-retire decision due 24 Dec 2026 |
+| Site detectors (`pair_air_canopy`, `stuck_tolerant`) | Run in shadow. Alerting is **forced off** in production (`SITE_DETECTOR_ALERTING_FORCE_OFF`) until the conditions in ADR-081 §6 are met (BACKLOG-38) |
+| AI conclusion on episodes (LLM explainer) | **Off by default** (`LLM_ENABLED=false`). When on, it explains only episodes from new uploads and site-detector alerts, with low confidence for the latter |
+| Sensor mapping assistant (AI suggestions on *Sensors & coverage*) | **Off by default** (`LLM_F2_ENABLED=false`) |
+| Agronomist knowledge base (RAG) | **Retired** (ADR-072: the A/B test showed no gain). The `/kb-review` page is not in the sidebar |
 
 ---
 
@@ -219,14 +236,22 @@ DETECTION
   Anomaly Detection   — flagged readings, grouping, diagnosis
   Drift Watch (Beta)  — input drift episodes, shadow / test mode
 
+CONFIGURATION
+  Greenhouse Profile  — crop setpoints, seasons, CO₂ flag
+  Sensors & coverage  — channels, sensor roles, per-site detectors
+  App Configuration   — Home layout preferences (this browser)
+
 OPERATIONS
-  Configuration       — crop setpoints, seasons, CO₂ flag
   Upload & Operations — CSV upload, models, test data
   Job Monitoring      — background job progress
 
 FEEDBACK
   Operator Feedback   — label incidents, drive retraining
 ```
+
+System Metrics has no sidebar entry (ADR-076): open `/metrics` by URL. The
+Thresholds page was removed; the threshold slider on Monitoring and Anomaly
+Detection stays.
 
 Navigation links **preserve the query string**, so moving between pages keeps
 your tenant, greenhouse and time window.
@@ -352,6 +377,10 @@ Shared controls on the right.
 
 One tile per channel showing the latest value, unit and label.
 
+- Each tile shows the same **display label** and the same **colour swatch** as
+  its checkbox in the Sensor channels card (the raw key is the tooltip).
+- After a jump from an anomaly, the anomaly badge on a tile counts only the
+  jumped channels. A jump that matches no channel on the page shows no badges.
 - **Left border and value colour** reflect status against your setpoints:
   green (ok), amber (warning), red (critical).
 - In live mode a tile **flashes** on each new value.
@@ -472,10 +501,27 @@ against the count readout and the flagged rows below.
 
 ## Graphical view
 
-### Anomaly score timeline
+### Episode views
 
-Score over time with the threshold drawn as a reference line. Drag-select to
-narrow the window — the tables below follow.
+These views are built only from episodes, detectors and verdicts, so they do
+not depend on which sensors a greenhouse has. They replaced the *Anomaly score
+timeline* (it showed the LSTM-VAE score only, which is empty while LSTM-VAE is
+off).
+
+- **Review-status bar** — episodes by verdict: real, false, unclear, not
+  reviewed.
+- **View toggle** (default **A**):
+  - **A** — episodes per day, stacked by detector.
+  - **B** — calendar heatmap of episode hours. Click a day to list its episodes.
+  - **D** — detector × week matrix.
+
+### AI conclusion
+
+When the LLM explainer is on (it is **off by default**), an episode row shows an
+**AI conclusion** pill with a *View details ›* hint. Click it to open the
+explanation in the shared side panel (see [Side panel](#the-side-panel)). The
+click does not toggle the row. Site-detector alerts get low-confidence answers
+only, and a pair check never blames one probe.
 
 ### Top anomalies
 
@@ -500,6 +546,14 @@ cell always means "no data" and never "still loading".
 ### All anomalies
 
 Every flagged row, newest first, paginated. Same columns.
+
+### The side panel
+
+Sensor details (on *Sensors & coverage*) and the AI explanation use **one shared
+right-hand panel**: pinned to the right edge, full viewport height, scrolls
+inside, closes with **Esc** or **Close**. It overlaps the page, so the table
+width does not change when it opens. Below the `md` breakpoint it is full
+screen.
 
 ### The jump link
 
@@ -577,7 +631,7 @@ The two cards query independently, so one failing does not blank the other.
 
 # 12. Configuration
 
-`/configuration` — server-side operational configuration for the selected
+`/greenhouse-profile` (the old `/configuration` URL redirects) — server-side operational configuration for the selected
 tenant/greenhouse. **This page changes what gets detected.**
 
 Every change is staged in a local draft; nothing is sent until you confirm. The
@@ -647,6 +701,35 @@ The confirmation warns: *"Saving replaces operational setpoints and the season m
 for this greenhouse. Detector sensitivity will use the new baselines on the next
 evaluation."* Changes apply to future evaluations; historical incidents are not
 re-scored.
+
+---
+
+# 12a. Sensors & coverage
+
+`/coverage` — the channels this greenhouse sends, the role each one plays, and
+the state of the per-site detectors.
+
+- **Channels** — one row per channel. Open a row to declare its role, return it
+  to automatic, or confirm that a sensor was removed. The editor opens in the
+  shared side panel.
+- **Mapping suggestions** — an AI assistant can propose roles for channels. It is
+  **off by default** (`LLM_F2_ENABLED`). Each suggestion can be confirmed, edited
+  or rejected; nothing changes until you decide.
+- **Detectors** — state of each site detector for this greenhouse. A **Mute**
+  toggle stops a detector's alerting at this greenhouse within minutes, with no
+  deploy. A mute can only take alerting away: it cannot turn alerting on, and it
+  cannot override the production kill switch. After a mute the detector runs in
+  shadow and writes no new alert episodes. Unmute resumes alerting at the next
+  run only if the code switch is on, the kill switch does not force it off and
+  the site is within budget. *Clear all data* removes the greenhouse's mutes.
+  See ADR-081.
+
+---
+
+# 12b. App Configuration
+
+`/app-configuration` — Home layout preferences (which channels and period Home
+shows). Stored in this browser only.
 
 ---
 
@@ -813,8 +896,8 @@ Click **Label incident** to expand the verdict form.
 
 | Field | Notes |
 |-------|-------|
-| **Verdict** | *True anomaly* or *False positive* — required |
-| **Operator ID** | Defaults to `operator_1`; required |
+| **Verdict** | *True anomaly* or *False positive* — required. Upload episodes also offer *Unclear* |
+| **Operator ID** | Taken from your signed-in session on episode and detector actions; the form field applies to incident labels |
 | **Confidence** | Slider 0–1, default 0.85 |
 | **Pattern observed** | Optional free text |
 | **Root cause** | Optional free text |

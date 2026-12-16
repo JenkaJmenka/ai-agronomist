@@ -1,5 +1,8 @@
 """Provider-neutral LLM types and the typed evidence packs (ADR-018 §3.1, §4.1; ADR-041 §5.2; ADR-064 §4.2).
 
+ADR-085 §3.5: the F1 pack's optional ``repeats`` item is left out of ``hash_json()``,
+the serialisation the F1 re-queue and the consumer's skip hash.
+
 Nothing Anthropic-specific lives here. The packs (F1's EvidencePack, F2's
 MappingEvidencePack, the relation proposer's RelationEvidencePack) are the only things a builder may fill; ``extra='forbid'``
 rejects any other key.
@@ -121,6 +124,33 @@ class BaselineHypothesis(_Item):
     evidence: list[str] = Field(default_factory=list)
 
 
+class RepeatCount(_Strict):
+    """Distinct onsets of other episodes (ADR-085 §3.1); first/last are null when count is 0."""
+
+    count: int
+    earlier_count: int
+    first_onset: datetime | None = None
+    last_onset: datetime | None = None
+
+
+class RepeatEvidence(_Item):
+    """How often the same detector fired on the same channel around the onset (ADR-085 §3.1)."""
+
+    detector_id: str
+    channel: str
+    window_start: datetime
+    window_end: datetime
+    source: Literal["site_detector_episodes", "anomaly_episodes"]
+    includes_shadow: bool
+    same_detector: RepeatCount
+    same_level: RepeatCount | None = None
+    level_rule: Literal["frozen_level_within_dwell_width"] | None = None
+    no_level_reason: (
+        Literal["detector_gives_no_level", "level_missing", "width_missing", "too_many_episodes"] | None
+    ) = None
+    others_without_level: int | None = None
+
+
 class EvidencePack(_Strict):
     episode: EpisodeEvidence
     rule_hits: list[RuleHit] = Field(default_factory=list)
@@ -131,10 +161,12 @@ class EvidencePack(_Strict):
     setpoints: list[Setpoint] = Field(default_factory=list)
     weather: list[ChannelWindow] = Field(default_factory=list)
     baseline_hypothesis: BaselineHypothesis | None = None
+    # ADR-085 §3.5: optional, numbered last by the builder; left out of hash_json().
+    repeats: RepeatEvidence | None = None
 
     def _items(self) -> list[_Item]:
         out: list[_Item] = [self.episode, *self.rule_hits, *self.channel_windows, *self.setpoints, *self.weather]
-        out += [x for x in (self.lstm, self.site, self.baseline_hypothesis) if x is not None]
+        out += [x for x in (self.lstm, self.site, self.baseline_hypothesis, self.repeats) if x is not None]
         out += [*self.inventory.items, *self.inventory.inactive_detectors, *self.inventory.unwatched_faults]
         return out
 
@@ -149,10 +181,30 @@ class EvidencePack(_Strict):
         return self
 
     def to_json(self) -> str:
-        """Canonical serialisation: sorted keys, no whitespace. Done once per call."""
+        """Canonical serialisation: sorted keys, no whitespace. Done once per call.
+
+        A null ``repeats`` (ADR-085 §3.5) is left out, so a pack without it has the
+        pre-ADR-085 bytes; a set ``repeats`` is included (the gateway sends it).
+        """
         import json
 
-        return json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        data = self.model_dump(mode="json")
+        if data.get("repeats") is None:
+            data.pop("repeats", None)
+        return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+    def hash_json(self) -> str:
+        """``to_json()`` without the key ``repeats``: the input of the F1 evidence hash (ADR-085 D4).
+
+        Repeat facts change whenever a neighbouring episode arrives; they must not
+        re-queue F1 or defeat the consumer's skip. Without ``repeats`` the bytes equal
+        the pre-ADR-085 serialisation, so stored hashes stay valid.
+        """
+        import json
+
+        data = self.model_dump(mode="json")
+        data.pop("repeats", None)
+        return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
 # --- F2 mapping pack (ADR-041 §5.2) ---------------------------------------

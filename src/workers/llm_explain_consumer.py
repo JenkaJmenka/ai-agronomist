@@ -127,7 +127,8 @@ async def handle_llm_explain(
         )
     except EpisodeNotFound:
         return
-    ev_hash = evidence_hash(pack.to_json())
+    # ADR-085 D4: the hash leaves `repeats` out; the stored evidence keeps it.
+    ev_hash = evidence_hash(pack.hash_json())
     if row.evidence_hash == ev_hash:
         if row.status in ("explained", "unknown"):
             return
