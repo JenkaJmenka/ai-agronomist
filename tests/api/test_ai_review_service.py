@@ -11,10 +11,11 @@ import json
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src.api.services.ai_review_service import AiReviewNotFound, AiReviewNotReviewable, run_ai_review
 from src.api.services.llm.ai_review import PROMPT_VERSION
+from src.api.services.llm.errors import EgressViolation, LlmTimeout
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import evidence_hash
@@ -227,3 +228,68 @@ async def test_not_found_and_not_reviewable(factory):
         await _run(factory, provider, "ep-synth")
     assert provider.calls == 0
     assert await _rows(factory) == []
+
+
+class _RaisingGateway:
+    """A gateway whose ``complete`` raises the given error; no provider is reached."""
+
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+        self.calls = 0
+
+    async def complete(self, request, *, tenant_id, greenhouse_id):
+        self.calls += 1
+        raise self.exc
+
+
+async def test_egress_violation_gives_the_unit_back(factory):
+    await _seed_base(factory)
+    gateway = _RaisingGateway(EgressViolation("x"))
+    async with factory() as db:
+        row = await run_ai_review(db, episode_id=EID, tenant_id=TENANT, greenhouse_id=GH, gateway=gateway)
+    assert gateway.calls == 1
+    assert (row.status, row.error) == ("failed", "egress_violation")
+    assert row.verdict is None
+    # No provider call was made: the reserved unit is given back.
+    assert await _calls(factory) == 0
+
+
+async def test_transient_error_leaves_row_pending_and_unit_spent(factory):
+    # Pins today's behaviour (ADR-085 section 12, C1): a transient error propagates so the queue
+    # retries; the row stays pending and the unit is kept, as F1 keeps it.
+    await _seed_base(factory)
+    gateway = _RaisingGateway(LlmTimeout("x"))
+    async with factory() as db:
+        with pytest.raises(LlmTimeout):
+            await run_ai_review(db, episode_id=EID, tenant_id=TENANT, greenhouse_id=GH, gateway=gateway)
+    assert gateway.calls == 1
+    rows = await _rows(factory)
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row.episode_id, row.status, row.error) == (EID, "pending", None)
+    assert row.verdict is None and row.evidence_hash is None
+    assert await _calls(factory) == 1
+
+
+async def test_hash_without_answer_calls_again(factory):
+    # ADR-085 section 12, Q2: a stored hash without an answer is not restored; the provider is called again.
+    await _seed_base(factory)
+    provider = RecordingProvider(json.dumps(ANSWER))
+    first = await _run(factory, provider)
+    assert first.status == "reviewed" and first.verdict == "plausible_fault"
+    assert provider.calls == 1
+    async with factory() as db:
+        await db.execute(
+            update(EpisodeAiReview)
+            .where(EpisodeAiReview.episode_id == EID)
+            .values(verdict=None, reason=None, confidence=None, evidence_refs=None, unknown_reason=None)
+        )
+        await db.commit()
+    cleared = (await _rows(factory))[0]
+    assert cleared.evidence_hash == first.evidence_hash
+    assert cleared.verdict is None and cleared.unknown_reason is None
+    second = await _run(factory, provider)
+    assert provider.calls == 2
+    assert second.status == "reviewed" and second.verdict == "plausible_fault"
+    assert second.evidence_hash == first.evidence_hash
+    assert len(await _rows(factory)) == 1
