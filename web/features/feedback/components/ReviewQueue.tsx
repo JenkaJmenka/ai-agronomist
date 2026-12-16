@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Chip } from "@/components/ui/Chip";
 import type { ReviewQueueItem, VerdictInput } from "@/features/feedback/api/feedback";
+import { AiReviewPanel } from "@/features/feedback/components/AiReviewPanel";
 import { EpisodeQueueRow } from "@/features/feedback/components/EpisodeQueueRow";
 import { VerdictForm } from "@/features/feedback/components/VerdictForm";
 import { FAULT_LABELS, getSeverity } from "@/lib/severity";
@@ -35,6 +36,8 @@ function selectionKey(item: ReviewQueueItem): string {
 /** Open incidents and upload episodes, in server order, with a verdict form per row. */
 export function ReviewQueue({ items, openCount, onSubmit, isSubmitting }: ReviewQueueProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // At most one AI review panel on the page; opening another row replaces it (ADR-085 §6).
+  const [aiReviewId, setAiReviewId] = useState<string | null>(null);
 
   if (items.length === 0) {
     return (
@@ -73,6 +76,7 @@ export function ReviewQueue({ items, openCount, onSubmit, isSubmitting }: Review
                 item={item}
                 isSelected={isSelected}
                 onToggle={() => toggle(key, isSelected)}
+                onOpenAiReview={() => setAiReviewId(item.id)}
               >
                 {form}
               </EpisodeQueueRow>
@@ -117,6 +121,9 @@ export function ReviewQueue({ items, openCount, onSubmit, isSubmitting }: Review
           );
         })}
       </ul>
+      {aiReviewId ? (
+        <AiReviewPanel key={aiReviewId} recordId={aiReviewId} onClose={() => setAiReviewId(null)} />
+      ) : null}
     </div>
   );
 }
