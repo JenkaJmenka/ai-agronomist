@@ -43,9 +43,9 @@ A pilot that was not stopped prints three kinds of lines (ADR-074 D5): per arm t
 (``pilot arm <arm>: <lost> of <n> records lost to form (...)``), per arm the records at the output cap
 (``pilot arm <arm>: <k> of <n> records at the output cap of <MAX_OUTPUT_TOKENS> tokens``, reported only),
 and one ``pilot form check: PASS`` or ``pilot form check: FAIL (<reasons>)`` by pilot_form_check. The
-check changes no exit code. A normal run prints no pilot line. Every other message (refusals, ``call failed:``, ``stopped:``, the measured against
-estimated input tokens, the M5 sheet and completion lines) goes to stderr. No message holds the text
-of an exception or the value of an environment variable.
+check changes no exit code. A normal run prints no pilot line. Every other message (refusals,
+``call failed:``, ``stopped:``, the measured against estimated input tokens, the M5 sheet and completion
+lines) goes to stderr. No message holds the text of an exception or the value of an environment variable.
 
 Exit codes: 0 every planned call has a record (or a dry run); 1 the run reached its end and some
 calls failed, run again with ``--resume``; 2 refused, nothing was called, or the egress guard stopped
@@ -339,7 +339,10 @@ def _print_estimate(est: Mapping[str, Mapping[str, int]]) -> None:
             f"estimated billed input tokens {e['est_billed_input_tokens']}"
         )
     for name, e in est.items():
-        print(f"{name}: estimated input tokens at the measured factor {_factor_text()}: {e['est_scaled_input_tokens']}")
+        print(
+            f"{name}: estimated input tokens at the measured factor {_factor_text()}: "
+            f"{e['est_scaled_input_tokens']}"
+        )
     t = est["total"]
     print(
         f"output: at most {t['calls'] * MAX_OUTPUT_TOKENS} tokens "
@@ -682,9 +685,32 @@ def _innermost_frame(tb: TracebackType | None) -> str:
     return f"{Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}"
 
 
+def _planned_records(
+    plan: Sequence[Call], records: Sequence[Mapping[str, Any]]
+) -> dict[tuple[str, str, int], Mapping[str, Any]]:
+    """The records of planned calls by key, in the order of ``records``; records of other calls are left out.
+
+    When a key has more than one record the LAST one counts; the key keeps the place of its first record.
+    The one rule for counting a pilot's or a run's records (ADR-074 section 7.1, review notes 1 and 2).
+    """
+    planned = {c.key for c in plan}
+    return {_key(r): r for r in records if _key(r) in planned}
+
+
+def _form_counts(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> dict[str, tuple[int, int]]:
+    """Per arm of ARMS, in order, ``(lost, n)``: n the records of _planned_records of that arm, lost those
+    whose reason is in FORM_REASONS."""
+    mine = _planned_records(plan, records)
+    out: dict[str, tuple[int, int]] = {}
+    for arm in ARMS:
+        recs = [r for k, r in mine.items() if k[1] == arm]
+        out[arm] = (sum(1 for r in recs if r["reason"] in FORM_REASONS), len(recs))
+    return out
+
+
 def _summary(plan: Sequence[Call], records: Sequence[Mapping[str, Any]], failed: Mapping[str, int]) -> dict[str, Any]:
     planned = {c.key for c in plan}
-    mine = {_key(r): r for r in records if _key(r) in planned}
+    mine = _planned_records(plan, records)
     calls, tokens, reasons = {}, {}, {}
     for arm in ARMS:
         recs = [r for k, r in mine.items() if k[1] == arm]
@@ -773,28 +799,22 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _form_share(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> None:
-    planned = {c.key for c in plan}
-    for arm in ARMS:
-        recs = [r for r in records if _key(r) in planned and r["arm"] == arm]
-        lost = sum(1 for r in recs if r["reason"] in FORM_REASONS)
-        share = (100.0 * lost / len(recs)) if recs else 0.0
-        print(f"pilot arm {arm}: {lost} of {len(recs)} records lost to form ({share:.1f} %)")
+    for arm, (lost, n) in _form_counts(plan, records).items():
+        share = (100.0 * lost / n) if n else 0.0
+        print(f"pilot arm {arm}: {lost} of {n} records lost to form ({share:.1f} %)")
 
 
 def pilot_form_check(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> tuple[bool, list[str]]:
     """ADR-074 D5: the pass rule of a pilot, ``(passed, reasons)``; a form check only, never a gate reading.
 
-    An arm fails when it has no record of a planned call or more than FORM_LOST_MAX of its records have a
-    reason of FORM_REASONS (an exact fraction). Planned calls without a record fail the check; that text
-    comes last. The pilot passes when the list is empty.
+    An arm fails when it has no record at all or when more than FORM_LOST_MAX of its records have a reason
+    of FORM_REASONS (an exact fraction). Planned calls without a record fail the check; that text comes
+    last. The pilot passes when the list is empty.
     """
     planned = {c.key for c in plan}
-    mine = {_key(r): r for r in records if _key(r) in planned}
+    mine = _planned_records(plan, records)
     reasons: list[str] = []
-    for arm in ARMS:
-        recs = [r for k, r in mine.items() if k[1] == arm]
-        n = len(recs)
-        lost = sum(1 for r in recs if r["reason"] in FORM_REASONS)
+    for arm, (lost, n) in _form_counts(plan, records).items():
         if n == 0 or Fraction(lost, n) > FORM_LOST_MAX:
             reasons.append(f"arm {arm}: {lost} of {n} records lost to form")
     without = len(planned - set(mine))
@@ -805,8 +825,7 @@ def pilot_form_check(plan: Sequence[Call], records: Sequence[Mapping[str, Any]])
 
 def _print_pilot_check(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> None:
     """Per arm the records at the output cap (reported only), then the word of pilot_form_check."""
-    planned = {c.key for c in plan}
-    mine = {_key(r): r for r in records if _key(r) in planned}
+    mine = _planned_records(plan, records)
     for arm in ARMS:
         recs = [r for k, r in mine.items() if k[1] == arm]
         at_cap = sum(
@@ -866,8 +885,7 @@ def _write_meta(path: Path, meta: Mapping[str, Any]) -> None:
 
 def _print_measured(plan: Sequence[Call], inputs: Inputs, records: Sequence[Mapping[str, Any]]) -> None:
     """Per arm: measured input tokens of the recorded planned calls against the billed estimate of those calls."""
-    planned = {c.key for c in plan}
-    mine = {_key(r): r for r in records if _key(r) in planned}
+    mine = _planned_records(plan, records)
     recorded = [c for c in plan if c.key in mine]
     est = estimate(recorded, inputs)
     for arm in ARMS:
@@ -877,6 +895,24 @@ def _print_measured(plan: Sequence[Call], inputs: Inputs, records: Sequence[Mapp
             f"for {est[arm]['calls']} recorded calls",
             file=sys.stderr,
         )
+
+
+def _wait_warning() -> str:
+    """The stderr line on the longest silent wait of a dead connection, from the constants at call time.
+
+    ``TIMEOUT_SECONDS * (MAX_RETRIES + 1) * MAX_CONSECUTIVE_FAILED`` seconds in minutes, rounded up; the
+    gateway's pauses between retries are not counted (ADR-074 section 2.2).
+    """
+    t = TIMEOUT_SECONDS
+    t_text = str(int(t)) if float(t).is_integer() else str(t)
+    r = MAX_RETRIES + 1
+    f = MAX_CONSECUTIVE_FAILED
+    m = math.ceil(Fraction(t) * r * f / 60)
+    return (
+        f"warning: a dead connection looks like a long silent wait: up to {t_text} s per request, "
+        f"{r} requests per call, and the run stops itself only after {f} failed calls in a row, "
+        f"about {m} minutes"
+    )
 
 
 def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep | None = None) -> int:
@@ -984,6 +1020,10 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
 
     # Before the first call, so that a run that stops, is refused or is interrupted has a meta to resume against.
     write_meta(ended=None, stopped=None)
+    # ADR-074 sections 2.2 and 7.1 (review note 5): once per live segment, after every check and the
+    # first meta write, so a refusal stays one stderr line and a dry run prints nothing new; stdout holds
+    # results only.
+    print(_wait_warning(), file=sys.stderr)
     stopped: str | None = None
     try:
         asyncio.run(

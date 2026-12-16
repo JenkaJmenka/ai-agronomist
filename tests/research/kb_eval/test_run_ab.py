@@ -1532,3 +1532,169 @@ def test_normal_run_prints_no_pilot_line(tmp_path: Path, live: None, capsys: pyt
     out = capsys.readouterr().out.splitlines()
     assert sum(line.startswith("pilot") for line in out) == 5
     assert "pilot form check: FAIL (arm no_kb: 6 of 6 records lost to form; arm kb: 6 of 6 records lost to form)" in out
+
+
+# ---------------------------------------------------------------------------- KB-11q (ADR-074 section 7.1)
+
+
+def test_planned_records_keeps_the_last_record_of_a_key() -> None:
+    plan = _pilot_plan(["Dt2", "Dt3"])
+    base = _records(plan)
+    assert len(base) == 4
+    other = _records(_pilot_plan(["T1"]))[0]  # a record of a call that is not planned
+    later = dict(base[0], reason="schema")  # a second record of the key of base[0]
+    records = [base[3], other, base[1], base[0], base[2], later]
+
+    mine = run_ab._planned_records(plan, records)
+    key = run_ab._key
+    assert key(other) not in mine
+    assert list(mine) == [key(base[3]), key(base[1]), key(base[0]), key(base[2])]
+    assert len(mine) == 4
+    assert mine[key(base[0])] is later
+    assert mine[key(base[0])]["reason"] == "schema"
+    for r in (base[1], base[2], base[3]):
+        assert mine[key(r)] is r
+    assert run_ab._planned_records(plan, []) == {}
+    assert run_ab._planned_records(plan, [other]) == {}
+
+
+def test_pilot_share_and_form_check_count_a_duplicated_record_once(capsys: pytest.CaptureFixture[str]) -> None:
+    plan = _pilot_plan(PILOT_NAMES)
+    assert len(plan) == 12
+    twice = {("Dt2", "kb"), ("Df1", "kb")}
+
+    def second(records: list[dict[str, Any]], reason: str | None) -> list[dict[str, Any]]:
+        return [dict(r, reason=reason) for r in records if (NAME_OF[r["episode_id"]], r["arm"]) in twice]
+
+    # One valid record per planned call, then a later `schema` record for (Dt2, kb) and (Df1, kb).
+    valid = _records(plan)
+    records = valid + second(valid, "schema")
+    assert len(records) == 14
+    assert run_ab._form_counts(plan, records) == {"no_kb": (0, 6), "kb": (2, 6)}
+    assert list(run_ab._form_counts(plan, records)) == list(run_ab.ARMS)
+
+    run_ab._form_share(plan, records)
+    assert capsys.readouterr().out.splitlines() == [
+        "pilot arm no_kb: 0 of 6 records lost to form (0.0 %)",
+        "pilot arm kb: 2 of 6 records lost to form (33.3 %)",
+    ]
+    assert run_ab.pilot_form_check(plan, records) == (False, ["arm kb: 2 of 6 records lost to form"])
+    run_ab._print_pilot_check(plan, records)
+    assert capsys.readouterr().out.splitlines() == [
+        "pilot arm no_kb: 0 of 6 records at the output cap of 4096 tokens",
+        "pilot arm kb: 0 of 6 records at the output cap of 4096 tokens",
+        "pilot form check: FAIL (arm kb: 2 of 6 records lost to form)",
+    ]
+
+    # The other way round: the first records are `schema`, the later ones valid; the last record counts.
+    first_lost = _records(plan, dict.fromkeys(twice, "schema"))
+    records = first_lost + second(first_lost, None)
+    assert len(records) == 14
+    assert run_ab._form_counts(plan, records) == {"no_kb": (0, 6), "kb": (0, 6)}
+    run_ab._form_share(plan, records)
+    assert capsys.readouterr().out.splitlines() == [
+        "pilot arm no_kb: 0 of 6 records lost to form (0.0 %)",
+        "pilot arm kb: 0 of 6 records lost to form (0.0 %)",
+    ]
+    assert run_ab.pilot_form_check(plan, records) == (True, [])
+    run_ab._print_pilot_check(plan, records)
+    assert capsys.readouterr().out.splitlines()[-1] == "pilot form check: PASS"
+
+
+WAIT_WARNING = (
+    "warning: a dead connection looks like a long silent wait: up to 240 s per request, 3 requests per call, "
+    "and the run stops itself only after 3 failed calls in a row, about 36 minutes"
+)
+
+
+def test_wait_warning_is_built_from_the_constants(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run_ab._wait_warning() == WAIT_WARNING
+
+    monkeypatch.setattr(run_ab, "TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr(run_ab, "MAX_RETRIES", 1)
+    monkeypatch.setattr(run_ab, "MAX_CONSECUTIVE_FAILED", 2)
+    line = run_ab._wait_warning()
+    assert line.startswith("warning: a dead connection looks like a long silent wait: ")
+    assert "up to 60 s per request, 2 requests per call" in line
+    assert "after 2 failed calls in a row" in line
+    assert line.endswith("about 4 minutes")
+
+    monkeypatch.undo()
+    monkeypatch.setattr(run_ab, "TIMEOUT_SECONDS", 50.0)
+    line = run_ab._wait_warning()
+    assert "up to 50 s per request, 3 requests per call" in line
+    assert "after 3 failed calls in a row" in line
+    assert line.endswith("about 8 minutes")  # 50 * 3 * 3 / 60 = 7.5, rounded up
+
+
+def test_live_run_prints_the_wait_warning_once_before_the_first_call(
+    tmp_path: Path, live: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = run_ab._wait_warning()
+    assert line == WAIT_WARNING
+
+    def no_warning_on_stdout(out: str) -> None:
+        assert not any(x.startswith("warning") for x in out.splitlines())
+
+    # A normal run: the line is on stderr before the first provider call, with the meta written.
+    (tmp_path / "normal").mkdir()
+    normal = World(tmp_path / "normal")
+    seen: list[tuple[str, str, bool]] = []
+
+    def respond(name: str, arm: str, req: LlmRequest) -> str:
+        if not seen:
+            early = capsys.readouterr()
+            seen.append((early.out, early.err, normal.meta.exists()))
+        return good(name, arm)
+
+    fake = FakeProvider(respond)
+    assert run(normal, fake) == 0
+    assert len(fake.calls) == 12 and len(seen) == 1
+    early_out, early_err, meta_existed = seen[0]
+    assert early_err.splitlines().count(line) == 1
+    assert meta_existed is True
+    rest = capsys.readouterr()
+    assert (early_err + rest.err).splitlines().count(line) == 1
+    no_warning_on_stdout(early_out + rest.out)
+
+    # A pilot run in another directory.
+    (tmp_path / "pilot").mkdir()
+    fake = FakeProvider()
+    assert run(World(tmp_path / "pilot"), fake, "--pilot") == 0
+    assert len(fake.calls) == 12
+    got = capsys.readouterr()
+    assert got.err.splitlines().count(line) == 1
+    no_warning_on_stdout(got.out)
+
+    # A run with one failed call, then its --resume: once each.
+    (tmp_path / "resume").mkdir()
+    resumed = World(tmp_path / "resume")
+    _first_run_with_one_failed_call(resumed)
+    got = capsys.readouterr()
+    assert got.err.splitlines().count(line) == 1
+    no_warning_on_stdout(got.out)
+    fake = FakeProvider()
+    assert run(resumed, fake, "--resume") == 0
+    assert fake.calls == [("T2", "kb")]
+    got = capsys.readouterr()
+    assert got.err.splitlines().count(line) == 1
+    no_warning_on_stdout(got.out)
+
+    # A dry run prints it in neither stream.
+    (tmp_path / "dry").mkdir()
+    fake = FakeProvider()
+    assert run(World(tmp_path / "dry"), fake, "--dry-run") == 0
+    got = capsys.readouterr()
+    assert got.out.strip()  # the dry run printed its estimate
+    assert line not in got.out and line not in got.err
+    assert fake.calls == []
+
+    # A run refused because KB_EVAL_LIVE is unset prints it in neither stream.
+    (tmp_path / "refused").mkdir()
+    monkeypatch.delenv(run_ab.LIVE_ENV)
+    fake = FakeProvider()
+    assert run(World(tmp_path / "refused"), fake) == run_ab.EXIT_REFUSED
+    got = capsys.readouterr()
+    assert got.err.startswith("refused: ")
+    assert line not in got.out and line not in got.err
+    assert fake.calls == []
