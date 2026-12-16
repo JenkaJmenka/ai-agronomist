@@ -1,8 +1,8 @@
 # ADR-083: PR 334 — merging `origin/main` into the episode-views stack is a task (EV-14) on a branch from the PR branch; its scope check compares against the mechanical merge
 
-- Status: Proposed (2026-12-16; architect's plan on the orchestrator's goal brief). §5 point 1 is for the orchestrator before dispatch
+- Status: Proposed (2026-12-16; architect's plan on the orchestrator's goal brief). §5 point 1 is for the orchestrator before dispatch. **Amended 2026-12-16 by §7** (D4: one line of `main`'s new test is rewritten; EV-14 resumes from its merge commit). §7 overrides D3 points 3 and 5 where they differ
 - Date: 2026-12-16
-- Deciders: architect (base ref, scope rule, conflict policy); Eugene may overrule D2
+- Deciders: architect (base ref, scope rule, conflict policy); Eugene may overrule D2; Eugene decided D4 (decision card, 2026-12-16)
 - Relates to: ADR-077 D3 (EV-4, Unclear and the `verdict` field), ADR-078 (EV-4 e2e line), ADR-081 (EV-12), ADR-051 and ADR-053 (earlier merge tasks), `.agents/lessons.md` (T1, T3)
 - Tasks: EV-14 (frontend-engineer) in `.agents/tasks.json`. No other task is edited
 
@@ -123,3 +123,91 @@ both.
 - If `main` moves again before that, the task is re-dispatched or a follow-up merge task is planned; EV-14's checks
   name `origin/main` as the ref stands when they run.
 - Single replica: nothing here touches the API's writers or scaling.
+
+## 7. Amendment (2026-12-16) — D4: one line of `main`'s new test moves to the dialog-only wait; EV-14 resumes from its merge commit
+
+### 7.1 What happened
+
+The first EV-14 run merged `origin/main` (`6da73e2`) and committed the merge as `9d7970e` on `agent/EV-14` (worktree
+`.claude/worktrees/EV-14`): the four expected conflicts, resolved by D3. It then stopped by D3 point 6 and reported
+`blocked` (`tasks/done/worker-EV-14.json`), before the regeneration. No verifier ran; no attempt was spent.
+
+The cause is a plan fault. `main` added a test to `web/test/e2e/anomaly-explanation.spec.ts`,
+`opening the panel does not change the page width: the panel overlaps it`. It merged without a conflict and holds the
+document-wide wait (read on 2026-12-16 in the worktree at `9d7970e`, `:199-215`, the line at `:209`):
+
+```ts
+await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+```
+
+Acceptance criterion 5 ("every line `main` added is present") required that line. Criterion 6
+("`grep -c 'document.getAnimations'` prints 0", one `getAnimations` call) forbade it. D3 allowed one translation only
+(the verdict value), so the worker could not choose. The original plan could not see this: the architect had not read
+`origin/main` (§1).
+
+### 7.2 D4 — the line is rewritten to the dialog-only wait, as its own commit
+
+Eugene allowed it on 2026-12-16 (decision card). The statement at `:209` becomes
+
+```ts
+await page.getByRole("dialog").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+```
+
+the same call as `openDetail` (`:115-117`, ADR-081 D2). Nothing else of `main`'s test changes: not its name, its
+steps, or its three assertions.
+
+| Option | For | Against |
+|---|---|---|
+| **Rewrite the one line (chosen, Eugene)** | One rule for the whole file: no wait reads the document's animations. The test opens the panel on a page whose overview card and tables can show pulsing skeletons, so the document-wide wait has the ADR-081 §2 fault (a skeleton removed during the slide rejects with `AbortError`); it passes today only because every mock answers at once. The test measures the table's width after the slide, and the dialog's own animation is that slide | A line of `main` is changed inside a merge task; it is kept reviewable by being a separate commit with nothing else in it |
+| Narrow criterion 6 to `openDetail` | `main`'s test stays byte-identical | Leaves the fault ADR-081 removed in a second place of the same file; the next slow mock brings the CI failure back |
+| Make that test call `openDetail` | No second copy of the wait | It cannot: the test measures the table before the click, and `openDetail` does `goto` and click in one step. A bigger change to `main`'s test than one line |
+
+**Format.** With its two-space indent the statement is longer than biome's `lineWidth` of 100 (`web/biome.json:21`),
+so biome (the pre-commit hook, or `corepack pnpm --dir web lint:fix`) breaks it into the three lines `openDetail`
+already has: `await page` / `.getByRole("dialog")` / `.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));`.
+The committed form is biome's. No check of EV-14 looks for the one-line form.
+
+### 7.3 Changes to D3
+
+- **D3 point 3** now reads: no `document.getAnimations` anywhere in the file; the file holds two `getAnimations`
+  calls, both on the dialog locator's element without `subtree`: in `openDetail` and in `main`'s page-width test.
+- **D3 point 5** (commits) now reads, in first-parent order on `agent/EV-14`:
+  1. `9d7970e` — the merge, conflict resolutions only. It exists. It is not redone, amended or rebased.
+  2. The regeneration of `web/openapi.json` and `web/lib/api-types.gen.ts`, if the two commands change either file.
+     If they change nothing there is no such commit, and the worker reports that.
+  3. The D4 line: one file, one statement, nothing else.
+  4. Only if a check then fails and the fix lies inside `files_scope`: one more commit, reported hunk by hunk.
+- **D3 point 2** is unchanged. For the record, the first run used the verdict translation once, in
+  `web/test/e2e/feedback.spec.ts`: `main`'s `toMatchObject({ episode_id: "ep-7", is_true_anomaly: false, operator_id: OPERATOR_ID })`
+  became this side's `toMatchObject({ episode_id: "ep-7", verdict: "false_positive" })` and
+  `not.toHaveProperty("is_true_anomaly")`, plus `expect(episodeBody).toMatchObject({ operator_id: OPERATOR_ID })` on
+  its own line. `main`'s operator-id assertion is kept; this is inside D3 point 2. The verifier still checks it.
+
+### 7.4 Where the re-dispatched worker resumes
+
+`dispatch.sh` reuses an existing worktree (`scripts/agents/dispatch.sh:241-252`: a worktree is added only when the
+directory is missing), so the worker starts in `.claude/worktrees/EV-14` on `agent/EV-14` at `9d7970e`. Its first step
+is to confirm that (`git rev-parse HEAD`, an empty `git status --short`), then `git fetch origin main` and
+`git rev-list --count HEAD..origin/main`:
+
+- `0` → continue with commit 2, commit 3, then every check.
+- not `0` → `main` moved after the merge. The worker stops and reports `blocked`. A second merge commit would break
+  the scope rule of D2, which expects exactly one merge after `9e8a6f3`; that case needs a new plan (§6).
+
+The worktree's own copies of this ADR and of `.agents/tasks.json` are from before the amendment (the plan commit is on
+`claude/project-thread-gqnydf`, not on `agent/EV-14`). The dispatch brief is rendered from the main checkout and is
+the binding text; the task spec repeats everything the worker needs from §7.
+
+### 7.5 Open points
+
+1. **Two files numbered ADR-081** after the merge: this stack's
+   `ADR-081-pr-334-e2e-the-explanation-spec-waits-only-for-the-dialogs-own-animation.md` and `main`'s
+   `ADR-081-per-detector-alerting-mute.md` (worker's report; seen in the worktree on 2026-12-16). By §5 point 3 a
+   renumber is a separate architect task. It is not planned here: the goal of this amendment is EV-14 only. Eugene or
+   the orchestrator decides which file keeps the number.
+2. **Task status.** EV-14 stands at `status: "failed"`, `attempts: 0` (the run ended without a verdict). The
+   architect did not change these three fields; `dispatch.sh` sets `in_progress` at the next worker dispatch
+   (`:256`) and does not refuse a `failed` task.
+3. **Not run.** The architect has no shell. Read on 2026-12-16: `tasks/done/worker-EV-14.json`, the spec file in the
+   worktree (`:100-217`), `web/biome.json:21`, `dispatch.sh:108-157` and `:238-257`. The rewritten test was not run
+   by anyone yet; the worker's local e2e result (18 passed) is with the document-wide line.
