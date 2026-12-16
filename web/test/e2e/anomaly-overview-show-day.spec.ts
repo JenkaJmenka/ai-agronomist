@@ -3,13 +3,17 @@ import { expect, type Route, test } from "@playwright/test";
 /** ADR-093 regression (Eugene, 2026-12-16): after "Show this day" the
  *  Episodes overview must keep every day of the period, with the day still
  *  selected. Only the lists below narrow. All BFF routes mocked; the readings
- *  and spans mocks answer from the request window, as production does. */
+ *  and spans mocks answer from the request window inclusive of both ends, as
+ *  production does (/readings/window keeps rows with start <= t <= end). */
 
 const PERIOD_FROM = "2026-12-01T00:00:00.000Z";
 const PERIOD_TO = "2026-12-06T00:00:00.000Z";
 const DAYS = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"];
 const SHOWN_DAY = "2026-12-03";
 const HOUR_MS = 3_600_000;
+/** The data range: the bounds mock declares it, the readings mock clips to it. */
+const DATA_MIN = "2026-12-01T00:00:00+00:00";
+const DATA_MAX = "2026-12-05T23:00:00+00:00";
 
 function toApiTs(ms: number): string {
   return new Date(ms).toISOString().replace(".000Z", "+00:00");
@@ -23,10 +27,13 @@ function windowOf(route: Route): { start: number; end: number } {
   };
 }
 
-/** Hourly rows inside [start, end) — the envelope narrows with the request. */
+/** Hourly rows inside [start, end] (inclusive, as the API), clipped to the
+ *  data range — the envelope narrows with the request. */
 function readingsOf(start: number, end: number) {
   const rows: { timestamp: string; sensor_a: number; anomaly_score: number | null }[] = [];
-  for (let t = Math.ceil(start / HOUR_MS) * HOUR_MS; t < end; t += HOUR_MS) {
+  const first = Math.max(Math.ceil(start / HOUR_MS) * HOUR_MS, Date.parse(DATA_MIN));
+  const last = Math.min(end, Date.parse(DATA_MAX));
+  for (let t = first; t <= last; t += HOUR_MS) {
     rows.push({ timestamp: toApiTs(t), sensor_a: 20 + ((t / HOUR_MS) % 5), anomaly_score: null });
   }
   return { rows, count: rows.length };
@@ -58,8 +65,8 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/bff/readings/bounds**", (route) =>
     route.fulfill({
       json: {
-        min_timestamp: "2026-12-01T00:00:00+00:00",
-        max_timestamp: "2026-12-05T23:00:00+00:00",
+        min_timestamp: DATA_MIN,
+        max_timestamp: DATA_MAX,
       },
     }),
   );
@@ -119,8 +126,8 @@ test("keeps every day of the period in view A after Show this day", async ({ pag
     })
     .toEqual([`${SHOWN_DAY}T00:00:00.000Z`, "2026-12-04T00:00:00.000Z"]);
   await dayReadings;
-  // The page window is now the day: 24 hourly readings back the counts.
-  await expect(page.getByTestId("anomaly-count-summary")).toContainText(" 24 points");
+  // The page window is now the day, both ends inclusive: 25 hourly readings.
+  await expect(page.getByTestId("anomaly-count-summary")).toContainText(" 25 points");
 
   // The overview keeps the whole period.
   await expect(page.getByTestId("episodes-per-day-columns").getByRole("button")).toHaveCount(
@@ -142,7 +149,7 @@ test("Show whole period restores the period and removes the pin", async ({ page 
   await page.goto(`/anomalies?from=${PERIOD_FROM}&to=${PERIOD_TO}`);
   await page.getByTestId(`episodes-day-${SHOWN_DAY}`).click();
   await page.getByTestId("episode-show-day").click();
-  await expect(page.getByTestId("anomaly-count-summary")).toContainText(" 24 points");
+  await expect(page.getByTestId("anomaly-count-summary")).toContainText(" 25 points");
 
   await page.getByTestId("episode-show-period").click();
   await expect
@@ -151,7 +158,7 @@ test("Show whole period restores the period and removes the pin", async ({ page 
       return [params.has("overviewFrom"), params.has("overviewTo"), params.get("from")];
     })
     .toEqual([false, false, PERIOD_FROM]);
-  await expect(page.getByTestId("anomaly-count-summary")).toContainText(" 119 points");
+  await expect(page.getByTestId("anomaly-count-summary")).toContainText(" 120 points");
   await expect(page.getByTestId("episodes-per-day-columns").getByRole("button")).toHaveCount(
     DAYS.length,
   );
@@ -170,5 +177,36 @@ test("a reload of a stale pin (two-day range) drops the overview params", async 
       return [params.has("overviewFrom"), params.has("overviewTo")];
     })
     .toEqual([false, false]);
-  await expect(page.getByTestId("episodes-per-day-columns").getByRole("button")).toHaveCount(2);
+  await expect(page.getByTestId("episodes-per-day-columns").getByRole("button")).toHaveCount(3);
+});
+
+test("a period change in Table view drops the pin params (ADR-093 D3)", async ({ page }) => {
+  await page.goto(`/anomalies?from=${PERIOD_FROM}&to=${PERIOD_TO}`);
+  await page.getByTestId(`episodes-day-${SHOWN_DAY}`).click();
+  await page.getByTestId("episode-show-day").click();
+  await expect
+    .poll(() => {
+      const params = new URL(page.url()).searchParams;
+      return [params.has("overviewFrom"), params.has("overviewTo"), params.get("from")];
+    })
+    .toEqual([true, true, `${SHOWN_DAY}T00:00:00.000Z`]);
+
+  const tableTab = page.getByRole("tab", { name: "Table view" });
+  await tableTab.click();
+  await expect(tableTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("episodes-per-day-chart")).toHaveCount(0);
+
+  // Seven days ending at the data end: not one UTC day, so the pin is stale.
+  await page.getByTestId("period-select").selectOption("7d");
+  await expect
+    .poll(() => {
+      const params = new URL(page.url()).searchParams;
+      return [params.has("overviewFrom"), params.has("overviewTo"), params.get("from")];
+    })
+    .toEqual([false, false, expect.not.stringMatching(`^${SHOWN_DAY}T00:00:00.000Z$`)]);
+  await expect(tableTab).toHaveAttribute("aria-selected", "true");
+
+  await page.getByRole("tab", { name: "Graphical view" }).click();
+  await expect(page.getByTestId("episodes-per-day-chart")).toBeVisible();
+  await expect(page.getByTestId("episode-show-period")).toHaveCount(0);
 });

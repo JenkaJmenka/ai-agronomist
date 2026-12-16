@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,7 +97,7 @@ function lastUrl(onUrlUpdate: ReturnType<typeof renderCard>["onUrlUpdate"]): URL
   return event.searchParams;
 }
 
-/** Let the nuqs update queue flush and the card re-read the URL. */
+/** Let the nuqs update queue flush; only before a negative assertion. */
 async function flushUrl(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -196,8 +196,7 @@ describe("EpisodeOverviewCard", () => {
     expect(items[1]?.textContent).toBe("beta twosensor_b09:15–10:45False");
 
     fireEvent.click(screen.getByRole("button", { name: "Show this day" }));
-    await flushUrl();
-    expect(onUrlUpdate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
     const url = lastUrl(onUrlUpdate);
     expect(url.get("from")).toBe("2026-12-02T00:00:00.000Z");
     expect(url.get("to")).toBe("2026-12-03T00:00:00.000Z");
@@ -219,6 +218,24 @@ describe("EpisodeOverviewCard", () => {
       />,
     );
     expect(screen.queryByTestId("episode-day-list")).toBeNull();
+  });
+
+  it("does not revive the selected day when the threshold changes back", () => {
+    const { rerender } = renderCard({ spans: SPANS });
+    fireEvent.click(screen.getByTestId("episodes-day-2026-12-04"));
+    expect(screen.getByTestId("episode-day-list")).toBeTruthy();
+
+    for (const threshold of [0.7, 0.5]) {
+      rerender(
+        <EpisodeOverviewCard
+          windowStart={WINDOW_START}
+          windowEnd={WINDOW_END}
+          threshold={threshold}
+          enabled
+        />,
+      );
+      expect(screen.queryByTestId("episode-day-list")).toBeNull();
+    }
   });
 
   it("renders a detector name it has never seen with no code change", () => {
@@ -249,8 +266,7 @@ describe("EpisodeOverviewCard", () => {
     const { rerender, onUrlUpdate } = renderCard({ spans: SPANS });
     fireEvent.click(screen.getByTestId("episodes-day-2026-12-03"));
     fireEvent.click(screen.getByTestId("episode-show-day"));
-    await flushUrl();
-    expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-03T00:00:00.000Z");
+    await waitFor(() => expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-03T00:00:00.000Z"));
 
     // The page window narrows to the day and its readings refetch.
     rerender(
@@ -305,12 +321,42 @@ describe("EpisodeOverviewCard", () => {
       )}&overviewTo=${encodeURIComponent(WINDOW_END)}`,
     );
     fireEvent.click(screen.getByTestId("episode-show-period"));
-    await flushUrl();
+    await waitFor(() => expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-01T00:00:00.000Z"));
     const url = lastUrl(onUrlUpdate);
-    expect(url.get("from")).toBe("2026-12-01T00:00:00.000Z");
     expect(url.get("to")).toBe("2026-12-05T12:00:00.000Z");
     expect(url.has("overviewFrom")).toBe(false);
     expect(url.has("overviewTo")).toBe(false);
+  });
+
+  it("Show whole period after a local pick and Show this day leaves no day selected", async () => {
+    const { rerender, onUrlUpdate } = renderCard({ spans: SPANS });
+    fireEvent.click(screen.getByTestId("episodes-day-2026-12-03"));
+    fireEvent.click(screen.getByTestId("episode-show-day"));
+    await waitFor(() => expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-03T00:00:00.000Z"));
+
+    // The page window narrows to the pinned day, as AnomaliesView would.
+    rerender(
+      <EpisodeOverviewCard
+        windowStart="2026-12-03T00:00:00Z"
+        windowEnd="2026-12-04T00:00:00Z"
+        threshold={0.5}
+        enabled
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("episode-show-period"));
+    await waitFor(() => expect(lastUrl(onUrlUpdate).get("from")).toBe("2026-12-01T00:00:00.000Z"));
+
+    // The page window returns to the period: the pre-pin key is back.
+    rerender(
+      <EpisodeOverviewCard
+        windowStart={WINDOW_START}
+        windowEnd={WINDOW_END}
+        threshold={0.5}
+        enabled
+      />,
+    );
+    await waitFor(() => expect(screen.queryByTestId("episode-day-list")).toBeNull());
+    expect(screen.queryByTestId("episode-show-period")).toBeNull();
   });
 
   it("Clear unselects the day when not pinned", async () => {

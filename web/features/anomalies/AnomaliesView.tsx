@@ -16,6 +16,7 @@ import { useAnomalies } from "@/features/anomalies/hooks/useAnomalies";
 import { useAnomalyCount } from "@/features/anomalies/hooks/useAnomalyCount";
 import { useEnrichedAnomalies } from "@/features/anomalies/hooks/useEnrichedAnomalies";
 import { useOpenExplanation } from "@/features/anomalies/hooks/useOpenExplanation";
+import { useStaleOverviewPinCleanup } from "@/features/anomalies/hooks/useOverviewPin";
 import {
   type ChartMode,
   episodesVisible,
@@ -26,9 +27,9 @@ import { collapseSetpointExcursions } from "@/features/anomalies/lib/setpointExc
 import { discoverChannels, toDisplayChannel } from "@/features/monitoring/api/readings";
 import { useSetpoints } from "@/features/monitoring/hooks/useSetpoints";
 import { SharedViewControls } from "@/features/shell/SharedViewControls";
-import { useChartRangeSelect } from "@/lib/useChartRangeSelect";
 import { useChartViewWindow } from "@/lib/useChartViewWindow";
 import { useDateRange } from "@/lib/useDateRange";
+import { useWindowBusyCue } from "@/lib/useWindowBusyCue";
 
 const TABLE_MODE_LABELS: Readonly<Record<TableMode, string>> = {
   episodes: "Episodes",
@@ -59,6 +60,7 @@ function AnomaliesBody() {
   const [chartMode, setChartMode] = useState<ChartMode>("episodes");
   const [, setOpenRecordId] = useOpenExplanation();
   const [{ from, to }] = useDateRange();
+  useStaleOverviewPinCleanup();
   const { setpoints, updateSetpoint, resetToDefaults } = useSetpoints();
   const channels = useMemo(() => discoverChannels(rows), [rows]);
 
@@ -112,7 +114,7 @@ function AnomaliesBody() {
   );
 
   // Dim while the readings of a new window load.
-  const { isDimmed } = useChartRangeSelect({ isReadingsBusy: isRefetching });
+  const { isDimmed } = useWindowBusyCue({ isReadingsBusy: isRefetching });
   const { onTableRowSelect } = useChartViewWindow({ from, to });
 
   if (isError) {

@@ -65,10 +65,12 @@ export function EpisodeOverviewCard({
   const { spans } = state;
   const [view, setView] = useState<OverviewView>("per-day");
 
-  // A local selection belongs to one window + threshold + page day; a change
-  // drops it. Without one, the pinned page day is the selected day.
+  // A local selection belongs to one window + threshold + page day; a key
+  // change drops it for good (reset during render, so a later return to the
+  // same key cannot revive it). Without one, the pinned page day is selected.
   const selectionKey = `${windowStart ?? ""}|${windowEnd ?? ""}|${threshold}|${pin?.day ?? ""}`;
   const [selection, setSelection] = useState<{ key: string; day: string | null } | null>(null);
+  if (selection !== null && selection.key !== selectionKey) setSelection(null);
   const selectedDay = selection?.key === selectionKey ? selection.day : (pin?.day ?? null);
   const onSelectDay = (day: string) => setSelection({ key: selectionKey, day });
   const onClearDay = () => setSelection({ key: selectionKey, day: null });

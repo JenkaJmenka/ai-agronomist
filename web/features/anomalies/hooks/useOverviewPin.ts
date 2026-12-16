@@ -19,30 +19,45 @@ export interface OverviewPinState {
   readonly showPeriod: () => void;
 }
 
+const PIN_PARAMS = {
+  from: parseAsIsoDateTime,
+  to: parseAsIsoDateTime,
+  overviewFrom: parseAsString,
+  overviewTo: parseAsString,
+};
+
+/**
+ * ADR-093 D3: removes stale pin params (the D2 rule is false) with a history
+ * replace. Called by the page body, so it runs in every view, and by
+ * `useOverviewPin`.
+ */
+export function useStaleOverviewPinCleanup(): void {
+  const [params, setParams] = useQueryStates(PIN_PARAMS);
+  const { from, to, overviewFrom, overviewTo } = params;
+  const hasStaleParams =
+    (overviewFrom !== null || overviewTo !== null) &&
+    activeOverviewPin({ from, to, overviewFrom, overviewTo }) === null;
+
+  useEffect(() => {
+    if (!hasStaleParams) return;
+    void setParams({ overviewFrom: null, overviewTo: null }, { history: "replace" });
+  }, [hasStaleParams, setParams]);
+}
+
 /**
  * URL-held overview pin (ADR-093 D1–D4). `from`/`to` use the same parsers as
  * `useDateRange`; the pinned strings stay strings so they round-trip exactly.
- * Stale pin params (the rule is false) are removed with a history replace.
+ * Stale pin params are removed by {@link useStaleOverviewPinCleanup}.
  */
 export function useOverviewPin(): OverviewPinState {
-  const [params, setParams] = useQueryStates({
-    from: parseAsIsoDateTime,
-    to: parseAsIsoDateTime,
-    overviewFrom: parseAsString,
-    overviewTo: parseAsString,
-  });
+  const [params, setParams] = useQueryStates(PIN_PARAMS);
   const { from, to, overviewFrom, overviewTo } = params;
 
   const pin = useMemo(
     () => activeOverviewPin({ from, to, overviewFrom, overviewTo }),
     [from, to, overviewFrom, overviewTo],
   );
-  const hasStaleParams = pin === null && (overviewFrom !== null || overviewTo !== null);
-
-  useEffect(() => {
-    if (!hasStaleParams) return;
-    void setParams({ overviewFrom: null, overviewTo: null }, { history: "replace" });
-  }, [hasStaleParams, setParams]);
+  useStaleOverviewPinCleanup();
 
   const showDay = useCallback(
     (day: string, currentWindowStart: string, currentWindowEnd: string) => {

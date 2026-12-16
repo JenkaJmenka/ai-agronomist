@@ -6,7 +6,7 @@
  * query key does not change.
  */
 
-export const DAY_MS = 86_400_000;
+import { DAY_MS } from "@/features/anomalies/lib/episodeOverview";
 
 export interface OverviewPinParams {
   readonly from: Date | null;
