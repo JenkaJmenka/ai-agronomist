@@ -1,5 +1,6 @@
 "use client";
 
+import { accentShade } from "@/features/anomalies/lib/accentShade";
 import { type DayHours, shadeLevel } from "@/features/anomalies/lib/episodeOverview";
 
 interface EpisodeCalendarHeatmapProps {
@@ -13,17 +14,11 @@ interface EpisodeCalendarHeatmapProps {
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 /** Row labels shown; the others stay blank so the column stays narrow. */
 const LABELLED_ROWS = new Set([0, 2, 4]);
-/** Accent share of the fill per shade level 1..4 (level 0 has no fill). */
-const LEVEL_PERCENT = [0, 25, 45, 70, 95] as const;
 
-/** Fill of a shade level: accent mixed into transparent; level 0 is border only. */
+/** Fill of a shade level: the shared accent shade; level 0 is border only. */
 function shadeStyle(level: number): { background: string; borderColor: string } {
   if (level <= 0) return { background: "transparent", borderColor: "var(--border)" };
-  const percent = LEVEL_PERCENT[Math.min(4, level)];
-  return {
-    background: `color-mix(in srgb, var(--accent) ${percent}%, transparent)`,
-    borderColor: "transparent",
-  };
+  return { background: accentShade(level), borderColor: "transparent" };
 }
 
 /** 0 = Monday … 6 = Sunday, for a `YYYY-MM-DD` UTC day. */

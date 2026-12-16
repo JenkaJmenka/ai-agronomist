@@ -397,7 +397,9 @@ async def _build_reading_episodes(
     """Group, rank, cap and enrich the flagged-reading episodes.
 
     Returns the episodes and whether the cap dropped any. ``incidents=None``
-    skips sample enrichment and drops the raw sample rows (spans, ADR-077 D1).
+    skips sample enrichment and drops the raw sample rows (spans, ADR-077 D1),
+    and also skips the cross-channel recovery tags: spans never return
+    ``is_recovery`` (ADR-080 §3).
     """
     minimal_rows = await _fetch_minimal_flagged_rows(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
@@ -441,11 +443,15 @@ async def _build_reading_episodes(
     # Task 5: tag cross-channel recovery hits. Runs on the capped list --
     # tagging is informational only (never touches peak_score or the
     # ranking/cap above it just ran), so tagging episodes the cap already
-    # dropped would be wasted work.
-    await _apply_cross_channel_recovery_tags(
-        db, episodes, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-        start=start, end=end,
-    )
+    # dropped would be wasted work. Skipped on the spans path
+    # (``incidents is None``, ADR-080 §3): spans never return
+    # ``is_recovery``, the tag's only output, so the release-event
+    # statement and its loop would be wasted there too.
+    if incidents is not None:
+        await _apply_cross_channel_recovery_tags(
+            db, episodes, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+            start=start, end=end,
+        )
 
     if incidents is None:
         for episode in episodes:
