@@ -26,8 +26,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     title: "Detection",
     entries: [
       { href: "/anomalies", label: "Anomaly Detection" },
-      { href: "/thresholds", label: "Thresholds" },
-      { href: "/metrics", label: "System Metrics" },
       { href: "/drift-watch", label: "Drift Watch", badge: "Beta" },
     ],
   },

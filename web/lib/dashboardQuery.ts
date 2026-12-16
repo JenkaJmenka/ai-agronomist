@@ -1,6 +1,6 @@
 /**
- * Dashboard query keys shared across Monitoring, Climate, Gas, Anomalies,
- * and Thresholds. Sidebar navigation must carry these so period / Go Live /
+ * Dashboard query keys shared across Monitoring, Climate, Gas and Anomalies.
+ * Sidebar navigation must carry these so period / Go Live /
  * refresh / threshold / chart window stay in sync between screens.
  *
  * Setpoints live in localStorage (tenant/gh scoped), not the URL.
