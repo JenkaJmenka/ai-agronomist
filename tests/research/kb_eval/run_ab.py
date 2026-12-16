@@ -827,7 +827,7 @@ async def _run_calls(
                         second = await _ask(
                             gateway, req, call.arm, pack, retrieved, tenant_id=tenant_id, greenhouse_id=greenhouse_id
                         )
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001 - every kind is handled after the write, below
                         # ADR-076 D3: the first answer is stored and the retry counts as used.
                         retry_error = exc
                         raw_lines = [{**ids, "raw_text": first.raw_text, "attempt": 1, "retry_failed": _failure_kind(exc)}]
@@ -860,8 +860,8 @@ async def _run_calls(
             if heal_raw:
                 rf.write("\n")
                 heal_raw = False
-            for line in raw_lines:
-                rf.write(json.dumps(line) + "\n")
+            # ADR-076 section 4.2: all raw lines of a call together, before its verdict line.
+            rf.write("".join(json.dumps(line) + "\n" for line in raw_lines))
             rf.flush()
             record = {
                 **ids,
