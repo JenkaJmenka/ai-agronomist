@@ -405,3 +405,23 @@ test("a vocabulary error shows in the sheet instead of the form", async ({ page 
   await expect(page.getByTestId("edit-sheet-error")).toContainText("vocabulary down");
   await expect(page.getByTestId("channel-edit-form")).toHaveCount(0);
 });
+
+test("the side panel is pinned at full viewport height and stays there after a scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await mockBff(page);
+  await page.goto("/coverage");
+  await openSheet(page, "Kas_1_Temp");
+
+  const sheet = page.getByTestId("channel-edit-sheet");
+  const before = await sheet.boundingBox();
+  expect(before?.y).toBe(0);
+  expect(before?.height).toBe(600);
+
+  await page.mouse.wheel(0, 400);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const after = await sheet.boundingBox();
+  expect(after?.y).toBe(0);
+  expect(after?.height).toBe(600);
+});
