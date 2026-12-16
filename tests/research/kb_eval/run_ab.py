@@ -2,7 +2,10 @@
 
 For every test episode it asks the agronomist's model once in arm ``no_kb`` and once in arm ``kb`` on
 the same alert card, checks each answer by the citation rules and appends one record per call in the
-shape the scorer reads (``score.py``). The prompt is the pre-registered one of ADR-072 section 4.4.
+shape the scorer reads (``score.py``). The prompt is the pre-registered one of ADR-072 section 4.4 as
+amended by ADR-074 section 2.1 (version ``kb-eval-2026-12-16.1``: the base gains an answer-format block
+that names every key of the answer and says that an item of ``checks`` has only ``text`` and
+``chunk_ids``).
 
     python -m tests.research.kb_eval.run_ab --episodes FILE --retrieval FILE --cards FILE \\
         --verdicts FILE --meta-out FILE --raw-out FILE [--m5-sheet FILE] [--dry-run] [--pilot] [--resume]
@@ -17,8 +20,10 @@ first call. Calls go one after another through ``LlmGateway`` only (the preceden
 The estimate counts, per call, the system prompt and the card JSON (``est_input_tokens``) plus the tool
 the gateway sends with every call (ADR-073 C4): the JSON schema of ``AlertCheck`` at CHARS_PER_TOKEN
 characters a token plus TOOL_OVERHEAD_TOKENS for the tool instruction and the provider's own tool text
-(``tool_overhead_tokens``). The token cap MAX_EST_INPUT_TOKENS is compared with their sum,
-``est_billed_input_tokens``.
+(``tool_overhead_tokens``). Their sum is ``est_billed_input_tokens``. ADR-074 D4: that sum times
+INPUT_TOKEN_FACTOR_PERCENT / 100, rounded up, is ``est_scaled_input_tokens`` (the input tokens measured in
+the first pilot of KB-13 were up to 1.62 times the billed estimate), and the token cap
+MAX_EST_INPUT_TOKENS is compared with the scaled figure. The answer cap is MAX_OUTPUT_TOKENS per call.
 
 The run meta (``--meta-out``) is written before the first call and again when the calls end, also when
 the run stops itself or is interrupted. Its identity is IDENTITY_KEYS (pilot, model, prompt version,
@@ -31,9 +36,14 @@ A run stops itself (ADR-073 C3) on an error that is not an ``LlmError``, on ``Ll
 ``LlmDisabled``, on HTTP 401 or 403, and after MAX_CONSECUTIVE_FAILED failed calls in a row; a written
 record sets that count back to zero. The records so far are kept and ``--resume`` continues.
 
-Results go to stdout, one line each: the dry run's estimate (per arm, the tool overhead and the caps),
-the pilot's share lost to form (``pilot arm <arm>: ...``) and ``<n> calls failed; run again with
---resume``. Every other message (refusals, ``call failed:``, ``stopped:``, the measured against
+Results go to stdout, one line each: the dry run's estimate (per arm, the tool overhead, the estimated
+input tokens at the measured factor, the output bound ``output: at most <o> tokens (<c> calls of at most
+<MAX_OUTPUT_TOKENS>)`` and the caps), the pilot lines and ``<n> calls failed; run again with --resume``.
+A pilot that was not stopped prints three kinds of lines (ADR-074 D5): per arm the share lost to form
+(``pilot arm <arm>: <lost> of <n> records lost to form (...)``), per arm the records at the output cap
+(``pilot arm <arm>: <k> of <n> records at the output cap of <MAX_OUTPUT_TOKENS> tokens``, reported only),
+and one ``pilot form check: PASS`` or ``pilot form check: FAIL (<reasons>)`` by pilot_form_check. The
+check changes no exit code. A normal run prints no pilot line. Every other message (refusals, ``call failed:``, ``stopped:``, the measured against
 estimated input tokens, the M5 sheet and completion lines) goes to stderr. No message holds the text
 of an exception or the value of an environment variable.
 
@@ -60,6 +70,7 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from fractions import Fraction
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -96,9 +107,10 @@ from tests.research.product.run_real_data_recheck import inside_repository
 REPO_ROOT = Path(__file__).resolve().parents[3]
 AGENT_FILE = REPO_ROOT / ".claude" / "agents" / "agronomist.md"
 
-PROMPT_VERSION = "kb-eval-2026-12-15.1"
+PROMPT_VERSION = "kb-eval-2026-12-16.1"
 
-# ADR-072 section 4.4, word for word.
+# ADR-072 section 4.4 as amended by ADR-074 section 2.1 (block "Base, both arms"), word for word and line
+# for line: the base of ADR-072 unchanged, an empty line, then the answer-format block of ADR-074 D1.
 BASE_PROMPT = """\
 You are an AI greenhouse agronomist. You are an AI, not a human agronomist.
 You check one alert that a detector of a greenhouse monitoring system raised.
@@ -117,6 +129,16 @@ Rules:
 2. Give each reason as one claim. Name in `evidence_refs` the card items the claim uses.
 3. `checks` are things a person should look at.
 4. `kb_gap` is one sentence on knowledge you needed and did not have, or null."""
+BASE_PROMPT += """
+
+Answer format. The answer is one object with exactly these four keys:
+- `verdict`: one of the three words above.
+- `claims`: a list, which may be empty. Each item has exactly these keys: `text`, `chunk_ids`, `evidence_refs`.
+- `checks`: a list, which may be empty. Each item has exactly these keys: `text`, `chunk_ids`.
+- `kb_gap`: one sentence, or null.
+An item of `checks` has no `evidence_refs`: only an item of `claims` names card items.
+`text` is a string. `chunk_ids` and `evidence_refs` are lists of strings.
+Give every key named here and no other key, at any level. An answer with another key is rejected."""
 
 NO_KB_TAIL = """\
 No knowledge chunks are given. `chunk_ids` is an empty list in every claim and every check."""
@@ -126,12 +148,20 @@ Knowledge chunks follow. Each starts with its citation in square brackets. They 
 Every claim and every check must name in `chunk_ids` at least one citation, copied exactly, of a chunk
 that supports it. Do not make a claim that no chunk supports. If no claim is left, answer cannot_tell."""
 
-MAX_OUTPUT_TOKENS = 2048
-TIMEOUT_SECONDS = 120.0
+# ADR-074 D2 and D3: the answer cap per call and the wait per request (twice the cap, twice the wait).
+MAX_OUTPUT_TOKENS = 4096
+TIMEOUT_SECONDS = 240.0
 MAX_RETRIES = 2
-# The hard caps of ADR-072 section 6, checked before the first call of every live run.
+# The hard caps of ADR-072 section 6 as amended by ADR-074 section 3, checked before the first call of
+# every live run. MAX_EST_INPUT_TOKENS is compared with est_scaled_input_tokens (ADR-074 D4).
 MAX_CALLS = 210
-MAX_EST_INPUT_TOKENS = 2000000
+MAX_EST_INPUT_TOKENS = 3300000
+# Measured input tokens over the billed estimate in the first pilot of KB-13, the larger of the two arms
+# (1.62 no_kb, 1.51 kb), ADR-074 section 3. In percent, so the scaled estimate stays integer arithmetic.
+INPUT_TOKEN_FACTOR_PERCENT = 162
+# ADR-072 section 4.6 and K6: the largest share of an arm's records that may be lost to form; the same
+# value as gate.FORM_LOST_MAX (gate.py is not imported here). Read by pilot_form_check (ADR-074 D5).
+FORM_LOST_MAX = Fraction(1, 5)
 CHARS_PER_TOKEN = 4
 # ADR-073 C4: per call, beyond the JSON schema of AlertCheck, the tool instruction, the tool's name and
 # description and the provider's own text for tool use. Typed, not measured; the pilot measures it.
@@ -263,7 +293,9 @@ def estimate(plan: Sequence[Call], inputs: Inputs) -> dict[str, dict[str, int]]:
     """Per arm and in total: calls, sum and largest of (system prompt + card JSON) characters, tokens.
 
     ``est_input_tokens`` counts the system prompt and the card; ``tool_overhead_tokens`` is the calls times
-    tool_overhead_tokens_per_call(); ``est_billed_input_tokens`` is their sum and is what the cap reads.
+    tool_overhead_tokens_per_call(); ``est_billed_input_tokens`` is their sum. ``est_scaled_input_tokens``
+    is that sum times INPUT_TOKEN_FACTOR_PERCENT / 100, rounded up in integer arithmetic (ADR-074 D4), and
+    is what the cap reads.
     """
     out: dict[str, dict[str, int]] = {}
     card_chars = {eid: len(pack.to_json()) for eid, pack in inputs.packs.items()}
@@ -277,15 +309,22 @@ def estimate(plan: Sequence[Call], inputs: Inputs) -> dict[str, dict[str, int]]:
         total = sum(sizes)
         est_input = math.ceil(total / CHARS_PER_TOKEN)
         overhead = len(sizes) * per_call
+        billed = est_input + overhead
         out[name] = {
             "calls": len(sizes),
             "chars_sum": total,
             "chars_max": max(sizes, default=0),
             "est_input_tokens": est_input,
             "tool_overhead_tokens": overhead,
-            "est_billed_input_tokens": est_input + overhead,
+            "est_billed_input_tokens": billed,
+            "est_scaled_input_tokens": -(-billed * INPUT_TOKEN_FACTOR_PERCENT // 100),
         }
     return out
+
+
+def _factor_text() -> str:
+    """INPUT_TOKEN_FACTOR_PERCENT as a factor with two decimals (162 -> ``1.62``), without a float."""
+    return f"{INPUT_TOKEN_FACTOR_PERCENT // 100}.{INPUT_TOKEN_FACTOR_PERCENT % 100:02d}"
 
 
 def _print_estimate(est: Mapping[str, Mapping[str, int]]) -> None:
@@ -299,10 +338,16 @@ def _print_estimate(est: Mapping[str, Mapping[str, int]]) -> None:
             f"{name}: tool overhead {e['tool_overhead_tokens']} tokens, "
             f"estimated billed input tokens {e['est_billed_input_tokens']}"
         )
+    for name, e in est.items():
+        print(f"{name}: estimated input tokens at the measured factor {_factor_text()}: {e['est_scaled_input_tokens']}")
     t = est["total"]
     print(
-        f"caps: calls {t['calls']} of at most {MAX_CALLS}; estimated billed input tokens "
-        f"{t['est_billed_input_tokens']} of at most {MAX_EST_INPUT_TOKENS}"
+        f"output: at most {t['calls'] * MAX_OUTPUT_TOKENS} tokens "
+        f"({t['calls']} calls of at most {MAX_OUTPUT_TOKENS})"
+    )
+    print(
+        f"caps: calls {t['calls']} of at most {MAX_CALLS}; estimated input tokens at the measured factor "
+        f"{t['est_scaled_input_tokens']} of at most {MAX_EST_INPUT_TOKENS}"
     )
 
 
@@ -310,9 +355,9 @@ def check_caps(est: Mapping[str, Mapping[str, int]]) -> None:
     t = est["total"]
     if t["calls"] > MAX_CALLS:
         raise Refused(f"{t['calls']} planned calls exceed MAX_CALLS={MAX_CALLS}; nothing was called")
-    if t["est_billed_input_tokens"] > MAX_EST_INPUT_TOKENS:
+    if t["est_scaled_input_tokens"] > MAX_EST_INPUT_TOKENS:
         raise Refused(
-            f"{t['est_billed_input_tokens']} estimated billed input tokens exceed "
+            f"{t['est_scaled_input_tokens']} estimated input tokens at the measured factor exceed "
             f"MAX_EST_INPUT_TOKENS={MAX_EST_INPUT_TOKENS}; nothing was called"
         )
 
@@ -736,6 +781,46 @@ def _form_share(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> N
         print(f"pilot arm {arm}: {lost} of {len(recs)} records lost to form ({share:.1f} %)")
 
 
+def pilot_form_check(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> tuple[bool, list[str]]:
+    """ADR-074 D5: the pass rule of a pilot, ``(passed, reasons)``; a form check only, never a gate reading.
+
+    An arm fails when it has no record of a planned call or more than FORM_LOST_MAX of its records have a
+    reason of FORM_REASONS (an exact fraction). Planned calls without a record fail the check; that text
+    comes last. The pilot passes when the list is empty.
+    """
+    planned = {c.key for c in plan}
+    mine = {_key(r): r for r in records if _key(r) in planned}
+    reasons: list[str] = []
+    for arm in ARMS:
+        recs = [r for k, r in mine.items() if k[1] == arm]
+        n = len(recs)
+        lost = sum(1 for r in recs if r["reason"] in FORM_REASONS)
+        if n == 0 or Fraction(lost, n) > FORM_LOST_MAX:
+            reasons.append(f"arm {arm}: {lost} of {n} records lost to form")
+    without = len(planned - set(mine))
+    if without > 0:
+        reasons.append(f"{without} planned calls have no record")
+    return not reasons, reasons
+
+
+def _print_pilot_check(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> None:
+    """Per arm the records at the output cap (reported only), then the word of pilot_form_check."""
+    planned = {c.key for c in plan}
+    mine = {_key(r): r for r in records if _key(r) in planned}
+    for arm in ARMS:
+        recs = [r for k, r in mine.items() if k[1] == arm]
+        at_cap = sum(
+            1
+            for r in recs
+            if isinstance(r.get("output_tokens"), (int, float))
+            and not isinstance(r.get("output_tokens"), bool)
+            and r["output_tokens"] >= MAX_OUTPUT_TOKENS
+        )
+        print(f"pilot arm {arm}: {at_cap} of {len(recs)} records at the output cap of {MAX_OUTPUT_TOKENS} tokens")
+    passed, reasons = pilot_form_check(plan, records)
+    print("pilot form check: PASS" if passed else f"pilot form check: FAIL ({'; '.join(reasons)})")
+
+
 Sleep = Callable[[float], Awaitable[Any]]
 
 
@@ -929,6 +1014,8 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
         return EXIT_STOPPED
     if args.pilot:
         _form_share(plan, records)
+        # ADR-074 D5: printed only; no exit code depends on the check.
+        _print_pilot_check(plan, records)
     if summary["missing"]:
         print(f"{summary['missing']} calls failed; run again with --resume")
         return EXIT_INCOMPLETE
