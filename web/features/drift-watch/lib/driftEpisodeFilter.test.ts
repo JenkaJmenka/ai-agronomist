@@ -5,6 +5,7 @@ import {
   filterAndSortEpisodes,
   inputFilterOptions,
 } from "@/features/drift-watch/lib/driftEpisodeFilter";
+import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
 
 const ep = (
   id: string,
@@ -69,6 +70,25 @@ describe("filterAndSortEpisodes", () => {
     expect(ids(kept)).toEqual(["old-ongoing", "new-ended", "tie-b"]);
     const both = filterAndSortEpisodes(EPISODES, { show: "ongoing", inputId: "in2" });
     expect(ids(both)).toEqual(["old-ongoing"]);
+  });
+
+  it("keeps the linked episode under show ongoing but not under another input", () => {
+    const linked = EPISODES[0]; // old-ended, in1
+    const linkedKey = episodeKey(linked.input_id, linked.direction, linked.first_detected_ts);
+    const kept = filterAndSortEpisodes(EPISODES, { show: "ongoing", inputId: null, linkedKey });
+    expect(ids(kept)).toEqual(["new-ongoing", "old-ongoing", "old-ended"]);
+    const otherInput = filterAndSortEpisodes(EPISODES, {
+      show: "ongoing",
+      inputId: "in2",
+      linkedKey,
+    });
+    expect(ids(otherInput)).toEqual(["old-ongoing"]);
+    const unlinked = filterAndSortEpisodes(EPISODES, {
+      show: "ongoing",
+      inputId: null,
+      linkedKey: null,
+    });
+    expect(ids(unlinked)).toEqual(["new-ongoing", "old-ongoing"]);
   });
 
   it("lists inputs then episode-only inputs and names a shared channel by kind", () => {

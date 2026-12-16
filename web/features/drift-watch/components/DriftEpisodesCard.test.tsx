@@ -130,7 +130,7 @@ describe("DriftEpisodesCard", () => {
   });
 
   it("lists ongoing episodes first", () => {
-    renderCard();
+    renderCard({}, "?driftShow=all");
     // The ongoing episode is the oldest, yet it leads; the rest are newest first.
     expect(rows().map((r) => r.dataset.episodeKey)).toEqual(
       [EPISODES[1], EPISODES[0], EPISODES[2], EPISODES[3]].map((e) =>
@@ -147,8 +147,41 @@ describe("DriftEpisodesCard", () => {
     expect(screen.getByTestId("filter-show-all").getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("shows only ongoing episodes when the URL has no driftShow", () => {
+    renderCard({}, "");
+    expect(rows()).toHaveLength(1);
+    expect(rowChannels()).toEqual(["chan_in_b"]);
+    expect(screen.getByTestId("filter-show-ongoing").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("filter-show-all").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("writes driftShow=all when All is clicked and removes it for Ongoing", async () => {
+    const { onUrlUpdate } = renderCard({}, "");
+    fireEvent.click(screen.getByTestId("filter-show-all"));
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("driftShow")).toBe("all");
+    await waitFor(() => expect(rows()).toHaveLength(4));
+
+    fireEvent.click(screen.getByTestId("filter-show-ongoing"));
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(2));
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has("driftShow")).toBe(false);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+  });
+
+  it("keeps the linked ended episode visible under the default filter", () => {
+    const linked = EPISODES[2];
+    renderCard(
+      { linkedKey: episodeKey(linked.input_id, linked.direction, linked.first_detected_ts) },
+      "",
+    );
+    expect(rows().map((r) => r.dataset.episodeKey)).toEqual(
+      [EPISODES[1], linked].map((e) => episodeKey(e.input_id, e.direction, e.first_detected_ts)),
+    );
+    expect(rowFor(linked).dataset.linked).toBe("true");
+  });
+
   it("writes driftInput when an input is chosen", async () => {
-    const { onUrlUpdate } = renderCard();
+    const { onUrlUpdate } = renderCard({}, "?driftShow=all");
     const select = screen.getByTestId("filter-input") as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual([
       "All inputs",
@@ -184,16 +217,33 @@ describe("DriftEpisodesCard", () => {
     expect(screen.getByTestId("episodes-filter-empty").textContent).toContain(
       "No episodes match the filter.",
     );
+    expect(screen.getByTestId("filter-reset").textContent).toBe("Reset filters");
     fireEvent.click(screen.getByTestId("filter-reset"));
     await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
     const last = onUrlUpdate.mock.calls.at(-1)?.[0];
-    expect(last?.searchParams.has("driftShow")).toBe(false);
+    expect(last?.searchParams.get("driftShow")).toBe("all");
     expect(last?.searchParams.has("driftInput")).toBe(false);
     await waitFor(() => expect(rows()).toHaveLength(4));
   });
 
+  it("says no ongoing episodes and shows all from the empty default view", async () => {
+    const ended = [EPISODES[0], EPISODES[2], EPISODES[3]];
+    const { onUrlUpdate } = renderCard({ episodes: ended }, "");
+    expect(screen.queryByTestId("episodes-table")).toBeNull();
+    const empty = screen.getByTestId("episodes-filter-empty");
+    expect(empty.textContent).toContain("No ongoing episodes.");
+    expect(empty.textContent).not.toContain("No episodes match the filter.");
+    expect(screen.getByTestId("filter-reset").textContent).toBe("Show all episodes");
+    fireEvent.click(screen.getByTestId("filter-reset"));
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
+    const last = onUrlUpdate.mock.calls.at(-1)?.[0];
+    expect(last?.searchParams.get("driftShow")).toBe("all");
+    expect(last?.searchParams.has("driftInput")).toBe(false);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+  });
+
   it("opens an episode on a row click", () => {
-    const { onOpenEpisode } = renderCard();
+    const { onOpenEpisode } = renderCard({}, "?driftShow=all");
     fireEvent.click(rowFor(EPISODES[0]).querySelector("td") as HTMLElement);
     expect(onOpenEpisode).toHaveBeenCalledTimes(1);
     expect(onOpenEpisode).toHaveBeenCalledWith(EPISODES[0]);
@@ -204,7 +254,7 @@ describe("DriftEpisodesCard", () => {
   });
 
   it("does not open an episode when a review button is clicked", async () => {
-    const { onOpenEpisode, fetchMock } = renderCard();
+    const { onOpenEpisode, fetchMock } = renderCard({}, "?driftShow=all");
     fireEvent.click(within(rowFor(EPISODES[0])).getByTestId("feedback-confirmed"));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/feedback"))).toBe(true),
@@ -213,7 +263,7 @@ describe("DriftEpisodesCard", () => {
   });
 
   it("shows the input's current status and falls back to the status at detection", () => {
-    renderCard();
+    renderCard({}, "?driftShow=all");
     // in_a is uncalibrated now, though its episode was detected while armed.
     const current = within(rowFor(EPISODES[0])).getByTestId("episode-input-status");
     expect(current.textContent).toBe("uncalibrated");
@@ -226,10 +276,13 @@ describe("DriftEpisodesCard", () => {
   it("dims shadow episodes and marks the linked row", () => {
     const shadow = ep("e_shadow", "in_a", "2026-07-01T00:00:00Z", { armed: false });
     const linked = EPISODES[2];
-    renderCard({
-      episodes: [...EPISODES, shadow],
-      linkedKey: episodeKey(linked.input_id, linked.direction, linked.first_detected_ts),
-    });
+    renderCard(
+      {
+        episodes: [...EPISODES, shadow],
+        linkedKey: episodeKey(linked.input_id, linked.direction, linked.first_detected_ts),
+      },
+      "?driftShow=all",
+    );
     const dim = rowFor(shadow);
     expect(dim.dataset.armed).toBe("false");
     expect(dim.className).toContain("opacity-60");
