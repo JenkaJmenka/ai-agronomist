@@ -31,7 +31,7 @@
   the answer cap, in both arms; first-try and final losses counted), §4.6 (a fourth pilot, same episodes,
   same pass rule on the final records) and §6 (a retry budget of 95 and a cap with retries; at most about
   USD 55.2 in all). **§5 is not changed.** Task `KB-11u`; `KB-13` also depends on it.
-- **ADR-077 (2026-12-16, after the verifier FAIL of `KB-13`):** two acceptance lines of `KB-13` amended
+- **ADR-082 (2026-12-16, after the verifier FAIL of `KB-13`; first written as ADR-077):** two acceptance lines of `KB-13` amended
   (a change that reached main after the run; the gate file's own threshold keys). No section of this ADR,
   no result and no reading changes.
 - Tasks: `KB-9`, `KB-10`, `KB-11`, `KB-12` (qa-engineer, build, no paid call), `KB-G1` (architect, gate),
