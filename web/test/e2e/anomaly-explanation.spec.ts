@@ -101,14 +101,20 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/bff/readings/anomalies-in-window**", (r) =>
     r.fulfill({ json: { rows: [], anomaly_count: 13, total_count: 48 } }),
   );
+  await page.route("**/api/bff/anomalies/episodes/spans**", (r) =>
+    r.fulfill({ json: { spans: [], span_count: 0, truncated: false, threshold: 0.5 } }),
+  );
 });
 
 async function openDetail(page: import("@playwright/test").Page) {
   await page.goto("/anomalies?tenant=tenant_e2e&gh=gh_e2e");
   await page.getByTestId("explanation-line").click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  // The popover slides in; measure only once the animation has finished.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  // The popover slides in; measure only once its own animation has finished
+  // (no subtree: skeletons of the page or of the dialog's content are not awaited).
+  await page
+    .getByRole("dialog")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 }
 
 test("below md the dialog fills the viewport", async ({ page }) => {
@@ -160,6 +166,24 @@ test("the dialog opens from the URL while the episode list is still loading", as
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByTestId("explanation-hypotheses")).toContainText("Vent stuck closed");
   await expect(page.getByTestId("episode-table")).toHaveCount(0);
+  release();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("the detail opens while the episode overview is still loading", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/bff/anomalies/episodes/spans**", async (r) => {
+    await gate;
+    await r.fulfill({ json: { spans: [], span_count: 0, truncated: false, threshold: 0.5 } });
+  });
+  await openDetail(page);
+  await expect(page.getByTestId("episode-overview-loading")).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByTestId("explanation-hypotheses")).toContainText("Vent stuck closed");
   release();
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
