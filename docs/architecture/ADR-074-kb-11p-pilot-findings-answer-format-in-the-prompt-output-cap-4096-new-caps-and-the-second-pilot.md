@@ -13,7 +13,9 @@
   of the second pilot) and **§6** (cost and hard caps). **ADR-072 §5 is not changed: no threshold, no
   condition, no order of the reading.** ADR-072 carries pointers to this file.
 - Tasks: `KB-11p` (qa-engineer, new, on `origin/main`). `KB-13` (still `todo`) is amended: it depends on
-  `KB-11p`, runs the second pilot and uses the new caps.
+  `KB-11p`, runs the second pilot and uses the new caps. **Amended 2026-12-16, later the same day:**
+  `KB-11q` (qa-engineer, new, stacked on `agent/KB-11p`) applies the five code-review notes of `KB-11p`
+  in the same pull request; `KB-13` also depends on it. §7.1.
 - **Number.** 073 is the highest ADR in this checkout and no `ADR-074*` exists in it or in a worktree
   (Glob). `origin/main` was not listed (the architect has no shell). Before the commit the orchestrator
   runs `git fetch origin && git ls-tree --name-only origin/main docs/architecture/ | grep 'ADR-074'`; it
@@ -298,6 +300,45 @@ a test gets the fake provider.
 0 checks that the fix is on main and moves the two worktrees; steps 1 to 4 run again on the new commit
 (free); step 4 uses the scaled estimate and the printed output bound; step 5 by §6; step 6 is the second
 pilot with new file names and the rule of §4; the acceptance names the new prompt version.
+
+### 7.1 Amendment of 2026-12-16: the review notes of `KB-11p` (task `KB-11q`)
+
+The code review `docs/review/agent-KB-11p.md` is PASS WITH NOTES, with five notes and no defect. Eugene's
+rule is that every review note is applied in the same pull request (as ADR-070, ADR-071 and ADR-073 did).
+The notes are small and change no decision D1 to D6, so they are recorded here and not in a new ADR.
+
+Read for this amendment (no shell; nothing was run): the review (whole); `run_ab.py` of the worktree
+`.claude/worktrees/KB-11p` at `:1-170`, `:322-362`, `:556-701`, `:773-822` and `:865-1048`;
+`test_run_ab.py` of that worktree at `:250-335`, `:1066-1151`, `:1206-1279`, `:1404-1534` and its list of
+tests and of stderr assertions (Grep). **The line numbers of `KB-11q` are of that worktree.** Whether the
+worktree equals the pushed branch `agent/KB-11p` was not checked.
+
+`KB-11q`: qa-engineer, `base_ref` `agent/KB-11p` (stacked, so that it joins the pull request of `KB-11p`;
+never merged into its base before the verifier PASS, `lessons.md` T3), `files_scope`
+`tests/research/kb_eval/run_ab.py` and `tests/research/kb_eval/test_run_ab.py` (qa-engineer's row
+`tests/`). No paid call. **No prompt text, constant, cap, threshold, exit code or stdout line changes.**
+
+| Note | Decision | Trade-off |
+|---|---|---|
+| 1, 2 | One helper `_planned_records(plan, records)` holds the pair that stood four times, and one helper counts, per arm, the records and those lost to form. The share line (`_form_share`) and `pilot_form_check` both read the second one. **The shared rule is the one four of the five places already had: one record per planned call; when a file holds a key twice, the last record counts.** | The other rule (count every line) was only in `_form_share`. Taking it everywhere would make the meta, the measured-tokens line and the pass word count a call twice. On a file without duplicates, which is every file the runner writes (`--resume` skips the keys that have a record), nothing printed changes. The share line changes only for a file edited by hand or left by a broken resume; there it now agrees with the PASS/FAIL line below it |
+| 3 | The docstring of `pilot_form_check` says "no record at all" | Words only |
+| 4 | The two over-long lines are wrapped: the paragraph of the module docstring keeps its words, the `print` of `_print_estimate` keeps its output | The repository has no line-length setting, so the task fixes a limit of 110 characters for these two places only; the answer-format lines of `BASE_PROMPT` are longer and are **not** wrapped (D1: line for line) |
+| 5 | `TIMEOUT_SECONDS` stays 240. Each live segment prints one line on stderr just before its first call: `warning: a dead connection looks like a long silent wait: up to 240 s per request, 3 requests per call, and the run stops itself only after 3 failed calls in a row, about 36 minutes`. The numbers are computed from `TIMEOUT_SECONDS`, `MAX_RETRIES` and `MAX_CONSECUTIVE_FAILED`. The spec of `KB-13` carries the same warning for steps 6 and 7 | On stderr, because stdout holds results only (ADR-073 N10) and tests compare it line for line. After every check and the first meta write, not at the very start, so that a refusal stays one stderr line (several tests assert that) and a dry run prints nothing new. "About": the gateway's pauses between retries are not counted, as in §2.2 |
+
+What the reading for note 5 also showed, and `KB-13` now says: **the runner prints nothing for a call
+that gets an answer** (`run_ab.py:599-657`), so a healthy run is silent too. The first sign of a dead
+connection is a `call failed:` line after up to about 12 minutes (3 requests of 240 s), and the run stops
+itself after about 36. Progress can be seen without touching the run: the verdict file gains one line per
+answered call (`run_ab.py:656-657`, flushed each time). A progress line per call would be a new stdout or
+stderr behaviour and is not part of the notes; it is not planned.
+
+There is no runbook file for this run: the spec of `KB-13` is the runbook (`docs/runbooks/` is
+devops-lead's and holds nothing on the KB run, by Glob). So the "spec/runbook text" of note 5 is the spec
+of `KB-13` alone.
+
+`KB-13` (still `todo`, `attempts` 0), changed again: it depends on `KB-11q`; step 0 checks that the
+helper is on main; a paragraph before step 6 gives the warning above. No step, cap, price rule or
+acceptance line changes.
 
 ## 8. Consequences and open points
 
