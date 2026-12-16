@@ -27,6 +27,13 @@ function provenance(review: AiReview) {
   );
 }
 
+/**
+ * One key for the request action in the empty and the failed/unknown branch: a failed publish
+ * (503 publish_failed) refetches into the failed branch, and the same key keeps AiReviewRequest
+ * mounted there, so its mutation error stays visible.
+ */
+const REQUEST_KEY = "ai-review-request";
+
 /** The AI review of one episode: loading, error, empty (404), pending, final states. */
 export function AiReviewDetail({ recordId }: { readonly recordId: string }) {
   const query = useAiReview(recordId);
@@ -52,7 +59,7 @@ export function AiReviewDetail({ recordId }: { readonly recordId: string }) {
         <p data-testid="ai-review-empty" className="text-sm text-text-muted">
           No AI review yet.
         </p>
-        <AiReviewRequest recordId={recordId} />
+        <AiReviewRequest key={REQUEST_KEY} recordId={recordId} />
       </div>
     );
   }
@@ -72,26 +79,38 @@ export function AiReviewDetail({ recordId }: { readonly recordId: string }) {
             : "The AI review could not be completed."}
         </p>
         {provenance(review)}
-        <AiReviewRequest recordId={recordId} triggerLabel="Request a new AI review" />
+        <AiReviewRequest
+          key={REQUEST_KEY}
+          recordId={recordId}
+          triggerLabel="Request a new AI review"
+        />
       </div>
     );
   }
+  if (review.status === "reviewed") {
+    return (
+      <div className="space-y-2" data-testid="ai-review-result">
+        <p data-testid="ai-review-verdict" className="text-base font-semibold">
+          {review.verdict ? AI_VERDICT_WORDS[review.verdict] : "No verdict"}
+        </p>
+        {review.reason ? (
+          <p data-testid="ai-review-reason" className="text-sm">
+            {review.reason}
+          </p>
+        ) : null}
+        {review.confidence ? (
+          <p data-testid="ai-review-confidence" className="text-sm text-text-muted">
+            Confidence: {review.confidence}
+          </p>
+        ) : null}
+        {provenance(review)}
+      </div>
+    );
+  }
+  // A null, missing or unrecognised status: say so plainly, with no verdict and no action.
   return (
-    <div className="space-y-2" data-testid="ai-review-result">
-      <p data-testid="ai-review-verdict" className="text-base font-semibold">
-        {review.verdict ? AI_VERDICT_WORDS[review.verdict] : "No verdict"}
-      </p>
-      {review.reason ? (
-        <p data-testid="ai-review-reason" className="text-sm">
-          {review.reason}
-        </p>
-      ) : null}
-      {review.confidence ? (
-        <p data-testid="ai-review-confidence" className="text-sm text-text-muted">
-          Confidence: {review.confidence}
-        </p>
-      ) : null}
-      {provenance(review)}
-    </div>
+    <p data-testid="ai-review-status-unknown" className="text-sm text-text-muted">
+      AI review status is not known.
+    </p>
   );
 }
