@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ReviewQueueItem } from "@/features/feedback/api/feedback";
@@ -20,6 +20,12 @@ vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
     >
       Monitoring
     </a>
+  ),
+}));
+
+vi.mock("@/features/feedback/components/AiReviewPanel", () => ({
+  AiReviewPanel: (props: { recordId: string }) => (
+    <div data-testid="ai-review-panel" data-record={props.recordId} />
   ),
 }));
 
@@ -49,10 +55,14 @@ const INCIDENT: ReviewQueueItem = {
   fault_type: "spike_fault",
 };
 
-function renderQueue(items: ReviewQueueItem[]) {
-  return render(
-    <ReviewQueue items={items} openCount={items.length} onSubmit={vi.fn()} isSubmitting={false} />,
+function queue(items: ReviewQueueItem[]) {
+  return (
+    <ReviewQueue items={items} openCount={items.length} onSubmit={vi.fn()} isSubmitting={false} />
   );
+}
+
+function renderQueue(items: ReviewQueueItem[]) {
+  return render(queue(items));
 }
 
 describe("ReviewQueue", () => {
@@ -107,5 +117,34 @@ describe("ReviewQueue", () => {
     renderQueue([]);
     expect(screen.getByText(/No open incidents or episodes to review\./)).toBeTruthy();
     expect(screen.queryByTestId("review-queue")).toBeNull();
+  });
+
+  it("closes the AI review panel when its episode leaves a non-empty queue", () => {
+    const ep1 = episode();
+    const ep2 = episode({ id: "ep-2" });
+    const { rerender } = renderQueue([ep1, ep2]);
+    fireEvent.click(screen.getByTestId("ai-review-open-ep-1"));
+    expect(screen.getByTestId("ai-review-panel").getAttribute("data-record")).toBe("ep-1");
+
+    rerender(queue([ep2]));
+    expect(screen.queryByTestId("ai-review-panel")).toBeNull();
+
+    // The row coming back does not reopen the panel: the state was cleared.
+    rerender(queue([ep1, ep2]));
+    expect(screen.queryByTestId("ai-review-panel")).toBeNull();
+  });
+
+  it("closes the AI review panel when the queue becomes empty", () => {
+    const ep1 = episode();
+    const { rerender } = renderQueue([ep1]);
+    fireEvent.click(screen.getByTestId("ai-review-open-ep-1"));
+    expect(screen.getByTestId("ai-review-panel")).toBeTruthy();
+
+    rerender(queue([]));
+    expect(screen.queryByTestId("ai-review-panel")).toBeNull();
+    expect(screen.getByText(/No open incidents or episodes to review\./)).toBeTruthy();
+
+    rerender(queue([ep1]));
+    expect(screen.queryByTestId("ai-review-panel")).toBeNull();
   });
 });

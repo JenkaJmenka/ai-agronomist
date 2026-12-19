@@ -11,6 +11,7 @@ from src.config import MQ_MAX_RETRIES, MQ_PREFETCH_COUNT
 from src.mq.schemas import UploadFinalizeMessage
 from src.mq.topology import (
     ATTEMPT_HEADER,
+    LLM_AI_REVIEW_QUEUE,
     LLM_EXPLAIN_QUEUE,
     LLM_MAP_QUEUE,
     TRAINING_ONLINE_QUEUE,
@@ -79,6 +80,7 @@ class TestBuildBindings:
             UPLOAD_PREPARE_QUEUE,
             LLM_EXPLAIN_QUEUE,
             LLM_MAP_QUEUE,
+            LLM_AI_REVIEW_QUEUE,
         ]
 
     def test_llm_explain_handler_timeout_covers_retries_and_backoff(self, monkeypatch):

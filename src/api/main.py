@@ -41,6 +41,7 @@ from src.db.jobs import fail_stale_preparing_jobs
 from src.db.session import AsyncSessionLocal, engine, get_db, init_db
 from src.mq.connection import close_mq
 from src.api.routes import (
+    ai_review,
     anomalies,
     backfill,
     bootstrap,
@@ -452,6 +453,7 @@ app.include_router(learning.router)
 app.include_router(feedback.router)
 app.include_router(feedback_integrated.router)
 app.include_router(review_queue.router)
+app.include_router(ai_review.router)
 app.include_router(kb_review.router)
 app.include_router(monitoring.router)
 app.include_router(gas_anomalies.router)
