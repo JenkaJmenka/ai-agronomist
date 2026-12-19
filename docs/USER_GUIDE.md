@@ -21,7 +21,7 @@ the workflows that connect them.
 7. [Monitoring](#7-monitoring)
 8. [Climate Data](#8-climate-data)
 9. [Gas Monitoring](#9-gas-monitoring)
-10. [Anomaly Detection](#10-anomaly-detection)
+10. [Anomaly Detection](#10-anomaly-detection) (also [Drift Watch](#10a-drift-watch-beta))
 11. [System Metrics](#11-system-metrics)
 12. [Configuration](#12-configuration) (Greenhouse Profile; also [Sensors & coverage](#12a-sensors--coverage) and [App Configuration](#12b-app-configuration))
 13. [Upload & Operations](#13-upload--operations)
@@ -74,6 +74,7 @@ Every anomaly type is documented in the [Anomaly Catalog](ANOMALY_CATALOG.md).
 | LSTM-VAE | Switchable with `LSTM_VAE_ENABLED`. Set to `false` in production: the rules keep running, the badge reads *Live · rules only*. Keep-or-retire decision due 24 Dec 2026 |
 | Site detectors (`pair_air_canopy`, `stuck_tolerant`) | Run in shadow. Alerting is **forced off** in production (`SITE_DETECTOR_ALERTING_FORCE_OFF`) until the conditions in ADR-081 §6 are met (BACKLOG-38) |
 | AI conclusion on episodes (LLM explainer) | **Off by default** (`LLM_ENABLED=false`). When on, it explains only episodes from new uploads and site-detector alerts, with low confidence for the latter |
+| AI review of an episode (Operator Feedback) | **Off by default** (`LLM_AI_REVIEW_ENABLED`). The *AI review* button opens a panel labelled "AI review, not a human agronomist". While the flag is off, a request shows "AI review is switched off." It is never a human agronomist's opinion |
 | Sensor mapping assistant (AI suggestions on *Sensors & coverage*) | **Off by default** (`LLM_F2_ENABLED=false`) |
 | Agronomist knowledge base (RAG) | **Retired** (ADR-072: the A/B test showed no gain). The `/kb-review` page is not in the sidebar |
 
@@ -347,18 +348,18 @@ Because selection writes to the URL, a zoom is shareable and survives reload.
 
 # 6. Home
 
-`/`
-
-A scaffold and reference page, not an operational dashboard.
+`/` — the overview of the selected greenhouse. It reads uploaded data only (no
+live connector).
 
 | Card | Contents |
 |------|----------|
-| **Severity semantics** | The four severity chips as a legend |
-| **Window controls** | The URL-driven date range control, standalone |
-| **Chart pipeline** | A uPlot rendering demo |
+| **Status bar** | Window summary, for example *15 anomalies in window*, with a warning count |
+| **Value tiles** | Latest value of the main channels (air temperature, humidity). A tile turns amber when a value leaves its setpoint range |
+| **Climate overview** | Time series of the main channels. Red bands mark anomaly periods. The chart uses the same unit-based axes as Monitoring (see [Time series chart](#time-series-chart)) |
+| **Recent anomalies** | The latest flagged periods with *View* links to Anomaly Detection |
 
-Useful for confirming the frontend is alive and for checking colour rendering in
-your theme. Day-to-day work starts on **Monitoring**.
+Each card can be hidden, and the main channels and the default period can be
+set on **App Configuration** (stored in this browser only).
 
 ---
 
@@ -418,6 +419,15 @@ Multi-channel uPlot chart.
 - In live mode, when the lookback is mostly empty (a demo CSV far from wall-clock
   now), the chart auto-fits the X axis to the actual data span instead of drawing
   a flat desert with a blip on the right edge.
+
+### Y axes by unit
+
+The chart picks its Y axes by **unit**, at most two. Each axis is coloured like
+its line and labelled with its unit. A channel stays on its axis when its value
+changes. When the visible channels use **three or more units**, a
+**Normalize 0–100 %** toggle appears (on by default): every series is scaled to
+0–100 % of its own range on one shared axis. Turn it off to see raw values on
+the left axis. Home uses the same chart.
 
 ## Readings table
 
@@ -515,6 +525,28 @@ off).
   - **B** — calendar heatmap of episode hours. Click a day to list its episodes.
   - **D** — detector × week matrix.
 
+**Show this day.** On a day in views A or B, *Show this day* narrows the
+episode lists below to that day. The overview above keeps the period it had, the
+chosen day stays highlighted, and *Show whole period* or *Clear* returns to all
+days. The period is pinned in the URL (`overviewFrom`, `overviewTo`).
+
+### Sort and filter the episode list
+
+The **Anomaly episodes** list has a toolbar:
+
+- **Search** over the headline and labels.
+- **Filters:** detector, severity, channel, verdict. Options come from the
+  episodes in the window, not from a fixed sensor list.
+- **Sort:** start time (default is the server order), duration, peak score,
+  severity, detector, channel. A direction button flips the order.
+- A count line shows how many episodes match. **Clear filters** resets all.
+  Filtering and sorting run before paging, and the page returns to 1.
+- **Export CSV** saves the filtered rows in the shown order, with the extra
+  columns `detector`, `severity` and `verdict`.
+
+The sort and filter state is not kept in the URL: it resets on reload or when you
+switch the view.
+
 ### AI conclusion
 
 When the LLM explainer is on (it is **off by default**), an episode row shows an
@@ -590,6 +622,26 @@ with values and reasoning.
 > client-side would silently group a *subset* and report wrong counts. The page
 > waits for the exact count before committing to either path — which is why you
 > may briefly see a loading state instead of an immediate render.
+
+---
+
+# 10a. Drift Watch (Beta)
+
+`/drift-watch` — slow drift of sensor inputs, review first. The drift charts
+themselves are unchanged.
+
+- **Summary tiles:** ongoing episodes, episodes that need review, inputs by
+  status, alerts enabled.
+- **Episodes to review:** a table with filters. Each row has a 13-week sparkline
+  and **Confirm** and **False alarm** buttons.
+- **Input health:** a collapsed card with one row per drift input.
+- **Side panel:** click a row to open the shared side panel (see
+  [Side panel](#the-side-panel)) with the full chart (13, 26 or 52 weeks),
+  episode details, an input summary and the review buttons. Links with
+  `?input_id=` or `?episode=` open the panel directly.
+
+Drift Watch alerts stay off for an input in shadow / test mode (see
+[Drift information cards](#drift-information-cards)).
 
 ---
 
@@ -891,6 +943,12 @@ type label, and a one-line description (hint summary, reasoning, or
 `pattern on sensors`).
 
 Click **Label incident** to expand the verdict form.
+
+Each episode row also has an **AI review** button. It opens the shared side panel
+with the fixed label *AI review, not a human agronomist*, the verdict, a
+two-step request action and the repeat facts of the episode. The feature is
+**off by default**: the panel then shows "AI review is switched off." The queue
+row itself shows no AI verdict.
 
 ## Verdict form
 
