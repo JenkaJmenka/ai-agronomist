@@ -5352,8 +5352,8 @@
       "notes": "Effort: M (one method, one mask, one contract function, three constants, one new test file). Eugene approved ADR-090 on 2026-12-16 ('Approve plan plus fault check'). Waits for HI-G1 (the record of build-B) and HI-8 (method and pass rule of the injected-fault check fixed in ADR-090 section 9.3 before the build exists; amended 2026-12-16). test_empty_table_gives_todays_detector matters beyond this task: ADR-090 section 9.3 (a) may use the empty table as the before arm of the fault check. OWNER: src/models/ and src/config.py are ml-engineer's (CLAUDE.md, File ownership); the tests of the change are listed by exact path so the worker may write them. NO base_ref: starts at origin/main after HI-G1's record is merged (which needs the HI-1 and HI-2 pull request merged first). If dispatch.sh refuses because HI-G1 is not merged, that is the intended order, not a fault. The runner does NOT call season_rest_levels until HI-4; on this branch alone production behaviour changes only by the signature part (a humidity binding with a stored season map recalibrates once, with the same pooled params). ALERTING STAYS OFF: no edit of SITE_DETECTOR_ALERTING_ENABLED or the force-off. NOT VERIFIED BY THE ARCHITECT (no shell): the per-season rest-level numbers in HI-2's report (STEP 0 reads them); that the other stuck test files pass without the fixture line (D6 allows it only on a failure). Alternatives rejected, ADR-090 D2 and D3: a fifth argument of calibrate; per-season tolerance; raising SITE_DETECTOR_EVIDENCE_MAX_LIST; keeping the cut; truncating at the params limit.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_review",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5379,8 +5379,8 @@
       "notes": "Effort: M. Eugene approved ADR-090 on 2026-12-16. OWNER: src/api/ is backend-engineer's; the new test file is listed by exact path. The order HI-3 then HI-4 follows ADR-048 section 9.7 (the detector offers the method before the runner calls it). No task branch is merged into its base before its verifier PASS. CI WATCH: synthetic end-to-end research tests under tests/research/product/ run the runner with the default season map and a relative_humidity column; their outputs can change on this branch. Reading did not show a test that pins those outputs; if the CI full suite fails there, the orchestrator stops and the architect plans a qa-engineer task (ADR-090 section 5). ALERTING STAYS OFF: no edit of SITE_DETECTOR_ALERTING_ENABLED or the force-off; fewer out-of-fold episodes can let a humidity binding meet the budget, which production's force-off still holds in shadow (ADR-090 section 3 item 5). Not run by the architect: any command.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
