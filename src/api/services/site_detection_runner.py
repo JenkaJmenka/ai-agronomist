@@ -22,8 +22,8 @@ Rules of this module:
   ``raise_on_error=True``; the caller's transaction is never broken and never
   committed here (the pattern of ``refresh_site_inventory`` and
   ``run_drift_watch_shadow``).
-- Every ``params`` and ``evidence`` value passes ``assert_json_value`` before
-  it is written.
+- Every ``params`` value passes ``assert_params_value`` and every ``evidence``
+  value ``assert_json_value`` before it is written (ADR-090 D3).
 - Nothing is kept between calls (ADR-030 §3.2, single replica): every input is
   read from the database on each call, and episodes are upserted on their key,
   so a second run over the same rows writes nothing new.
@@ -59,6 +59,7 @@ from src.config import (
     SITE_DETECTOR_ALERTING_ENABLED,
     SITE_DETECTOR_BUDGET_P90,
     SITE_DETECTOR_MIN_CLEAN_WEEKS,
+    SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON,
     SITE_DETECTOR_TARGET_CLEAN_WEEKS,
 )
 from src.db.models import OperationalConfig, SiteDetector, SiteDetectorEpisode
@@ -71,6 +72,7 @@ from src.models.site_detection.contracts import (
     Inactive,
     SiteContext,
     assert_json_value,
+    assert_params_value,
 )
 from src.models.site_detection.registry import registered_detectors
 
@@ -238,6 +240,16 @@ def _calibrates_per_season(detector: Any) -> bool:
     return _accepts_context(detector) and getattr(detector, "calibrates_per_season", False) is True
 
 
+def _rest_levels_per_season(detector: Any) -> bool:
+    """ADR-090 D4: a kind gets rest weeks per season only when it accepts the context
+    AND its class attribute ``rest_levels_per_season`` is exactly ``True``.
+
+    Identity with True, as for ``calibrates_per_season``, so a MagicMock or any
+    other test double gets no rest weeks and today's calls.
+    """
+    return _accepts_context(detector) and getattr(detector, "rest_levels_per_season", False) is True
+
+
 def _context_channels(bound: Bound) -> tuple[str, ...]:
     return tuple(getattr(bound, "context_channels", ()) or ())
 
@@ -282,6 +294,7 @@ def _calibrate_binding_sync(
     frame: pd.DataFrame,
     weeks: Sequence[tuple[dt.datetime, dt.datetime]],
     ctx: Optional[SiteContext] = None,
+    rest_weeks: Optional[Sequence[tuple[dt.datetime, dt.datetime]]] = None,
 ) -> tuple[Any, dict[str, int]]:
     """Calibrate on every clean week, then count out-of-fold episodes per week.
 
@@ -290,9 +303,15 @@ def _calibrate_binding_sync(
     helped to learn. A detector that accepts the site context gets
     ``context=ctx`` in every calibrate call; every other detector is called
     with two arguments. Runs in a thread.
+
+    With ``rest_weeks`` (ADR-090 D4), ``detector.season_rest_levels`` follows
+    every calibrate call: once with all rest weeks, and per fold with the rest
+    weeks without the fold week (matched by week start). Without them the
+    calls are those of before ADR-090.
     """
     frames = _week_frames(frame, weeks)
     accepts = _accepts_context(detector)
+    rest_frames = _week_frames(frame, rest_weeks) if rest_weeks is not None else None
 
     def calibrate(weekly: Mapping[Any, pd.DataFrame]) -> Any:
         if accepts:
@@ -300,11 +319,16 @@ def _calibrate_binding_sync(
         return detector.calibrate(bound, weekly)
 
     params = calibrate(frames)
-    assert_json_value(params)
+    if rest_frames is not None:
+        params = detector.season_rest_levels(bound, params, rest_frames, context=ctx)
+    assert_params_value(params)
     counts: dict[str, int] = {}
     for week in frames:
         others = {k: v for k, v in frames.items() if k != week}
         fold_params = calibrate(others)
+        if rest_frames is not None:
+            rest_others = {k: v for k, v in rest_frames.items() if k != week}
+            fold_params = detector.season_rest_levels(bound, fold_params, rest_others, context=ctx)
         episodes = list(detector.detect(bound, frames[week], fold_params))
         counts[_week_key(week.to_pydatetime())] = int(episodes_per_week(episodes, [week])[0])
     return params, counts
@@ -363,9 +387,16 @@ async def _calibrate_detector(
     map and no explicit clean weeks, the newest clean weeks of each season as
     one sorted union; every other kind, accepting or not, gets the newest
     clean weeks overall, with or without a stored season map.
+
+    ADR-090 D4: a kind with ``rest_levels_per_season = True`` and a stored
+    season map also gets rest weeks (the explicit weeks, else the newest
+    ``SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON`` clean weeks of each
+    season) for ``season_rest_levels``; its pooled weeks, gates and
+    ``calibrated_from`` / ``calibrated_to`` / ``clean_weeks_used`` are unchanged.
     """
     detector_id = detector.detector_id
     per_season = _calibrates_per_season(detector)
+    rest_per_season = _rest_levels_per_season(detector)
     status_by_key = {b.channel_key: b.status for b in bindings}
     stored = await _stored_states(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, detector_id=detector_id
@@ -436,6 +467,31 @@ async def _calibrate_detector(
             )
         n = len(weeks)
 
+        # ADR-090 D4: rest weeks per season, chosen after and apart from the
+        # pooled weeks; the gates below look only at the pooled weeks.
+        rest_weeks: Optional[list[tuple[dt.datetime, dt.datetime]]] = None
+        if rest_per_season and ctx.season_map is not None:
+            if explicit is not None:
+                rest_weeks = list(explicit)
+            else:
+                rest_map = ctx.season_map
+                rest_selected: set[tuple[dt.datetime, dt.datetime]] = set()
+                for name in site_context.season_names(rest_map):
+                    rest_selected.update(
+                        await select_clean_weeks(
+                            db,
+                            tenant_id=tenant_id,
+                            greenhouse_id=greenhouse_id,
+                            channel_keys=channels,
+                            until=until,
+                            max_weeks=SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON,
+                            week_filter=lambda ws, _we, name=name, smap=rest_map: (
+                                site_context.week_season(ws, smap) == name
+                            ),
+                        )
+                    )
+                rest_weeks = sorted(rest_selected)
+
         # ADR-048 D1: a changed context signature means the stored params were
         # learned under another context.
         sig_now = _context_signature(detector, bound, ctx)
@@ -474,16 +530,17 @@ async def _calibrate_detector(
 
         since = min(ws for ws, _ in weeks)
         upto = max(we for _, we in weeks)
+        load_weeks = [*weeks, *(rest_weeks or ())]
         frame = await load_channel_frame(
             db,
             tenant_id=tenant_id,
             greenhouse_id=greenhouse_id,
-            since=since,
-            until=upto,
+            since=min(ws for ws, _ in load_weeks),
+            until=max(we for _, we in load_weeks),
             channel_keys=_frame_channels(bound),
         )
         params, week_counts = await asyncio.to_thread(
-            _calibrate_binding_sync, detector, bound, frame, list(weeks), ctx
+            _calibrate_binding_sync, detector, bound, frame, list(weeks), ctx, rest_weeks
         )
         stats = budget_stats(list(week_counts.values()))
         candidates.append(
