@@ -8185,8 +8185,8 @@
       "notes": "Effort: M. Plan of 2026-12-16, ADR-094. Owner: qa-engineer (tests/ row of CLAUDE.md; tests/research/ai_review_eval/ is not one of the ml-engineer research rows). No paid call, no tenant file, no change under src/, kb/, web/ or tests/research/kb_eval/. No flag changes anywhere; the runner never reads LLM_AI_REVIEW_ENABLED (ADR-094 D7). WHY A NEW CARD TOOL: kb_eval/cards.py inserts unlinked alert rows and stores no document, so on today's code compute_repeat_facts would give no same_level (episode_repeats.py:182-183), which is the fact the run is about (ADR-094 section 3). NOT VERIFIED by the architect (no shell): whether the synthetic Connext file of tests/research/kb_eval/test_cards.py yields any stuck_tolerant site episode (test_unmatched_episode_is_blocked relies on it yielding none at the chosen onset; if it yields one there, choose another onset and say so); whether SiteDetectorEpisode.onset_ts comes back naive from SQLite (the link normalises to UTC either way); the exact attribute names of the token counts on LlmSchemaError (ai_review_service.py:207-209 reads input_tokens and output_tokens). No test count is briefed.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
