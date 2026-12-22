@@ -289,11 +289,11 @@ def _validate_arm(doc: Any, arm: str) -> None:
     _require(isinstance(doc["meta"], Mapping), f"{arm}.meta is not an object")
     budget = doc["budget_humidity"]
     _require(isinstance(budget, Mapping) and isinstance(budget.get("test"), Mapping)
-             and isinstance(budget["test"].get("sum"), int), f"{arm}.budget_humidity.test.sum is not a count")
+             and type(budget["test"].get("sum")) is int, f"{arm}.budget_humidity.test.sum is not a count")
     binding = doc["humidity_binding"]
     _require(binding is None or (isinstance(binding, Mapping) and all(k in binding for k in BINDING_KEYS)),
              f"{arm}.humidity_binding lacks {BINDING_KEYS}")
-    _require(isinstance(doc["humidity_bindings"], int), f"{arm}.humidity_bindings is not a count")
+    _require(type(doc["humidity_bindings"]) is int, f"{arm}.humidity_bindings is not a count")
 
 
 def _view(doc: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -314,7 +314,7 @@ def _test_events(doc: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [e for e in doc["events"] if e["split"] == "test"]
 
 
-def _identity(e: Mapping[str, Any]) -> tuple:
+def _identity(e: Mapping[str, Any]) -> tuple[str, str, int, int, str, str | None]:
     return (e["key"], e["variant"], e["week"], e["day"], e["split"], e["season"])
 
 

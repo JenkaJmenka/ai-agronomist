@@ -25,12 +25,12 @@ from src.models.operational_config_store import default_operational_config
 from src.models.site_detection import stuck_tolerant
 from src.models.site_detection.site_context import build_site_context
 from tests.research.injection import detector_api, faults
-from tests.research.injection.conftest import TEMP_COL
 from tests.research.injection.metrics import Alert, wilson_interval
 from tests.research.injection.weeks import CLEAN_WEEKS_TEST
 from tests.research.product import real_data_recheck
 from tests.research.product import run_season_rest_fault as arm_cli
 from tests.research.product import run_season_rest_fault_read as read_cli
+from tests.research.product import run_season_rest_snapshot as snapshot
 from tests.research.product import season_rest_fault as srf
 from tests.research.product import site_run_detector as srd
 from tests.research.product.conftest import PRODUCT_WEEKS, SMALL_WEEKS, product_frame
@@ -407,6 +407,45 @@ def test_read_cli_exit_codes(tmp_path, capsys) -> None:
     assert json.loads(out.read_text())["beside"]["product_stuck_before_adr061"] is None
 
 
+def test_a_bool_is_not_a_count(tmp_path, capsys) -> None:
+    # Review note N3 (docs/review/agent-HI-9.md): isinstance(x, int) also accepts True and False.
+    events = full_events()
+    before, after = arm("before", events), arm("after", events)
+    assert srf.read(before, after)["counts"]["n_paired"] > 0  # the ints are read: not a reader that refuses all
+    b, a = tmp_path / "before.json", tmp_path / "after.json"
+    b.write_text(json.dumps(before), encoding="utf-8")
+    a.write_text(json.dumps(after), encoding="utf-8")
+    out = tmp_path / "read.json"
+    assert read_cli.main(["--before", str(b), "--after", str(a), "--out", str(out)], product_stuck_path=None) == 0
+    assert out.is_file() and out.with_suffix(".md").is_file()
+    out.unlink()
+    out.with_suffix(".md").unlink()
+    capsys.readouterr()
+
+    def with_budget_sum(doc: dict, value) -> dict:
+        doc = copy.deepcopy(doc)
+        doc["budget_humidity"]["test"]["sum"] = value
+        return doc
+
+    def with_bindings(doc: dict, value) -> dict:
+        return {**copy.deepcopy(doc), "humidity_bindings": value}
+
+    for field, change in (("budget_humidity.test.sum", with_budget_sum), ("humidity_bindings", with_bindings)):
+        for value in (True, False):
+            for side in ("before", "after"):
+                bad_b = change(before, value) if side == "before" else before
+                bad_a = change(after, value) if side == "after" else after
+                with pytest.raises(ValueError, match="malformed arm file") as info:
+                    srf.read(bad_b, bad_a)
+                assert field in str(info.value) and "is not a count" in str(info.value)
+                b.write_text(json.dumps(bad_b), encoding="utf-8")
+                a.write_text(json.dumps(bad_a), encoding="utf-8")
+                argv = ["--before", str(b), "--after", str(a), "--out", str(out)]
+                assert read_cli.main(argv, product_stuck_path=None) == 2, (field, value, side)
+                assert not out.exists()
+                assert "malformed arm file" in capsys.readouterr().err
+
+
 def test_forbidden_key_raises() -> None:
     events = full_events()
     smuggled = view()
@@ -598,37 +637,9 @@ def test_season_document_is_the_default_documents_map() -> None:
     assert {doc["season_map"][str(m)] for m in (5, 9)} == {"summer"}
 
 
-# ADR-090 section 9.4: a frame on which the upload trigger's own calibration,
-# with the season map stored, takes more weeks for pair_air_canopy than the 13
-# explicit weeks may replace (13 < used + SITE_DETECTOR_MIN_CLEAN_WEEKS needs
-# used >= 10).
-#
-# Harness weeks 12..22 (11 contiguous weeks, 2026-03-26 .. 2026-06-11). The
-# clean-week selector counts Monday-aligned weeks at 90 % coverage, so two
-# consecutive harness weeks (Thursday to Thursday) make one clean week: 10
-# clean weeks, Mondays 2026-03-30 .. 2026-06-01. By their Thursday, the first
-# five lie in April (winter) and the last five in May/June (summer). Per season
-# the upload selects up to 8 (fresh database), so pair_air_canopy gets 5 + 5 =
-# 10; without the season map the pooled selection stops at 8, and 13 >= 8 + 4
-# replaces it. Ten harness weeks (12..21) give 9 clean weeks, 13 >= 9 + 4: the
-# explicit calibration replaces the params and nothing raises (measured), so 11
-# is the smallest contiguous block.
-#
-# The air temperature column is a 3-sample centred rolling mean of
-# product_frame's. product_frame's white noise on it (sd 0.3, variance ~0.09)
-# sits at the upload's noise rule (temperature baseline 0.01 x ratio 10): on
-# the unsmoothed frame the upload writes a noise anomaly episode in every week
-# (491 on these weeks, measured), and select_clean_weeks then finds no clean
-# week at all, so the upload trigger never calibrates. Only that column is
-# changed; no constant and no selector is patched.
-SEASON_GATE_WEEKS: tuple[int, ...] = tuple(range(12, 23))
-
-
 @pytest.fixture(scope="module")
 def season_gate_frame() -> pd.DataFrame:
-    frame = product_frame(weeks=SEASON_GATE_WEEKS)
-    frame[TEMP_COL] = frame[TEMP_COL].rolling(3, center=True, min_periods=1).mean().round(3)
-    return frame
+    return snapshot.two_season_frame()
 
 
 def test_row_before_the_upload_keeps_the_upload_calibration_and_the_guard_raises(season_gate_frame) -> None:

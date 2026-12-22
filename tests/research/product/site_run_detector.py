@@ -84,8 +84,7 @@ import logging
 import os
 import shutil
 import tempfile
-from collections.abc import Iterator, Sequence
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -98,8 +97,7 @@ from src.api.services import cold_run_upload as upload_mod
 from src.api.services import csv_persist as persist_mod
 from src.api.services import site_detection_data as data_mod
 from src.api.services import site_detection_runner as runner_mod
-from src.db.models import Base, RawReading, SiteChannel, SiteDetector, SiteDetectorEpisode
-from src.db.models import OperationalConfig
+from src.db.models import Base, OperationalConfig, RawReading, SiteChannel, SiteDetector, SiteDetectorEpisode
 from src.vendors import csv_adapter as adapter_mod
 from tests.research.injection.corpus import timestamp_column, timestamps, write_raw_csv
 from tests.research.injection.metrics import Alert
