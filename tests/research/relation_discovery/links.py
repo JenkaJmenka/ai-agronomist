@@ -3,14 +3,20 @@
 Pure functions over a list of ``nulls.Cell`` after ``nulls.apply_fdr``, the site's channels and
 the production inventory nodes (``ChannelBinding``, only channels with an inventory row).
 
-* A **link** is an unordered pair of channel keys (sorted). It is **found** when at least one
-  cell of the pair is FDR-significant in period A or in period B (§5.1).
+* A **link** is an unordered pair of channel keys (sorted). As amended (§5.1, §15): a
+  significant cell makes its pair a candidate; ``pair_p`` = min over both periods and their
+  candidates of ``n_periods * k_P * confirmation value`` (the counterpart's ``p_tail`` in the
+  other period when sign and lag agree, else 1), capped at 1; ``pair_q`` = BH
+  (``nulls.bh_qvalues``) over every pair with a tested cell; **found** = ``pair_q <= FDR_Q``.
+  ``pair_decisions`` needs only cells, so it runs on the null site's cells as well.
 * ``replicated``: the cell of the OTHER period with the same method, stratum and direction is
   tested, has ``p_tail < REPLICATION_P``, the same sign for a signed method and, when both give
-  a lag, a lag within ``REPLICATION_LAG_TOL_MINUTES`` (§5.2). Symmetric in A and B.
-* ``strength``, ``lag``, ``direction`` (§5.3), ``grade`` (§5.4), ``suggestive`` pairs (listed
-  apart, never counted as found), the physics label against the ADR-064 catalogue (§5.5) and
-  the catalogue hypotheses that were ``missed``.
+  a lag, a lag within ``REPLICATION_LAG_TOL_MINUTES`` (§5.2). Symmetric in A and B. It
+  describes cells and decides nothing; every found link has a replicated cell.
+* ``strength``, ``lag``, ``direction`` (§5.3), ``grade`` (§5.4: high, medium), ``suggestive``
+  pairs (bases ``unconfirmed`` and ``weak_both_periods``; listed apart, never counted as
+  found), the physics label against the ADR-064 catalogue (§5.5) and the catalogue hypotheses
+  that were ``missed``.
 
 Every rule is read off ADR-092 §5, fixed before any run; every number comes from ``params``.
 The physics label is decided by role and quantity through ``expand_catalogue``: a channel key
@@ -27,7 +33,7 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 from src.models.site_detection.contracts import ChannelBinding
 from src.models.site_detection.relation_catalogue import Hypothesis, entry_by_id, expand_catalogue
 from tests.research.relation_discovery import params
-from tests.research.relation_discovery.nulls import TESTED, Cell
+from tests.research.relation_discovery.nulls import TESTED, Cell, bh_qvalues
 from tests.research.relation_discovery.prep import NOT_IN_INVENTORY, Channel
 
 # §5.4: the method families.
@@ -44,8 +50,12 @@ SIGNED: tuple[str, ...] = ("xcorr", "partial_all", "controller_residual", "event
 DIRECTIONAL: tuple[str, ...] = ("granger", "te", "event_response")
 
 PERIOD_NAMES: tuple[str, ...] = tuple(params.PERIODS)  # ("A", "B")
-GRADES: tuple[str, ...] = ("high", "medium", "low")
+GRADES: tuple[str, ...] = ("high", "medium")  # §5.4 as amended (§15): no grade low
 LABELS: tuple[str, ...] = ("identity", "expected", "new", "no_role")
+# §5.4: the bases of a suggestive pair.
+UNCONFIRMED = "unconfirmed"
+WEAK_BOTH_PERIODS = "weak_both_periods"
+BASES: tuple[str, ...] = (UNCONFIRMED, WEAK_BOTH_PERIODS)
 UNDETERMINED = "undetermined"
 BOTH = "both"
 LEAD_PREFIX = "lead:"
@@ -132,18 +142,113 @@ class _Index:
         stratum = f"{_other(cell.period)}|{_season_light(cell.stratum)}"
         return self.by_key.get((cell.method, cell.a, cell.b, stratum))
 
+    def decisions(self) -> dict[tuple[str, str], dict[str, Any]]:
+        """The §5.1 decision per pair with a tested cell (computed once)."""
+        if not hasattr(self, "_decisions"):
+            self._decisions = {(d["a"], d["b"]): d for d in _pair_decisions(self)}
+        return self._decisions
+
     def found_pairs(self) -> list[tuple[str, str]]:
-        return sorted(p for p, cs in self.by_pair.items() if any(c.significant for c in cs))
+        return sorted(p for p, d in self.decisions().items() if d["found"])
 
 
 # --------------------------------------------------------------------------- #
-# §5.1, §5.2: found and replicated
+# §5.1 (amended, §15): found
 # --------------------------------------------------------------------------- #
+
+
+def _lag_agrees(cell: Cell, other: Cell) -> bool:
+    if cell.lag_minutes is not None and other.lag_minutes is not None:
+        return abs(cell.lag_minutes - other.lag_minutes) <= params.REPLICATION_LAG_TOL_MINUTES
+    return True
+
+
+def _sign_agrees(cell: Cell, other: Cell) -> bool:
+    if cell.method in SIGNED:
+        return cell.sign is not None and other.sign is not None and cell.sign == other.sign
+    return True
+
+
+def confirmation_value(cell: Cell, counterpart: Cell) -> float:
+    """The counterpart's p_tail when sign (SIGNED methods) and lag agree as §5.2 says; otherwise 1.0."""
+    if counterpart.status != TESTED or counterpart.p_tail is None:
+        return 1.0
+    if not (_sign_agrees(cell, counterpart) and _lag_agrees(cell, counterpart)):
+        return 1.0
+    return float(counterpart.p_tail)
+
+
+def _n_periods() -> int:
+    n = len(PERIOD_NAMES)
+    if n != 2:
+        raise ValueError(f"the confirmation rule needs exactly 2 periods, got {n}: {PERIOD_NAMES}")
+    return n
+
+
+def _pair_decisions(index: _Index) -> list[dict[str, Any]]:
+    n_periods = _n_periods()
+    pairs = sorted(p for p, cs in index.by_pair.items() if any(c.status == TESTED for c in cs))
+    records: list[dict[str, Any]] = []
+    for pair in pairs:
+        pair_cells = index.by_pair[pair]
+        candidates: dict[str, int] = {}
+        best: Optional[tuple[float, tuple, Cell, Cell, float]] = None
+        for period in PERIOD_NAMES:
+            cands = []
+            for c in sorted(pair_cells, key=_cell_order):
+                if c.period != period or not c.significant:
+                    continue
+                other = index.counterpart(c)
+                if other is None or other.status != TESTED:
+                    continue
+                cands.append((c, other))
+            k = len(cands)
+            candidates[period] = k
+            for c, other in cands:
+                conf = confirmation_value(c, other)
+                value = n_periods * k * conf
+                key = (value, _cell_order(c))
+                if best is None or key < best[:2]:
+                    best = (value, _cell_order(c), c, other, conf)
+        if best is None:
+            pair_p, confirming = 1.0, None
+        else:
+            value, _, c, other, conf = best
+            pair_p = min(1.0, value)
+            confirming = {**_ref(c), "counterpart_p_tail": _num(other.p_tail), "confirmation_value": conf}
+        records.append({"a": pair[0], "b": pair[1], "pair_p": float(pair_p), "candidates": candidates,
+                        "confirming_cell": confirming})
+    qs = bh_qvalues([r["pair_p"] for r in records])
+    for r, q in zip(records, qs):
+        r["pair_q"] = float(q)
+        r["found"] = bool(q <= params.FDR_Q)
+    return [{k: r[k] for k in ("a", "b", "pair_p", "pair_q", "found", "candidates", "confirming_cell")}
+            for r in records]
+
+
+def pair_decisions(cells: Sequence[Cell]) -> list[dict[str, Any]]:
+    """One record per pair with at least one tested cell, sorted by pair (ADR-092 §5.1 as amended).
+
+    The candidates of period P are the pair's significant cells in P whose counterpart (the
+    other period's cell with the same method, direction and season|light) exists and is
+    tested; ``k_P`` is their number. ``pair_p`` = min(1, the smallest over both periods and
+    their candidates of ``n_periods * k_P * confirmation_value``); 1.0 without a candidate.
+    ``pair_q`` = ``nulls.bh_qvalues`` over the ``pair_p`` of every listed pair; ``found`` =
+    ``pair_q <= FDR_Q``. ``confirming_cell``: the candidate that gives ``pair_p`` (ties broken by
+    method, a, b, period, stratum) with its counterpart's ``p_tail``; None without a candidate.
+    Needs only cells: it applies to the null site's cells as well.
+    """
+    return list(_Index(cells).decisions().values())
 
 
 def found_pairs(cells: Sequence[Cell]) -> list[tuple[str, str]]:
-    """The pairs (sorted keys) with at least one FDR-significant cell in any period."""
+    """The pairs (sorted keys) that §5.1 (as amended) finds."""
     return _Index(cells).found_pairs()
+
+
+# --------------------------------------------------------------------------- #
+# §5.2: replicated (describes cells; decides nothing)
+# --------------------------------------------------------------------------- #
 
 
 def _replicates(cell: Cell, other: Optional[Cell]) -> bool:
@@ -265,16 +370,13 @@ def direction(pair: tuple[str, str], pair_cells: Sequence[Cell]) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def grade(families: Iterable[str], is_replicated: bool) -> Optional[str]:
-    """The grade read off ADR-092 §5.4; None for a pair with no significant family (not found)."""
+def grade(families: Iterable[str], found: bool) -> Optional[str]:
+    """The grade read off ADR-092 §5.4 as amended: ``high`` = found with 2 or more families,
+    ``medium`` = found with 1 family; None for a pair that is not found (or has no family)."""
     n = len(set(families))
-    if n == 0:
+    if not found or n == 0:
         return None
-    if n >= 2 and is_replicated:
-        return "high"
-    if is_replicated or n >= 2:
-        return "medium"
-    return "low"
+    return "high" if n >= 2 else "medium"
 
 
 def _suggestive_evidence(index: _Index, pair_cells: Sequence[Cell]) -> list[dict[str, Any]]:
@@ -295,23 +397,44 @@ def _suggestive_evidence(index: _Index, pair_cells: Sequence[Cell]) -> list[dict
     return out
 
 
+def _significant_summary(pair_cells: Sequence[Cell]) -> dict[str, list[str]]:
+    sig = [c for c in pair_cells if c.significant]
+    return {
+        "families": sorted({METHOD_FAMILY[c.method] for c in sig}),
+        "methods": sorted({c.method for c in sig}),
+        "strata": sorted({c.stratum for c in sig}),
+    }
+
+
 def _suggestive(index: _Index) -> list[dict[str, Any]]:
-    found = set(index.found_pairs())
+    decisions = index.decisions()
     out = []
-    for pair in sorted(index.by_pair):
-        if pair in found:
+    for pair in sorted(decisions):
+        d = decisions[pair]
+        if d["found"]:
             continue
-        evidence = _suggestive_evidence(index, index.by_pair[pair])
+        pair_cells = index.by_pair[pair]
+        evidence = _suggestive_evidence(index, pair_cells)
+        basis = []
+        if any(c.significant for c in pair_cells):
+            basis.append(UNCONFIRMED)
         if evidence:
-            out.append({"a": pair[0], "b": pair[1], "evidence": evidence})
+            basis.append(WEAK_BOTH_PERIODS)
+        if not basis:
+            continue
+        out.append({"a": pair[0], "b": pair[1], "basis": basis, "pair_p": d["pair_p"], "pair_q": d["pair_q"],
+                    "candidates": dict(d["candidates"]), **_significant_summary(pair_cells),
+                    "evidence": evidence})
     return out
 
 
 def suggestive(cells: Sequence[Cell]) -> list[dict[str, Any]]:
-    """Pairs NOT found with a cell of p_tail < SUGGESTIVE_P in one period whose other-period cell
-    (same method, stratum, direction) has p_tail < 0.05 and, for a signed method, the same sign.
+    """Pairs NOT found (§5.1) with basis ``unconfirmed`` (at least one significant cell) and/or
+    ``weak_both_periods`` (a cell of p_tail < SUGGESTIVE_P in one period whose other-period cell
+    of the same method, stratum and direction has p_tail < 0.05 and, for a signed method, the
+    same sign).
 
-    Listed apart; never counted as found (ADR-092 §5.4).
+    Listed apart; never counted as found (ADR-092 §5.4 as amended).
     """
     return _suggestive(_Index(cells))
 
@@ -480,22 +603,31 @@ def _link(index: _Index, pair: tuple[str, str], hypotheses: Sequence[Hypothesis]
     for key in pair:
         if key not in roles:
             raise ValueError(f"channel {key!r} has neither a channel row nor a node")
+    decision = index.decisions()[pair]
+    if not decision["found"]:
+        raise ValueError(f"pair {pair} is not found; it has no link")
     pair_cells = index.by_pair[pair]
     sig = sorted((c for c in pair_cells if c.significant), key=_cell_order)
     reps = [c for c in sig if _replicates(c, index.counterpart(c))]
-    families = sorted({METHOD_FAMILY[c.method] for c in sig})
-    is_rep = bool(reps)
+    if not reps:
+        # §5.2 as amended: the confirming cell has p_tail <= 0.025, so it replicates.
+        raise ValueError(f"found link {pair} has no replicated cell")
+    summary = _significant_summary(pair_cells)
     return {
         "a": pair[0],
         "b": pair[1],
         "role_a": roles[pair[0]]["role"],
         "role_b": roles[pair[1]]["role"],
-        "grade": grade(families, is_rep),
-        "families": families,
-        "methods": sorted({c.method for c in sig}),
-        "replicated": is_rep,
+        "grade": grade(summary["families"], decision["found"]),
+        "pair_p": decision["pair_p"],
+        "pair_q": decision["pair_q"],
+        "candidates": dict(decision["candidates"]),
+        "confirming_cell": copy.deepcopy(decision["confirming_cell"]),
+        "families": summary["families"],
+        "methods": summary["methods"],
+        "replicated": True,
         "replicated_cells": [_ref(c) for c in reps],
-        "strata": sorted({c.stratum for c in sig}),
+        "strata": summary["strata"],
         "strength": strength(pair_cells),
         "lag": lag(pair_cells),
         "direction": direction(pair, pair_cells),
@@ -509,12 +641,14 @@ def _strength_key(link: Mapping[str, Any]) -> float:
     return max(rs) if rs else 0.0
 
 
-def _counts(index: _Index, links: Sequence[Mapping[str, Any]], n_suggestive: int) -> dict[str, Any]:
+def _counts(index: _Index, links: Sequence[Mapping[str, Any]],
+            sugg: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     by_grade = {g: 0 for g in GRADES}
     by_label = {lab: {g: 0 for g in GRADES} for lab in LABELS}
     for link in links:
         by_grade[link["grade"]] += 1
         by_label[link["physics"]["label"]][link["grade"]] += 1
+    found = {(lk["a"], lk["b"]) for lk in links}
     tests: dict[str, dict[str, int]] = {}
     untestable: dict[str, dict[str, int]] = {}
     per_stratum: dict[str, set] = {}
@@ -525,12 +659,14 @@ def _counts(index: _Index, links: Sequence[Mapping[str, Any]], n_suggestive: int
         else:
             untestable.setdefault(c.method, {}).setdefault(c.reason, 0)
             untestable[c.method][c.reason] += 1
-        if c.significant:
+        if c.significant and pair_of(c) in found:
             per_stratum.setdefault(c.stratum, set()).add(pair_of(c))
     return {
         "by_grade": by_grade,
         "by_label_and_grade": by_label,
-        "suggestive": n_suggestive,
+        "suggestive": len(sugg),
+        "unconfirmed": sum(1 for s in sugg if UNCONFIRMED in s["basis"]),
+        "pairs_tested": len(index.decisions()),
         "tests_per_method_and_period": {m: dict(sorted(v.items())) for m, v in sorted(tests.items())},
         "untestable_per_method_and_reason": {m: dict(sorted(v.items())) for m, v in sorted(untestable.items())},
         "significant_per_stratum": {s: len(v) for s, v in sorted(per_stratum.items())},
@@ -543,8 +679,9 @@ def build_links(cells: Sequence[Cell], site: Any, nodes: Sequence[ChannelBinding
 
     ``cells``: every cell after ``nulls.apply_fdr``. ``site``: read for its ``channels`` only
     (roles, origins). ``nodes``: the production inventory channels as ``ChannelBinding`` (only
-    channels with an inventory row). Links are sorted by grade (high, medium, low), then by the
-    larger of |r_A| and |r_B|, descending, then by keys. JSON-able; ``load_links`` reads it back.
+    channels with an inventory row). One link per FOUND pair (§5.1 as amended), sorted by grade
+    (high, medium), then by the larger of |r_A| and |r_B|, descending, then by keys. Raises
+    ``ValueError`` when a found link has no replicated cell. JSON-able; ``load_links`` reads it back.
     """
     index = _Index(cells)
     hypotheses = _hypotheses(nodes)
@@ -556,7 +693,7 @@ def build_links(cells: Sequence[Cell], site: Any, nodes: Sequence[ChannelBinding
         "links": links,
         "suggestive": sugg,
         "missed": _missed(index, hypotheses, {(s["a"], s["b"]) for s in sugg}, adr064),
-        "counts": _counts(index, links, len(sugg)),
+        "counts": _counts(index, links, sugg),
     }
 
 
@@ -565,9 +702,12 @@ def build_links(cells: Sequence[Cell], site: Any, nodes: Sequence[ChannelBinding
 # --------------------------------------------------------------------------- #
 
 _TOP_KEYS = frozenset({"links", "suggestive", "missed", "counts"})
-_LINK_KEYS = frozenset({"a", "b", "role_a", "role_b", "grade", "families", "methods", "replicated",
-                        "replicated_cells", "strata", "strength", "lag", "direction", "physics", "diagnostics"})
+_LINK_KEYS = frozenset({"a", "b", "role_a", "role_b", "grade", "pair_p", "pair_q", "candidates",
+                        "confirming_cell", "families", "methods", "replicated", "replicated_cells", "strata",
+                        "strength", "lag", "direction", "physics", "diagnostics"})
 _REF_KEYS = frozenset({"method", "a", "b", "period", "stratum"})
+_CONFIRMING_KEYS = _REF_KEYS | {"counterpart_p_tail", "confirmation_value"}
+_CANDIDATE_KEYS = frozenset(PERIOD_NAMES)
 _STRENGTH_KEYS = frozenset({*(f"r_{p}" for p in PERIOD_NAMES), *(f"mi_{p}" for p in PERIOD_NAMES),
                             "r_max", "r_max_stratum"})
 _LAG_KEYS = frozenset({"minutes", "period", "significant"})
@@ -575,12 +715,14 @@ _LAGGED_KEYS = _REF_KEYS | {"lag_minutes"}
 _PHYSICS_KEYS = frozenset({"label", "catalogue_ids", "entries", "nearest_entry"})
 _ENTRY_KEYS = frozenset({"id", "driver", "response", "kind", "sign", "lag_min_minutes", "lag_max_minutes",
                          "condition", "direction_agrees", "sign_agrees", "lag_in_range", "condition_agrees"})
-_SUGGESTIVE_KEYS = frozenset({"a", "b", "evidence"})
+_SUGGESTIVE_KEYS = frozenset({"a", "b", "basis", "pair_p", "pair_q", "candidates", "families", "methods",
+                              "strata", "evidence"})
 _EVIDENCE_KEYS = _REF_KEYS | {"p_tail", "other_period", "other_p_tail"}
 _MISSED_KEYS = frozenset({"driver", "response", "relation_id", "kind", "best_p_tail", "suggestive",
                           "adr064_status", "adr064_reason"})
-_COUNTS_KEYS = frozenset({"by_grade", "by_label_and_grade", "suggestive", "tests_per_method_and_period",
-                          "untestable_per_method_and_reason", "significant_per_stratum"})
+_COUNTS_KEYS = frozenset({"by_grade", "by_label_and_grade", "suggestive", "unconfirmed", "pairs_tested",
+                          "tests_per_method_and_period", "untestable_per_method_and_reason",
+                          "significant_per_stratum"})
 
 
 def _keys(data: Any, expected: frozenset, where: str) -> None:
@@ -609,6 +751,10 @@ def load_links(data: Mapping[str, Any]) -> dict[str, Any]:
         _keys(link, _LINK_KEYS, w)
         if link["grade"] not in GRADES:
             raise ValueError(f"{w}: grade {link['grade']!r} not in {GRADES}")
+        if link["replicated"] is not True:
+            raise ValueError(f"{w}: a found link is replicated")
+        _keys(link["candidates"], _CANDIDATE_KEYS, f"{w}.candidates")
+        _keys(link["confirming_cell"], _CONFIRMING_KEYS, f"{w}.confirming_cell")
         for j, ref in enumerate(_list(link["replicated_cells"], f"{w}.replicated_cells")):
             _keys(ref, _REF_KEYS, f"{w}.replicated_cells[{j}]")
         _keys(link["strength"], _STRENGTH_KEYS, f"{w}.strength")
@@ -622,6 +768,10 @@ def load_links(data: Mapping[str, Any]) -> dict[str, Any]:
             _keys(entry, _ENTRY_KEYS, f"{w}.physics.entries[{j}]")
     for i, s in enumerate(_list(data["suggestive"], "suggestive")):
         _keys(s, _SUGGESTIVE_KEYS, f"suggestive[{i}]")
+        basis = _list(s["basis"], f"suggestive[{i}].basis")
+        if not basis or any(b not in BASES for b in basis):
+            raise ValueError(f"suggestive[{i}]: basis {basis!r} must be a non-empty list of {BASES}")
+        _keys(s["candidates"], _CANDIDATE_KEYS, f"suggestive[{i}].candidates")
         for j, ev in enumerate(_list(s["evidence"], f"suggestive[{i}].evidence")):
             _keys(ev, _EVIDENCE_KEYS, f"suggestive[{i}].evidence[{j}]")
     for i, m in enumerate(_list(data["missed"], "missed")):
@@ -629,4 +779,7 @@ def load_links(data: Mapping[str, Any]) -> dict[str, Any]:
     _keys(data["counts"], _COUNTS_KEYS, "counts")
     if set(data["counts"]["by_grade"]) != set(GRADES):
         raise ValueError(f"counts.by_grade: keys must be {GRADES}")
+    for label, per_grade in data["counts"]["by_label_and_grade"].items():
+        if label not in LABELS or set(per_grade) != set(GRADES):
+            raise ValueError(f"counts.by_label_and_grade[{label!r}]: label in {LABELS}, keys {GRADES}")
     return copy.deepcopy(dict(data))
