@@ -10,6 +10,10 @@
   is removed with it. (3) §8 is updated. D1 to D6 and the rule of §6 are unchanged.
 - §9.3 written by `HI-8` on 2026-12-16 (method and pass rule of the fault check, before the build and before any
   run); `HI-9` and `HI-10` rewritten to match.
+- Amended 2026-12-22 (§9.4): the first Mac run of `HI-10` stopped in the harness guard in both arms, before any
+  number. Eugene chose "fix the harness, then rerun HI-10" (decision card, 2026-12-22; the goal's paraphrase). New
+  task `HI-11` (the harness fix); `HI-10` now depends on it and runs its arms on `agent/HI-11`. The fault specs, the
+  seed, the week lists, τ, the pass rule (d) and every detector and config constant are unchanged.
 - Deciders: Eugene (the plan; the merge after the reads of §6 and §9).
 - Related: ADR-065 (§3 idea B, §5 the read, §9.2 column B, §12 gate `HI-G1`); ADR-048 D1, D4, §9.2, §9.3;
   ADR-030 §4 (params and evidence are JSON values); ADR-061 D1, D2; ADR-047 D5.
@@ -222,7 +226,8 @@ Consequences for this plan:
 | `HI-5` | qa-engineer | The read tool of §6, pure, over committed JSON, with tests | `HI-4` | `agent/HI-4` |
 | `HI-9` | qa-engineer | The fault check of §9 as code: any harness change §9.3 names, and the read of §9.3 as a pure tool, with tests | `HI-5`, `HI-8` | `agent/HI-5` |
 | `HI-6` | qa-engineer's files; **a person runs it on Eugene's Mac** | Recheck on the build (the `SN-11` procedure), the two summaries, the read of §6; eight result files | `HI-9` | `agent/HI-9` |
-| `HI-10` | qa-engineer's files; **a person runs it on Eugene's Mac** | The fault check: both arms of §9.3 on the harness, the read of §9.3; the result files §9.3 names | `HI-6` | `agent/HI-6` |
+| `HI-11` | qa-engineer | Added 2026-12-22 (§9.4): the harness fix. `SiteRunDetector.prepare` stores the season-map row after the upload and before the frozen calibration; tests that reproduce the crash without the tenant file | none (`HI-9` is its base) | `agent/HI-9` |
+| `HI-10` | qa-engineer's files; **a person runs it on Eugene's Mac** | The fault check: both arms of §9.3 on the harness, the read of §9.3; the result files §9.3 names. Since 2026-12-22 the arms run on `agent/HI-11` (§9.4) | `HI-6`, `HI-11` | `agent/HI-6`, after the join of §9.4.5 |
 | `HI-G2` | architect | Gate: record both reads (§6 and §9) and Eugene's decision in §7 of this ADR | `HI-10` | `agent/HI-10` |
 
 - Two owners for the build. One task per owner. The ML change lands first, so that the runner never calls a
@@ -230,7 +235,8 @@ Consequences for this plan:
 - `HI-5` and `HI-9` sit in the line so that both reads are code **before** either Mac run. Neither needs the
   tenant file.
 - `HI-9` comes before `HI-6`, so both Mac runs use the code of one commit (`agent/HI-9`). The person can make them
-  in one session: `HI-6` first, then `HI-10`.
+  in one session: `HI-6` first, then `HI-10`. **Changed 2026-12-22 (§9.4.5):** `HI-6` ran on `agent/HI-9`; the arms
+  of `HI-10` run on `agent/HI-11`. The two commits differ only in the harness file and its test, not under `src/`.
 - `HI-3` waits for `HI-8`, so the method and the pass rule of the fault check are fixed before the build exists.
 - **One pull request**, `agent/HI-G2` into `main`, after the verifier PASS of each task, the code review and a
   green CI full suite. **The merge needs Eugene's approval** on the card of `HI-G2`. `HI-8` lands on `main` on its
@@ -387,7 +393,8 @@ Why this is the detector without the build:
 #### (b) The season map, the rest weeks, and what differs from production
 
 - **Document.** Each arm stores **one** `operational_config` row in its scratch database **before the upload**, as
-  `run_real_data_recheck.run_arm` does. The document is
+  `run_real_data_recheck.run_arm` does. (**Superseded 2026-12-22, §9.4.3:** the row is stored after the upload and
+  before the frozen calibration. The document is unchanged.) The document is
   `real_data_recheck.config_arms(default_operational_config())["season_map_only"]`, that is
   `{"season_map": <the code default map>}`. The code default map is `DEFAULT_SEASON_MAP`
   (`src/config.py:2271-2287`): months 1-4 and 10-12 winter, 5-9 summer. Both arms store the same document.
@@ -540,7 +547,8 @@ sufficient. `not met` or `not readable` means no merge without a new decision of
 - `printenv SITE_DETECTOR_ALERTING_FORCE_OFF REAL_CHECK_OPERATIONAL_CONFIG DEFAULT_SEASON_MAP` prints nothing;
 - no full test suite and no other run is going on the machine.
 
-**STEP 1**, two worktrees:
+**STEP 1**, two worktrees (**since 2026-12-22 the run worktree is at `origin/agent/HI-11`, §9.4.5; the line below
+is the text of 2026-12-16**):
 - `git worktree add --detach ../grovsen-hi10-run origin/agent/HI-9`. The arms run here, so their `meta.commit`
   is `agent/HI-9`, the code `HI-6` measured.
 - `git worktree add -b agent/HI-10 ../grovsen-hi-10 origin/agent/HI-6`. If `dispatch.sh` made one, use that.
@@ -590,7 +598,8 @@ Nobody edits a fault spec, the seed, a week list, τ, the read or any code to ge
 1. **`tests/research/product/site_run_detector.py`** (changed). `SiteRunDetector.__init__` gets a keyword
    `stored_config: Mapping[str, Any] | None = None`. When it is not `None`, `prepare` adds one
    `OperationalConfig(tenant_id=TENANT_ID, greenhouse_id=GREENHOUSE_ID, config_json=<a deep copy>)` row and
-   commits it **before** `_upload` in the same `go()`. With `None`, `prepare` is today's, call for call. Every
+   commits it **before** `_upload` in the same `go()` (**superseded 2026-12-22, §9.4.3: after `_upload`, before
+   `calibrate_site_detectors`**). With `None`, `prepare` is today's, call for call. Every
    existing caller passes nothing, including `real_data_check`, `run_product_stuck` and `run_product_pairs`.
    Module docstring: one sentence citing ADR-090 §9.3.
 2. **`tests/research/product/season_rest_fault.py`** (new, pure: no database, no clock, no file read).
@@ -682,3 +691,151 @@ Nobody edits a fault spec, the seed, a week list, τ, the read or any code to ge
      `ARM_KEYS`; the test events per variant = 2 × the test weeks of `conftest.PRODUCT_WEEKS`; no forbidden key;
      the before arm has `season_levels_present` false;
    - `test_without_tenant_file_arm_reports_blocked`.
+
+### 9.4 The first run of `HI-10` stopped in the harness guard: cause and fix (2026-12-22)
+
+Written by the architect on 2026-12-22 with Read and Grep only. **Nothing was run**: no test, no git command, no
+tenant file. Read: `tests/research/product/site_run_detector.py`, `run_season_rest_fault.py`, `conftest.py` and
+`test_season_rest_fault.py:500-644` in the worktree of `agent/HI-9` (`e4f451b`, equal to `origin/agent/HI-9`);
+`src/api/services/site_detection_runner.py:225-690, 821-850` and `cold_run_upload.py:425-494` there;
+`src/models/site_detection/pair_checks.py:380-424`; `src/config.py:3015-3016`; `tests/research/injection/weeks.py`;
+`tests/research/results/product_stuck.json` (binding settings and `meta` only); `scripts/agents/dispatch.sh:85-150`.
+
+#### 9.4.1 What happened
+
+As the goal of 2026-12-22 reports it: on the Mac, both arms of `HI-10` (before and after) exited 1 inside
+`SiteRunDetector.prepare`, in `_check_frozen_calibration` (`site_run_detector.py:399-410`), with
+`pair_air_canopy/temperature|measured_plant_temp is not calibrated on the 13 calibration weeks: from/to/used =
+(2026-03-16T00:00Z, 2026-11-09T00:00Z, 16)`.
+
+**No number exists.** `prepare` is the first step of `run_arm` (`run_season_rest_fault.py:123-124`). It raised before
+the clean run (`:126`), before any injection (`:130-138`), and before the arm file is written (`:192-193`). So there
+is no hit, no clean coincidence, no budget and no result file from either arm. The run followed §9.3 (e): "any other
+code: stop and report". The rule of §9.1 item 4 and of `.agents/rules/common.md` 3 (nobody changes code after seeing
+a number) **is not broken** by the fix below. What the message shows (16 weeks and two dates) is calibration
+bookkeeping of a kind that the read does not count. It is not an outcome of the check.
+
+#### 9.4.2 The cause
+
+The explicit weeks were handed over correctly. The runner **kept older params** for one binding, and the guard
+reported that. The chain, each step read in the code of `agent/HI-9`:
+
+1. `HI-9` stores the season-map row **before** the upload (`site_run_detector.py:369-376`, as §9.3 (b) and (f) 1
+   said).
+2. The upload runs the production trigger: `run_site_detectors` with calibration and **no** explicit weeks
+   (`cold_run_upload.py:466-478`; `site_detection_runner.py:844`, `clean_weeks=None`). With the row stored, that
+   first calibration now has a season map.
+3. `pair_air_canopy` declares `calibrates_per_season = True` (`pair_checks.py:392-395`). With a season map and no
+   explicit weeks it gets the newest `max_weeks` clean weeks **of each season** (`site_detection_runner.py:436,
+   439-458`). On a fresh database `max_weeks` is `max(SITE_DETECTOR_TARGET_CLEAN_WEEKS, 0 +
+   SITE_DETECTOR_MIN_CLEAN_WEEKS)` = 8 (`src/config.py:3015-3016`). Two seasons give up to 16 weeks. The tenant file
+   has that many: `clean_weeks_used` = 16, from 2026-03-16 to 2026-11-09. This is the triple in the error.
+4. Then `prepare` calls `calibrate_site_detectors` with the 13 explicit weeks (`site_run_detector.py:380-387`). The
+   runner does take them (`:437-438`, `weeks = explicit`, n = 13). But the binding already has params with
+   `used` = 16, and the gate "not enough new clean weeks" (`:505-520`) keeps the stored params when
+   `n < used + SITE_DETECTOR_MIN_CLEAN_WEEKS` and the context signature is unchanged. 13 < 16 + 4, and the signature
+   is the same (same row in both calibrations). So the params of step 3 stay, with their from/to/used.
+5. `_check_frozen_calibration` looks at every row with params, not only `stuck_tolerant`, and raises. **The guard is
+   right**: the frozen calibration of §9.3 (b) did not happen for that binding.
+
+Why the earlier runs worked on the same file. `run_product_stuck` on 2026-12-10 (`product_stuck.json`, commit
+`0c34551`) stored no row. Without a season map every kind gets at most 8 weeks at the upload trigger, and 13 ≥ 8 + 4,
+so the explicit calibration replaced the params. That file shows `clean_weeks_used` 13 on its six bindings.
+
+Why the tests of `HI-9` did not see it. `conftest.product_frame()` has the weeks 0, 1, 2, 4, 5 and 25
+(`conftest.py:15`): a few weeks and, for the calibration, one season. The upload trigger cannot reach 10 used weeks
+there, so the gate never keeps params. And `test_prepare_stores_the_season_map_only_when_given` pinned the wrong
+order ("the row is committed before the upload", `test_season_rest_fault.py:565`). The lesson "acceptance names the
+exact input that reaches the code path" applies: the synthetic frame did not reach this path.
+
+Why §9.3 missed it. §9.3 (b) copied the order "row first, then upload" from `run_real_data_recheck.run_arm`. That
+runner has no explicit weeks and no frozen calibration, so the order is harmless there. In `SiteRunDetector` the two
+statements of (b), "the row is stored before the upload" and "the calibration is frozen on the 13 explicit weeks",
+cannot both hold on a site with more than 9 clean weeks over two seasons. The architect's error, not the worker's:
+`HI-9` built what (f) 1 said.
+
+**Not verified by a run.** The chain is read from code and fits the reported triple (16 = 2 × 8). `HI-11`
+reproduces it on synthetic data before it changes anything (§9.4.4). If it cannot, the diagnosis is open and the
+task stops.
+
+#### 9.4.3 The fix: the row is stored after the upload and before the frozen calibration
+
+In `prepare`'s `go()` the conditional `OperationalConfig` block moves from before `_upload` to between `_upload` and
+`calibrate_site_detectors`. Nothing else changes. The order is then:
+
+1. upload, with the production trigger, **without** a row: exactly the upload of every product-harness run since
+   PR-12, including the 2026-12-10 run on this file. Every kind gets at most 8 weeks;
+2. the row is added and committed;
+3. `calibrate_site_detectors` with the 13 explicit weeks. 13 ≥ 8 + 4, so every binding with params is calibrated
+   again on the explicit weeks, now with the season map (for the two kinds that read it, the changed context
+   signature asks for the same). `stuck_tolerant` gets the rest weeks = the explicit weeks (D4), as (b) says;
+4. the guard, **unchanged**; then the clean run and the injected runs, all with the season map.
+
+What stays as §9.3 fixed it: the document (`season_map_only`, the code default map), both arms storing the same
+document, the 13 explicit weeks, the rest weeks, the before arm of (a), the events of (c), the rule of (d), τ, the
+seed, the week lists, the read and its tests. Nothing under `src/` and nothing under `tests/research/injection/`
+changes. The guard is not loosened and not limited to `stuck_tolerant`.
+
+What changes against §9.3: one sentence of (b) and one of (f) 1 (the moment the row is stored), and the commit the
+arms run on (§9.4.5). What the upload trigger wrote without the season map does not reach a counted number:
+its `site_detectors` rows are written again in step 3 (params, budget, from/to/used and state,
+`site_detection_runner.py:581-591`), and its episodes are deleted at the start of every `alerts` call
+(`site_run_detector.py:550-556`). Both arms use the same order, so the events stay paired.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Row after the upload, before the frozen calibration (chosen) | The upload is the one that ran on this file on 2026-12-10. The frozen calibration of (b) holds for every kind. The guard stays as it is and still checks every row | One sentence of (b) and (f) 1 changes. Rests on 13 ≥ 8 + 4, as every product-harness run since PR-12 does | **yes** |
+| Row before the upload, upload trigger switched off for the arm (`SITE_DETECTORS_ENABLED=false`) | Keeps the sentence of (b). No gate to pass: the explicit calibration is the first | The upload is then not the production path (lesson: reproduce the production path), and no earlier run on this file used it. The architect did not read what else the missing trigger leaves undone | no |
+| Limit the guard to the rows of `detector_ids` | One line | Hides a real difference: `pair_air_canopy` would stay on 16 other weeks. The goal rules it out: the guard and the calibration must agree | no |
+| Delete or empty the `site_detectors` rows before the explicit calibration | Independent of the gate | Writes product tables by hand inside a harness whose point is the production path | no |
+| A change of the gate in the runner | Explicit weeks would always win | Under `src/` (backend-engineer), production behaviour, outside the goal | no |
+
+Known limit, unchanged and not new: the frozen calibration rests on 13 explicit weeks against at most 8 weeks from
+the upload trigger. With a longer first selection it would be kept again; the guard reports that, as it did here.
+
+#### 9.4.4 Task `HI-11` (qa-engineer, base `agent/HI-9`)
+
+Files: `tests/research/product/site_run_detector.py` and `tests/research/product/test_season_rest_fault.py`. Nothing
+else.
+
+- **First the reproduction, then the change.** On a synthetic frame with clean weeks in both seasons of the default
+  map, a control puts the row in the scratch database before the upload (the order of `agent/HI-9`) and `prepare`
+  raises the `RuntimeError` of §9.4.1 for a `pair_air_canopy` binding. If no synthetic frame gives that, the task
+  stops as blocked and reports what it measured.
+- `prepare`: the block moves (§9.4.3). The module docstring says the new order and cites §9.4.
+- Tests, in `test_season_rest_fault.py`:
+  - `test_row_before_the_upload_keeps_the_upload_calibration_and_the_guard_raises` (the control above);
+  - `test_prepare_with_stored_config_freezes_every_kind_on_the_calibration_weeks` (same frame, the fixed order:
+    `prepare` returns, and a `pair_air_canopy` row with params carries the 13 weeks);
+  - `test_prepare_stores_the_season_map_only_when_given`: same name; it now pins "no row at the upload, one row at
+    the frozen calibration".
+- No run on the tenant file. That is `HI-10`'s.
+
+#### 9.4.5 `HI-10` after the fix
+
+- `HI-10` depends on `HI-6` and `HI-11`.
+- **The arms run on `agent/HI-11`**: the run worktree of §9.3 (e) STEP 1 is
+  `git worktree add --detach ../grovsen-hi10-run origin/agent/HI-11`, and `meta.commit` of both arms equals
+  `agent/HI-11`. Every other command, exit code and file name of §9.3 (e) is unchanged.
+- `HI-6` ran on `agent/HI-9`. `agent/HI-11` differs from it only in the two files of §9.4.4 (`HI-11`'s acceptance
+  checks that nothing under `src/` differs), and the recheck runner of `HI-6` never passes `stored_config`. So
+  `HI-6` is not run again. `HI-G2` names each run's `meta.commit`, as its task already says.
+- **Base of `HI-10`: `agent/HI-6`, unchanged.** The goal of 2026-12-22 names `agent/HI-9` as its base; in
+  `.agents/tasks.json` it has been `agent/HI-6` since 2026-12-16, so that the one pull request carries `HI-6`'s
+  eight files. `agent/HI-11` is not its base, because `agent/HI-11` starts from `agent/HI-9` and lacks those files.
+- **The join.** `dispatch.sh` (`:131-148`) starts a task only when each dependency's branch is an ancestor of the
+  task's base. So after the verifier PASS of **both** `HI-6` and `HI-11`, and not before, the orchestrator merges
+  `agent/HI-11` into `agent/HI-6` (disjoint paths: result files against the harness file and its test) and pushes
+  `agent/HI-6`. `agent/HI-10` is then created from that `agent/HI-6`. `agent/HI-11` itself is not moved, so the
+  commit the arms name stays fixed.
+- Before the rerun the person checks that no `season_rest_fault_*` file is left in the results directory and
+  removes the run worktree of the first attempt.
+- If an arm stops in the guard again: stop and report, as before. Nobody edits code on the Mac.
+
+#### 9.4.6 For Eugene to see (no answer needed to proceed)
+
+1. The fix changes **when** the season map is stored in the scratch database, not what is stored or measured. The
+   architect reads this as a harness order, inside "fix the harness". If Eugene reads it as a change of the method,
+   `HI-11` must not be dispatched.
+2. The join of §9.4.5 is a branch merge by the orchestrator after two verifier PASSes. `HI-6` is still `todo` in
+   `.agents/tasks.json` although `origin/agent/HI-6` exists; its verifier has to pass first.
