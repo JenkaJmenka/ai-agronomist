@@ -11,7 +11,7 @@ last_documented: 83074bd0  (main, 2026-12-19)
 | Document | Covers up to | Notes |
 |----------|--------------|-------|
 | `docs/USER_GUIDE.md`, `README.md` | 83074bd0 | Updated 2026-12-19 |
-| User guide PDF (project files, `agro-roadmap/`) | v3 (2026-12-16) | v4 pending: needs screenshots of Y axes, Drift Watch, AI review panel after a freeze window |
+| User guide PDF (project files, `agro-roadmap/`) | v4 (2026-12-22) | Light-mode prod screenshots 2026-12-22 (Home and Monitoring Y axes, episodes sort and filter, Drift Watch, AI panels). Shots in `agro-roadmap/guide-v4-shots/` |
 | System explainer doc (EN + UA tabs) | 338dd108 | Updated 2026-12-16: detection status, LSTM-VAE off, KB retired |
 | Plan board | 2026-12-16 | Last week and This week rows updated |
 | Demo docs (`agro-roadmap/`): one-pager, how it works, pilot proposal PDFs; pitch, Q&A, review form, validation summary; `ua/` | v2 files, 2026-12-16 | New files with `-v2`. Old files are kept. Archive: old user guide, 01/02/05/06, `one-pager-options/` |

@@ -632,8 +632,8 @@ themselves are unchanged.
 
 - **Summary tiles:** ongoing episodes, episodes that need review, inputs by
   status, alerts enabled.
-- **Episodes to review:** a table with filters. Each row has a 13-week sparkline
-  and **Confirm** and **False alarm** buttons.
+- **Episodes to review:** a table with filters (*Ongoing* or *All*, and by input). Each row has a 13-week sparkline
+  and **Confirmed drift** and **False alarm** buttons.
 - **Input health:** a collapsed card with one row per drift input.
 - **Side panel:** click a row to open the shared side panel (see
   [Side panel](#the-side-panel)) with the full chart (13, 26 or 52 weeks),
