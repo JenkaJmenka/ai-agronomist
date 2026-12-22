@@ -33,8 +33,11 @@ with failed calls (run again with ``--resume``).
 ``--verdicts``: one JSON line per answered call with exactly RECORD_KEYS; no reason text. ``--raw-out``
 (outside the repository) keeps the raw answer and its reason. The meta is written before the first call
 and when the calls end, also on a stop; ``calls.failed`` adds the failed calls of every segment.
-``--resume`` continues only when the existing meta's IDENTITY_KEYS equal the current ones; without it, a
-non-empty ``--verdicts`` or ``--raw-out`` is refused. No message holds an exception's text, the key, an id
+``--resume`` continues only when the existing meta's IDENTITY_KEYS (the prices among them) equal the
+current ones; without it, a non-empty ``--verdicts`` or ``--raw-out`` is refused. On ``--resume`` a last line
+of ``--verdicts`` without a newline is torn: it is skipped with one warning, its call is made again, and its
+bytes are cut once every refusal has passed. A price must be a finite number above 0. Every live run that
+reached its calls ends with SPEND_NOTE on stderr. No message holds an exception's text, the key, an id
 or the ``--go`` text. Nothing under ``src/`` imports this module.
 
 Exit codes: 0 every planned call has a record (or a dry run); 1 failed calls remain; 2 refused, nothing
@@ -69,13 +72,10 @@ from src.api.services.llm.ai_review import (
 from src.api.services.llm.errors import (
     EgressViolation,
     LlmConfigError,
-    LlmDisabled,
     LlmError,
-    LlmHttpError,
     LlmSchemaError,
 )
 from src.api.services.llm.gateway import LlmGateway
-from src.api.services.llm.guard import check_egress
 from src.api.services.llm.settings import LlmSettings
 from src.api.services.llm.types import EvidencePack, LlmProvider, LlmRequest
 from tests.research.kb_eval import run_ab
@@ -86,6 +86,11 @@ from tests.research.kb_eval.run_ab import (
     CHARS_PER_TOKEN,
     INPUT_TOKEN_FACTOR_PERCENT,
     TOOL_OVERHEAD_TOKENS,
+    _ends_without_newline,
+    _failure_kind,
+    _fatal_cause,
+    _non_empty,
+    check_egress_all,
     read_model,
     read_records,
 )
@@ -103,7 +108,6 @@ DEFAULT_PRICE_OUTPUT = 20
 # ADR-094 section 4.2: 78 test episodes once and 17 repeat episodes twice.
 MAX_CALLS = 95
 MAX_CONSECUTIVE_FAILED = 3
-FATAL_HTTP_STATUS = (401, 403)
 LIVE_ENV = "AI_REVIEW_EVAL_LIVE"
 KEY_ENV = "ANTHROPIC_API_KEY"
 ID_ENV = ("KB_EVAL_TENANT_ID", "KB_EVAL_GREENHOUSE_ID")
@@ -113,7 +117,17 @@ RECORD_KEYS = (
     "episode_id", "run", "status", "verdict", "confidence", "unknown_reason", "evidence_refs",
     "input_tokens", "output_tokens",
 )
-IDENTITY_KEYS = ("model", "prompt_version", "max_output_tokens", "cards_sha256", "episodes_sha256", "commit")
+# ADR-095 N1: the price is part of the experiment; a resume at another price would move the ceiling's arithmetic.
+IDENTITY_KEYS = (
+    "model", "prompt_version", "max_output_tokens", "cards_sha256", "episodes_sha256", "commit",
+    "price_input", "price_output",
+)
+# ADR-095 N3: printed as the last stderr line of every live run that reached its calls; score.py reports it.
+SPEND_NOTE = (
+    "spend_usd covers recorded answers only; a failed call may still be billed by the provider; "
+    "the provider's bill is the authority."
+)
+TORN_WARNING = "warning: the last line of --verdicts has no newline; it is skipped and its call is made again"
 MILLION = 1_000_000
 
 EXIT_OK = 0
@@ -291,21 +305,6 @@ def _live_ids(go: str | None) -> tuple[str, str]:
     return os.environ[ID_ENV[0]].strip(), os.environ[ID_ENV[1]].strip()
 
 
-def _non_empty(path: Path) -> bool:
-    return Path(path).is_file() and Path(path).stat().st_size > 0
-
-
-def check_egress_all(plan: Sequence[Call], inputs: Inputs, *, tenant_id: str, greenhouse_id: str, max_series_len: int) -> None:
-    for eid in dict.fromkeys(c.episode_id for c in plan):
-        try:
-            check_egress(
-                inputs.packs[eid].to_json(), tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-                max_series_len=max_series_len, pack_type=EvidencePack,
-            )
-        except EgressViolation as exc:
-            raise Refused(f"the card of {eid} fails the egress guard, rule {exc.rule}; no call was made") from None
-
-
 def _resume_meta(args: argparse.Namespace, identity: Mapping[str, Any]) -> dict[str, Any] | None:
     meta_path = Path(args.meta_out)
     if not meta_path.exists():
@@ -324,6 +323,29 @@ def _resume_meta(args: argparse.Namespace, identity: Mapping[str, Any]) -> dict[
     return earlier
 
 
+def read_resume_records(path: Path) -> tuple[list[dict[str, Any]], int | None]:
+    """ADR-095 N6: the records of ``--verdicts`` on a resume and the length to cut it to (None: nothing torn).
+
+    A file that does not end in a newline has a torn last line: it is skipped whether or not it parses, and the
+    length returned is just after the last newline (0 when there is none). Every other line is read as
+    ``run_ab.read_records`` reads it: a blank line is skipped and a line that is not JSON is refused.
+    """
+    if not _ends_without_newline(path):
+        return read_records(path), None
+    data = Path(path).read_bytes()
+    keep = data.rfind(b"\n") + 1
+    out: list[dict[str, Any]] = []
+    for lineno, line in enumerate(data[:keep].decode("utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            raise Refused(f"{path}:{lineno} is not JSON") from None
+    print(TORN_WARNING, file=sys.stderr)
+    return out, keep
+
+
 def _write_meta(path: Path, meta: Mapping[str, Any]) -> None:
     tmp = Path(path).with_name(Path(path).name + ".tmp")
     tmp.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -337,16 +359,30 @@ def _int(v: Any) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
+def record_tokens(rec: Mapping[str, Any], inputs: Inputs) -> tuple[int, int]:
+    """ADR-095 N2, the one token rule: a record's ``(input, output)`` tokens, a null count taken at its bound.
+
+    A null input count is the call's estimate (``inputs.tokens[episode_id]``), a null output count is
+    MAX_OUTPUT_TOKENS. The verdict file keeps the measured values; only the sums use this rule.
+    """
+    i = _int(rec.get("input_tokens"))
+    o = _int(rec.get("output_tokens"))
+    if i is None:
+        i = inputs.tokens.get(str(rec.get("episode_id")), 0)
+    if o is None:
+        o = MAX_OUTPUT_TOKENS
+    return i, o
+
+
+def _without_counts(rec: Mapping[str, Any]) -> bool:
+    return _int(rec.get("input_tokens")) is None or _int(rec.get("output_tokens")) is None
+
+
 def spend(records: Sequence[Mapping[str, Any]], inputs: Inputs, price_input: Fraction, price_output: Fraction) -> Fraction:
-    """Cost of the recorded answers at the price; a null token count is taken at its bound."""
+    """Cost of the recorded answers at the price, by ``record_tokens``."""
     total = Fraction(0)
     for r in records:
-        i = _int(r.get("input_tokens"))
-        o = _int(r.get("output_tokens"))
-        if i is None:
-            i = inputs.tokens.get(str(r.get("episode_id")), 0)
-        if o is None:
-            o = MAX_OUTPUT_TOKENS
+        i, o = record_tokens(r, inputs)
         total += (i * price_input + o * price_output) / MILLION
     return total
 
@@ -357,20 +393,6 @@ def _recorded(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> int
 
 
 # ---------------------------------------------------------------------------- the calls
-
-
-def _failure_kind(exc: LlmError) -> str:
-    if isinstance(exc, LlmHttpError):
-        return f"{type(exc).__name__} HTTP {exc.status_code}"
-    return type(exc).__name__
-
-
-def _fatal_cause(exc: LlmError) -> str | None:
-    if isinstance(exc, (LlmConfigError, LlmDisabled)):
-        return type(exc).__name__
-    if isinstance(exc, LlmHttpError) and exc.status_code in FATAL_HTTP_STATUS:
-        return f"HTTP {exc.status_code}"
-    return None
 
 
 def build_request(pack: EvidencePack) -> LlmRequest:
@@ -479,12 +501,14 @@ async def run_calls(
 
 
 def _price(text: str) -> Fraction:
+    """ADR-095 N1: a finite number strictly above 0; ``0``, negatives, ``nan``, ``inf`` and ``1/0`` are refused."""
     try:
+        # Fraction has no nan or inf: such text raises here, as ``1/0`` does.
         value = Fraction(text.strip())
-    except (ValueError, ZeroDivisionError):
-        raise argparse.ArgumentTypeError("must be a number of USD per million tokens") from None
-    if value < 0:
-        raise argparse.ArgumentTypeError("must not be negative")
+    except (ValueError, ZeroDivisionError, OverflowError):
+        raise argparse.ArgumentTypeError("must be a finite number of USD per million tokens") from None
+    if value <= 0:
+        raise argparse.ArgumentTypeError("must be above 0; a price of 0 turns the ceiling off")
     return value
 
 
@@ -550,10 +574,12 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
         "cards_sha256": inputs.cards_sha256,
         "episodes_sha256": inputs.episodes_sha256,
         "commit": commit,
+        "price_input": float(pin),
+        "price_output": float(pout),
     }
     earlier = _resume_meta(args, identity) if args.resume else None
     planned = {c.key for c in plan}
-    records = read_records(args.verdicts) if args.resume else []
+    records, cut = read_resume_records(args.verdicts) if args.resume else ([], None)
     recorded = {(str(r.get("episode_id")), r.get("run")) for r in records} & planned
     remaining = [c for c in plan if c.key not in recorded]
     rest = estimate(remaining, inputs, pin, pout)["_bound"]
@@ -586,8 +612,6 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
         _write_meta(args.meta_out, {
             **identity,
             "tracked_changes_at_run": tracked_changes,
-            "price_input": float(pin),
-            "price_output": float(pout),
             "ceiling_usd": CEILING_USD,
             "go": go,
             "go_recorded_utc": go_utc,
@@ -596,14 +620,21 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
             "ended_utc": ended,
             "calls": {"planned": len(plan), "recorded": _recorded(plan, recs), "failed": failed_before + progress.failed},
             "tokens": {
-                "input": sum(_int(r.get("input_tokens")) or 0 for r in recs),
-                "output": sum(_int(r.get("output_tokens")) or 0 for r in recs),
+                "input": sum(record_tokens(r, inputs)[0] for r in recs),
+                "output": sum(record_tokens(r, inputs)[1] for r in recs),
+                "records_without_counts": sum(1 for r in recs if _without_counts(r)),
             },
             "spend_usd": round(float(spend(recs, inputs, pin, pout)), 6),
             "estimate": _public(est),
             "stop": stop,
         })
 
+    # ADR-095 N6: every refusal has passed; cut the torn bytes so the next record starts on its own line.
+    if cut is not None:
+        os.truncate(args.verdicts, cut)
+    if _ends_without_newline(args.raw_out):
+        with open(args.raw_out, "a", encoding="utf-8") as rf:
+            rf.write("\n")
     write_meta(ended=None, stop=None)
     stop: str | None = None
     try:
@@ -618,13 +649,15 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
 
     if stop is not None:
         print(f"{stop}; {_recorded(plan, progress.records)} of {len(plan)} planned calls have a record", file=sys.stderr)
-        return EXIT_STOPPED
-    missing = len(plan) - _recorded(plan, progress.records)
-    if missing:
+        code = EXIT_STOPPED
+    elif missing := len(plan) - _recorded(plan, progress.records):
         print(f"{missing} calls failed; run again with --resume")
-        return EXIT_INCOMPLETE
-    print(f"all {len(plan)} planned calls have a record", file=sys.stderr)
-    return EXIT_OK
+        code = EXIT_INCOMPLETE
+    else:
+        print(f"all {len(plan)} planned calls have a record", file=sys.stderr)
+        code = EXIT_OK
+    print(SPEND_NOTE, file=sys.stderr)
+    return code
 
 
 def main(argv: Sequence[str] | None = None, *, provider: LlmProvider | None = None, sleep: Sleep | None = None) -> int:

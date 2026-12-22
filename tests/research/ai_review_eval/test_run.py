@@ -33,6 +33,12 @@ GREENHOUSE = "greenhouse-real-2c81d"
 KEY = "sk-test-not-a-real-key-0000"
 GO = "GO-WORDS-yes-run-it-4417"
 REASON_MARK = "REASON-MARK"
+SPEND_NOTE = (
+    "spend_usd covers recorded answers only; a failed call may still be billed by the provider; "
+    "the provider's bill is the authority."
+)
+TORN_WARNING = "warning: the last line of --verdicts has no newline; it is skipped and its call is made again"
+FILES = ("verdicts.jsonl", "raw.jsonl", "meta.json")
 T0 = datetime(2025, 3, 1, 4, 0, tzinfo=UTC)
 
 
@@ -346,12 +352,15 @@ def test_spend_ceiling_stops_the_run(tmp_path: Path, live: None, capsys: pytest.
     assert meta["stop"].startswith("stopped: ceiling")
     assert meta["calls"]["recorded"] == 1
     assert meta["spend_usd"] == pytest.approx(spent)
-    assert meta["tokens"] == {"input": big_in, "output": out_tok}
+    assert meta["tokens"] == {"input": big_in, "output": out_tok, "records_without_counts": 0}
+    # ADR-095 N3: the caveat is the last stderr line of a run that stopped itself (exit 3).
+    assert err.splitlines()[-1] == SPEND_NOTE
 
     # A second segment counts the first segment's answers: it stops before its first call.
     code = _go(s, provider, "--resume")
     err = capsys.readouterr().err
     assert code == 3 and "stopped: ceiling" in err
+    assert err.splitlines()[-1] == SPEND_NOTE
     assert len(provider.requests) == 1
     assert len(_records(tmp_path)) == 1
 
@@ -533,3 +542,141 @@ def test_unreadable_inputs_are_refused(case: str, tmp_path: Path, capsys: pytest
         s["card"].write_text(json.dumps({"cards": {eid: {**s["cards"][eid], "extra": 1}}}), encoding="utf-8")
     assert run.main(_args(s, "--dry-run")) == 2
     assert capsys.readouterr().err.startswith("refused:")
+
+
+# ---------------------------------------------------------------------------- ADR-095 (AG3-3)
+
+
+def _bytes(tmp: Path) -> dict[str, bytes]:
+    return {n: (tmp / n).read_bytes() for n in FILES}
+
+
+def _segment_one_with_a_failed_call(s: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> FakeProvider:
+    """Three test episodes; the second call fails (HTTP 400, not fatal): exit 1, two records."""
+    provider = FakeProvider(lambda n, req: LlmHttpError(400) if n == 2 else _resp(_answer(n)))
+    assert _go(s, provider) == 1
+    out = capsys.readouterr()
+    assert "run again with --resume" in out.out
+    assert len(_records(s["tmp"])) == 2 and len(provider.requests) == 3
+    # ADR-095 N3: exit 1 also ends with the caveat on stderr.
+    assert out.err.splitlines()[-1] == SPEND_NOTE
+    return provider
+
+
+def test_spend_note_text() -> None:
+    assert run.SPEND_NOTE == SPEND_NOTE
+
+
+def test_resume_refuses_another_price(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=3)
+    provider = _segment_one_with_a_failed_call(s, capsys)
+    meta = _meta(tmp_path)
+    assert (meta["price_input"], meta["price_output"]) == (4.0, 20.0)
+    assert {"price_input", "price_output"} <= set(run.IDENTITY_KEYS)
+    calls_before = len(provider.requests)
+    files = _bytes(tmp_path)
+
+    for flag, key, value in (("--price-input", "price_input", "3"), ("--price-output", "price_output", "30")):
+        assert _go(s, provider, "--resume", flag, value) == 2
+        err = capsys.readouterr().err
+        assert err.startswith("refused:") and key in err, err
+        other = "price_output" if key == "price_input" else "price_input"
+        assert other not in err
+        assert len(provider.requests) == calls_before
+        assert _bytes(tmp_path) == files
+
+    # At the first price the same experiment continues: only the missing call is made.
+    assert _go(s, provider, "--resume") == 0
+    err = capsys.readouterr().err
+    assert err.splitlines()[-1] == SPEND_NOTE
+    assert len(provider.requests) == calls_before + 1
+    meta = _meta(tmp_path)
+    assert meta["calls"] == {"planned": 3, "recorded": 3, "failed": 1}
+    assert (meta["price_input"], meta["price_output"]) == (4.0, 20.0)
+
+
+@pytest.mark.parametrize("flag", ["--price-input", "--price-output"])
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "-inf", "1/0"])
+def test_price_must_be_positive_and_finite(
+    value: str, flag: str, tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s = _setup(tmp_path, n_test=2)
+    provider = FakeProvider()
+    for extra in (["--dry-run"], ["--go", GO]):
+        with pytest.raises(SystemExit) as exc:
+            run.main(_args(s, *extra, f"{flag}={value}"), provider=provider, sleep=_no_sleep)
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert flag in err and ("above 0" in err or "finite number" in err), err
+        assert provider.requests == []
+        assert not (tmp_path / "meta.json").exists() and _records(tmp_path) == []
+    # A positive price on the same inputs runs.
+    assert _go(s, provider, f"{flag}=0.5") == 0
+    assert len(provider.requests) == 2
+
+
+def test_null_token_count_is_counted_at_its_bound(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=2)
+    provider = FakeProvider(
+        lambda n, req: _resp(_answer(n), input_tokens=None, output_tokens=None) if n == 1  # type: ignore[arg-type]
+        else _resp(_answer(n), input_tokens=1500, output_tokens=60)
+    )
+    assert _go(s, provider) == 0, capsys.readouterr().err
+    first, second = _records(tmp_path)
+    # The verdict file keeps the measured values.
+    assert (first["input_tokens"], first["output_tokens"]) == (None, None)
+    assert (second["input_tokens"], second["output_tokens"]) == (1500, 60)
+    est = run.call_input_tokens(EvidencePack.model_validate(s["cards"][first["episode_id"]]))
+    assert est > 0
+    meta = _meta(tmp_path)
+    assert meta["tokens"] == {"input": est + 1500, "output": 1024 + 60, "records_without_counts": 1}
+    assert meta["spend_usd"] == pytest.approx(((est + 1500) * 4 + (1024 + 60) * 20) / 1_000_000)
+
+
+@pytest.mark.parametrize("case", ["torn_half", "whole_without_newline", "not_json_line"])
+def test_resume_skips_a_torn_last_line(case: str, tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=3)
+    provider = _segment_one_with_a_failed_call(s, capsys)
+    plan = [c.key for c in run.plan_calls(json.loads(s["ep"].read_text(encoding="utf-8")))]
+    missing = next(k for k in plan if k not in {(r["episode_id"], r["run"]) for r in _records(tmp_path)})
+    line = json.dumps({**_records(tmp_path)[0], "episode_id": missing[0], "run": missing[1]})
+    verdicts, raw = tmp_path / "verdicts.jsonl", tmp_path / "raw.jsonl"
+    calls_before = len(provider.requests)
+
+    if case == "not_json_line":
+        with open(verdicts, "a", encoding="utf-8") as fh:
+            fh.write("not json\n")
+        files = _bytes(tmp_path)
+        assert _go(s, provider, "--resume") == 2
+        err = capsys.readouterr().err
+        assert err.startswith("refused:") and "is not JSON" in err
+        assert TORN_WARNING not in err
+        assert len(provider.requests) == calls_before
+        assert _bytes(tmp_path) == files
+        return
+
+    torn = line[: len(line) // 2] if case == "torn_half" else line
+    with open(verdicts, "a", encoding="utf-8") as fh:
+        fh.write(torn)
+    with open(raw, "a", encoding="utf-8") as fh:
+        fh.write('{"episode_id": "torn')
+    raw_lines_before = len(raw.read_text(encoding="utf-8").splitlines())
+
+    assert _go(s, provider, "--resume") == 0
+    err = capsys.readouterr().err
+    assert err.splitlines().count(TORN_WARNING) == 1, err
+    assert torn not in err and missing[0] not in err.replace(TORN_WARNING, "")
+    assert err.splitlines()[-1] == SPEND_NOTE
+    # Only the call without a record is made again.
+    assert len(provider.requests) == calls_before + 1
+    text = verdicts.read_text(encoding="utf-8")
+    assert text.endswith("\n")
+    records = [json.loads(x) for x in text.splitlines()]
+    keys = [(r["episode_id"], r["run"]) for r in records]
+    assert sorted(keys) == sorted(plan) and len(keys) == len(set(keys)) == 3
+    # The raw file's torn piece stays on its own line; the new raw line starts on the next one and parses.
+    raw_lines = raw.read_text(encoding="utf-8").splitlines()
+    assert len(raw_lines) == raw_lines_before + 1
+    assert raw_lines[-2] == '{"episode_id": "torn'
+    assert json.loads(raw_lines[-1])["episode_id"] == missing[0]
+    assert _meta(tmp_path)["calls"]["recorded"] == 3

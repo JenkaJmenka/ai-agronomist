@@ -18,6 +18,10 @@ KB13 = (
     "KB-13 (from ADR-072 section 9.1, not recomputed): arm kb 0 of 68 likely_false_alarm, cannot_tell for all 78; "
     "arm no_kb 29 of 68 likely_false_alarm (first run)."
 )
+SPEND_NOTE = (
+    "spend_usd covers recorded answers only; a failed call may still be billed by the provider; "
+    "the provider's bill is the authority."
+)
 GATE_WORDS = re.compile(r"\b(keep|hold|retire|decision|gate)\b", re.IGNORECASE)
 
 # (episode_id, label, split, repeat, same_level_count)
@@ -44,6 +48,16 @@ def _rec(eid: str, run: int, verdict: str | None, refs: list[str] | None = None,
     }
 
 
+# The runner's meta for RECORDS (ADR-095 N2): nine records of (1000, 50) and f4 without counts, taken at its
+# bound (an estimate of 2500 input tokens, MAX_OUTPUT_TOKENS output); two failed calls.
+META_IN, META_OUT = 9000 + 2500, 450 + 1024
+META = {
+    "price_input": 4.0, "price_output": 20.0,
+    "tokens": {"input": META_IN, "output": META_OUT, "records_without_counts": 1},
+    "calls": {"planned": 10, "recorded": 10, "failed": 2},
+    "spend_usd": round((META_IN * 4 + META_OUT * 20) / 1_000_000, 6),
+}
+
 RECORDS = [
     _rec("t1", 1, "plausible_fault", ["ev9"]),
     _rec("t2", 1, "likely_false_alarm", ["ev1"]),
@@ -59,7 +73,7 @@ RECORDS = [
 
 
 def _write(tmp: Path, *, records: list[dict[str, Any]] = RECORDS, limit: int = 2, drop_fact: str | None = None,
-           episodes: list[tuple[Any, ...]] = EPISODES) -> list[str]:
+           episodes: list[tuple[Any, ...]] = EPISODES, meta: dict[str, Any] = META) -> list[str]:
     eps = [{"episode_id": e, "channel": "humidity", "onset": f"2025-01-{i + 1:02d}T00:00:00+00:00",
             "end": f"2025-01-{i + 1:02d}T03:00:00+00:00", "label": lab, "split": sp, "repeat": rep,
             "arm_order": ["no_kb", "kb"]} for i, (e, lab, sp, rep, _c) in enumerate(episodes)]
@@ -70,7 +84,7 @@ def _write(tmp: Path, *, records: list[dict[str, Any]] = RECORDS, limit: int = 2
               "no_level_reason": None if c is not None else "level_missing", "others_without_level": 0}
              for e, _l, sp, _r, c in episodes if sp == "test" and e != drop_fact]
     (tmp / "facts.json").write_text(json.dumps({"meta": {"s3_same_level_limit": limit}, "episodes": facts}), encoding="utf-8")
-    (tmp / "meta.json").write_text(json.dumps({"price_input": 4.0, "price_output": 20.0}), encoding="utf-8")
+    (tmp / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     return [
         "--episodes", str(tmp / "episodes.json"), "--verdicts", str(tmp / "verdicts.jsonl"), "--facts", str(tmp / "facts.json"),
         "--meta", str(tmp / "meta.json"), "--out-json", str(tmp / "report.json"), "--out-md", str(tmp / "report.md"),
@@ -101,8 +115,9 @@ def test_headline_figures_on_a_synthetic_run(tmp_path: Path) -> None:
     assert rep["stability"] == {"equal": 1, "compared": 2}
     assert rep["repeats_cited"] == {"k": 4, "n": 6}
     assert rep["cost"]["calls"] == 10
-    assert (rep["cost"]["input_tokens"], rep["cost"]["output_tokens"]) == (9000, 450)
-    assert rep["cost"]["usd"] == pytest.approx((9000 * 4 + 450 * 20) / 1_000_000)
+    # ADR-095 N2: the tokens and USD are the meta's (null counted at its bound), not recomputed as 0.
+    assert (rep["cost"]["input_tokens"], rep["cost"]["output_tokens"]) == (META_IN, META_OUT)
+    assert rep["cost"]["usd"] == pytest.approx((META_IN * 4 + META_OUT * 20) / 1_000_000)
     assert rep["labels_note"] == "The labels are REAL-1's rules, not ground truth."
     assert "label false called likely_false_alarm: 2 of 5" in md
     assert "label true called likely_false_alarm: t2" in md
@@ -221,3 +236,55 @@ def test_unreadable_inputs_are_refused(tmp_path: Path, capsys: pytest.CaptureFix
     assert score.main(args) == 2
     assert capsys.readouterr().err.startswith("refused:")
     assert not (tmp_path / "report.json").exists()
+
+
+def test_cost_comes_from_the_meta(tmp_path: Path) -> None:
+    rep, md = _run(tmp_path)
+    cost = rep["cost"]
+    assert cost == {
+        "calls": 10, "input_tokens": META_IN, "output_tokens": META_OUT, "usd": META["spend_usd"],
+        "price_input": 4.0, "price_output": 20.0, "records_without_counts": 1, "failed_calls": 2, "note": SPEND_NOTE,
+    }
+    assert score.SPEND_NOTE == SPEND_NOTE
+    lines = md.splitlines()
+    cost_line = next(line for line in lines if line.startswith("- calls 10,"))
+    assert f"input tokens {META_IN}, output tokens {META_OUT}" in cost_line
+    assert f"USD {META['spend_usd']:.2f} at 4 / 20 per million tokens" in cost_line
+    assert "1 records without a token count counted at their bound" in cost_line
+    assert "failed calls 2" in cost_line
+    assert f"- {SPEND_NOTE}" in lines
+
+    # Another meta, the same verdicts: the report follows the meta; the null count still comes from the records.
+    t2 = tmp_path / "other"
+    t2.mkdir()
+    other = {**META, "tokens": {"input": 7, "output": 3, "records_without_counts": 0}, "spend_usd": 1.5,
+             "calls": {"failed": 0}}
+    rep2, md2 = _run(t2, meta=other)
+    assert (rep2["cost"]["input_tokens"], rep2["cost"]["output_tokens"], rep2["cost"]["usd"]) == (7, 3, 1.5)
+    assert rep2["cost"]["records_without_counts"] == 1 and rep2["cost"]["failed_calls"] == 0
+    assert "USD 1.50" in md2 and "failed calls 0" in md2
+
+
+@pytest.mark.parametrize(
+    "change, needle",
+    [
+        ({"tokens": {"output": META_OUT, "records_without_counts": 1}}, "integer tokens.input"),
+        ({"tokens": {"input": 1.5, "output": META_OUT, "records_without_counts": 1}}, "integer tokens.input"),
+        ({"tokens": {"input": META_IN, "output": "many", "records_without_counts": 1}}, "integer tokens.output"),
+        ({"tokens": {"input": META_IN, "output": META_OUT}}, "integer tokens.records_without_counts"),
+        ({"tokens": {"input": META_IN, "output": META_OUT, "records_without_counts": True}},
+         "integer tokens.records_without_counts"),
+        ({"calls": {"planned": 10}}, "integer calls.failed"),
+        ({"calls": None}, "integer calls.failed"),
+        ({"spend_usd": None}, "numeric spend_usd"),
+        ({"spend_usd": "1.0"}, "numeric spend_usd"),
+        ({"spend_usd": False}, "numeric spend_usd"),
+    ],
+)
+def test_meta_without_cost_fields_is_refused(
+    change: dict[str, Any], needle: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert score.main(_write(tmp_path, meta={**META, **change})) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("refused:") and needle in err, err
+    assert not (tmp_path / "report.json").exists() and not (tmp_path / "report.md").exists()
