@@ -5407,8 +5407,8 @@
       "notes": "Effort: S to M. Eugene approved ADR-090 on 2026-12-16. AMENDED 2026-12-16: the beside count without the episodes after the reference run start and its test are removed (ADR-090 section 4: the tenant file is 2025 data shifted into 2026 on purpose, so its dates are not compared with the wall clock). OWNER: tests/ is qa-engineer's. It sits in the line after HI-4 only so that HI-6 runs on one branch that holds the build and the read; it does not use the build. HI-9 follows it on the same line. NOT VERIFIED BY THE ARCHITECT (no shell): the exact field names of the recheck files (episodes, bindings, mode); the worker reads them from tests/research/product/real_data_recheck.py and the committed file, and states any name that differs from the spec. The self-read criterion checks the tool end to end on committed data; its expected values follow from the rule (a file read against itself), they are not measured targets.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "in_progress",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5499,8 +5499,8 @@
       "notes": "Effort: M (one harness keyword, one pure module, two small CLIs, one test file; the synthetic arm test prepares the scratch harness twice). Planned 2026-12-16; spec, acceptance, files_scope and notes rewritten by HI-8 on 2026-12-16 to implement ADR-090 section 9.3. OWNER: tests/research/product/ is qa-engineer's (CLAUDE.md, File ownership); nothing under tests/research/injection/ or src/ is needed: the harness change is a stored operational_config row in the scratch database, the pattern of tests/research/product/run_real_data_recheck.py:117-124. WHY THE HARNESS CHANGE: the upload path stores no operational_config row (src/api/services/cold_run_upload.py, Grep), so without it the context has no season map and the build is inert by construction (ADR-090 section 9.3, finding). POSITION: after HI-5 and before HI-6 on one line, so both Mac runs (HI-6, HI-10) use the code of agent/HI-9; HI-6's acceptance checks that the recheck tools are unchanged. NOT VERIFIED BY THE ARCHITECT (no shell): the arithmetic of section 9.3 (d) (m_min 35; L* 12, 8, 4 at F_before 192, 144, 96), which the worker reports as computed, not as a target; the exact keys of the OperationalConfig model beyond tenant_id, greenhouse_id and config_json (run_real_data_recheck passes only those three); whether the inventory quantity of the synthetic humidity column is relative_humidity (test_arm_on_synthetic_frame does not assert season levels for that reason). Not run by the architect: any command.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
