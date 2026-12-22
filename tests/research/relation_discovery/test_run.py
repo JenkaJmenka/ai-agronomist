@@ -139,19 +139,33 @@ def small_site() -> prep.Site:
 
 @pytest.fixture(scope="module")
 def fresh_run(small_site, tmp_path_factory):
-    """One run with one job: (out_dir, work_dir, outputs)."""
+    """One run with one job: (out_dir, work_dir, outputs), or the exception the run raised.
+
+    An exception is kept, not raised, so that every test that reads the outputs fails on it
+    (``_done``) instead of erroring in the fixture.
+    """
     out = tmp_path_factory.mktemp("out1")
     work = tmp_path_factory.mktemp("work1")
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(params, "N_SURROGATES", TEST_SURROGATES)
-        code = run_discovery.main(["--out-dir", str(out), "--work-dir", str(work), "--jobs", "1"], site=small_site)
-    assert code == 0
-    return out, work, _read(out)
+    try:
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(params, "N_SURROGATES", TEST_SURROGATES)
+            code = run_discovery.main(["--out-dir", str(out), "--work-dir", str(work), "--jobs", "1"],
+                                      site=small_site)
+    except Exception as exc:  # noqa: BLE001 - reported by _done in each test
+        return out, work, exc
+    return out, work, (_read(out) if code == 0 else RuntimeError(f"run exited {code}"))
+
+
+def _done(run) -> dict:
+    """The outputs of a fixture run; the test fails when the run raised or exited non-zero."""
+    if isinstance(run[2], BaseException):
+        pytest.fail(f"the run did not write its files: {run[2]!r}")
+    return run[2]
 
 
 @pytest.fixture(scope="module")
 def report(fresh_run) -> dict:
-    return fresh_run[2]["report"]
+    return _done(fresh_run)["report"]
 
 
 @pytest.fixture(scope="module")
@@ -360,11 +374,11 @@ def test_default_work_dir_is_a_new_temp_dir_outside_the_repository(monkeypatch, 
     assert len(made) == 1 and not run_discovery.inside_repository(made[0])
     assert sorted(p.stem for p in made[0].glob("*.json")) == sorted(run_discovery.STAGES)
     assert calls["association.run"], calls  # nothing to resume from in a new directory
-    assert _stable(_read(out)["report"]) == _stable(fresh_run[2]["report"])
+    assert _stable(_read(out)["report"]) == _stable(_done(fresh_run)["report"])
 
 
 def test_run_writes_four_files_with_the_report_keys(fresh_run, small_site):
-    out, work, outputs = fresh_run
+    out, work, outputs = fresh_run[0], fresh_run[1], _done(fresh_run)
     assert _files(out) == sorted(run_discovery.OUT_FILES.values())
     report = outputs["report"]
     assert tuple(report) == run_discovery.REPORT_KEYS
@@ -408,8 +422,8 @@ def test_resume_reads_a_stage_only_with_the_same_input_key(monkeypatch, tmp_path
     assert all(not v for v in calls.values()), calls
     again = _read(out)
     assert again["report"]["meta"]["resumed_stages"] == list(run_discovery.STAGES)
-    assert _stable(again["report"]) == _stable(fresh_run[2]["report"])
-    assert again["tests"] == fresh_run[2]["tests"] and again["markdown"] == fresh_run[2]["markdown"]
+    assert _stable(again["report"]) == _stable(_done(fresh_run)["report"])
+    assert again["tests"] == _done(fresh_run)["tests"] and again["markdown"] == _done(fresh_run)["markdown"]
 
     # One stage file with another key: only that stage is computed again.
     events_file = work / "events.json"
@@ -445,7 +459,7 @@ def test_reports_are_identical_with_one_and_two_jobs(tmp_path, fresh_run, small_
     assert run_discovery.main(["--out-dir", str(out), "--work-dir", str(tmp_path / "work2"), "--jobs", "2"],
                               site=small_site) == 0
     two = _read(out)
-    one = fresh_run[2]
+    one = _done(fresh_run)
     assert two["report"]["meta"]["jobs"] == 2 and one["report"]["meta"]["jobs"] == 1
     assert two["report"]["meta"]["resumed_stages"] == []
     assert _stable(two["report"]) == _stable(one["report"])
@@ -460,7 +474,7 @@ def test_reports_are_identical_with_one_and_two_jobs(tmp_path, fresh_run, small_
 
 
 def test_null_site_is_reported_beside_the_real_site(fresh_run, report, small_site):
-    tests = fresh_run[2]["tests"]
+    tests = _done(fresh_run)["tests"]
     real = [Cell.from_json(c) for c in tests["cells"]]
     null = [Cell.from_json(c) for c in tests["null_site_cells"]]
     primary = [links.primary_stratum(p) for p in SITE_PERIODS]
@@ -489,7 +503,7 @@ def test_null_site_is_reported_beside_the_real_site(fresh_run, report, small_sit
     for side in ("real_site", "null_site"):
         for key in ("significant_cells", "pairs_with_significant_cell", "pairs_found"):
             assert head[side][key] == block[side][key]
-    first = fresh_run[2]["markdown"].splitlines()[0]
+    first = _done(fresh_run)["markdown"].splitlines()[0]
     assert f"real site {block['real_site']['pairs_found']} pairs found" in first
     assert f"null site {block['null_site']['pairs_found']} pairs found" in first
 
@@ -509,7 +523,7 @@ def _all_keys(node) -> set[str]:
 
 
 def test_report_holds_no_level(fresh_run, small_site):
-    outputs = fresh_run[2]
+    outputs = _done(fresh_run)
     assert small_site.dark_level is not None and small_site.light_key == "light"
     for name in ("report", "tests", "prep"):
         doc = outputs[name]
@@ -560,7 +574,7 @@ def test_runner_raises_on_a_forbidden_key(monkeypatch, tmp_path, fresh_run, smal
 
 
 def test_markdown_order_and_unverified_second_line(fresh_run, report):
-    md = fresh_run[2]["markdown"]
+    md = _done(fresh_run)["markdown"]
     lines = md.splitlines()
     counts = review_counts()
     n, m = counts["unreviewed"], sum(counts.values())
@@ -591,7 +605,7 @@ def _table_rows(md: str, section: str) -> list[list[str]]:
 
 
 def test_markdown_figures_equal_the_json(fresh_run, report):
-    md = fresh_run[2]["markdown"]
+    md = _done(fresh_run)["markdown"]
     fmt = report_markdown.fmt
 
     rows = _table_rows(md, "## Links")
