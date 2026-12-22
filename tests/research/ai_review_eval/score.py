@@ -272,7 +272,7 @@ def _same(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
 
 def _order(episode_doc: Mapping[str, Any]) -> dict[str, int]:
     """Each episode's place by (onset, episode_id), as the runner orders its plan."""
-    eps = sorted(episode_doc["episodes"], key=lambda e: (runner._onset(e), str(e["episode_id"])))
+    eps = sorted(episode_doc["episodes"], key=lambda e: (runner.onset_of(e), str(e["episode_id"])))
     return {str(e["episode_id"]): i for i, e in enumerate(eps)}
 
 
@@ -389,14 +389,16 @@ def compute(
     assert pin is not None and pout is not None and tin is not None and tout is not None
     assert failed is not None and usd is not None
 
-    completeness = {
-        arm: {
-            "planned": sum(1 for c in plan if c.arm == arm),
-            "recorded": sum(1 for c in plan if c.arm == arm and c.key in rec),
-            "stop": _stop(meta),
+    completeness: dict[str, Any] = {}
+    for arm in ARMS:
+        planned = sum(1 for c in plan if c.arm == arm)
+        recorded = sum(1 for c in plan if c.arm == arm and c.key in rec)
+        # ADR-097 N3: the run's stop line only on an arm that was cut (recorded < planned); else None.
+        completeness[arm] = {
+            "planned": planned,
+            "recorded": recorded,
+            "stop": _stop(meta) if recorded < planned else None,
         }
-        for arm in ARMS
-    }
 
     return {
         "exploration_note": EXPLORATION_NOTE,
@@ -517,7 +519,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
             ]
         st = report["stability"][arm]
         lines += [f"- arm {arm}, test part: same status and verdict in runs 1 and 2: {st['equal']} of {st['compared']}", ""]
-    lines += [f"- unknown, all records: {_counts(report['unknown']['all_records'])}", ""]
+    lines += [f"- unknown, all records (summed over arms and parts, not a per-part figure): {_counts(report['unknown']['all_records'])}", ""]
     for part in PARTS:
         ag = report["agreement"][part]
         per_label = ", ".join(f"{k} {v['equal']} of {v['compared']}" for k, v in ag["per_label"].items())

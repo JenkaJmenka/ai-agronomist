@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.research.ai_review_eval import score
+from tests.research.ai_review_eval import run, score
 from tests.research.kb_eval.score import wilson
 
 EXPLORATION = (
@@ -407,10 +407,12 @@ def test_ceiling_stop_report_counts_missing(tmp_path: Path) -> None:
     }
     assert rep["stability"][N] == {"equal": 0, "compared": 0}
     assert rep["stability"][W] == {"equal": 1, "compared": 2}
+    # ADR-097 N3: the run's stop line only on the arm that was cut; the complete arm has none.
     assert rep["completeness"] == {
-        W: {"planned": 14, "recorded": 14, "stop": CEILING_STOP},
+        W: {"planned": 14, "recorded": 14, "stop": None},
         N: {"planned": 14, "recorded": 7, "stop": CEILING_STOP},
     }
+    assert "- arm with_repeats: 14 of 14 planned calls recorded; stop: none" in md.splitlines()
     assert f"- arm no_repeats: 7 of 14 planned calls recorded; stop: {CEILING_STOP}" in md.splitlines()
     assert len(_provisional(tmp_path)["agent_provisional"]) == 21
 
@@ -430,7 +432,40 @@ def test_missing_record_without_ceiling_stop_is_refused(
     assert score.main(args) == 0
 
 
+def test_markdown_labels_the_summed_unknown_figure(tmp_path: Path) -> None:
+    """ADR-097 N4: the figure of unknown.all_records adds arms and parts, and its Markdown line says so."""
+    rep, md = _run(tmp_path)
+    assert rep["unknown"]["all_records"] == {SCHEMA: 3, REF: 2}
+    label = "- unknown, all records (summed over arms and parts, not a per-part figure): "
+    lines = md.splitlines()
+    assert [line for line in lines if line.startswith(label)] == [f"{label}{SCHEMA} 3, {REF} 2"]
+    assert [line for line in lines if line.startswith("- unknown, all records: ")] == []
+
+
 # ---------------------------------------------------------------------------- the provisional file
+
+
+def test_provisional_order_follows_the_runner_plan(tmp_path: Path) -> None:
+    """ADR-097 N5: score orders the provisional run-1 entries of each arm and part as ``run.plan_calls`` orders
+    that arm's and part's run-1 calls.
+
+    Fixture: EPISODES with the dev episodes given in reverse onset order (d4 first), so that in BOTH parts the
+    onset order differs from the episode_id order (test: t1, t2, f1 ... by onset; dev: d4 ... d1 by onset).
+    """
+    dev = [e for e in EPISODES if e[2] == "dev"]
+    episodes = [e for e in EPISODES if e[2] == "test"] + dev[::-1]
+    _run(tmp_path, episodes=episodes)
+    episode_doc = json.loads((tmp_path / "episodes.json").read_text(encoding="utf-8"))
+    split = {e["episode_id"]: e["split"] for e in episode_doc["episodes"]}
+    plan = run.plan_calls(episode_doc)
+    entries = _provisional(tmp_path)["agent_provisional"]
+    for arm in ARMS:
+        for part in ("test", "dev"):
+            planned = [c.episode_id for c in plan if c.arm == arm and c.run == 1 and split[c.episode_id] == part]
+            # The fixture's condition: the onset order is not the episode_id order.
+            assert len(planned) >= 2 and planned != sorted(planned), (arm, part, planned)
+            written = [e["episode_id"] for e in entries if e["arm"] == arm and e["split"] == part and e["run"] == 1]
+            assert written == planned, (arm, part)
 
 
 def _keys(value: Any) -> Iterator[str]:
