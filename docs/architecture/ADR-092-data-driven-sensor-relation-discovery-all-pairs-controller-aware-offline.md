@@ -226,16 +226,25 @@ tenant_1: the calculated heating temperature, both pipes, the screen and the ven
 - **`controller_residual`**: y's normal scores regressed on the controller channels other than x at the
   conditioning lags; x(t − ℓ) correlated with that residual over the same ℓ grid; T = max |r|. This is the plant
   equation read the other way: what is left of y after the control moves, against a disturbance or another actuator.
-- **`event_response`** ("relations on setpoint changes"): only for x with a controller role. Events = 15-minute
-  changes of x (on the 5-minute grid) whose size is at or above the `EVENT_QUANTILE` (0.95) of |Δ15| of x in the
-  period and above 0, at least `EVENT_MIN_GAP_MINUTES` (120) after the previous event; up and down events are pooled
-  with the response sign-flipped for down events. Response of y at horizon h ∈ 15 … 360 min (15-min steps) = mean of
-  y's anomaly over [t₀ + h − 15, t₀ + h) minus its mean over [t₀ − 60, t₀) (`EVENT_PRE_MINUTES`), divided by the robust
-  SD (MAD × 1.4826) of y's 6-hour anomaly changes in the period (so it has no unit). T = max over h of |mean response|;
-  sign and h* reported. The null is not a day shift but matched controls: the same number of non-event times, each
-  with the hour of day of its event within ±30 min (`EVENT_MATCH_MINUTES`), the same season stratum and at least 120
-  min from any event, drawn `N_SURROGATES` times with the fixed seed. Fewer than `EVENT_MIN_COUNT` (10) events in a
-  stratum: `untestable`.
+- **`event_response`** ("relations on setpoint changes"; the null was amended on 2026-12-22, §14, and this text is
+  the amended rule): only for x with a controller role. **Candidate changes** = 15-minute changes of x (on the
+  5-minute grid) whose size is at or above the `EVENT_QUANTILE` (0.95) of |Δ15| of x in the period and above 0.
+  **Events** = candidates at least `EVENT_MIN_GAP_MINUTES` (120) after the previous event; up and down events are
+  pooled with the response sign-flipped for down events. Response of y at horizon h ∈ 15 … 360 min (15-min steps) =
+  mean of y's anomaly over [t₀ + h − 15, t₀ + h) minus its mean over [t₀ − 60, t₀) (`EVENT_PRE_MINUTES`), divided by
+  the robust SD (MAD × 1.4826) of y's 6-hour anomaly changes in the period (so it has no unit). The null is not a day
+  shift but matched controls:
+  - A **control time** of an event is a grid time in the stratum's mask, with the hour of day of the event within
+    ±30 min (`EVENT_MATCH_MINUTES`), and at least 120 min (`EVENT_MIN_GAP_MINUTES`), before or after, from **every
+    candidate change** of x in the period, whether that candidate became an event or not.
+  - An event with at least one control time is **matched**. An event with none is **unmatched** and takes no part
+    in the test: it enters neither T nor the null. Both counts are written.
+  - T = max over h of |mean response over the **matched** events|; sign and h* reported.
+  - Each of `N_SURROGATES` draws (fixed seed) takes one control time per matched event, uniformly from that event's
+    control times, with the event's direction, and computes the same statistic with the same maximum over h. So T
+    and every null value are means over the same number of times with the same directions.
+  - `untestable` (`too_few_events`): fewer than `EVENT_MIN_COUNT` (10) events in the stratum, or fewer than
+    `EVENT_MIN_COUNT` **matched** events, or a null without spread (every draw gives the same value).
 
 **Diagnostics, not tests** (reported per found link at its peak lag, in the primary strata): for each third channel z
 at its own best lag to y (0 … 360 min), the partial correlation r_xy·z. `mediator` = the z that lowers |r| most, with
@@ -251,7 +260,7 @@ only light → temperature → humidity?" and "which channel hides this link?". 
 | granger, te | Which side predicts the other | Feedback reads `both`; a hidden common driver with different lags reads as direction |
 | partial_all | Direct links among the measured channels | Collinear channels (two pipes) share and lose their effect; unmeasured drivers |
 | controller_residual | Disturbance links the control hides | Needs controller channels; with none it equals xcorr on y |
-| event_response | The effect of a setpoint or actuator step | Steps at sunrise or sunset share timing with light (matched on hour of day, not on light) |
+| event_response | The effect of a setpoint or actuator step made at a time of day when, on other days, the channel is quiet | A switch made at the same hour every day: it has no control time, so it is left out (§14). Steps at sunrise or sunset share timing with light (matched on hour of day, not on light) |
 
 ### 4.5 D5: the null and the error rate
 
@@ -429,6 +438,10 @@ without an owner.
   diagnostics name the channel that takes the effect.
 - **Events at fixed hours.** Screens and vents move at sunrise and sunset; matching on hour of day controls the
   clock, not the light that day. An event response that is really a light response can pass.
+- **Scheduled switches are not tested by `event_response`** (§14, added 2026-12-22). A day/night heating switch at
+  the same hour every day has no control time and is left out of the test. `event_response` then reads only the
+  steps made at unusual times, which may be few, and which an operator or the climate computer may have made
+  because of the weather. Many `event_response` cells may be `untestable`.
 - **UTC, not local time** (§3.2): hours of day are shifted by the site's offset; it changes nothing for the methods
   (they compare like with like) but a reader must not read "day" as clock hours.
 - **One site, one vendor, one year**, as every earlier study. Period B is not unseen by every earlier study, but it
@@ -554,3 +567,134 @@ path". This changes no pre-registered value. The figure came from the simulated 
 - `SRD-7` fills `diagnostics` and checks that the Markdown matches the JSON. It asserts no mediator value.
 
 None is amended. Only `SRD-4`'s spec and acceptance change. Its `status`, `passes` and `attempts` stay untouched.
+
+## 14. Amendment, 2026-12-22: the matched-control null of `event_response` (SRD-5)
+
+- Decider: architect, on the orchestrator's goal of 2026-12-22. Eugene confirms it by dispatching `SRD-5` again, or
+  overrules it before that.
+- Read for this amendment: `tasks/done/worker-SRD-5.json`; the worker's draft
+  `.claude/worktrees/SRD-5/tests/research/relation_discovery/events.py` (commit `0fd296f1`, as the goal names it);
+  `synthetic.py:100-111` (the setpoint), `params.py:86-97`, `nulls.py:32-42` (`REASONS`) and `:180-198`
+  (`p_values`) in the main checkout. Not run: any command (the architect has no shell).
+
+### 14.1 What happened
+
+The `SRD-5` worker stopped (`blocked`). §4.3 said "at least 120 min from any event" and did not say what happens
+when an event has no such time. On the simulated site the heating setpoint switches at 06:00 and 18:00 UTC every
+day (`synthetic.py:101-102`) and also steps at random times every 2 to 5 days (`:106-110`). The worker measured
+(seed 0, 19 surrogates):
+
+| Reading of §4.3 | Periods | Events | Matched | heating_sp → pipe |
+|---|---|---|---|---|
+| As written: T over all events, null over the matched controls only | A (35 days) | 76 | 6 | T 0.603, p_tail 0.76 |
+| The same | B (35 days) | 77 | 42 | T 0.394, p_tail 1.0 |
+| T and null over matched events; gap from accepted events | one of 70 days | 153 | 82 | T 0.564, p_tail 1.0 |
+| T and null over matched events; gap from every candidate change | one of 70 days | 153 | 14 | T 1.061, h* 105, p_tail 0.0023 |
+
+The worker did not choose a reading, because the last one was found after the results were seen. The rules below are
+decided from what a control is for, and §14.3 says how they are kept apart from that result.
+
+### 14.2 Decisions
+
+**(1) An event with no control time is left out of the test.** It is `unmatched`: it enters neither T nor the null.
+The cell is `untestable` (`too_few_events`) when fewer than `EVENT_MIN_COUNT` events are matched.
+
+- A control answers one question: what does y do at this hour of day when x does not step? For a switch made at the
+  same hour every day, the data never shows that. No rule can estimate the null for such an event; it can only
+  borrow times that differ in the hour or that hold a step.
+- The same switch also carries almost no signal here. Every method works on anomalies: the value minus the median of
+  the same time of day over the 7 days before (§4). A response that repeats at 06:00 every day is part of that
+  median and is removed. This follows from the definition, and the worker's figures agree with it (T 0.60 over all
+  76 events).
+- `EVENT_MIN_COUNT` now applies to the events the statistic uses. Ten events of which two are matched would be a
+  test on two.
+- A null without spread (every draw gives the same value) also makes the cell `untestable`. Otherwise `p_values`
+  returns `p_tail` 0.0 for it (`nulls.py:194-197`) and the cell would read as significant with no null behind it.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Leave unmatched events out of T and the null (chosen) | Tests only what the data can answer; the usual rule of a matched design | Fewer events; the tested events are not typical of all events | **yes** |
+| Keep them in T, null from the matched ones (§4.3 as written) | No event is lost | T and the null are means over different numbers of times, see (3) | no |
+| Widen the hour match until a control exists | Every event gets a control | Changes a fixed value after a figure; a control at another hour no longer holds the daily rhythm | no |
+| A day-shift null for unmatched events | Defined for every event | A daily switch shifted by whole days lands on the same switch: the null equals the statistic | no |
+
+**(2) The 120-minute gap of a control is measured from every candidate change of x, not only from accepted events.**
+
+- A control must be a time when x did not step. The gap rule between *events* drops a candidate that comes less than
+  120 min after an event, so that one step is not counted twice. The dropped candidate is still a real step of x.
+- Measured from accepted events only, such a step is a legal control. The worker saw exactly this in period B: on a
+  day when a random step came less than 120 min before 18:00, the 18:00 switch was dropped as an event and became a
+  control. 42 "controls" sat on real setpoint steps. A null built from treated times is not a null.
+- The detection of events itself does not change.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Gap from every candidate change (chosen) | A control holds no step of event size within 120 min | Fewer control times, so more unmatched events | **yes** |
+| Gap from accepted events only | More control times | Controls can sit on a step of x | no |
+
+**(3) T and the null use the same matched events.** One control per matched event in each draw, with that event's
+direction; the same statistic and the same maximum over h.
+
+- T is the largest |mean| over 24 horizons. The size of such a maximum depends on how many times are averaged: a
+  mean of 6 varies far more than a mean of 76. With different counts the null is wider or narrower than T for a
+  reason that has nothing to do with x. In period A the null of 6 controls was wider than T of 76 events, hence
+  p_tail 0.76 for a planted link.
+- The cell's `n` is the number of matched events. `extra` holds `n_events` (in the stratum), `n_matched`,
+  `n_unmatched`, `n_up` and `n_down` (of the matched events), and `control_days_fewest` and `control_days_typical`:
+  the smallest and the median number of distinct days that hold a control time, over the matched events. These are
+  counts (§5.7).
+
+**(4) Limits for the tenant's day/night heating switches.** Stated before the run on the tenant file; no tenant
+figure exists.
+
+- A heating switch at the same hour every day is unmatched and is not tested by `event_response`. This is not a
+  finding that the switch has no effect.
+- `event_response` at tenant_1 therefore reads the steps made at hours where the channel is quiet on other days:
+  manual changes, changes of the schedule, switch times that move by more than about 90 min inside one stratum.
+  How many there are is not known. Many cells may be `untestable`; that is a result, counted under `too_few_events`.
+- Those steps are not random. Someone, or the climate computer, may have made them because of the weather. The
+  control matches the hour and the stratum, not the weather. A significant cell means "y moves after unusual steps
+  of x", not "a step of x always moves y by this much".
+- The relation carried by the daily schedule itself is outside every method of this plan: the anomaly transform
+  removes anything that repeats at the same hour (§9, "the anomaly transform hides slow links").
+- A matched event with control times on few days has a thin null, and `p_tail` can be too small.
+  `control_days_fewest` shows it per cell. No threshold is set on it: that would be a new fixed value, and
+  `params.py` does not change. The null site (§5.6) does not cover `event_response`, so this risk is not measured.
+- The tenant's setpoint is a *calculated* heating temperature. If it ramps instead of stepping, its candidates are
+  the largest 5 % of its changes at many hours, and more events may be matched. Not known before the run.
+
+### 14.3 Why this is not tuning
+
+- No fixed value changes. `params.py` and `synthetic.py` stay as they are.
+- Each rule is argued from what a control and a null must be, and each one makes the test stricter on real data:
+  fewer events, fewer control times, more `untestable` cells.
+- The rules coincide with the worker's last variant, whose figure was seen. So the acceptance does not rest on that
+  figure. The synthetic check moves to a configuration nobody has run: `synthetic_site(days=140, seed=0)` as one
+  period, with the full `N_SURROGATES`. A different length draws different random numbers from the start, so this
+  is new data.
+- Why 140 days: under rule (1) a 35-day period holds about 7 matched setpoint steps (fewer than 10: `untestable`,
+  correctly), and the 70-day period held 14 on seed 0. Twice the default length gives the test room above the floor
+  of 10. The number of matched events on 140 days is not known and is reported, not required.
+- If heating_sp → pipe is not significant there, that is a finding about the method. The worker reports the
+  figures and stops; nobody changes a rule, a seed or the length to pass.
+
+### 14.4 What changes in `SRD-5`
+
+Only `SRD-5`'s spec, acceptance, notes and status (back to `todo`; `attempts` stays 0).
+
+- `events.py`: `candidate_changes` is public; control times keep the gap from every candidate; unmatched events are
+  left out of T and the null; the three `untestable` cases of §4.3; the `extra` counts of (3). The draft of commit
+  `0fd296f1` may be kept and amended. It already draws one control per matched event; it computes T over all events
+  and measures the gap from accepted events, and both change.
+- `test_events.py`: the 140-day check; the uncoupled channels of `synthetic.truth` not significant; a made-up
+  fixed-hour daily switch is `untestable`; controls avoid dropped candidates; T and the null get the same events.
+
+**Other tasks checked.**
+- `SRD-6` reads cells only. Its end-to-end test asks that each planted direct link is found by any method; heating_sp
+  → pipe is found by Granger (`SRD-3`, passed). With its own shorter periods the `event_response` cells of
+  heating_sp may be `untestable`, which its rules already handle.
+- `SRD-7` counts cells per method and `untestable` per reason. No new reason is added (`too_few_events` is in
+  `nulls.REASONS`). The new `extra` names are none of its forbidden keys.
+- `SRD-8` reports what the run gives.
+
+None is amended.
