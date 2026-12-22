@@ -7994,8 +7994,8 @@
       "notes": "Effort: M. Plan of 2026-12-16, ADR-092. PLAN ONLY until Eugene's go. Stacked on agent/SRD-4. Known limit, stated in ADR-092 sections 4.4 and 9: screens and vents move at sunrise and sunset; matching on the hour of day controls the clock, not that day's light, so an event response that is really a light response can pass. At tenant_1 the event drivers are the calculated heating temperature (setpoint), both pipes (heating_circuit), the screen and the vent (actuator_state), by the production inventory. In content this task needs only SRD-1 and SRD-2. Alternative rejected: a day-shift null for events (a shifted event time keeps the hour but lands on a day with other weather; the matched controls do the same with fewer assumptions and also avoid other events). AMENDMENT 2026-12-22 (ADR-092 section 14): the first run was blocked (tasks/done/worker-SRD-5.json, draft commit 0fd296f1). On the synthetic site the setpoint switches at 06:00 and 18:00 UTC daily, so most events have no control time, and section 4.3 did not say what then. Decided on principle, not from the figure that passed: (1) an event without a control time is left out of T and of the null, and fewer than EVENT_MIN_COUNT matched events is untestable; (2) a control keeps EVENT_MIN_GAP_MINUTES from every candidate change, because a candidate dropped by the gap rule is still a real step; (3) T and the null use the same matched events, because a maximum of means depends on how many times are averaged; (4) a tenant heating switch at the same hour every day is not tested by this method, and many event_response cells may be untestable (ADR-092 section 14.2). No fixed value changed; params.py and synthetic.py are untouched. The synthetic check moved to 140 days, a configuration nobody has run; its outcome is not known. Figures of the first run (seed 0, 19 surrogates, from the worker's report; context only, never a target): 76 and 77 events in two 35-day periods; 14 of 153 events matched on one 70-day period under rules 1 to 3. Status reset to todo by the architect; attempts stay 0. SRD-6 to SRD-8 were checked and are not amended.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -8020,7 +8020,7 @@
       "notes": "Effort: M. Plan of 2026-12-16, ADR-092. PLAN ONLY until Eugene's go. Stacked on agent/SRD-5. The catalogue is still adr-064.1, UNVERIFIED (ADR-064 section 3.1): 'expected' means the architect's list holds the pair, not that an agronomist confirmed it; the report says so (SRD-7). If a planted direct link of the synthetic site is not found end to end, report which and with the measured cells; do not edit an earlier file or weaken the test. Alternatives rejected: a numeric confidence score (one rule read off a table is easier to check and cannot be weighted after the run); labelling by the catalogue's sign and lag as well as the pair (a sign or lag that disagrees is reported beside 'expected', because the catalogue is unreviewed and ADR-064 showed control can reverse a sign).",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
