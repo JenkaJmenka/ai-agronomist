@@ -1,29 +1,39 @@
-"""One-arm runner of the product's AI review on the KB-13 test episodes (ADR-094 sections 4.1 to 4.3; task AG3-1).
+"""Two-arm runner of the product's AI review on all labelled KB-13 episodes (ADR-094 4.1-4.3, ADR-096 4; AG3-4).
 
     python -m tests.research.ai_review_eval.run --episodes FILE --cards FILE --verdicts FILE \\
-        --meta-out FILE --raw-out FILE [--dry-run] [--resume] [--price-input USD] [--price-output USD] [--go TEXT]
+        --meta-out FILE --raw-out FILE [--arm ARM] [--dry-run] [--resume] [--price-input USD] \\
+        [--price-output USD] [--go TEXT]
 
 EXPLORATION, never a gate reading: no decision word is computed here.
 
-The plan: run 1 for every test episode in onset order, then run 2 for every episode with ``repeat`` true.
-A plan above MAX_CALLS, a dev episode in the plan, or a planned episode without a card or whose card has
-no ``repeats`` is refused (exit 2). Each call is the product's request (``AI_REVIEW_SYSTEM_PROMPT``,
-``AiReviewVerdict``, task ``ai_review``) through one ``LlmGateway``; the answer is read by
-``validate_ai_review``. ``LlmSchemaError`` is ``unknown`` / ``ungrounded_output:schema`` and is never asked
-again: exactly one gateway request per planned call.
+Arms (ADR-096 section 4.1): ``with_repeats`` sends the card as ``cards.py`` built it
+(``EvidencePack.model_validate(card)``); ``no_repeats`` sends the same pack with ``repeats`` set to None
+(``model_copy(update={'repeats': None})``); its refs must be the ``with_repeats`` refs minus the repeats ref.
 
-Estimate per call: the system prompt and the card JSON at CHARS_PER_TOKEN characters a token, the JSON
-schema of ``AiReviewVerdict`` likewise, plus TOOL_OVERHEAD_TOKENS; that sum times
-INPUT_TOKEN_FACTOR_PERCENT / 100, rounded up (``kb_eval/run_ab.py``'s constants). A call's bound is that
-at the input price plus MAX_OUTPUT_TOKENS at the output price, per million tokens.
+The plan, for each arm in ARMS order: run 1 of every test episode by onset, then run 2 of every test episode
+with ``repeat`` true (by onset), then run 1 of every dev episode by onset. Refused (exit 2, nothing called): a
+plan above MAX_CALLS, a dev episode with ``repeat`` true, a split other than dev or test, an episode without a
+card or whose card has a missing or null ``repeats``. ``--arm`` limits a segment to that arm's calls; without it
+both arms run in ARMS order. One meta, one verdict file and one raw file hold the whole run. Each call is the
+product's request (``AI_REVIEW_SYSTEM_PROMPT``, ``AiReviewVerdict``, task ``ai_review``) through one
+``LlmGateway``; the answer is read by ``validate_ai_review``. ``LlmSchemaError`` is ``unknown`` /
+``ungrounded_output:schema`` and is never asked again: exactly one gateway request per planned call.
 
-``--dry-run`` needs no key, no switch, no ids and no ``--go``, and builds no provider and no gateway. It
-prints the plan, the estimate and the cost bound on stdout and ``dry run: PASS``; a bound above CEILING_USD
-is refused. A live run needs ``AI_REVIEW_EVAL_LIVE=1``, ``ANTHROPIC_API_KEY``, ``KB_EVAL_TENANT_ID``,
-``KB_EVAL_GREENHOUSE_ID`` and a non-empty ``--go``. Before the first call the bound of the remaining plan
-must be at or below CEILING_USD and every planned card passes the egress guard with the real ids. BEFORE
-EVERY CALL the cost of every recorded answer (all segments, at the meta's price; a null token count is
-taken at its bound) plus this call's bound must be at or below CEILING_USD, else the run stops.
+Estimate per call, from the pack actually sent (so per episode and arm): the system prompt and the card JSON
+at CHARS_PER_TOKEN characters a token, the JSON schema of ``AiReviewVerdict`` likewise, plus
+TOOL_OVERHEAD_TOKENS; that sum times INPUT_TOKEN_FACTOR_PERCENT / 100, rounded up (``kb_eval/run_ab.py``'s
+constants). A call's bound is that at the input price plus MAX_OUTPUT_TOKENS at the output price, per million.
+
+``--dry-run`` needs no key, no switch, no ids and no ``--go``, and builds no provider and no gateway. It prints
+the plan per arm, one estimate per arm, the cost bound per arm and of the run, and ``dry run: PASS``.
+BEFORE THE FIRST CALL (and in the dry run) each arm on its own is checked: the bound of all of that arm's
+planned calls, from no spend, must be at or below CEILING_USD, else refused. The run's total bound and the
+recorded spend are printed and refuse nothing by themselves. A live run needs ``AI_REVIEW_EVAL_LIVE=1``,
+``ANTHROPIC_API_KEY``, ``KB_EVAL_TENANT_ID``, ``KB_EVAL_GREENHOUSE_ID`` and a non-empty ``--go``; every pack of
+both arms passes the egress guard with the real ids before the first call. BEFORE EVERY CALL the cost of every
+record of the verdict file (both arms, all segments, at the meta's price; a null token count is taken at its
+bound) plus this call's bound must be at or below CEILING_USD, else the run stops. CEILING_USD is per run,
+never per arm.
 
 The run stops itself (exit 3, a ``stopped:`` line, records and meta kept) at the ceiling, on
 ``LlmConfigError`` or ``LlmDisabled``, HTTP 401 or 403, an exception that is not an ``LlmError``, and after
@@ -33,14 +43,14 @@ with failed calls (run again with ``--resume``).
 ``--verdicts``: one JSON line per answered call with exactly RECORD_KEYS; no reason text. ``--raw-out``
 (outside the repository) keeps the raw answer and its reason. The meta is written before the first call
 and when the calls end, also on a stop; ``calls.failed`` adds the failed calls of every segment.
-``--resume`` continues only when the existing meta's IDENTITY_KEYS (the prices among them) equal the
-current ones; without it, a non-empty ``--verdicts`` or ``--raw-out`` is refused. On ``--resume`` a last line
-of ``--verdicts`` without a newline is torn: it is skipped with one warning, its call is made again, and its
-bytes are cut once every refusal has passed. A price must be a finite number above 0. Every live run that
+``--resume`` continues only when the existing meta's IDENTITY_KEYS (the prices and the arms among them) equal
+the current ones; without it, a non-empty ``--verdicts`` or ``--raw-out`` is refused. On ``--resume`` a last
+line of ``--verdicts`` without a newline is torn: it is skipped with one warning, its call is made again, and
+its bytes are cut once every refusal has passed. A price must be a finite number above 0. Every live run that
 reached its calls ends with SPEND_NOTE on stderr. No message holds an exception's text, the key, an id
 or the ``--go`` text. Nothing under ``src/`` imports this module.
 
-Exit codes: 0 every planned call has a record (or a dry run); 1 failed calls remain; 2 refused, nothing
+Exit codes: 0 every call of the segment has a record (or a dry run); 1 failed calls remain; 2 refused, nothing
 was called; 3 the run stopped itself.
 """
 
@@ -100,27 +110,31 @@ from tests.research.product.run_real_data_recheck import inside_repository
 MAX_OUTPUT_TOKENS = 1024
 TIMEOUT_SECONDS = 120.0
 MAX_RETRIES = 2
-# ADR-094 section 4.3: the hard ceiling in USD, not a flag; the price flags do not move it.
+# ADR-094 section 4.3, ADR-096 D4: the hard ceiling in USD for the whole run (both arms), not a flag.
 CEILING_USD = 20
 # USD per million tokens (ADR-072 section 9 price row), overridable by --price-input / --price-output.
 DEFAULT_PRICE_INPUT = 4
 DEFAULT_PRICE_OUTPUT = 20
-# ADR-094 section 4.2: 78 test episodes once and 17 repeat episodes twice.
-MAX_CALLS = 95
+# ADR-096 D3: 2 x (155 run-1 calls + 17 test repeat calls).
+MAX_CALLS = 344
 MAX_CONSECUTIVE_FAILED = 3
 LIVE_ENV = "AI_REVIEW_EVAL_LIVE"
 KEY_ENV = "ANTHROPIC_API_KEY"
 ID_ENV = ("KB_EVAL_TENANT_ID", "KB_EVAL_GREENHOUSE_ID")
 TASK = "ai_review"
-SPLIT = "test"
+# ADR-096 section 4.1: a closed tuple, in plan order; an unknown arm is refused.
+ARMS = ("with_repeats", "no_repeats")
+WITH_REPEATS, NO_REPEATS = ARMS
+TEST, DEV = "test", "dev"
+SPLITS = (TEST, DEV)
 RECORD_KEYS = (
-    "episode_id", "run", "status", "verdict", "confidence", "unknown_reason", "evidence_refs",
+    "episode_id", "arm", "run", "status", "verdict", "confidence", "unknown_reason", "evidence_refs",
     "input_tokens", "output_tokens",
 )
-# ADR-095 N1: the price is part of the experiment; a resume at another price would move the ceiling's arithmetic.
+# ADR-095 N1: the price is part of the experiment; ADR-096 4.3: so are the arms (a one-arm meta does not resume).
 IDENTITY_KEYS = (
     "model", "prompt_version", "max_output_tokens", "cards_sha256", "episodes_sha256", "commit",
-    "price_input", "price_output",
+    "price_input", "price_output", "arms",
 )
 # ADR-095 N3: printed as the last stderr line of every live run that reached its calls; score.py reports it.
 SPEND_NOTE = (
@@ -153,20 +167,35 @@ class Stopped(Exception):
 @dataclass(frozen=True)
 class Call:
     episode_id: str
+    arm: str
     run: int
 
     @property
-    def key(self) -> tuple[str, int]:
-        return (self.episode_id, self.run)
+    def key(self) -> tuple[str, str, int]:
+        return (self.episode_id, self.arm, self.run)
 
 
 @dataclass
 class Inputs:
     episode_doc: dict[str, Any]
-    packs: dict[str, EvidencePack]
-    tokens: dict[str, int]
+    # arm -> episode_id -> the pack sent in that arm
+    packs: dict[str, dict[str, EvidencePack]]
+    # (episode_id, arm) -> the scaled input estimate of that pack
+    tokens: dict[tuple[str, str], int]
+    split_of: dict[str, str]
     cards_sha256: str
     episodes_sha256: str
+
+
+@dataclass
+class ArmPacks:
+    """What ``run_ab.check_egress_all`` reads: ``.packs`` keyed by episode_id (one arm's packs)."""
+
+    packs: dict[str, EvidencePack]
+
+
+def record_key(rec: Mapping[str, Any]) -> tuple[str, Any, Any]:
+    return (str(rec.get("episode_id")), rec.get("arm"), rec.get("run"))
 
 
 # ---------------------------------------------------------------------------- plan and estimate
@@ -178,11 +207,25 @@ def _onset(ep: Mapping[str, Any]) -> datetime:
 
 
 def plan_calls(episode_doc: Mapping[str, Any]) -> list[Call]:
-    """Run 1 of every test episode by onset, then run 2 of every episode with ``repeat`` true (by onset)."""
+    """For each arm in ARMS: test run 1 by onset, test run 2 of the repeat episodes, dev run 1 by onset.
+
+    Raises Refused for a split other than dev or test and for a dev episode with ``repeat`` true.
+    """
     eps = sorted(episode_doc["episodes"], key=lambda e: (_onset(e), str(e["episode_id"])))
-    run1 = [Call(str(e["episode_id"]), 1) for e in eps if e.get("split") == SPLIT]
-    run2 = [Call(str(e["episode_id"]), 2) for e in eps if e.get("repeat") is True]
-    return run1 + run2
+    for e in eps:
+        if e.get("split") not in SPLITS:
+            raise Refused(f"episode {e['episode_id']} has split {e.get('split')!r}, not one of {list(SPLITS)}")
+        if e.get("split") == DEV and e.get("repeat") is True:
+            raise Refused(f"episode {e['episode_id']} is a dev episode with repeat true; run 2 is for test episodes only")
+    test = [str(e["episode_id"]) for e in eps if e["split"] == TEST]
+    repeat = [str(e["episode_id"]) for e in eps if e["split"] == TEST and e.get("repeat") is True]
+    dev = [str(e["episode_id"]) for e in eps if e["split"] == DEV]
+    plan: list[Call] = []
+    for arm in ARMS:
+        plan += [Call(eid, arm, 1) for eid in test]
+        plan += [Call(eid, arm, 2) for eid in repeat]
+        plan += [Call(eid, arm, 1) for eid in dev]
+    return plan
 
 
 def _ceil_div(a: int, b: int) -> int:
@@ -207,19 +250,33 @@ def call_bound(input_tokens: int, price_input: Fraction, price_output: Fraction)
     return (input_tokens * price_input + MAX_OUTPUT_TOKENS * price_output) / MILLION
 
 
+def _count(plan: Sequence[Call], inputs: Inputs, split: str, run: int) -> int:
+    return sum(1 for c in plan if c.run == run and inputs.split_of[c.episode_id] == split)
+
+
 def estimate(plan: Sequence[Call], inputs: Inputs, price_input: Fraction, price_output: Fraction) -> dict[str, Any]:
-    tokens = sum(inputs.tokens[c.episode_id] for c in plan)
-    bound = sum((call_bound(inputs.tokens[c.episode_id], price_input, price_output) for c in plan), Fraction(0))
+    tokens = sum(inputs.tokens[(c.episode_id, c.arm)] for c in plan)
+    bound = sum(
+        (call_bound(inputs.tokens[(c.episode_id, c.arm)], price_input, price_output) for c in plan), Fraction(0)
+    )
     return {
         "calls": len(plan),
-        "run_1": sum(1 for c in plan if c.run == 1),
-        "run_2": sum(1 for c in plan if c.run == 2),
+        "test_run_1": _count(plan, inputs, TEST, 1),
+        "test_run_2": _count(plan, inputs, TEST, 2),
+        "dev_run_1": _count(plan, inputs, DEV, 1),
         "input_tokens": tokens,
         "input_token_factor_percent": INPUT_TOKEN_FACTOR_PERCENT,
         "output_tokens": len(plan) * MAX_OUTPUT_TOKENS,
         "bound_usd": float(bound),
         "_bound": bound,
     }
+
+
+def estimate_by_arm(
+    plan: Sequence[Call], inputs: Inputs, price_input: Fraction, price_output: Fraction
+) -> dict[str, dict[str, Any]]:
+    """The estimate of every planned call of each arm on its own (from no spend)."""
+    return {arm: estimate([c for c in plan if c.arm == arm], inputs, price_input, price_output) for arm in ARMS}
 
 
 def _public(est: Mapping[str, Any]) -> dict[str, Any]:
@@ -238,11 +295,39 @@ def _factor_text() -> str:
     return f"{INPUT_TOKEN_FACTOR_PERCENT // 100}.{INPUT_TOKEN_FACTOR_PERCENT % 100:02d}"
 
 
+def check_arm_bounds(by_arm: Mapping[str, Mapping[str, Any]]) -> None:
+    """ADR-096 section 4.3: each arm's own bound at or below CEILING_USD; the run's total is not checked here."""
+    for arm in ARMS:
+        if by_arm[arm]["_bound"] > CEILING_USD:
+            raise Refused(
+                f"the cost bound of arm {arm} USD {_usd(by_arm[arm]['_bound'])} is above the ceiling USD {CEILING_USD}"
+            )
+
+
+def _bound_line(by_arm: Mapping[str, Mapping[str, Any]], run_bound: Fraction) -> str:
+    arms = ", ".join(f"arm {arm} USD {_usd(by_arm[arm]['_bound'])}" for arm in ARMS)
+    return f"cost bound: {arms}, run USD {_usd(run_bound)}"
+
+
 # ---------------------------------------------------------------------------- inputs
 
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def arm_packs(card: Mapping[str, Any], eid: str) -> dict[str, EvidencePack]:
+    """The pack of each arm from one card: ``with_repeats`` as built, ``no_repeats`` without ``repeats``."""
+    try:
+        full = EvidencePack.model_validate(card)
+    except ValidationError:
+        raise Refused(f"the card of {eid} is not an EvidencePack") from None
+    if full.repeats is None:
+        raise Refused(f"the card of {eid} has no 'repeats'; build the cards with ai_review_eval.cards")
+    bare = full.model_copy(update={"repeats": None})
+    if bare.refs() != [r for r in full.refs() if r != full.repeats.ref]:
+        raise Refused(f"the no_repeats refs of {eid} are not the with_repeats refs without the repeats ref")
+    return {WITH_REPEATS: full, NO_REPEATS: bare}
 
 
 def load_inputs(args: argparse.Namespace) -> tuple[Inputs, list[Call]]:
@@ -267,22 +352,18 @@ def load_inputs(args: argparse.Namespace) -> tuple[Inputs, list[Call]]:
     plan = plan_calls(episode_doc)
     if len(plan) > MAX_CALLS:
         raise Refused(f"the plan has {len(plan)} calls, above MAX_CALLS {MAX_CALLS}")
-    split_of = {str(e["episode_id"]): e.get("split") for e in episode_doc["episodes"]}
-    packs: dict[str, EvidencePack] = {}
+    split_of = {str(e["episode_id"]): str(e["split"]) for e in episode_doc["episodes"]}
+    packs: dict[str, dict[str, EvidencePack]] = {arm: {} for arm in ARMS}
     for eid in dict.fromkeys(c.episode_id for c in plan):
-        if split_of[eid] != SPLIT:
-            raise Refused(f"episode {eid} is a {split_of[eid]} episode in the plan; only test episodes are read")
         card = cards.get(eid)
         if not isinstance(card, dict):
             raise Refused(f"episode {eid} of the plan has no card")
         if card.get("repeats") is None:
             raise Refused(f"the card of {eid} has no 'repeats'; build the cards with ai_review_eval.cards")
-        try:
-            packs[eid] = EvidencePack.model_validate(card)
-        except ValidationError:
-            raise Refused(f"the card of {eid} is not an EvidencePack") from None
-    tokens = {eid: call_input_tokens(p) for eid, p in packs.items()}
-    return Inputs(episode_doc, packs, tokens, _sha256(card_bytes), _sha256(episode_bytes)), plan
+        for arm, pack in arm_packs(card, eid).items():
+            packs[arm][eid] = pack
+    tokens = {(eid, arm): call_input_tokens(p) for arm in ARMS for eid, p in packs[arm].items()}
+    return Inputs(episode_doc, packs, tokens, split_of, _sha256(card_bytes), _sha256(episode_bytes)), plan
 
 
 def _check_paths(args: argparse.Namespace) -> None:
@@ -362,13 +443,14 @@ def _int(v: Any) -> int | None:
 def record_tokens(rec: Mapping[str, Any], inputs: Inputs) -> tuple[int, int]:
     """ADR-095 N2, the one token rule: a record's ``(input, output)`` tokens, a null count taken at its bound.
 
-    A null input count is the call's estimate (``inputs.tokens[episode_id]``), a null output count is
-    MAX_OUTPUT_TOKENS. The verdict file keeps the measured values; only the sums use this rule.
+    A null input count is the estimate of the pack of the record's arm (``inputs.tokens[(episode_id, arm)]``),
+    a null output count is MAX_OUTPUT_TOKENS. The verdict file keeps the measured values; only the sums use
+    this rule.
     """
     i = _int(rec.get("input_tokens"))
     o = _int(rec.get("output_tokens"))
     if i is None:
-        i = inputs.tokens.get(str(rec.get("episode_id")), 0)
+        i = inputs.tokens.get((str(rec.get("episode_id")), str(rec.get("arm"))), 0)
     if o is None:
         o = MAX_OUTPUT_TOKENS
     return i, o
@@ -389,7 +471,7 @@ def spend(records: Sequence[Mapping[str, Any]], inputs: Inputs, price_input: Fra
 
 def _recorded(plan: Sequence[Call], records: Sequence[Mapping[str, Any]]) -> int:
     """The planned calls that have a record."""
-    return len({c.key for c in plan} & {(str(r.get("episode_id")), r.get("run")) for r in records})
+    return len({c.key for c in plan} & {record_key(r) for r in records})
 
 
 # ---------------------------------------------------------------------------- the calls
@@ -455,29 +537,31 @@ async def run_calls(
     progress: Progress,
 ) -> None:
     """Every planned call without a record, one after another. Raises Stopped by the rules above."""
-    done = {(str(r.get("episode_id")), r.get("run")) for r in progress.records}
+    done = {record_key(r) for r in progress.records}
     in_a_row = 0
     with open(verdicts_path, "a", encoding="utf-8") as vf, open(raw_path, "a", encoding="utf-8") as rf:
         for call in plan:
             if call.key in done:
                 continue
-            pack = inputs.packs[call.episode_id]
-            # ADR-094 section 4.3: before EVERY call, the recorded spend plus this call's bound.
+            pack = inputs.packs[call.arm][call.episode_id]
+            # ADR-094 section 4.3, ADR-096 section 4.3: before EVERY call, the spend of every record of the
+            # verdict file (both arms) plus this call's bound.
             spent = spend(progress.records, inputs, price_input, price_output)
-            bound = call_bound(inputs.tokens[call.episode_id], price_input, price_output)
+            bound = call_bound(inputs.tokens[(call.episode_id, call.arm)], price_input, price_output)
             if spent + bound > CEILING_USD:
                 raise Stopped(
-                    f"stopped: ceiling; recorded spend USD {_usd(spent)} plus the next call's bound USD {_usd(bound)} "
-                    f"would pass the ceiling USD {CEILING_USD}"
+                    f"stopped: ceiling; recorded spend USD {_usd(spent)} (both arms) plus the next call's bound "
+                    f"USD {_usd(bound)} would pass the ceiling USD {CEILING_USD} per run"
                 )
+            where = f"{call.episode_id} arm {call.arm} run {call.run}"
             try:
                 fields, raw = await ask(gateway, pack, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
             except EgressViolation as exc:
-                raise Stopped(f"stopped: egress violation, rule {exc.rule}, on {call.episode_id} run {call.run}") from None
+                raise Stopped(f"stopped: egress violation, rule {exc.rule}, on {where}") from None
             except LlmError as exc:
                 progress.failed += 1
                 kind = _failure_kind(exc)
-                print(f"call failed: {call.episode_id} run {call.run}: {kind}", file=sys.stderr)
+                print(f"call failed: {where}: {kind}", file=sys.stderr)
                 fatal = _fatal_cause(exc)
                 if fatal is not None:
                     raise Stopped(f"stopped: {fatal}") from None
@@ -488,7 +572,7 @@ async def run_calls(
             except Exception as exc:
                 raise Stopped(f"stopped: unexpected {type(exc).__name__}") from None
             in_a_row = 0
-            ids = {"episode_id": call.episode_id, "run": call.run}
+            ids = {"episode_id": call.episode_id, "arm": call.arm, "run": call.run}
             rf.write(json.dumps({**ids, **raw}) + "\n")
             rf.flush()
             record = {k: {**ids, **fields}[k] for k in RECORD_KEYS}
@@ -519,12 +603,21 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--verdicts", required=True, type=Path)
     p.add_argument("--meta-out", required=True, type=Path)
     p.add_argument("--raw-out", required=True, type=Path, help="raw answers and reasons; outside the repository")
-    p.add_argument("--dry-run", action="store_true", help="plan, estimate and cost bound; no key, no call")
+    p.add_argument("--arm", choices=ARMS, default=None, help="make only this arm's calls (a segment); default: both arms in order")
+    p.add_argument("--dry-run", action="store_true", help="plan, estimate and cost bound per arm; no key, no call")
     p.add_argument("--resume", action="store_true", help="continue the same experiment")
     p.add_argument("--price-input", type=_price, default=Fraction(DEFAULT_PRICE_INPUT), help="USD per million input tokens")
     p.add_argument("--price-output", type=_price, default=Fraction(DEFAULT_PRICE_OUTPUT), help="USD per million output tokens")
     p.add_argument("--go", default=None, help="the go words; required for a live run, written to the meta")
     return p
+
+
+def _plan_text(by_arm: Mapping[str, Mapping[str, Any]], total: int) -> str:
+    arms = "; ".join(
+        f"arm {arm} {e['calls']} (test run 1: {e['test_run_1']}, test run 2: {e['test_run_2']}, dev run 1: {e['dev_run_1']})"
+        for arm, e in by_arm.items()
+    )
+    return f"plan: {total} calls; {arms}"
 
 
 def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep | None) -> int:
@@ -534,16 +627,20 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     _check_paths(args)
     inputs, plan = load_inputs(args)
     est = estimate(plan, inputs, pin, pout)
+    by_arm = estimate_by_arm(plan, inputs, pin, pout)
 
     if args.dry_run:
-        print(f"plan: {est['calls']} calls (run 1: {est['run_1']}, run 2: {est['run_2']})")
+        print(_plan_text(by_arm, len(plan)))
+        for arm in ARMS:
+            print(
+                f"estimate: arm {arm} input {by_arm[arm]['input_tokens']} tokens at the factor {_factor_text()}, "
+                f"output at most {by_arm[arm]['output_tokens']} tokens"
+            )
         print(
-            f"estimate: input {est['input_tokens']} tokens at the factor {_factor_text()}, "
-            f"output at most {est['output_tokens']} tokens"
+            f"{_bound_line(by_arm, est['_bound'])} at {_num(pin)} / {_num(pout)} per million tokens; "
+            f"ceiling USD {CEILING_USD} per run"
         )
-        print(f"cost bound: USD {_usd(est['_bound'])} at {_num(pin)} / {_num(pout)} per million tokens; ceiling USD {CEILING_USD}")
-        if est["_bound"] > CEILING_USD:
-            raise Refused(f"the cost bound USD {_usd(est['_bound'])} is above the ceiling USD {CEILING_USD}")
+        check_arm_bounds(by_arm)
         print("dry run: PASS")
         return EXIT_OK
 
@@ -576,20 +673,27 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
         "commit": commit,
         "price_input": float(pin),
         "price_output": float(pout),
+        "arms": list(ARMS),
     }
     earlier = _resume_meta(args, identity) if args.resume else None
-    planned = {c.key for c in plan}
     records, cut = read_resume_records(args.verdicts) if args.resume else ([], None)
-    recorded = {(str(r.get("episode_id")), r.get("run")) for r in records} & planned
-    remaining = [c for c in plan if c.key not in recorded]
-    rest = estimate(remaining, inputs, pin, pout)["_bound"]
-    if rest > CEILING_USD:
-        raise Refused(f"the cost bound of the remaining plan USD {_usd(rest)} is above the ceiling USD {CEILING_USD}")
-    check_egress_all(plan, inputs, tenant_id=tenant_id, greenhouse_id=greenhouse_id, max_series_len=settings.max_series_len)
+    # ADR-096 section 4.3: each arm's own bound, from no spend; the run's bound and the spend are only printed.
+    check_arm_bounds(by_arm)
+    print(
+        f"{_bound_line(by_arm, est['_bound'])}; recorded spend USD {_usd(spend(records, inputs, pin, pout))}; "
+        f"ceiling USD {CEILING_USD} per run",
+        file=sys.stderr,
+    )
+    for arm in ARMS:
+        check_egress_all(
+            [c for c in plan if c.arm == arm], ArmPacks(inputs.packs[arm]),  # type: ignore[arg-type]
+            tenant_id=tenant_id, greenhouse_id=greenhouse_id, max_series_len=settings.max_series_len,
+        )
     try:
         gateway = LlmGateway(settings, provider=provider) if sleep is None else LlmGateway(settings, provider=provider, sleep=sleep)
     except LlmConfigError:
         raise Refused("LLM_PROVIDER names a provider the gateway does not support; nothing was called") from None
+    segment = [c for c in plan if args.arm is None or c.arm == args.arm]
 
     go, go_utc, first_started, segments, failed_before = args.go.strip(), started, started, [started], 0
     if earlier is not None:
@@ -609,6 +713,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
 
     def write_meta(*, ended: str | None, stop: str | None) -> None:
         recs = progress.records
+        arm_recs = {arm: [r for r in recs if r.get("arm") == arm] for arm in ARMS}
         _write_meta(args.meta_out, {
             **identity,
             "tracked_changes_at_run": tracked_changes,
@@ -618,14 +723,28 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
             "started_utc": first_started,
             "segments_started_utc": segments,
             "ended_utc": ended,
-            "calls": {"planned": len(plan), "recorded": _recorded(plan, recs), "failed": failed_before + progress.failed},
+            "calls": {
+                "planned": len(plan),
+                "recorded": _recorded(plan, recs),
+                "failed": failed_before + progress.failed,
+                "planned_by_arm": {arm: sum(1 for c in plan if c.arm == arm) for arm in ARMS},
+                "recorded_by_arm": {arm: _recorded([c for c in plan if c.arm == arm], recs) for arm in ARMS},
+            },
             "tokens": {
                 "input": sum(record_tokens(r, inputs)[0] for r in recs),
                 "output": sum(record_tokens(r, inputs)[1] for r in recs),
                 "records_without_counts": sum(1 for r in recs if _without_counts(r)),
             },
             "spend_usd": round(float(spend(recs, inputs, pin, pout)), 6),
-            "estimate": _public(est),
+            "by_arm": {
+                arm: {
+                    "input": sum(record_tokens(r, inputs)[0] for r in arm_recs[arm]),
+                    "output": sum(record_tokens(r, inputs)[1] for r in arm_recs[arm]),
+                    "spend_usd": round(float(spend(arm_recs[arm], inputs, pin, pout)), 6),
+                }
+                for arm in ARMS
+            },
+            "estimate": {**_public(est), "by_arm": {arm: _public(by_arm[arm]) for arm in ARMS}},
             "stop": stop,
         })
 
@@ -639,7 +758,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     stop: str | None = None
     try:
         asyncio.run(run_calls(
-            plan, inputs, gateway, tenant_id=tenant_id, greenhouse_id=greenhouse_id, price_input=pin,
+            segment, inputs, gateway, tenant_id=tenant_id, greenhouse_id=greenhouse_id, price_input=pin,
             price_output=pout, verdicts_path=args.verdicts, raw_path=args.raw_out, progress=progress,
         ))
     except Stopped as exc:
@@ -648,13 +767,13 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
         write_meta(ended=datetime.now(UTC).isoformat(), stop=stop)
 
     if stop is not None:
-        print(f"{stop}; {_recorded(plan, progress.records)} of {len(plan)} planned calls have a record", file=sys.stderr)
+        print(f"{stop}; {_recorded(segment, progress.records)} of {len(segment)} calls of this segment have a record", file=sys.stderr)
         code = EXIT_STOPPED
-    elif missing := len(plan) - _recorded(plan, progress.records):
+    elif missing := len(segment) - _recorded(segment, progress.records):
         print(f"{missing} calls failed; run again with --resume")
         code = EXIT_INCOMPLETE
     else:
-        print(f"all {len(plan)} planned calls have a record", file=sys.stderr)
+        print(f"all {len(segment)} calls of this segment have a record", file=sys.stderr)
         code = EXIT_OK
     print(SPEND_NOTE, file=sys.stderr)
     return code
