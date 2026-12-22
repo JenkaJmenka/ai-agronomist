@@ -46,6 +46,10 @@ from typing import Any, Iterable, Optional, Sequence
 import numpy as np
 
 from tests.research.relation_discovery import nulls, params, prep
+from tests.research.relation_discovery import shared
+from tests.research.relation_discovery.shared import precheck as _precheck
+from tests.research.relation_discovery.shared import shifts as _shifts
+from tests.research.relation_discovery.shared import untestable as _untestable
 from tests.research.relation_discovery.nulls import Cell
 from tests.research.relation_discovery.prep import Site
 
@@ -130,48 +134,8 @@ def _base(method: str, x: str, y: str, stratum: str) -> dict[str, Any]:
     return {"method": method, "a": x, "b": y, "directed": True, "period": stratum.split("|")[0], "stratum": stratum}
 
 
-def _untestable(base: dict[str, Any], reason: str, n: int = 0, **extra: Any) -> Cell:
-    return Cell(**base, status=nulls.UNTESTABLE, reason=reason, n=int(n), extra=dict(extra))
-
-
-def _precheck(site: Site, base: dict[str, Any], stratum: str) -> Optional[Cell]:
-    """An untestable cell when the stratum itself cannot be tested, else None."""
-    if stratum in site.untestable:
-        return _untestable(base, nulls.NO_LIGHT_CHANNEL, detail=site.untestable[stratum])
-    if stratum not in site.masks:
-        raise KeyError(f"unknown stratum {stratum!r}")
-    block = nulls.block_of(site, stratum)
-    if not site.masks[stratum].any() or block.positions.size == 0:
-        return _untestable(base, nulls.NO_DATA_IN_PERIOD)
-    return None
-
-
-def _target_mask(site: Site, stratum: str) -> np.ndarray:
-    """The stratum's mask on the coarse index, taken at each coarse sample's start."""
-    fine = site.levels.index.get_indexer(site.coarse.index)
-    mask = np.asarray(site.masks[stratum], dtype=bool)
-    out = np.zeros(len(site.coarse.index), dtype=bool)
-    ok = fine >= 0
-    out[ok] = mask[fine[ok]]
-    return out
-
-
-class _Layout:
+class _Layout(shared.CoarseLayout):
     """The coarse slice [lo, hi) of a stratum's block, with its block and target masks."""
-
-    def __init__(self, site: Site, stratum: str) -> None:
-        block = nulls.block_of(site, stratum)
-        self.block_days = block.block_days
-        cpos = nulls.coarse_positions(site, block.positions)
-        self.empty = cpos.size == 0
-        if self.empty:
-            return
-        self.lo, self.hi = int(cpos[0]), int(cpos[-1]) + 1
-        self.positions = cpos - self.lo
-        self.block = np.zeros(self.hi - self.lo, dtype=bool)
-        self.block[self.positions] = True
-        self.target = _target_mask(site, stratum)[self.lo:self.hi] & self.block
-        self._site = site
 
     def raw(self, key: str) -> np.ndarray:
         return self._site.coarse[key].to_numpy(dtype=float)[self.lo:self.hi]
@@ -192,11 +156,6 @@ class _Layout:
                 labels.append((key, int(minutes)))
         n = self.hi - self.lo
         return (np.column_stack(cols) if cols else np.zeros((n, 0))), labels
-
-
-def _shifts(block_days: int, n_surrogates: Optional[int]) -> tuple[int, ...]:
-    n = params.N_SURROGATES if n_surrogates is None else int(n_surrogates)
-    return nulls.surrogate_shifts(block_days, n=n)
 
 
 def _drop_constant(design: np.ndarray, labels: list[tuple[str, int]], rows: np.ndarray

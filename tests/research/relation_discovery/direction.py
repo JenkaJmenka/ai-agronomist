@@ -37,6 +37,10 @@ import numpy as np
 from scipy.stats import f as f_dist
 
 from tests.research.relation_discovery import nulls, params, prep
+from tests.research.relation_discovery import shared
+from tests.research.relation_discovery.shared import precheck as _precheck
+from tests.research.relation_discovery.shared import shifts as _shifts
+from tests.research.relation_discovery.shared import untestable as _untestable
 from tests.research.relation_discovery.nulls import Cell
 from tests.research.relation_discovery.prep import Site
 
@@ -59,56 +63,11 @@ def _base(method: str, x: str, y: str, stratum: str) -> dict[str, Any]:
     return {"method": method, "a": x, "b": y, "directed": True, "period": stratum.split("|")[0], "stratum": stratum}
 
 
-def _untestable(base: dict[str, Any], reason: str, n: int = 0, **extra: Any) -> Cell:
-    return Cell(**base, status=nulls.UNTESTABLE, reason=reason, n=int(n), extra=dict(extra))
-
-
-def target_mask(site: Site, stratum: str) -> np.ndarray:
-    """The stratum's mask on the coarse index, taken at each coarse sample's start (its first fine sample)."""
-    fine = site.levels.index.get_indexer(site.coarse.index)
-    mask = np.asarray(site.masks[stratum], dtype=bool)
-    out = np.zeros(len(site.coarse.index), dtype=bool)
-    ok = fine >= 0
-    out[ok] = mask[fine[ok]]
-    return out
-
-
-class _Layout:
+class _Layout(shared.CoarseLayout):
     """The coarse slice [lo, hi) of a stratum's block, its target mask and block mask on that slice."""
-
-    def __init__(self, site: Site, stratum: str) -> None:
-        block = nulls.block_of(site, stratum)
-        self.block_days = block.block_days
-        cpos = nulls.coarse_positions(site, block.positions)
-        self.empty = cpos.size == 0
-        if self.empty:
-            return
-        self.lo, self.hi = int(cpos[0]), int(cpos[-1]) + 1
-        self.positions = cpos - self.lo
-        size = self.hi - self.lo
-        self.block = np.zeros(size, dtype=bool)
-        self.block[self.positions] = True
-        self.target = target_mask(site, stratum)[self.lo:self.hi] & self.block
 
     def series(self, site: Site, key: str) -> np.ndarray:
         return site.coarse[key].to_numpy(dtype=float)[self.lo:self.hi]
-
-
-def _precheck(site: Site, base: dict[str, Any], stratum: str) -> Optional[Cell]:
-    """An untestable cell when the stratum itself cannot be tested, else None."""
-    if stratum in site.untestable:
-        return _untestable(base, nulls.NO_LIGHT_CHANNEL, detail=site.untestable[stratum])
-    if stratum not in site.masks:
-        raise KeyError(f"unknown stratum {stratum!r}")
-    block = nulls.block_of(site, stratum)
-    if not site.masks[stratum].any() or block.positions.size == 0:
-        return _untestable(base, nulls.NO_DATA_IN_PERIOD)
-    return None
-
-
-def _shifts(block_days: int, n_surrogates: Optional[int]) -> tuple[int, ...]:
-    n = params.N_SURROGATES if n_surrogates is None else int(n_surrogates)
-    return nulls.surrogate_shifts(block_days, n=n)
 
 
 def lagged(values: np.ndarray, lags: int) -> np.ndarray:

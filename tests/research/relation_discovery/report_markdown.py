@@ -1,6 +1,7 @@
 """The relation-discovery report as Markdown, in the order of ADR-092 §6.
 
-1. The headline counts (line 1, then the section ``## Headline counts``), the null site beside the real site.
+1. The headline counts (line 1, then the section ``## Headline counts``), the null site beside the real site,
+   with the sentence that names the BH family both sides are read under (ADR-092 §16.1).
 2. Line 2: ``catalogue <version>: UNVERIFIED, <n> of <m> entries unreviewed`` (``REVIEWED on <date>`` when
    none is unreviewed), built from the report's ``catalogue`` block.
 3. ``## Links``: one row per found link (as listed in the JSON: by grade, then strength).
@@ -100,6 +101,8 @@ def _headline(report: Mapping[str, Any]) -> list[str]:
     ns = report["null_site"]
     out.append(f"Null site (shift rule `{ns['shift_rule']}` days), strata "
                f"{', '.join(stratum_text(s) for s in ns['strata'])}; {ns['note']}.")
+    out.append("")
+    out.append(ns["bh_family"])
     out.append("")
     rows = [
         ("pairs found (§5.1)", ns["real_site"]["pairs_found"], ns["null_site"]["pairs_found"]),

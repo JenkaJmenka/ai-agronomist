@@ -54,6 +54,7 @@ import numpy as np
 import pandas as pd
 
 from tests.research.relation_discovery import nulls, params, prep
+from tests.research.relation_discovery.shared import untestable as _untestable
 from tests.research.relation_discovery.nulls import Cell
 from tests.research.relation_discovery.prep import Site
 
@@ -294,10 +295,6 @@ def _base(x: str, y: str, stratum: str) -> dict[str, Any]:
     if x == y:
         raise ValueError(f"{METHOD} needs two different channels, got {x!r} twice")
     return {"method": METHOD, "a": x, "b": y, "directed": True, "period": stratum.split("|")[0], "stratum": stratum}
-
-
-def _untestable(base: dict[str, Any], reason: str, n: int = 0, **extra: Any) -> Cell:
-    return Cell(**base, status=nulls.UNTESTABLE, reason=reason, n=int(n), extra=dict(extra))
 
 
 def event_response(site: Site, x: str, y: str, stratum: str, n_surrogates: Optional[int] = None) -> Cell:
