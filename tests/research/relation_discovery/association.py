@@ -31,6 +31,9 @@ import numpy as np
 from scipy.stats import rankdata
 
 from tests.research.relation_discovery import nulls, params, prep
+from tests.research.relation_discovery.shared import precheck as _precheck
+from tests.research.relation_discovery.shared import shifts as _shifts
+from tests.research.relation_discovery.shared import untestable as _untestable
 from tests.research.relation_discovery.nulls import Cell
 from tests.research.relation_discovery.prep import Site
 
@@ -158,29 +161,8 @@ def _base(method: str, a: str, b: str, stratum: str) -> dict[str, Any]:
     return {"method": method, "a": a, "b": b, "directed": False, "period": stratum.split("|")[0], "stratum": stratum}
 
 
-def _untestable(base: dict[str, Any], reason: str, n: int = 0, **extra: Any) -> Cell:
-    return Cell(**base, status=nulls.UNTESTABLE, reason=reason, n=int(n), extra=dict(extra))
-
-
-def _precheck(site: Site, base: dict[str, Any], stratum: str) -> Optional[Cell]:
-    """An untestable cell when the stratum itself cannot be tested, else None."""
-    if stratum in site.untestable:
-        return _untestable(base, nulls.NO_LIGHT_CHANNEL, detail=site.untestable[stratum])
-    if stratum not in site.masks:
-        raise KeyError(f"unknown stratum {stratum!r}")
-    block = nulls.block_of(site, stratum)
-    if not site.masks[stratum].any() or block.positions.size == 0:
-        return _untestable(base, nulls.NO_DATA_IN_PERIOD)
-    return None
-
-
 def _constant(*arrays: np.ndarray) -> bool:
     return any(np.ptp(v) == 0.0 for v in arrays)
-
-
-def _shifts(block_days: int, n_surrogates: Optional[int]) -> tuple[int, ...]:
-    n = params.N_SURROGATES if n_surrogates is None else int(n_surrogates)
-    return nulls.surrogate_shifts(block_days, n=n)
 
 
 def _tested(base: dict[str, Any], T: float, null: list[float], *, sign: Optional[int], lag_minutes: int, n: int,

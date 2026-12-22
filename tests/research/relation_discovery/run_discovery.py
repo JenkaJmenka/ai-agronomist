@@ -11,11 +11,19 @@ inside the repository. Exit 4 with a line starting ``stop:`` when the run-time e
 ``params.PREFLIGHT_MAX_HOURS``: the preflight prints it, the run stops on it before any method runs.
 
 Stages, in order, each written to the work directory as JSON with an input key (sha256 of the tenant
-sha256, the git commit, ``params.as_json()`` and the stage name): prep, association, direction,
-conditional, events, fdr, null_site, links. A stage file with the same key is read instead of computed
-(resume); any other key is computed again. Every stage result is passed on as it reads back from JSON,
-so a resumed run and a fresh one see the same values, and the order of the cells does not depend on
-``--jobs``.
+sha256, the git commit, the tracked-changes state of ``git_meta`` (False, True or None), ``params.as_json()``
+and the stage name): prep, association, direction, conditional, events, fdr, null_site, links. A stage file
+with the same key is read instead of computed (resume); any other key is computed again. Every stage
+result is passed on as it reads back from JSON, so a resumed run and a fresh one see the same values, and
+the order of the cells does not depend on ``--jobs``. No resume on a tree not known to be clean: when
+``tracked_changes_at_run`` is not False and the work directory already holds a stage file, the run exits 3
+with a ``blocked:`` line before any stage file is read (ADR-092 §16.4).
+
+The work directory (ADR-092 §16.4). The first line a run prints is ``work-dir: <path> (temporary)`` or
+``work-dir: <path> (given)``. A temporary directory (no ``--work-dir``) is removed, and ``work-dir: removed
+<path>`` printed, once the four files are written or when the run stops with exit 3 or 4; when the run
+ends any other way (an error, an interrupt) it stays, so that it can be resumed with ``--work-dir``. A
+given directory is never removed. A preflight has no work directory.
 
 Four files in ``--out-dir``: ``relation_discovery_prep.json``, ``relation_discovery_tests.json``,
 ``relation_discovery.json`` (top-level keys ``REPORT_KEYS``) and ``relation_discovery.md``. All are
@@ -36,6 +44,7 @@ import json
 import math
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -124,6 +133,21 @@ LIMITS_ALWAYS: tuple[tuple[str, str], ...] = (
     ("found_links_cell_level", "Families, strata, direction and lags of a found link are read from all its "
                                "significant cells; 'high' means confirmed and seen by more than one kind of method, "
                                "not confirmed twice (ADR-092 §15.5)."),
+    ("granger_order_outside_null", "Granger's order is chosen once, by BIC on the observed series, and every "
+                                   "surrogate reuses that order: the order search is not inside the null, so "
+                                   "Granger's p_tail is somewhat too small. The null site runs Granger the same "
+                                   "way (ADR-092 §16.3)."),
+    ("event_windows_overlap", "A response window reaches 6 h after an event, while events and control times keep "
+                              "only 2 h from other steps of the driver: the response to a later step can lie "
+                              "inside an earlier window. This holds for events and controls alike; it adds noise "
+                              "and is not a known bias (ADR-092 §9, §16.6)."),
+    ("null_site_weekly_rhythm", "The null site shifts any two channels against each other by a whole number of "
+                                "weeks and both periods are whole weeks long, so a weekly pattern two channels "
+                                "share survives on the null site and raises its false-link figure (ADR-092 §9, "
+                                "§16.6)."),
+    ("null_site_family", "The null-site block is the figure of four methods (xcorr, mi, granger, te) in the "
+                         "primary strata under its own BH family; it is not the false-link rate of the headline "
+                         "links, which come from seven methods in eighteen strata (ADR-092 §16.1)."),
 )
 
 
@@ -229,9 +253,15 @@ def inside_repository(path: Path) -> bool:
     return any(resolved == root or resolved.is_relative_to(root) for root in _repository_roots())
 
 
-def input_key(tenant_sha256: str, commit: Optional[str], stage: str) -> str:
-    """sha256 of (tenant sha256, git commit, ``params.as_json()``, stage name); read at call time."""
-    payload = json.dumps([tenant_sha256, commit, params.as_json(), stage], sort_keys=True, ensure_ascii=False)
+def input_key(tenant_sha256: str, commit: Optional[str], tracked_changes: Optional[bool], stage: str) -> str:
+    """sha256 of (tenant sha256, git commit, tracked-changes state, ``params.as_json()``, stage name).
+
+    ``tracked_changes`` is ``git_meta()['tracked_changes_at_run']`` as it is (False, True or None), so a
+    stage written on an edited tree never matches a run on the clean commit (ADR-092 §16.4). Read at call
+    time.
+    """
+    payload = json.dumps([tenant_sha256, commit, tracked_changes, params.as_json(), stage], sort_keys=True,
+                         ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -339,27 +369,15 @@ def nodes_of_channels(channels: Sequence[Channel]) -> list[ChannelBinding]:
 
 
 def build_from_file(path: Path) -> tuple[Site, list[ChannelBinding]]:
-    """``prep.build_site(path)`` and the inventory nodes of the same upload.
+    """``prep.build_site(path)`` and the inventory nodes of the same upload (ADR-092 §16.5).
 
-    ``prep.build_site`` reads the production inventory through ``inventory.site_rows``; the rows it got
-    are recorded on the way, so the scratch upload runs once and the links stage binds the catalogue to
-    exactly the nodes the prep used (``inventory.nodes``).
+    The production inventory rows are fetched once (``inventory.site_rows``) and passed to
+    ``prep.build_site``; the nodes the links stage binds the catalogue to come from the same rows
+    (``inventory.nodes``), so the scratch upload runs once.
     """
-    seen: list[Any] = []
-    original = inventory.site_rows
-
-    def recording(paths: Sequence[Any]) -> Any:
-        rows = original(paths)
-        seen.append(rows)
-        return rows
-
-    inventory.site_rows = recording
-    try:
-        site = prep.build_site(path)
-    finally:
-        inventory.site_rows = original
-    nodes = inventory.nodes(seen[-1]) if seen else nodes_of_channels(site.channels)
-    return site, nodes
+    rows = inventory.site_rows([str(path)])
+    site = prep.build_site(path, inventory_rows=rows)
+    return site, inventory.nodes(rows)
 
 
 def site_fingerprint(site: Site) -> str:
@@ -518,10 +536,12 @@ def _stop_line(est: Mapping[str, Any]) -> str:
 class Stages:
     """Stage files in the work directory, keyed by their input key (resume)."""
 
-    def __init__(self, work_dir: Path, tenant_sha256: str, commit: Optional[str]) -> None:
+    def __init__(self, work_dir: Path, tenant_sha256: str, commit: Optional[str],
+                 tracked_changes: Optional[bool]) -> None:
         self.work_dir = Path(work_dir)
         self.tenant_sha256 = tenant_sha256
         self.commit = commit
+        self.tracked_changes = tracked_changes
         self.durations: dict[str, float] = {}
         self.resumed: list[str] = []
         self.keys: dict[str, str] = {}
@@ -529,9 +549,13 @@ class Stages:
     def path(self, stage: str) -> Path:
         return self.work_dir / f"{stage}.json"
 
+    def existing(self) -> list[str]:
+        """The stages of ``STAGES`` whose file is in the work directory (whatever its key)."""
+        return [s for s in STAGES if self.path(s).is_file()]
+
     def read(self, stage: str) -> Optional[Any]:
         """The stored data when the stage file exists with this run's input key, else None."""
-        key = input_key(self.tenant_sha256, self.commit, stage)
+        key = input_key(self.tenant_sha256, self.commit, self.tracked_changes, stage)
         self.keys[stage] = key
         path = self.path(stage)
         if not path.is_file():
@@ -546,7 +570,7 @@ class Stages:
 
     def write(self, stage: str, data: Any) -> Any:
         """Write the stage file (atomically) and return the data as it reads back from JSON."""
-        key = input_key(self.tenant_sha256, self.commit, stage)
+        key = input_key(self.tenant_sha256, self.commit, self.tracked_changes, stage)
         self.keys[stage] = key
         text = _dumps({"stage": stage, "input_key": key, "data": data})
         self.work_dir.mkdir(parents=True, exist_ok=True)
@@ -673,15 +697,31 @@ def cell_reading(cells: Sequence[Cell]) -> dict[str, Any]:
     }
 
 
+def comparison_cells(cells: Sequence[Cell], strata: Sequence[str]) -> list[Cell]:
+    """The cells of ``NULL_SITE_METHODS`` in ``strata``, with q and significant recomputed from their p_tail by
+    ``nulls.apply_fdr`` over exactly these cells: BH per method and period over the comparison family
+    (ADR-092 §5.6, §16.1). The flags the cells arrive with are not used."""
+    chosen = set(strata)
+    return nulls.apply_fdr([c for c in cells if c.method in NULL_SITE_METHODS and c.stratum in chosen])
+
+
+def bh_family_text(strata: Sequence[str]) -> str:
+    return (f"Both sides are read under Benjamini-Hochberg per method and period over the tested cells of "
+            f"{', '.join(NULL_SITE_METHODS)} in the strata {', '.join(strata)}; the real-site figures of this "
+            f"block are therefore not a sub-count of the main report, whose family is all strata of a period "
+            f"(ADR-092 §16.1).")
+
+
 def null_site_block(real_cells: Sequence[Cell], null_cells: Sequence[Cell], strata: Sequence[str]) -> dict[str, Any]:
-    """The null site beside the real site's cells of the same methods and strata (ADR-092 §5.6, §15)."""
-    same = [c for c in real_cells if c.method in NULL_SITE_METHODS and c.stratum in strata]
+    """The null site beside the real site's cells of the same methods and strata, both read under one BH family
+    (``comparison_cells``; ADR-092 §5.6, §15, §16.1)."""
     return {
         "methods": list(NULL_SITE_METHODS),
         "strata": list(strata),
         "shift_rule": params.NULL_SITE_SHIFT_RULE,
-        "real_site": cell_reading(same),
-        "null_site": cell_reading(null_cells),
+        "bh_family": bh_family_text(strata),
+        "real_site": cell_reading(comparison_cells(real_cells, strata)),
+        "null_site": cell_reading(comparison_cells(null_cells, strata)),
         "note": "a reading of this pipeline on this file, not a pass mark (ADR-092 §5.6)",
     }
 
@@ -759,6 +799,29 @@ def limits(site: Site, cells: Sequence[Cell]) -> list[dict[str, str]]:
         out.append({"id": "event_response_mostly_untestable",
                     "text": "Most event_response cells are untestable (ADR-092 §14): it reads only steps made at "
                             "unusual times."})
+    collisions = null_site_shift_collisions(site)
+    if collisions:
+        parts = [f"period {p}: " + ", ".join(f"{a} and {b}" for a, b in pairs) for p, pairs in collisions.items()]
+        out.append({"id": "null_site_shift_collision",
+                    "text": "On the null site two channels' shifts are equal modulo the period's length in days, so "
+                            "these pairs keep their coupling there: " + "; ".join(parts) + " (ADR-092 §5.6, §16.6)."})
+    return out
+
+
+def null_site_shift_collisions(site: Site) -> dict[str, list[tuple[str, str]]]:
+    """Per period, the channel pairs whose null-site shifts (``params.null_site_shift_days(i)``, i the index in
+    sorted key order as ``nulls.null_site`` uses it) are equal modulo the ``block_days`` of the period's
+    ``(period, 'all')`` block. Periods without a collision are left out."""
+    keys = sorted(site.levels.columns)
+    out: dict[str, list[tuple[str, str]]] = {}
+    for period in site.periods:
+        block = site.blocks.get((period, "all"))
+        if block is None or block.block_days <= 0:
+            continue
+        residue = {k: params.null_site_shift_days(i) % block.block_days for i, k in enumerate(keys)}
+        pairs = [(a, b) for i, a in enumerate(keys) for b in keys[i + 1:] if residue[a] == residue[b]]
+        if pairs:
+            out[period] = pairs
     return out
 
 
@@ -884,13 +947,43 @@ def _main(args: argparse.Namespace, site: Optional[Site], source: Optional[Path]
 
     started = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     git = git_meta()
-    if args.work_dir is None:
-        work_dir = Path(tempfile.mkdtemp(prefix="relation_discovery_"))
-        if inside_repository(work_dir):
-            raise _blocked([f"the system temp dir {work_dir.parent} lies inside the repository"])
+    temporary = args.work_dir is None
+    if temporary:
+        made = tempfile.mkdtemp(prefix="relation_discovery_")
+        work_dir = Path(made)
+        print(f"work-dir: {made} (temporary)", flush=True)
     else:
-        work_dir = Path(args.work_dir)
-    stages = Stages(work_dir, tenant["sha256"], git["commit"])
+        work_dir = Path(args.work_dir).expanduser().absolute()
+        print(f"work-dir: {work_dir} (given)", flush=True)
+    try:
+        code = _run(args, site, path, tenant, git, started, work_dir, temporary)
+    except StopRun:
+        if temporary:
+            _remove_work_dir(work_dir)
+        raise
+    if temporary:
+        _remove_work_dir(work_dir)
+    return code
+
+
+def _remove_work_dir(work_dir: Path) -> None:
+    """Remove a temporary work directory with everything in it, and say so (ADR-092 §16.4)."""
+    shutil.rmtree(work_dir, ignore_errors=False)
+    print(f"work-dir: removed {work_dir}", flush=True)
+
+
+def _run(args: argparse.Namespace, site: Optional[Site], path: Optional[Path], tenant: Mapping[str, Any],
+         git: Mapping[str, Any], started: str, work_dir: Path, temporary: bool) -> int:
+    """The run in its work directory; ``StopRun`` on a block or stop rule."""
+    if temporary and inside_repository(work_dir):
+        raise _blocked([f"the system temp dir {work_dir.parent} lies inside the repository"])
+    stages = Stages(work_dir, tenant["sha256"], git["commit"], git["tracked_changes_at_run"])
+    existing = stages.existing()
+    if git["tracked_changes_at_run"] is not False and existing:
+        state = "unknown (git did not answer)" if git["tracked_changes_at_run"] is None else "present"
+        raise _blocked([f"tracked changes {state} and the work directory {work_dir} already holds stage files "
+                        f"({', '.join(existing)}): no resume on a tree not known to be clean; commit or revert, "
+                        "or give a new work directory (ADR-092 §16.4)"])
 
     # prep: read or computed; written only after the estimate passed (a stopped run leaves nothing).
     t0 = time.perf_counter()

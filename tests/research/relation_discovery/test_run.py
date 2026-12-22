@@ -5,12 +5,17 @@ channels, two periods of 22 days) passed through the ``site`` seam, with ``param
 monkeypatched to a small count inside the tests only. The file paths (blocked, unit check, preflight)
 use a synthetic CSV written by ``tests.research.injection.corpus.write_raw_csv`` from the committed
 fixture ``tests/fixtures/native_july_clearsky.csv``, re-dated and repeated.
+
+Every run fixes the git answer (``CLEAN_GIT``, ADR-092 §16.4): a run on a tree with tracked changes may not
+resume, so without it the resume tests would depend on the state of the checkout they run in.
+``test_git_meta_answers_from_the_checkout`` calls the real ``git_meta``.
 """
 
 from __future__ import annotations
 
 import ast
 import copy
+import dataclasses
 import json
 import re
 import shutil
@@ -57,6 +62,8 @@ SPIED = (
     (nulls, "null_site"), (links, "build_links"), (conditional, "diagnostics"),
 )
 VOLATILE_META = ("run_started_utc", "durations_seconds", "jobs", "resumed_stages")
+CLEAN_GIT = {"commit": "0" * 40, "commit_date": "2026-12-22T00:00:00+00:00", "tracked_changes_at_run": False}
+REAL_GIT_META = run_discovery.git_meta
 
 
 # --------------------------------------------------------------------------- #
@@ -68,6 +75,12 @@ VOLATILE_META = ("run_started_utc", "durations_seconds", "jobs", "resumed_stages
 def _few_surrogates(monkeypatch):
     """Small surrogate counts, inside the tests only."""
     monkeypatch.setattr(params, "N_SURROGATES", TEST_SURROGATES)
+
+
+@pytest.fixture(autouse=True)
+def _clean_git(monkeypatch):
+    """A known-clean git answer for every run (ADR-092 §16.4); a test that needs another one patches again."""
+    monkeypatch.setattr(run_discovery, "git_meta", lambda: dict(CLEAN_GIT))
 
 
 def _small_site() -> prep.Site:
@@ -102,18 +115,58 @@ def _lines(captured) -> list[str]:
 
 
 def _spies(monkeypatch) -> dict[str, list]:
+    """Spies on the stage computations of ``SPIED``.
+
+    The null-site block reads both sides under its own BH family (``run_discovery.comparison_cells``, ADR-092
+    §16.1), which calls ``nulls.apply_fdr`` each time a report is built, on a resume too. That call is part of
+    the report, not of a stage, so it is not recorded; every other call of ``nulls.apply_fdr`` is.
+    """
     calls: dict[str, list] = {}
+    in_comparison: list[int] = []
     for module, name in SPIED:
         original = getattr(module, name)
         label = f"{module.__name__.rsplit('.', 1)[-1]}.{name}"
         calls[label] = []
 
         def spy(*args, _original=original, _label=label, **kwargs):
-            calls[_label].append(1)
+            if not (_label == "nulls.apply_fdr" and in_comparison):
+                calls[_label].append(1)
             return _original(*args, **kwargs)
 
         monkeypatch.setattr(module, name, spy)
+
+    original_comparison = run_discovery.comparison_cells
+
+    def comparison(*args, **kwargs):
+        in_comparison.append(1)
+        try:
+            return original_comparison(*args, **kwargs)
+        finally:
+            in_comparison.pop()
+
+    monkeypatch.setattr(run_discovery, "comparison_cells", comparison)
     return calls
+
+
+def _temp_dirs(monkeypatch, parent: Path, seed: Path | None = None) -> list[Path]:
+    """``tempfile.mkdtemp`` of the runner made under ``parent``; with ``seed`` the new directory starts as a copy
+    of it (a resume: nothing is computed). Returns the list of the paths mkdtemp returned."""
+    made: list[Path] = []
+    real_mkdtemp = run_discovery.tempfile.mkdtemp
+
+    def mkdtemp(*args, **kwargs):
+        path = real_mkdtemp(*args, dir=str(parent), **kwargs)
+        if seed is not None:
+            shutil.copytree(seed, path, dirs_exist_ok=True)
+        made.append(Path(path))
+        return path
+
+    monkeypatch.setattr(run_discovery.tempfile, "mkdtemp", mkdtemp)
+    return made
+
+
+def _stdout_lines(captured) -> list[str]:
+    return [ln for ln in captured.out.splitlines() if ln.strip()]
 
 
 def _synthetic_csv(path: Path, weeks: int = 4, start: str = "2026-06-17", edit=None) -> Path:
@@ -149,6 +202,7 @@ def fresh_run(small_site, tmp_path_factory):
     try:
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(params, "N_SURROGATES", TEST_SURROGATES)
+            mp.setattr(run_discovery, "git_meta", lambda: dict(CLEAN_GIT))
             code = run_discovery.main(["--out-dir", str(out), "--work-dir", str(work), "--jobs", "1"],
                                       site=small_site)
     except Exception as exc:  # noqa: BLE001 - reported by _done in each test
@@ -233,6 +287,9 @@ def test_blocked_on_a_suspect_unit(tmp_path, capsys):
     assert run_discovery.main(["--out-dir", str(out), "--work-dir", str(tmp_path / "work")], source=bad) == \
         run_discovery.EXIT_BLOCKED
     lines = _lines(capsys.readouterr())
+    # A run prints its work directory first (ADR-092 §16.4); the prep block comes after it.
+    assert lines and lines[0] == f"work-dir: {tmp_path / 'work'} (given)", lines
+    lines = lines[1:]
     assert len(lines) == 2, lines
     keys = set()
     for line in lines:
@@ -297,6 +354,37 @@ def test_preflight_prints_frame_units_plan_and_estimate_and_writes_nothing(monke
     assert all(not v for v in calls.values()), calls
 
 
+def test_build_from_file_fetches_the_inventory_rows_once_and_passes_them_on(monkeypatch, synthetic_csv):
+    """ADR-092 §16.5 (review N4): the rows are fetched once and handed to ``prep.build_site``; no attribute of
+    ``inventory`` is replaced on the way."""
+    inv = run_discovery.inventory
+    fetched: list[tuple[list[str], object]] = []
+    built: list[dict] = []
+    real_rows, real_build = inv.site_rows, prep.build_site
+
+    def rows_spy(paths):
+        rows = real_rows(paths)
+        fetched.append(([str(p) for p in paths], rows))
+        return rows
+
+    def build_spy(*args, **kwargs):
+        built.append(dict(kwargs, _args=args))
+        return real_build(*args, **kwargs)
+
+    monkeypatch.setattr(inv, "site_rows", rows_spy)
+    monkeypatch.setattr(prep, "build_site", build_spy)
+    site, nodes = run_discovery.build_from_file(synthetic_csv)
+
+    assert len(fetched) == 1, fetched
+    paths, rows = fetched[0]
+    assert paths == [str(synthetic_csv)]
+    assert rows
+    assert len(built) == 1 and built[0].get("inventory_rows") is rows, built
+    assert nodes and nodes == inv.nodes(rows)
+    assert inv.site_rows is rows_spy  # nothing swapped the module attribute
+    assert site.channels
+
+
 def test_estimate_above_the_limit_stops_preflight_and_run(monkeypatch, tmp_path, capsys, small_site):
     monkeypatch.setattr(params, "PREFLIGHT_MAX_HOURS", 1e-9)
     calls = _spies(monkeypatch)
@@ -358,23 +446,125 @@ def test_work_dir_inside_the_repository_is_refused(monkeypatch, tmp_path, capsys
     assert not run_discovery.inside_repository(tmp_path)
 
 
-def test_default_work_dir_is_a_new_temp_dir_outside_the_repository(monkeypatch, tmp_path, fresh_run, small_site):
-    made = []
-    real_mkdtemp = run_discovery.tempfile.mkdtemp
-
-    def mkdtemp(*args, **kwargs):
-        path = real_mkdtemp(*args, dir=str(tmp_path), **kwargs)
-        made.append(Path(path))
-        return path
-
-    monkeypatch.setattr(run_discovery.tempfile, "mkdtemp", mkdtemp)
+def test_default_work_dir_is_printed_and_removed_after_the_run(monkeypatch, tmp_path, capsys, fresh_run,
+                                                              small_site):
+    # The temp dir starts as a copy of the fresh work directory: a resume, so the run computes nothing.
+    made = _temp_dirs(monkeypatch, tmp_path, seed=fresh_run[1])
     out = tmp_path / "out"
-    calls = _spies(monkeypatch)
     assert run_discovery.main(["--out-dir", str(out)], site=small_site) == 0
+    lines = _stdout_lines(capsys.readouterr())
     assert len(made) == 1 and not run_discovery.inside_repository(made[0])
-    assert sorted(p.stem for p in made[0].glob("*.json")) == sorted(run_discovery.STAGES)
-    assert calls["association.run"], calls  # nothing to resume from in a new directory
+    assert lines[0] == f"work-dir: {made[0]} (temporary)", lines
+    assert f"work-dir: removed {made[0]}" in lines, lines
+    assert lines.index(f"work-dir: removed {made[0]}") > 0
+    assert _files(out) == sorted(run_discovery.OUT_FILES.values())
     assert _stable(_read(out)["report"]) == _stable(_done(fresh_run)["report"])
+    assert not made[0].exists()
+
+
+def test_default_work_dir_is_kept_when_the_run_crashes(monkeypatch, tmp_path, capsys, small_site):
+    made = _temp_dirs(monkeypatch, tmp_path)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the first method stage failed")
+
+    monkeypatch.setattr(association, "run", broken)
+    with pytest.raises(RuntimeError, match="first method stage failed"):
+        run_discovery.main(["--out-dir", str(tmp_path / "out")], site=small_site)
+    lines = _stdout_lines(capsys.readouterr())
+    assert len(made) == 1 and lines[0] == f"work-dir: {made[0]} (temporary)", lines
+    kept = Path(lines[0].split(" ", 1)[1].rsplit(" (", 1)[0])
+    assert kept == made[0] and kept.is_dir()
+    assert _files(kept) == ["prep.json"]
+    assert not any(ln.startswith("work-dir: removed") for ln in lines), lines
+    assert _files(tmp_path / "out") == []
+
+
+def test_default_work_dir_is_removed_when_the_run_stops(monkeypatch, tmp_path, capsys, small_site):
+    made = _temp_dirs(monkeypatch, tmp_path)
+    monkeypatch.setattr(params, "PREFLIGHT_MAX_HOURS", 1e-9)
+    assert run_discovery.main(["--out-dir", str(tmp_path / "out")], site=small_site) == run_discovery.EXIT_STOP
+    captured = capsys.readouterr()
+    lines = _stdout_lines(captured)
+    assert len(made) == 1 and lines[0] == f"work-dir: {made[0]} (temporary)", lines
+    named = Path(lines[0].split(" ", 1)[1].rsplit(" (", 1)[0])
+    assert named == made[0] and not named.exists()
+    assert f"work-dir: removed {made[0]}" in lines, lines
+    assert any(ln.startswith("stop:") for ln in captured.err.splitlines()), captured.err
+    assert _files(tmp_path / "out") == []
+
+
+def test_given_work_dir_is_printed_and_kept(tmp_path, capsys, fresh_run, small_site):
+    work = tmp_path / "work"
+    shutil.copytree(fresh_run[1], work)
+    out = tmp_path / "out"
+    assert run_discovery.main(["--out-dir", str(out), "--work-dir", str(work)], site=small_site) == 0
+    lines = _stdout_lines(capsys.readouterr())
+    assert lines[0] == f"work-dir: {work} (given)", lines
+    assert not any(ln.startswith("work-dir: removed") for ln in lines), lines
+    assert sorted(p.stem for p in work.glob("*.json")) == sorted(run_discovery.STAGES)
+    assert _files(out) == sorted(run_discovery.OUT_FILES.values())
+
+
+def test_input_key_includes_the_tracked_changes_state():
+    sha, commit = "a" * 64, "b" * 40
+    keys = {state: run_discovery.input_key(sha, commit, state, "association") for state in (False, True, None)}
+    assert all(len(k) == 64 for k in keys.values())
+    assert len(set(keys.values())) == 3, keys
+    assert run_discovery.input_key(sha, commit, False, "association") == keys[False]
+
+
+def test_resume_is_refused_unless_the_tree_is_known_clean(monkeypatch, tmp_path, capsys, fresh_run, small_site):
+    work = tmp_path / "work"
+    shutil.copytree(fresh_run[1], work)
+    before = {p.name: p.read_bytes() for p in work.iterdir()}
+    assert sorted(Path(n).stem for n in before) == sorted(run_discovery.STAGES)
+    calls = _spies(monkeypatch)
+    for state in (True, None):
+        monkeypatch.setattr(run_discovery, "git_meta", lambda s=state: {**CLEAN_GIT, "tracked_changes_at_run": s})
+        out = tmp_path / f"out_{state}"
+        assert run_discovery.main(["--out-dir", str(out), "--work-dir", str(work)], site=small_site) == \
+            run_discovery.EXIT_BLOCKED, state
+        blocked = [ln for ln in _lines(capsys.readouterr()) if ln.startswith("blocked:")]
+        assert len(blocked) == 1 and "tracked changes" in blocked[0] and "work directory" in blocked[0], blocked
+        assert all(not v for v in calls.values()), (state, calls)
+        assert _files(out) == []
+        assert {p.name: p.read_bytes() for p in work.iterdir()} == before, state
+
+    # The same work directory on a clean tree resumes: the refusal is about the tree, not the directory.
+    monkeypatch.setattr(run_discovery, "git_meta", lambda: dict(CLEAN_GIT))
+    assert run_discovery.main(["--out-dir", str(tmp_path / "out_clean"), "--work-dir", str(work)],
+                              site=small_site) == 0
+    assert all(not v for v in calls.values()), calls
+
+
+def test_edited_tree_with_an_empty_work_dir_is_not_blocked(monkeypatch, tmp_path, capsys, small_site):
+    monkeypatch.setattr(run_discovery, "git_meta", lambda: {**CLEAN_GIT, "tracked_changes_at_run": True})
+    monkeypatch.setattr(params, "PREFLIGHT_MAX_HOURS", 1e-9)
+    work = tmp_path / "work"
+    work.mkdir()
+    assert run_discovery.main(["--out-dir", str(tmp_path / "out"), "--work-dir", str(work)], site=small_site) == \
+        run_discovery.EXIT_STOP
+    lines = _lines(capsys.readouterr())
+    assert not any(ln.startswith("blocked:") for ln in lines), lines
+    assert lines[-1].startswith("stop:"), lines
+
+
+def test_git_meta_answers_from_the_checkout(monkeypatch):
+    """The real ``git_meta`` (every other test fixes its answer): the checkout's commit and tracked changes, or
+    None for each when git does not answer."""
+    def git(*args):
+        done = subprocess.run(["git", *args], cwd=run_discovery.REPO_ROOT, capture_output=True, text=True,
+                              check=False)
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    status = git("status", "--porcelain", "--untracked-files=no")
+    meta = REAL_GIT_META()
+    assert set(meta) == {"commit", "commit_date", "tracked_changes_at_run"}
+    assert meta["commit"] == git("rev-parse", "HEAD")
+    assert meta["tracked_changes_at_run"] == (None if status is None else bool(status))
+    monkeypatch.setattr(run_discovery, "GIT", "git-that-does-not-exist-srd9")
+    assert REAL_GIT_META() == {"commit": None, "commit_date": None, "tracked_changes_at_run": None}
 
 
 def test_run_writes_four_files_with_the_report_keys(fresh_run, small_site):
@@ -485,8 +675,11 @@ def test_null_site_is_reported_beside_the_real_site(fresh_run, report, small_sit
 
     block = report["null_site"]
     assert block["strata"] == primary and block["methods"] == list(run_discovery.NULL_SITE_METHODS)
-    same = [c for c in real if c.method in run_discovery.NULL_SITE_METHODS and c.stratum in primary]
-    for side, cells in (("real_site", same), ("null_site", null)):
+    # ADR-092 §16.1: both sides under one BH family, per method and period over the tested cells of these methods
+    # in the primary strata; the q-values of the main BH (all nine strata of a period) are not used.
+    for side, given in (("real_site", real), ("null_site", null)):
+        cells = nulls.apply_fdr([c for c in given if c.method in run_discovery.NULL_SITE_METHODS
+                                 and c.stratum in primary])
         tested = [c for c in cells if c.status == nulls.TESTED]
         assert tested
         assert block[side]["tested_cells"] == len(tested)
@@ -506,6 +699,64 @@ def test_null_site_is_reported_beside_the_real_site(fresh_run, report, small_sit
     first = _done(fresh_run)["markdown"].splitlines()[0]
     assert f"real site {block['real_site']['pairs_found']} pairs found" in first
     assert f"null site {block['null_site']['pairs_found']} pairs found" in first
+    # The report names the family, in the JSON and in the Markdown's headline section.
+    family = block["bh_family"]
+    assert isinstance(family, str) and family.strip()
+    md = _done(fresh_run)["markdown"]
+    head_section = md.split("## Headline counts", 1)[1].split("\n## ", 1)[0]
+    assert family in head_section
+
+
+def _made_up(method: str, a: str, b: str, stratum: str, p_tail: float) -> Cell:
+    return Cell(method=method, a=a, b=b, directed=False, period=stratum.split("|")[0], stratum=stratum,
+                status=nulls.TESTED, T=1.0, sign=1, lag_minutes=0, n=100, n_surrogates=TEST_SURROGATES, p_tail=p_tail)
+
+
+def test_null_site_comparison_uses_one_bh_family_on_both_sides():
+    """ADR-092 §16.1 (review F1), on made-up cells: the block reads the real site's primary-stratum cells under BH
+    over the comparison family, not with the flags of the main BH (all strata of a period) they arrive with."""
+    method = "xcorr"
+    assert method in run_discovery.NULL_SITE_METHODS
+    keys = ("k1", "k2", "k3", "k4", "k5")
+    pairs = [(a, b) for i, a in enumerate(keys) for b in keys[i + 1:]]
+    other = [f"A|{season}|{light}" for season in params.SEASONS for light in ("all", "day", "night")
+             if (season, light) != ("all", "all")]
+    assert len(other) == 8
+    primary = ["A|all|all", "B|all|all"]
+    target = pairs[0]
+    null_cells = [_made_up(method, a, b, s, 0.5) for (a, b) in pairs[:3] for s in primary]
+
+    def reading(real_cells):
+        fdr = nulls.apply_fdr(real_cells)  # as the fdr stage does: BH over all strata of a period
+        flag = next(c for c in fdr if (c.a, c.b, c.stratum) == (*target, "A|all|all")).significant
+        block = run_discovery.null_site_block(fdr, nulls.apply_fdr(null_cells), primary)
+        return flag, block
+
+    # Case 1: large p_tail in the other strata of A hide the target in the all-strata family; alone in the
+    # primary family of (xcorr, A) it is significant.
+    case1 = [_made_up(method, *target, "A|all|all", 0.02)]
+    case1 += [_made_up(method, *target, s, 0.9) for s in other]
+    flag, block = reading(case1)
+    assert flag is False
+    assert block["real_site"]["tested_cells"] == 1
+    assert block["real_site"]["significant_cells"] == 1
+    assert block["real_site"]["pairs_with_significant_cell"] == 1
+
+    # Case 2: many tiny p_tail in the other strata of A lift the target in the all-strata family; in the primary
+    # family, beside three cells with large p_tail, it is not significant.
+    case2 = [_made_up(method, *target, "A|all|all", 0.04)]
+    case2 += [_made_up(method, *pairs[k], "A|all|all", 0.9) for k in (1, 2, 3)]
+    case2 += [_made_up(method, *pair, s, 1e-6) for pair in pairs for s in other][:30]
+    flag, block = reading(case2)
+    assert flag is True
+    assert block["real_site"]["tested_cells"] == 4
+    assert block["real_site"]["significant_cells"] == 0
+    assert block["real_site"]["pairs_with_significant_cell"] == 0
+
+    # The null side goes through the same rule: its flags are recomputed too, whatever they arrive with.
+    marked = [dataclasses.replace(c, q=0.0, significant=True) for c in null_cells]
+    assert run_discovery.null_site_block(case2, marked, primary)["null_site"]["significant_cells"] == 0
+    assert [c.significant for c in run_discovery.comparison_cells(marked, primary)] == [False] * len(marked)
 
 
 def _all_keys(node) -> set[str]:
@@ -590,6 +841,58 @@ def test_markdown_order_and_unverified_second_line(fresh_run, report):
     reviewed["catalogue"].update(unverified=False, unreviewed=0, reviewed_on="2027-01-05")
     second = report_markdown.render_markdown(reviewed).splitlines()[1]
     assert second == f"catalogue {CATALOGUE_VERSION}: REVIEWED on 2027-01-05, 0 of {m} entries unreviewed"
+
+
+REVIEW_LIMITS = ("granger_order_outside_null", "event_windows_overlap", "null_site_weekly_rhythm",
+                 "null_site_family")
+
+
+def test_limits_hold_the_review_limits(fresh_run, report, small_site):
+    """ADR-092 §16.3, §16.6: the four limits of the review are always listed and printed."""
+    md = _done(fresh_run)["markdown"]
+    limits_section = md.split("## Limits", 1)[1]
+    by_id = {item["id"]: item["text"] for item in report["limits"]}
+    for ident in REVIEW_LIMITS:
+        assert ident in by_id, (ident, sorted(by_id))
+        text = by_id[ident]
+        assert isinstance(text, str) and text.strip(), ident
+        assert f"- {text}" in limits_section, ident
+    # The small site's five shifts are distinct modulo its 22-day periods: no collision.
+    for period in SITE_PERIODS:
+        days = small_site.blocks[(period, "all")].block_days
+        assert days == 22
+        residues = [params.null_site_shift_days(i) % days for i in range(len(SITE_KEYS))]
+        assert len(set(residues)) == len(SITE_KEYS), residues
+    assert "null_site_shift_collision" not in by_id, sorted(by_id)
+
+
+def test_null_site_shift_collision_is_a_limit_when_two_shifts_coincide(small_site):
+    """Two periods of 21 days: two pairs of the five channels share their null-site shift modulo 21, and the
+    limit names both pairs (computed here from ``params.null_site_shift_days``)."""
+    frame, channels, _ = synthetic.synthetic_site(start="2026-05-01", days=42, seed=6)
+    keys = list(SITE_KEYS)
+    periods = {"A": ("2026-05-01T00:00:00Z", "2026-05-22T00:00:00Z"),
+               "B": ("2026-05-22T00:00:00Z", "2026-06-12T00:00:00Z")}
+    site = prep.build_site(frame=frame[keys], channels=[c for c in channels if c.key in keys], periods=periods)
+    order = sorted(site.levels.columns)
+    expected = []
+    for period in periods:
+        days = site.blocks[(period, "all")].block_days
+        assert days == 21
+        residue = {k: params.null_site_shift_days(i) % days for i, k in enumerate(order)}
+        expected += [(a, b) for i, a in enumerate(order) for b in order[i + 1:] if residue[a] == residue[b]]
+    pairs = sorted(set(expected))
+    assert len(pairs) == 2, pairs
+
+    items = {item["id"]: item["text"] for item in run_discovery.limits(site, [])}
+    assert "null_site_shift_collision" in items, sorted(items)
+    text = items["null_site_shift_collision"]
+    for a, b in pairs:
+        assert f"{a} and {b}" in text, (a, b, text)
+    for period in periods:
+        assert f"period {period}" in text, text
+    # The 22-day site of the other tests has none.
+    assert "null_site_shift_collision" not in {i["id"] for i in run_discovery.limits(small_site, [])}
 
 
 def _table_rows(md: str, section: str) -> list[list[str]]:
@@ -711,12 +1014,6 @@ def test_check_report_fails_on_an_edited_count_or_grade(tmp_path, capsys, report
     problems = check_report.check(flipped)
     assert len(problems) == 1 and "grade" in problems[0] and "recomputed" in problems[0], problems
 
-    not_replicated = copy.deepcopy(report)
-    two_families = next(lk for lk in not_replicated["links"] if len(lk["families"]) >= 2)
-    two_families["replicated"] = False
-    problems = check_report.check(not_replicated)
-    assert len(problems) == 1 and "recomputed 'medium'" in problems[0], problems
-
     path = tmp_path / "edited.json"
     path.write_text(json.dumps(flipped), encoding="utf-8")
     capsys.readouterr()
@@ -725,14 +1022,51 @@ def test_check_report_fails_on_an_edited_count_or_grade(tmp_path, capsys, report
     assert len(out) == 1 and "grade" in out[0], out
 
 
-def test_expected_grade_reads_the_table():
-    assert check_report.expected_grade(["association", "direction"], True) == "high"
-    assert check_report.expected_grade(["association"], True) == "medium"
-    assert check_report.expected_grade(["association", "controller"], False) == "medium"
-    assert check_report.expected_grade(["association"], False) == "low"
-    assert check_report.expected_grade([], True) is None
-    for fams in (["association"], ["association", "direction"], ["association", "direction", "controller"]):
-        assert check_report.expected_grade(fams, True) == links.grade(fams, True)
+def test_expected_grade_reads_the_amended_table():
+    """ADR-092 §5.4 as amended (§15, §16.2): the grade comes from the families alone."""
+    assert check_report.expected_grade(["association", "direction", "controller"]) == "high"
+    assert check_report.expected_grade(["association", "direction"]) == "high"
+    assert check_report.expected_grade(["direction", "direction", "controller"]) == "high"
+    assert check_report.expected_grade(["association"]) == "medium"
+    assert check_report.expected_grade(["controller", "controller"]) == "medium"
+    assert check_report.expected_grade([]) is None
+    for fams in (["association"], ["controller"], ["association", "direction"],
+                 ["association", "direction", "controller"]):
+        assert check_report.expected_grade(fams) == links.grade(fams, True)
+        assert check_report.expected_grade(fams) in links.GRADES
+
+
+def test_check_report_flags_a_link_that_is_not_replicated_or_has_a_grade_outside_the_table(report):
+    assert check_report.check(report) == []
+    assert report["links"] and all(lk["replicated"] is True for lk in report["links"])
+
+    # Every link, whatever its families, with replicated False gives a line about replicated.
+    for i, lk in enumerate(report["links"]):
+        edited = copy.deepcopy(report)
+        edited["links"][i]["replicated"] = False
+        problems = check_report.check(edited)
+        assert problems and all("replicated" in p for p in problems), (i, lk["families"], problems)
+        assert any(f"links[{i}]" in p for p in problems), problems
+
+    # A link of the removed grade 'low', not replicated, with the headline counts edited to agree with it:
+    # the counts agree, and the grade and replicated are still each a difference.
+    edited = copy.deepcopy(report)
+    link = edited["links"][0]
+    old = link["grade"]
+    link["grade"] = "low"
+    link["replicated"] = False
+    head = edited["headline"]
+    head["links_per_grade"][old] -= 1
+    head["links_per_grade"]["low"] = 1
+    per = head["links_per_label_and_grade"][link["physics"]["label"]]
+    per[old] -= 1
+    per["low"] = 1
+    problems = check_report.check(edited)
+    assert not any(p.startswith("headline.") for p in problems), problems
+    grade_lines = [p for p in problems if "grade 'low'" in p]
+    replicated_lines = [p for p in problems if "replicated" in p and "grade 'low'" not in p]
+    assert grade_lines and replicated_lines, problems
+    assert any("not one of" in p for p in grade_lines), grade_lines
 
 
 # --------------------------------------------------------------------------- #

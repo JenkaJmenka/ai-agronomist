@@ -593,13 +593,21 @@ def build_site(
     frame: Optional[pd.DataFrame] = None,
     channels: Optional[Sequence[Channel]] = None,
     periods: Optional[Mapping[str, tuple[Any, Any]]] = None,
+    inventory_rows: Any = None,
 ) -> Site:
-    """The prepared site, from a file (production parse and inventory) or from a frame and channels."""
+    """The prepared site, from a file (production parse and inventory) or from a frame and channels.
+
+    With a path, ``inventory_rows`` are the rows of ``inventory.site_rows`` for that file when the
+    caller has fetched them already (ADR-092 §16.5); without them ``inventory.site_rows`` is called
+    here. With a frame there is no inventory: passing ``inventory_rows`` raises ``ValueError``.
+    """
     if (path is None) == (frame is None):
         raise ValueError("give either a path or a frame")
+    if frame is not None and inventory_rows is not None:
+        raise ValueError("inventory_rows apply to a path only, not to a frame")
     if path is not None:
         levels, info = load_levels(path)
-        rows = inventory.site_rows([str(path)])
+        rows = inventory.site_rows([str(path)]) if inventory_rows is None else inventory_rows
         chans = channels_from_inventory(levels.columns, rows, raw_only=info["raw_only"])
         nodes = inventory.nodes(rows)
     else:

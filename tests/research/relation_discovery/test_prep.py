@@ -714,3 +714,37 @@ def test_summary_holds_no_level(fixture_site, synth_site):
         assert not keys & FORBIDDEN_SUMMARY_KEYS, keys & FORBIDDEN_SUMMARY_KEYS
         json.dumps(summary, allow_nan=False)
     assert fixture_site.summary["rows"] == 2016 and fixture_site.summary["missing"] == 0
+
+
+def test_build_site_uses_the_given_inventory_rows(monkeypatch, fixture_site, synth):
+    """ADR-092 §16.5 (review N4): with ``inventory_rows`` the site is built from those rows and the inventory is
+    not fetched again; a frame has no inventory, so the argument is refused with it."""
+    rows = inventory.site_rows([str(FIXTURE)])
+    assert rows
+    calls: list = []
+    real = inventory.site_rows
+
+    def spy(paths):
+        calls.append([str(p) for p in paths])
+        return real(paths)
+
+    monkeypatch.setattr(inventory, "site_rows", spy)
+    site = prep.build_site(FIXTURE, inventory_rows=rows)
+    assert calls == []
+    roles = {c.key: c.role for c in site.channels}
+    assert roles and roles == {c.key: c.role for c in fixture_site.channels}
+
+    # The given rows are the ones read: one role edited in them is the role of the built channel.
+    pipe = "measured_pipe_1_temp"
+    assert roles[pipe] == "heating_circuit"
+    fields = ("channel_key", "role", "quantity", "unit", "location", "status")
+    edited = [SimpleNamespace(**{f: getattr(r, f) for f in fields}) for r in rows]
+    next(r for r in edited if r.channel_key == pipe).role = "unclassified"
+    other = prep.build_site(FIXTURE, inventory_rows=edited)
+    assert calls == []
+    assert {c.key: c.role for c in other.channels}[pipe] == "unclassified"
+
+    frame, channels, _ = synth
+    with pytest.raises(ValueError, match="inventory_rows"):
+        prep.build_site(frame=frame, channels=channels, inventory_rows=rows)
+    assert calls == []

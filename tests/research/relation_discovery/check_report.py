@@ -6,9 +6,10 @@
 * ``run_discovery.forbidden_keys`` finds nothing;
 * every headline count equals a recount of the listed links, suggestive pairs and missed hypotheses, and
   every per-stratum count of found links equals a recount of the links' strata;
-* every link's grade equals the grade recomputed from its listed families and replicated flag by the
-  table of ADR-092 §5.4 (for a found link the table before and after the §15 amendment agree), and its
-  ``pair_q`` is at most ``FDR_Q`` of the run (§5.1 as amended);
+* every link's grade equals the grade read off the table of ADR-092 §5.4 as amended (§15, §16.2) from its
+  listed families alone: ``high`` for two or more families, ``medium`` for one; a grade outside
+  ``links.GRADES`` is a difference of its own, and so is a ``replicated`` that is not exactly true (every
+  found link is replicated, §5.2); its ``pair_q`` is at most ``FDR_Q`` of the run (§5.1 as amended);
 * the catalogue block agrees with its own review counts.
 
 Exit 0 when everything agrees, else exit 1 with one line per difference. Research code: no LLM or HTTP
@@ -27,19 +28,13 @@ from tests.research.relation_discovery import links, params
 from tests.research.relation_discovery.run_discovery import REPORT_KEYS, forbidden_keys
 
 
-def expected_grade(families: Iterable[str], replicated: bool) -> Optional[str]:
-    """ADR-092 §5.4: ``high`` = 2 or more families and replicated; ``medium`` = 1 family and replicated, or 2 or
-    more families without replication; ``low`` = 1 family, not replicated; None without a family.
-
-    Every found link is replicated (§5.2 as amended), so for a found link this reads ``high`` for 2 or more
-    families and ``medium`` for one, as the amended table does.
-    """
+def expected_grade(families: Iterable[str]) -> Optional[str]:
+    """ADR-092 §5.4 as amended (§15, §16.2): ``high`` for 2 or more distinct families, ``medium`` for one,
+    None for none. Replication is not an input of the grade: every found link is replicated."""
     n = len(set(families))
     if n == 0:
         return None
-    if replicated:
-        return "high" if n >= 2 else "medium"
-    return "medium" if n >= 2 else "low"
+    return "high" if n >= 2 else "medium"
 
 
 def _recount_grades(items: Sequence[Mapping[str, Any]]) -> dict[str, int]:
@@ -102,10 +97,15 @@ def check(report: Mapping[str, Any]) -> list[str]:
     fdr_q = (report.get("meta", {}).get("params") or {}).get("FDR_Q", params.FDR_Q)
     for i, lk in enumerate(items):
         where = f"links[{i}] {lk.get('a')}/{lk.get('b')}"
-        grade = expected_grade(lk.get("families", []), bool(lk.get("replicated")))
+        grade = expected_grade(lk.get("families", []))
         if lk.get("grade") != grade:
             problems.append(f"{where}: grade {lk.get('grade')!r}, recomputed {grade!r} from families "
-                            f"{lk.get('families')} and replicated {lk.get('replicated')!r}")
+                            f"{lk.get('families')}")
+        if lk.get("grade") not in links.GRADES:
+            problems.append(f"{where}: grade {lk.get('grade')!r} is not one of {list(links.GRADES)}")
+        if lk.get("replicated") is not True:
+            problems.append(f"{where}: replicated is {lk.get('replicated')!r}, not true; every found link is "
+                            "replicated (ADR-092 §5.2)")
         q = lk.get("pair_q")
         if q is None or not q <= fdr_q:
             problems.append(f"{where}: pair_q {q!r} is not at most FDR_Q {fdr_q}")
