@@ -88,7 +88,7 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -1084,12 +1084,24 @@ class StuckTolerantDetector:
 
     # -- rest levels per season (ADR-090 D2, D3) ----------------------------
 
+    def wants_season_rest_levels(self, bound: Bound, context: Optional[SiteContext]) -> bool:
+        """True when ``season_rest_levels`` would add levels for this binding (ADR-090 section 9.5.2, A1).
+
+        True only for a bound channel whose inventory quantity is in
+        ``SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES`` (read at call time) and a
+        ``context`` with a season map. The runner asks it per binding before
+        it chooses rest weeks. It rests on the same rule as
+        ``season_rest_levels`` and ``context_signature``, so the three agree.
+        """
+        return _season_rest_spec(bound, context) is not None
+
     def season_rest_levels(
         self,
         bound: Bound,
         params: Mapping[str, Any],
         rest_frames_by_week: Mapping[Any, pd.DataFrame],
         context: Optional[SiteContext] = None,
+        week_levels_cache: Optional[MutableMapping[Any, List[float]]] = None,
     ) -> Dict[str, Any]:
         """A deep copy of ``params``, plus ``dwell_values_by_season`` for a listed quantity (ADR-090 D2).
 
@@ -1113,6 +1125,16 @@ class StuckTolerantDetector:
 
         Value: ``{"season_map": {str month: name}, "seasons": {name: {"weeks":
         n, "count": k, "over_limit": bool, "levels": [...]}}}``.
+
+        ``week_levels_cache`` (ADR-090 section 9.5.2, A2): None computes every
+        rest week's levels, as before. With a mapping, a week's level list is
+        looked up under ``(channel key, week key, min_hours, min_samples,
+        tolerance, dwell_width)`` (the four values as used above), computed and
+        stored on a miss; a new list is always taken into the result, so a
+        cached list is never shared with it. The caller owns the mapping and
+        guarantees that within one mapping a week key always names the same
+        frame; the detector stores nothing between calls (ADR-030 section 3.2).
+        The returned value is the same with or without a cache.
         """
         out = copy.deepcopy(dict(params))
         spec = _season_rest_spec(bound, context)
@@ -1127,10 +1149,18 @@ class StuckTolerantDetector:
         by_season: Dict[str, List[List[float]]] = {name: [] for name in site_context.season_names(smap)}
         for week in sorted(rest_frames_by_week, key=str):
             frame = rest_frames_by_week[week]
-            name = site_context._week_season_of(week, frame, smap)
+            name = site_context.week_season_of(week, frame, smap)
             if name is None:
                 continue
-            by_season[name].append(_week_rest_levels(frame, key, min_hours, min_samples, tolerance, dwell_width))
+            if week_levels_cache is None:
+                by_season[name].append(_week_rest_levels(frame, key, min_hours, min_samples, tolerance, dwell_width))
+                continue
+            cache_key = (key, week, min_hours, min_samples, tolerance, dwell_width)
+            cached = week_levels_cache.get(cache_key)
+            if cached is None:
+                cached = _week_rest_levels(frame, key, min_hours, min_samples, tolerance, dwell_width)
+                week_levels_cache[cache_key] = cached
+            by_season[name].append(list(cached))
         seasons: Dict[str, Dict[str, Any]] = {}
         for name, levels_by_week in by_season.items():
             levels = _dwell_values(levels_by_week, dwell_width, cut=False)

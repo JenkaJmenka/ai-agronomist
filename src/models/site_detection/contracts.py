@@ -22,6 +22,24 @@ its signature (everything detection needs is frozen into ``params``). Every
 other kind is called exactly as before. ``Bound.context_channels`` lists
 channels a detector reads without being bound to them; ``Episode.shadow_only``
 marks an episode the runner must never write as an alert (ADR-048 D4).
+
+Calibration per season (ADR-048 section 9.3). A kind that sets the class
+attribute ``calibrates_per_season = True`` is given, when the scope has a
+stored season map and no explicit weeks, the newest clean weeks of each
+season instead of the newest clean weeks overall.
+
+Rest levels per season (ADR-090 D2, D4). A kind that sets the class attribute
+``rest_levels_per_season = True`` offers
+``season_rest_levels(bound, params, rest_frames_by_week, context=...,
+week_levels_cache=...) -> dict``: the runner calls it after every
+``calibrate`` call (the full calibration with all rest weeks, each fold with
+the rest weeks other than its fold week) and uses what it returns as the
+params. ``week_levels_cache`` is
+an optional mapping the runner owns for one calibration of one binding; the
+detector keeps no state between calls. Such a kind may also offer
+``wants_season_rest_levels(bound, context) -> bool``: the runner asks it per
+binding first and chooses rest weeks only when it is absent or returns
+exactly ``True`` (ADR-090 section 9.5.2).
 """
 
 from __future__ import annotations

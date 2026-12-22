@@ -447,3 +447,140 @@ def test_params_with_season_levels_pass_assert_params_value(pooled, summer_weeks
         assert type(value) is float
     with pytest.raises(ValueError, match="SITE_DETECTOR_EVIDENCE_MAX_LIST"):
         assert_json_value(params)
+
+
+# ---------------------------------------------------------------------------
+# review fixes (ADR-090 section 9.5.2 A1, A2; N4; task HI-13)
+# ---------------------------------------------------------------------------
+
+
+def _without_map(context):
+    if context is None:
+        return None
+    return SiteContext(
+        day_window=context.day_window, season_map=None, setpoints=context.setpoints, bindings=context.bindings
+    )
+
+
+def _cached_call(params, rest_frames, cache, context=None) -> Dict:
+    context = _context([RH_BINDING], DEFAULT_SEASON_MAP) if context is None else context
+    return DET.season_rest_levels(_bound(RH), params, rest_frames, context, week_levels_cache=cache)
+
+
+def _counting(monkeypatch) -> List[int]:
+    calls = [0]
+    real = stuck_tolerant._week_rest_levels
+
+    def wrapper(*args, **kwargs):
+        calls[0] += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(stuck_tolerant, "_week_rest_levels", wrapper)
+    return calls
+
+
+def test_wants_season_rest_levels_follows_the_table(monkeypatch, pooled, summer_weeks, winter_weeks):
+    rest_frames = _rest_frames(summer_weeks, winter_weeks, [WINTER_LEVEL])
+    both = [RH_BINDING, HD_BINDING]
+
+    def check(bound, context) -> bool:
+        wants = DET.wants_season_rest_levels(bound, context)
+        assert type(wants) is bool
+        out = DET.season_rest_levels(bound, pooled, rest_frames, context)
+        assert wants == ("dwell_values_by_season" in out)
+        changed = DET.context_signature(bound, context) != DET.context_signature(bound, _without_map(context))
+        assert wants == changed
+        return wants
+
+    assert check(_bound(RH), _context(both, DEFAULT_SEASON_MAP)) is True
+    assert check(_bound(RH), _context([RH_BINDING], OTHER_SEASON_MAP)) is True
+    assert check(_bound(HD), _context(both, DEFAULT_SEASON_MAP)) is False
+    assert check(_bound(RH), _context(both)) is False
+    assert check(_bound(RH), None) is False
+    # The table is read at call time: emptied after import, nothing wants levels.
+    monkeypatch.setattr(stuck_tolerant, "SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES", ())
+    assert check(_bound(RH), _context(both, DEFAULT_SEASON_MAP)) is False
+
+
+def test_week_levels_cache_gives_the_same_params(pooled, summer_weeks, winter_weeks):
+    rest_frames = _rest_frames(summer_weeks, winter_weeks, [WINTER_LEVEL])
+    cache: Dict = {}
+    full = _cached_call(pooled, rest_frames, cache)
+    assert "dwell_values_by_season" in full
+    assert full == _season_params(pooled, rest_frames)
+    assert len(cache) > 0
+    # The runner's folds: every rest week left out in turn, one shared cache.
+    for week in sorted(rest_frames):
+        others = {k: v for k, v in rest_frames.items() if k != week}
+        assert _cached_call(pooled, others, cache) == _season_params(pooled, others), week
+
+
+def test_week_levels_cache_skips_the_second_computation(monkeypatch, pooled, summer_weeks, winter_weeks):
+    rest_frames = _rest_frames(summer_weeks, winter_weeks, [WINTER_LEVEL])
+    expected = _season_params(pooled, rest_frames)
+    calls = _counting(monkeypatch)
+    cache: Dict = {}
+    assert _cached_call(pooled, rest_frames, cache) == expected
+    assert calls[0] == len(rest_frames)
+    assert _cached_call(pooled, rest_frames, cache) == expected
+    assert calls[0] == len(rest_frames)
+    # Not vacuous: without a cache every week is computed again.
+    _season_params(pooled, rest_frames)
+    assert calls[0] == 2 * len(rest_frames)
+
+
+def test_week_levels_cache_misses_when_a_pooled_value_differs(monkeypatch, pooled, summer_weeks, winter_weeks):
+    rest_frames = _rest_frames(summer_weeks, winter_weeks, [WINTER_LEVEL])
+    other_tolerance = dict(pooled, tolerance=float(pooled["tolerance"]) * 2.0)
+    other_hours = [h for h in stuck_tolerant.STUCK_TOLERANT_MIN_HOURS_GRID if float(h) != float(pooled["min_hours"])]
+    other_min_hours = dict(pooled, min_hours=float(other_hours[0]))
+    expected_tolerance = _season_params(other_tolerance, rest_frames)
+    expected_min_hours = _season_params(other_min_hours, rest_frames)
+    calls = _counting(monkeypatch)
+    cache: Dict = {}
+    _cached_call(pooled, rest_frames, cache)
+    assert calls[0] == len(rest_frames)
+    assert _cached_call(other_tolerance, rest_frames, cache) == expected_tolerance
+    assert calls[0] == 2 * len(rest_frames)
+    assert _cached_call(other_min_hours, rest_frames, cache) == expected_min_hours
+    assert calls[0] == 3 * len(rest_frames)
+
+
+def test_week_levels_cache_is_not_aliased(pooled, summer_weeks, winter_weeks):
+    rest_frames = _rest_frames(summer_weeks, winter_weeks, [WINTER_LEVEL])
+    expected = _season_params(pooled, rest_frames)
+    cache: Dict = {}
+    first = _cached_call(pooled, rest_frames, cache)
+    cache_before = copy.deepcopy(cache)
+    cached_ids = {id(v) for v in cache.values()}
+    for entry in first["dwell_values_by_season"]["seasons"].values():
+        assert id(entry["levels"]) not in cached_ids
+        entry["levels"].append(-1.0)
+        entry["levels"].insert(0, 999.0)
+    assert cache == cache_before
+    assert _cached_call(pooled, rest_frames, cache) == expected
+
+
+def test_detector_keeps_no_state_with_a_cache(pooled, summer_weeks, winter_weeks):
+    detector = StuckTolerantDetector()
+    rest_frames = _rest_frames(summer_weeks, winter_weeks, [WINTER_LEVEL])
+    context = _context([RH_BINDING], DEFAULT_SEASON_MAP)
+    before = copy.deepcopy(vars(detector))
+    cache: Dict = {}
+    out = detector.season_rest_levels(_bound(RH), pooled, rest_frames, context, week_levels_cache=cache)
+    detector.season_rest_levels(_bound(RH), pooled, rest_frames, context, week_levels_cache=cache)
+    assert "dwell_values_by_season" in out and cache
+    assert vars(detector) == before
+
+
+def test_week_season_of_is_public():
+    from src.models.site_detection import site_context
+
+    smap = {str(k): str(v) for k, v in DEFAULT_SEASON_MAP.items()}
+    assert site_context.week_season_of(WINTER_T0, None, smap) == site_context.week_season(WINTER_T0, smap) == "winter"
+    assert site_context.week_season_of(SUMMER_T0, None, smap) == "summer"
+    # Another key: the Monday of the frame's first sample (a Wednesday here).
+    frame = _frame(WINTER_T0 + pd.Timedelta(days=2, hours=5), DAY, seed=3)
+    assert site_context.week_season_of("w1", frame, smap) == site_context.week_season(WINTER_T0, smap)
+    assert site_context.week_season_of("w1", frame.iloc[:0], smap) is None
+    assert not hasattr(site_context, "_" + site_context.week_season_of.__name__)
