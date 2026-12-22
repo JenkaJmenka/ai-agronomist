@@ -1,38 +1,44 @@
-"""Responses to setpoint and actuator steps: ``event_response`` (ADR-092 §4.3).
+"""Responses to setpoint and actuator steps: ``event_response`` (ADR-092 §4.3, amended §14).
 
 A step of a setpoint or an actuator is the closest thing to an experiment the climate
 computer runs by itself: what moves after it, and how much, tells the effect the feedback
 hides in the continuous series.
 
-* ``detect_events(site, x, period)``: on ``site.levels[x]`` (the 5-minute grid) the change
+* ``candidate_changes(site, x, period)``: on ``site.levels[x]`` (the 5-minute grid) the change
   over ``EVENT_STEP_MINUTES``, d(t) = x(t) - x(t - 15 min), both samples inside the period.
   Candidates: |d(t)| at or above the ``EVENT_QUANTILE`` quantile of the finite |d| of the
-  period and above 0. Scanning in time order, a candidate is an event when it lies at least
-  ``EVENT_MIN_GAP_MINUTES`` after the previous ACCEPTED event, so the consecutive candidates
-  of one step (or one ramp) give one event, the first. The event time t0 is the time t of
-  that first candidate: for a clean step, the first sample at the new level. Direction =
-  sign of d(t0).
-* ``event_response(site, x, y, stratum)``: only for x with a role in ``CONTROLLER_ROLES``
-  (else untestable ``not_a_controller``). The events of x in the stratum's period whose time
-  lies in the stratum's mask; fewer than ``EVENT_MIN_COUNT``: untestable ``too_few_events``.
-  For an event at t0 and each horizon h = 15, 30, ..., 360 min the response is
+  period and above 0. Their times, in time order.
+* ``detect_events(site, x, period)``: scanning the candidates in time order, a candidate is an
+  event when it lies at least ``EVENT_MIN_GAP_MINUTES`` after the previous ACCEPTED event, so
+  the consecutive candidates of one step (or one ramp) give one event, the first. The event
+  time t0 is the time t of that first candidate: for a clean step, the first sample at the
+  new level. Direction = sign of d(t0). The events are a subset of the candidates.
+* ``control_times(site, x, stratum)``: per event of x in the stratum, the grid times a control
+  may take (ADR-092 §14.2 decision 2): in the stratum's mask (so in the same period and season
+  stratum), UTC minute of day within ``EVENT_MATCH_MINUTES`` of the event's (circular over
+  midnight), and at least ``EVENT_MIN_GAP_MINUTES``, before or after, from EVERY candidate
+  change of x in the period, accepted as an event or not. An event with at least one control
+  time is MATCHED; one with none is UNMATCHED and enters neither the statistic nor the null
+  (§14.2 decision 1).
+* ``event_response(site, x, y, stratum)``: only for x with a role in ``CONTROLLER_ROLES`` (else
+  untestable ``not_a_controller``). The events of x in the stratum's period whose time lies in
+  the stratum's mask; fewer than ``EVENT_MIN_COUNT`` events, or fewer than ``EVENT_MIN_COUNT``
+  MATCHED events: untestable ``too_few_events``. For a matched event at t0 and each horizon
+  h = 15, 30, ..., 360 min the response is
   (mean of y's anomaly over [t0 + h - 15, t0 + h) - its mean over [t0 - EVENT_PRE_MINUTES, t0))
   / s, s = MAD x 1.4826 of y's 6-hour anomaly changes in the period (no unit). Means skip NaN;
-  a window without a finite sample gives NaN, which the mean over events skips. A down
-  event's response is multiplied by -1 and pooled with the up events. The statistic per h is
-  the mean over events; T = max over h of its absolute value, with its sign and h* as
-  ``lag_minutes``.
-* The null (ADR-092 §4.3, not a day shift): ``draw_controls`` draws ``n_surrogates`` sets of
-  matched control times with ``SURROGATE_SEED``, one per event: a grid time inside the
-  stratum's mask (so in the same period and season stratum), whose UTC minute of day is
-  within ``EVENT_MATCH_MINUTES`` of the event's (circularly), and at least
-  ``EVENT_MIN_GAP_MINUTES`` from every event of x in the period. A control takes its event's
-  direction, and the same statistic and maximum over h are computed on each draw.
-  An event for which no time meets the three rules (a setpoint that switches at the same
-  hour every day leaves none) gets no control: each draw then holds one control per MATCHED
-  event and ``extra.n_unmatched`` counts the others. With no matched event at all the cell is
-  untestable ``too_few_events``. This case is not specified by ADR-092; it is stated here and
-  reported, not decided silently.
+  a window without a finite sample gives NaN, which the mean over events skips. A down event's
+  response is multiplied by -1 and pooled with the up events. ``statistic`` = the mean over
+  the matched events per h; T = max over h of its absolute value, with its sign and h* as
+  ``lag_minutes``; n = the number of matched events.
+* The null (ADR-092 §4.3 and §14.2 decision 3, not a day shift): ``draw_controls`` draws
+  ``n_surrogates`` sets with ``SURROGATE_SEED``; each set holds ONE control time per matched
+  event, uniformly from that event's control times and independently of the other events,
+  with the event's direction; the same ``statistic`` and the same maximum over h on each set.
+  So T and every null value are means over the same number of times with the same directions.
+  A null whose finite values are fewer than two distinct numbers has no spread (``p_values``
+  would give p_tail 0.0): untestable ``too_few_events`` with ``extra.detail``
+  ``degenerate_null``.
 * ``run``: every ordered pair whose driver has a controller role, every stratum, through
   ``nulls.run_cells``. FDR is not applied here.
 
@@ -52,6 +58,7 @@ from tests.research.relation_discovery.nulls import Cell
 from tests.research.relation_discovery.prep import Site
 
 METHOD = "event_response"
+DEGENERATE_NULL = "degenerate_null"
 
 _GRID = params.EXPECTED_INTERVAL_MINUTES
 _MAD_TO_SD = 1.4826
@@ -98,12 +105,12 @@ def _circular_minutes(a: np.ndarray, b: Any) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------- #
-# Events
+# Candidates and events
 # --------------------------------------------------------------------------- #
 
 
-def _event_positions(site: Site, x: str, period: str) -> tuple[np.ndarray, np.ndarray]:
-    """(grid positions, directions) of the events of x in the period."""
+def _candidates(site: Site, x: str, period: str) -> tuple[np.ndarray, np.ndarray]:
+    """(grid positions of every candidate change of x in the period, in time order; the change series)."""
     lo, hi = _period_bounds(site, period)
     values = site.levels[x].to_numpy(dtype=float)
     change = np.full(values.shape, np.nan)
@@ -112,11 +119,17 @@ def _event_positions(site: Site, x: str, period: str) -> tuple[np.ndarray, np.nd
         change[start:hi] = values[start:hi] - values[lo:hi - STEP_SAMPLES]
     finite = np.abs(change[np.isfinite(change)])
     if finite.size == 0:
-        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+        return np.zeros(0, dtype=np.int64), change
     threshold = float(np.quantile(finite, params.EVENT_QUANTILE))
     with np.errstate(invalid="ignore"):
         size = np.abs(change)
         candidates = np.flatnonzero(np.isfinite(change) & (size >= threshold) & (size > 0.0))
+    return candidates.astype(np.int64), change
+
+
+def _event_positions(site: Site, x: str, period: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(event positions, event directions, every candidate position) of x in the period."""
+    candidates, change = _candidates(site, x, period)
     accepted: list[int] = []
     last = None
     for p in candidates:
@@ -124,12 +137,18 @@ def _event_positions(site: Site, x: str, period: str) -> tuple[np.ndarray, np.nd
             accepted.append(int(p))
             last = int(p)
     pos = np.asarray(accepted, dtype=np.int64)
-    return pos, np.sign(change[pos]).astype(np.int64)
+    return pos, np.sign(change[pos]).astype(np.int64), candidates
+
+
+def candidate_changes(site: Site, x: str, period: str) -> list[pd.Timestamp]:
+    """The times of every candidate change of x in the period, in time order, before the gap rule."""
+    candidates, _ = _candidates(site, x, period)
+    return [site.levels.index[p] for p in candidates]
 
 
 def detect_events(site: Site, x: str, period: str) -> list[tuple[pd.Timestamp, int]]:
     """The events of channel x in the period: (time, direction +1 or -1), in time order (ADR-092 §4.3)."""
-    pos, direction = _event_positions(site, x, period)
+    pos, direction, _ = _event_positions(site, x, period)
     return [(site.levels.index[p], int(d)) for p, d in zip(pos, direction)]
 
 
@@ -172,7 +191,7 @@ class _Windows:
 
 
 def responses(windows: _Windows, positions: np.ndarray, directions: np.ndarray, scale: float) -> np.ndarray:
-    """Signed, scaled responses: rows = events, columns = ``HORIZONS_MINUTES``."""
+    """Signed, scaled responses: rows = times, columns = ``HORIZONS_MINUTES``."""
     p = np.asarray(positions, dtype=np.int64)
     pre = windows.mean(p - PRE_SAMPLES, p)
     cols = []
@@ -183,8 +202,11 @@ def responses(windows: _Windows, positions: np.ndarray, directions: np.ndarray, 
     return out * np.asarray(directions, dtype=float)[:, None] / scale
 
 
-def _profile(windows: _Windows, positions: np.ndarray, directions: np.ndarray, scale: float) -> np.ndarray:
-    """The statistic per horizon: the mean over events of the signed responses (NaN skipped)."""
+def statistic(windows: _Windows, positions: np.ndarray, directions: np.ndarray, scale: float) -> np.ndarray:
+    """The statistic per horizon: the mean over the given times of the signed responses (NaN skipped).
+
+    Called once for the observed matched events and once per draw of controls (a test spies on it).
+    """
     r = responses(windows, positions, directions, scale)
     finite = np.isfinite(r)
     count = finite.sum(axis=0)
@@ -198,16 +220,16 @@ def _profile(windows: _Windows, positions: np.ndarray, directions: np.ndarray, s
 # --------------------------------------------------------------------------- #
 
 
-def eligible_controls(site: Site, stratum: str, event_positions: np.ndarray, all_event_positions: np.ndarray
+def eligible_controls(site: Site, stratum: str, event_positions: np.ndarray, candidate_positions: np.ndarray
                       ) -> list[np.ndarray]:
-    """Per event: the grid positions a control may take (ADR-092 §4.3).
+    """Per event: the grid positions a control may take (ADR-092 §4.3, §14.2 decision 2).
 
     In the stratum's mask (same period, season and light stratum), UTC minute of day within
-    ``EVENT_MATCH_MINUTES`` of the event's, and at least ``EVENT_MIN_GAP_MINUTES`` from every
-    position of ``all_event_positions``.
+    ``EVENT_MATCH_MINUTES`` of the event's (circular), and at least ``EVENT_MIN_GAP_MINUTES``
+    from every position of ``candidate_positions`` (every candidate change of x in the period).
     """
     mask = np.asarray(site.masks[stratum], dtype=bool).copy()
-    for p in np.asarray(all_event_positions, dtype=np.int64):
+    for p in np.asarray(candidate_positions, dtype=np.int64):
         mask[max(int(p) - GAP_SAMPLES + 1, 0):int(p) + GAP_SAMPLES] = False
     pool = np.flatnonzero(mask)
     if pool.size == 0:
@@ -218,13 +240,42 @@ def eligible_controls(site: Site, stratum: str, event_positions: np.ndarray, all
 
 
 def draw_controls(candidates: list[np.ndarray], n_draws: int, seed: int = params.SURROGATE_SEED) -> np.ndarray:
-    """``n_draws`` x events array of control positions, one per event per draw; -1 where an event has none."""
+    """``n_draws`` x events array of control positions: one per event per draw, uniform and independent.
+
+    Every array of ``candidates`` must be non-empty (only matched events are drawn).
+    """
     rng = np.random.default_rng(seed)
-    out = np.full((int(n_draws), len(candidates)), -1, dtype=np.int64)
+    out = np.empty((int(n_draws), len(candidates)), dtype=np.int64)
     for j, c in enumerate(candidates):
-        if c.size:
-            out[:, j] = c[rng.integers(0, c.size, size=int(n_draws))]
+        if c.size == 0:
+            raise ValueError("draw_controls needs at least one control time per event")
+        out[:, j] = c[rng.integers(0, c.size, size=int(n_draws))]
     return out
+
+
+def _stratum_events(site: Site, x: str, stratum: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(positions, directions) of x's events in the stratum, and every candidate position of x in its period."""
+    if stratum not in site.masks:
+        raise KeyError(f"unknown stratum {stratum!r}")
+    period = stratum.split("|")[0]
+    all_pos, all_dir, cand = _event_positions(site, x, period)
+    keep = np.asarray(site.masks[stratum], dtype=bool)[all_pos] if all_pos.size else np.zeros(0, dtype=bool)
+    return all_pos[keep], all_dir[keep], cand
+
+
+def control_times(site: Site, x: str, stratum: str) -> list[tuple[pd.Timestamp, pd.DatetimeIndex]]:
+    """Per event of x in the stratum, in time order: (event time, the grid times a control may take).
+
+    An empty index marks an UNMATCHED event (ADR-092 §14.2 decision 1).
+    """
+    pos, _, cand = _stratum_events(site, x, stratum)
+    pools = eligible_controls(site, stratum, pos, cand)
+    index = site.levels.index
+    return [(index[p], index[c]) for p, c in zip(pos, pools)]
+
+
+def _distinct_days(index: pd.DatetimeIndex, positions: np.ndarray) -> int:
+    return int(pd.Index(index[positions].tz_convert("UTC").normalize()).nunique())
 
 
 # --------------------------------------------------------------------------- #
@@ -250,47 +301,54 @@ def _untestable(base: dict[str, Any], reason: str, n: int = 0, **extra: Any) -> 
 
 
 def event_response(site: Site, x: str, y: str, stratum: str, n_surrogates: Optional[int] = None) -> Cell:
-    """The event-response cell of x -> y in the stratum (ADR-092 §4.3)."""
+    """The event-response cell of x -> y in the stratum (ADR-092 §4.3, §14)."""
     base = _base(x, y, stratum)
     _role(site, y)
     if _role(site, x) not in params.CONTROLLER_ROLES:
         return _untestable(base, nulls.NOT_A_CONTROLLER)
     if stratum in site.untestable:
         return _untestable(base, nulls.NO_LIGHT_CHANNEL, detail=site.untestable[stratum])
-    if stratum not in site.masks:
-        raise KeyError(f"unknown stratum {stratum!r}")
     period = base["period"]
 
-    all_pos, all_dir = _event_positions(site, x, period)
-    in_stratum = np.asarray(site.masks[stratum], dtype=bool)[all_pos] if all_pos.size else np.zeros(0, dtype=bool)
-    pos, direction = all_pos[in_stratum], all_dir[in_stratum]
-    counts = {"n_events": int(pos.size), "n_up": int((direction > 0).sum()), "n_down": int((direction < 0).sum())}
-    if pos.size < params.EVENT_MIN_COUNT:
-        return _untestable(base, nulls.TOO_FEW_EVENTS, int(pos.size), **counts)
+    pos, direction, cand = _stratum_events(site, x, stratum)
+    pools = eligible_controls(site, stratum, pos, cand)
+    matched = np.array([c.size > 0 for c in pools], dtype=bool)
+    counts: dict[str, Any] = {
+        "n_events": int(pos.size),
+        "n_matched": int(matched.sum()),
+        "n_unmatched": int((~matched).sum()),
+    }
+    if pos.size < params.EVENT_MIN_COUNT or counts["n_matched"] < params.EVENT_MIN_COUNT:
+        return _untestable(base, nulls.TOO_FEW_EVENTS, counts["n_matched"], **counts)
+
+    m_pos, m_dir = pos[matched], direction[matched]
+    m_pools = [c for c, ok in zip(pools, matched) if ok]
+    days = [_distinct_days(site.levels.index, c) for c in m_pools]
+    counts.update({
+        "n_up": int((m_dir > 0).sum()),
+        "n_down": int((m_dir < 0).sum()),
+        "control_days_fewest": int(min(days)),
+        "control_days_typical": float(np.median(days)),
+    })
+    n_matched = counts["n_matched"]
 
     scale = robust_change_sd(site, y, period)
     if not np.isfinite(scale) or scale <= 0.0:
-        return _untestable(base, nulls.CONSTANT, int(pos.size), **counts)
+        return _untestable(base, nulls.CONSTANT, n_matched, **counts)
     windows = _Windows(site.anomalies[y].to_numpy(dtype=float))
-    profile = _profile(windows, pos, direction, scale)
+    profile = statistic(windows, m_pos, m_dir, scale)
     if not np.isfinite(profile).any():
-        return _untestable(base, nulls.TOO_FEW_SAMPLES, int(pos.size), **counts)
+        return _untestable(base, nulls.TOO_FEW_SAMPLES, n_matched, **counts)
 
-    candidates = eligible_controls(site, stratum, pos, all_pos)
-    matched = np.array([c.size > 0 for c in candidates], dtype=bool)
-    counts["n_unmatched"] = int((~matched).sum())
-    if not matched.any():
-        return _untestable(base, nulls.TOO_FEW_EVENTS, int(pos.size), **counts)
     n = params.N_SURROGATES if n_surrogates is None else int(n_surrogates)
-    draws = draw_controls(candidates, n)
+    draws = draw_controls(m_pools, n)
     null = []
     for row in draws:
-        cpos = row[matched]
-        stat = _profile(windows, cpos, direction[matched], scale)
+        stat = statistic(windows, row, m_dir, scale)
         if np.isfinite(stat).any():
             null.append(float(np.nanmax(np.abs(stat))))
-    if not null:
-        return _untestable(base, nulls.TOO_FEW_SAMPLES, int(pos.size), **counts)
+    if np.unique(np.asarray(null, dtype=float)).size < 2:
+        return _untestable(base, nulls.TOO_FEW_EVENTS, n_matched, detail=DEGENERATE_NULL, **counts)
 
     k = int(np.nanargmax(np.abs(profile)))
     T = float(abs(profile[k]))
@@ -303,7 +361,7 @@ def event_response(site: Site, x: str, y: str, stratum: str, n_surrogates: Optio
         T=T,
         sign=1 if profile[k] > 0 else -1,
         lag_minutes=int(HORIZONS_MINUTES[k]),
-        n=int(pos.size),
+        n=n_matched,
         n_surrogates=pv.n,
         null_mean=pv.null_mean,
         null_sd=pv.null_sd,
