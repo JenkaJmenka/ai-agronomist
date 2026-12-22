@@ -679,11 +679,6 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     records, cut = read_resume_records(args.verdicts) if args.resume else ([], None)
     # ADR-096 section 4.3: each arm's own bound, from no spend; the run's bound and the spend are only printed.
     check_arm_bounds(by_arm)
-    print(
-        f"{_bound_line(by_arm, est['_bound'])}; recorded spend USD {_usd(spend(records, inputs, pin, pout))}; "
-        f"ceiling USD {CEILING_USD} per run",
-        file=sys.stderr,
-    )
     for arm in ARMS:
         check_egress_all(
             [c for c in plan if c.arm == arm], ArmPacks(inputs.packs[arm]),  # type: ignore[arg-type]
@@ -694,6 +689,12 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     except LlmConfigError:
         raise Refused("LLM_PROVIDER names a provider the gateway does not support; nothing was called") from None
     segment = [c for c in plan if args.arm is None or c.arm == args.arm]
+    # Every refusal has passed: the run's bound and the recorded spend are printed, not checked.
+    print(
+        f"{_bound_line(by_arm, est['_bound'])}; recorded spend USD {_usd(spend(records, inputs, pin, pout))}; "
+        f"ceiling USD {CEILING_USD} per run",
+        file=sys.stderr,
+    )
 
     go, go_utc, first_started, segments, failed_before = args.go.strip(), started, started, [started], 0
     if earlier is not None:
