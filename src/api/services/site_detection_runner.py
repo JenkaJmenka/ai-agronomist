@@ -250,6 +250,32 @@ def _rest_levels_per_season(detector: Any) -> bool:
     return _accepts_context(detector) and getattr(detector, "rest_levels_per_season", False) is True
 
 
+def _wants_rest_weeks(detector: Any, bound: Bound, ctx: SiteContext) -> bool:
+    """ADR-090 section 9.5.2 A1: whether the detector wants rest weeks for this binding.
+
+    A kind without ``wants_season_rest_levels`` gets rest weeks as before;
+    otherwise only an answer that is exactly ``True`` counts. The runner asks
+    only after ``_rest_levels_per_season`` and a stored season map, so a
+    MagicMock or any other test double is never asked.
+    """
+    if not hasattr(detector, "wants_season_rest_levels"):
+        return True
+    return detector.wants_season_rest_levels(bound, ctx) is True
+
+
+def _merged_spans(
+    spans: Iterable[tuple[dt.datetime, dt.datetime]],
+) -> list[tuple[dt.datetime, dt.datetime]]:
+    """``[start, end)`` spans sorted, with spans that overlap or touch merged (ADR-090 section 9.5.2 A3)."""
+    merged: list[tuple[dt.datetime, dt.datetime]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def _context_channels(bound: Bound) -> tuple[str, ...]:
     return tuple(getattr(bound, "context_channels", ()) or ())
 
@@ -307,11 +333,14 @@ def _calibrate_binding_sync(
     With ``rest_weeks`` (ADR-090 D4), ``detector.season_rest_levels`` follows
     every calibrate call: once with all rest weeks, and per fold with the rest
     weeks without the fold week (matched by week start). Without them the
-    calls are those of before ADR-090.
+    calls are those of before ADR-090. Every ``season_rest_levels`` call of
+    one call of this function gets the same new ``week_levels_cache`` dict,
+    which is dropped when it returns (ADR-090 section 9.5.2 A2).
     """
     frames = _week_frames(frame, weeks)
     accepts = _accepts_context(detector)
     rest_frames = _week_frames(frame, rest_weeks) if rest_weeks is not None else None
+    week_levels_cache: Optional[dict[Any, Any]] = {} if rest_frames is not None else None
 
     def calibrate(weekly: Mapping[Any, pd.DataFrame]) -> Any:
         if accepts:
@@ -320,7 +349,9 @@ def _calibrate_binding_sync(
 
     params = calibrate(frames)
     if rest_frames is not None:
-        params = detector.season_rest_levels(bound, params, rest_frames, context=ctx)
+        params = detector.season_rest_levels(
+            bound, params, rest_frames, context=ctx, week_levels_cache=week_levels_cache
+        )
     assert_params_value(params)
     counts: dict[str, int] = {}
     for week in frames:
@@ -328,7 +359,9 @@ def _calibrate_binding_sync(
         fold_params = calibrate(others)
         if rest_frames is not None:
             rest_others = {k: v for k, v in rest_frames.items() if k != week}
-            fold_params = detector.season_rest_levels(bound, fold_params, rest_others, context=ctx)
+            fold_params = detector.season_rest_levels(
+                bound, fold_params, rest_others, context=ctx, week_levels_cache=week_levels_cache
+            )
         episodes = list(detector.detect(bound, frames[week], fold_params))
         counts[_week_key(week.to_pydatetime())] = int(episodes_per_week(episodes, [week])[0])
     return params, counts
@@ -393,6 +426,10 @@ async def _calibrate_detector(
     ``SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON`` clean weeks of each
     season) for ``season_rest_levels``; its pooled weeks, gates and
     ``calibrated_from`` / ``calibrated_to`` / ``clean_weeks_used`` are unchanged.
+    ADR-090 section 9.5: the rest weeks are chosen only after both gates, for a
+    binding that is really recalibrated and that the detector wants them for
+    (``_wants_rest_weeks``), and the frame is loaded over the pooled span and
+    the rest weeks only.
     """
     detector_id = detector.detector_id
     per_season = _calibrates_per_season(detector)
@@ -467,31 +504,6 @@ async def _calibrate_detector(
             )
         n = len(weeks)
 
-        # ADR-090 D4: rest weeks per season, chosen after and apart from the
-        # pooled weeks; the gates below look only at the pooled weeks.
-        rest_weeks: Optional[list[tuple[dt.datetime, dt.datetime]]] = None
-        if rest_per_season and ctx.season_map is not None:
-            if explicit is not None:
-                rest_weeks = list(explicit)
-            else:
-                rest_map = ctx.season_map
-                rest_selected: set[tuple[dt.datetime, dt.datetime]] = set()
-                for name in site_context.season_names(rest_map):
-                    rest_selected.update(
-                        await select_clean_weeks(
-                            db,
-                            tenant_id=tenant_id,
-                            greenhouse_id=greenhouse_id,
-                            channel_keys=channels,
-                            until=until,
-                            max_weeks=SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON,
-                            week_filter=lambda ws, _we, name=name, smap=rest_map: (
-                                site_context.week_season(ws, smap) == name
-                            ),
-                        )
-                    )
-                rest_weeks = sorted(rest_selected)
-
         # ADR-048 D1: a changed context signature means the stored params were
         # learned under another context.
         sig_now = _context_signature(detector, bound, ctx)
@@ -528,17 +540,59 @@ async def _calibrate_detector(
             )
             continue
 
+        # ADR-090 D4, section 9.5: rest weeks per season, chosen after and
+        # apart from the pooled weeks, only for a binding that passed both
+        # gates above and that the detector wants them for.
+        rest_weeks: Optional[list[tuple[dt.datetime, dt.datetime]]] = None
+        if rest_per_season and ctx.season_map is not None and _wants_rest_weeks(detector, bound, ctx):
+            if explicit is not None:
+                rest_weeks = list(explicit)
+            else:
+                rest_map = ctx.season_map
+                rest_selected: set[tuple[dt.datetime, dt.datetime]] = set()
+                for name in site_context.season_names(rest_map):
+                    rest_selected.update(
+                        await select_clean_weeks(
+                            db,
+                            tenant_id=tenant_id,
+                            greenhouse_id=greenhouse_id,
+                            channel_keys=channels,
+                            until=until,
+                            max_weeks=SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON,
+                            week_filter=lambda ws, _we, name=name, smap=rest_map: (
+                                site_context.week_season(ws, smap) == name
+                            ),
+                        )
+                    )
+                rest_weeks = sorted(rest_selected)
+
         since = min(ws for ws, _ in weeks)
         upto = max(we for _, we in weeks)
-        load_weeks = [*weeks, *(rest_weeks or ())]
-        frame = await load_channel_frame(
-            db,
-            tenant_id=tenant_id,
-            greenhouse_id=greenhouse_id,
-            since=min(ws for ws, _ in load_weeks),
-            until=max(we for _, we in load_weeks),
-            channel_keys=_frame_channels(bound),
-        )
+        if rest_weeks is None:
+            frame = await load_channel_frame(
+                db,
+                tenant_id=tenant_id,
+                greenhouse_id=greenhouse_id,
+                since=since,
+                until=upto,
+                channel_keys=_frame_channels(bound),
+            )
+        else:
+            # ADR-090 section 9.5.2 A3: the pooled span and each rest week,
+            # merged where they overlap or touch; one load per merged span,
+            # oldest first, joined in time order. No row between them is read.
+            span_frames = [
+                await load_channel_frame(
+                    db,
+                    tenant_id=tenant_id,
+                    greenhouse_id=greenhouse_id,
+                    since=span_since,
+                    until=span_until,
+                    channel_keys=_frame_channels(bound),
+                )
+                for span_since, span_until in _merged_spans([(since, upto), *rest_weeks])
+            ]
+            frame = span_frames[0] if len(span_frames) == 1 else pd.concat(span_frames)
         params, week_counts = await asyncio.to_thread(
             _calibrate_binding_sync, detector, bound, frame, list(weeks), ctx, rest_weeks
         )
