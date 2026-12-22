@@ -7,10 +7,15 @@ EXPLORATION, not a gate reading: the report gives figures only and computes no d
 
 Inputs: the episode file of ``kb_eval/episodes.py``, the verdict file of ``run.py`` (one JSON line per answered
 call with exactly ``run.RECORD_KEYS``), the facts file of ``cards.py`` and the run meta of ``run.py`` (for
-the price). Refused (exit 2, ``refused:`` on stderr): a malformed record, an episode not in the episode file,
+the price, the tokens, the spend and the failed calls). Refused (exit 2, ``refused:`` on stderr): a malformed record, an episode not in the episode file,
 a dev episode, a repeated (episode_id, run), a test episode without run 1, a run 2 of an episode without
 ``repeat`` true, a facts file without every test episode (or without an S3 limit of at least 2), a meta
-without numeric prices.
+without numeric prices, without integer ``tokens.input``, ``tokens.output``, ``tokens.records_without_counts``
+and ``calls.failed``, or without a numeric ``spend_usd``.
+
+The cost (ADR-095 N2, N3) is the runner's: tokens and USD come from the meta, where a null token count was
+taken at its bound; ``records_without_counts`` is counted from the verdict file, ``failed_calls`` comes from
+the meta, and ``note`` is ``run.SPEND_NOTE``.
 
 All figures are of run 1 of the test episodes unless named. ``fact_table`` puts the label and the run-1
 outcome beside the bucket of ``same_level_count`` from the facts file, so a reader sees how much of any
@@ -27,7 +32,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from tests.research.ai_review_eval.run import RECORD_KEYS
+from tests.research.ai_review_eval.run import RECORD_KEYS, SPEND_NOTE
 from tests.research.kb_eval.score import LABELS, LABELS_NOTE, Refused, load_episode_file, read_verdicts, wilson
 
 EXPLORATION_NOTE = "EXPLORATION, not a gate reading (ADR-094 section 1; ADR-072 section 9.1 'One read, still')."
@@ -105,6 +110,20 @@ def _price(meta: Mapping[str, Any], key: str) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+def _meta_int(meta: Mapping[str, Any], group: str, key: str) -> int | None:
+    part = meta.get(group) if isinstance(meta, dict) else None
+    v = part.get(key) if isinstance(part, dict) else None
+    return v if _is_int(v) else None
+
+
+def _spend(meta: Mapping[str, Any]) -> float | None:
+    return _price(meta, "spend_usd")
+
+
+def _without_counts(rec: Mapping[str, Any]) -> bool:
+    return rec["input_tokens"] is None or rec["output_tokens"] is None
+
+
 def validate(
     episode_doc: Mapping[str, Any],
     records: Sequence[Mapping[str, Any]],
@@ -149,6 +168,11 @@ def validate(
         problems.append(f"the facts file has no meta.s3_same_level_limit of at least {MIN_LIMIT}")
     if _price(meta, "price_input") is None or _price(meta, "price_output") is None:
         problems.append("the meta has no numeric price_input and price_output")
+    for group, key in (("tokens", "input"), ("tokens", "output"), ("tokens", "records_without_counts"), ("calls", "failed")):
+        if _meta_int(meta, group, key) is None:
+            problems.append(f"the meta has no integer {group}.{key}")
+    if _spend(meta) is None:
+        problems.append("the meta has no numeric spend_usd")
     if problems:
         shown = problems[:20]
         more = f"\n... and {len(problems) - 20} more" if len(problems) > 20 else ""
@@ -224,8 +248,9 @@ def compute(
 
     pin, pout = _price(meta, "price_input"), _price(meta, "price_output")
     assert pin is not None and pout is not None
-    tin = sum(r["input_tokens"] or 0 for r in records)
-    tout = sum(r["output_tokens"] or 0 for r in records)
+    tin, tout = _meta_int(meta, "tokens", "input"), _meta_int(meta, "tokens", "output")
+    failed, usd = _meta_int(meta, "calls", "failed"), _spend(meta)
+    assert tin is not None and tout is not None and failed is not None and usd is not None
 
     return {
         "exploration_note": EXPLORATION_NOTE,
@@ -254,9 +279,12 @@ def compute(
             "calls": len(records),
             "input_tokens": tin,
             "output_tokens": tout,
-            "usd": round((tin * pin + tout * pout) / MILLION, 6),
+            "usd": usd,
             "price_input": pin,
             "price_output": pout,
+            "records_without_counts": sum(1 for r in records if _without_counts(r)),
+            "failed_calls": failed,
+            "note": SPEND_NOTE,
         },
     }
 
@@ -311,7 +339,10 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         "## Cost",
         "",
         f"- calls {cost['calls']}, input tokens {cost['input_tokens']}, output tokens {cost['output_tokens']}, "
-        f"USD {cost['usd']:.2f} at {cost['price_input']:g} / {cost['price_output']:g} per million tokens",
+        f"USD {cost['usd']:.2f} at {cost['price_input']:g} / {cost['price_output']:g} per million tokens; "
+        f"{cost['records_without_counts']} records without a token count counted at their bound; "
+        f"failed calls {cost['failed_calls']}",
+        f"- {cost['note']}",
         "",
     ]
     return "\n".join(lines)

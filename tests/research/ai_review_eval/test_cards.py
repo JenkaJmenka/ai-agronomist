@@ -35,6 +35,8 @@ FACT_KEYS = {
 }
 DOCUMENT = json.loads(cards.DEFAULT_RECHECK.read_text(encoding="utf-8"))["meta"]["document"]
 WIDTH = 0.2
+ERROR_TEXT = "nothing more is printed because the text can quote channel levels"
+MARKER = "MARKER-humidity-80.05-level"
 
 
 def _walk_keys(value: Any) -> Iterator[str]:
@@ -417,7 +419,8 @@ def test_out_inside_the_repository_is_refused(source: Path, tmp_path: Path, monk
         out.unlink(missing_ok=True)
 
 
-def test_scratch_directory_is_removed(ok: dict[str, Any], source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_scratch_directory_is_removed(ok: dict[str, Any], source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                      capsys: pytest.CaptureFixture[str]) -> None:
     assert ok["code"] == 0, ok["stderr"]
     assert len(ok["scratches"]) == 1
     assert not inside_repository(ok["scratches"][0])
@@ -442,11 +445,15 @@ def test_scratch_directory_is_removed(ok: dict[str, Any], source: Path, tmp_path
     monkeypatch.setattr(cards, "build_f1_evidence", boom)
     monkeypatch.setattr(cards, "get_operational_config_store", lambda: _StoreSpy(log, real_store()))
     out, facts = tmp_path / "cards.json", tmp_path / "facts.json"
-    with pytest.raises(RuntimeError, match="builder failed"):
-        cards.main(
-            ["--episodes", str(_episode_file(tmp_path, source)), "--out", str(out), "--facts-out", str(facts)],
-            source=source,
-        )
+    # ADR-095 N5: main reports the builder's exception by its class only (exit 1).
+    code = cards.main(
+        ["--episodes", str(_episode_file(tmp_path, source)), "--out", str(out), "--facts-out", str(facts)],
+        source=source,
+    )
+    err = capsys.readouterr().err
+    assert code == cards.EXIT_ERROR == 1
+    assert err.splitlines() == [f"error: RuntimeError; {ERROR_TEXT}"]
+    assert "builder failed" not in err
     assert len(scratches) == 1 and not scratches[0].exists()
     assert log[-1] == "reset"
     assert not out.exists() and not facts.exists()
@@ -460,4 +467,37 @@ def test_blocked_without_the_tenant_file(tmp_path: Path, monkeypatch: pytest.Mon
     out, facts = tmp_path / "cards.json", tmp_path / "facts.json"
     assert cards.main(["--episodes", str(path), "--out", str(out), "--facts-out", str(facts)]) == 3
     assert capsys.readouterr().err.startswith(f"blocked: {cards.TENANT_ENV}")
+    assert not out.exists() and not facts.exists()
+
+
+@pytest.mark.parametrize("case", ["episodes_missing", "episodes_not_json", "run_raises"])
+def test_cards_error_is_reported_by_class_only(
+    case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(cards.TENANT_ENV, raising=False)
+    source = tmp_path / "tenant.csv"
+    source.write_text("timestamp,humidity\n2025-01-01T00:00:00,80.05\n", encoding="utf-8")
+    episodes = tmp_path / "episodes.json"
+    episodes.write_text(json.dumps({"source": {"tenant_sha256": "0" * 64}, "episodes": [_episode(TEST_ONSETS[0], "test")]}),
+                        encoding="utf-8")
+    calls: list[Any] = []
+
+    def run_raises(*a: Any, **k: Any) -> NoReturn:
+        calls.append(a)
+        raise ValueError(MARKER)
+
+    monkeypatch.setattr(cards, "run", run_raises)
+    expected = {"episodes_missing": "FileNotFoundError", "episodes_not_json": "JSONDecodeError", "run_raises": "ValueError"}
+    if case == "episodes_missing":
+        episodes = tmp_path / "no-such-episodes.json"
+    elif case == "episodes_not_json":
+        episodes.write_text("{not json " + MARKER, encoding="utf-8")
+    out, facts = tmp_path / "out" / "cards.json", tmp_path / "out" / "facts.json"
+    code = cards.main(["--episodes", str(episodes), "--out", str(out), "--facts-out", str(facts)], source=source)
+    err = capsys.readouterr().err
+    assert code == cards.EXIT_ERROR == 1
+    assert err.splitlines() == [f"error: {expected[case]}; {ERROR_TEXT}"], err
+    assert err.startswith(f"error: {expected[case]}")
+    assert MARKER not in err and "Traceback" not in err and str(episodes) not in err
+    assert len(calls) == (1 if case == "run_raises" else 0)
     assert not out.exists() and not facts.exists()

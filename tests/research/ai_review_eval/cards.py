@@ -30,7 +30,9 @@ file is unset, names no file or its SHA-256 differs from the episode file's (as 
 episode file has no test episode; the recheck file's ``meta.document`` is missing, not an object or has a
 key ``setpoints``; its ``meta.rule_limits.S3_same_level_episodes`` is not a positive integer; the
 ``--compare-with`` file is not a card file; a test episode has no matching site row; the scratch site has
-no measured channel of a test episode. Nothing under ``src/`` imports this module; it calls no service.
+no measured channel of a test episode. Any other exception (ADR-095 N5) gives exit 1 and one line
+``error: <ExceptionClass>; ...`` without its text, cause or traceback, because the text can quote channel
+levels. Nothing under ``src/`` imports this module; it calls no service.
 """
 
 from __future__ import annotations
@@ -70,6 +72,9 @@ TENANT_ID = real1.TENANT_ID
 GREENHOUSE_ID = real1.GREENHOUSE_ID
 DEFAULT_RECHECK = REPO_ROOT / "tests" / "research" / "results" / "real_data_recheck_deficit_min_duration.json"
 EXIT_BLOCKED = 3
+# ADR-095 N5: any other exception from the first input read to the last file write; its class only.
+EXIT_ERROR = 1
+ERROR_TEXT = "nothing more is printed because the text can quote channel levels"
 BUILDER = "build_f1_evidence"
 LINK_DETECTOR = "stuck_tolerant"
 SPLIT = "test"
@@ -337,42 +342,45 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
         kb13 = load_card_file(args.compare_with, "--compare-with") if args.compare_with is not None else None
         commit, tracked_changes = run_state()
         packs, max_series_len, links = run(source, episodes, document)
-    except Blocked as exc:
-        print(f"blocked: {exc}", file=sys.stderr)
-        return EXIT_BLOCKED
 
-    doc_sha = document_sha256(document)
-    ids = [str(ep["episode_id"]) for ep in episodes]
-    cards = {eid: packs[eid].model_dump(mode="json") for eid in ids}
-    compare = compare_cards(cards, kb13, ids) if kb13 is not None else None
-    card_meta = {
-        "commit": commit,
-        "tracked_changes_at_run": tracked_changes,
-        "tenant_sha256": sha,
-        "document_sha256": doc_sha,
-        "builder": BUILDER,
-        "max_series_len": max_series_len,
-        "episodes": len(cards),
-        "links_made": links.made,
-        "links_overwritten": links.overwritten,
-    }
-    facts = {
-        "meta": {
+        doc_sha = document_sha256(document)
+        ids = [str(ep["episode_id"]) for ep in episodes]
+        cards = {eid: packs[eid].model_dump(mode="json") for eid in ids}
+        compare = compare_cards(cards, kb13, ids) if kb13 is not None else None
+        card_meta = {
             "commit": commit,
             "tracked_changes_at_run": tracked_changes,
             "tenant_sha256": sha,
             "document_sha256": doc_sha,
-            "s3_same_level_limit": s3_limit,
+            "builder": BUILDER,
+            "max_series_len": max_series_len,
+            "episodes": len(cards),
             "links_made": links.made,
             "links_overwritten": links.overwritten,
-            "kb13_compare": compare,
-        },
-        "episodes": [facts_of(eid, packs[eid]) for eid in ids],
-    }
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps({"meta": card_meta, "cards": cards}, indent=1) + "\n", encoding="utf-8")
-    args.facts_out.parent.mkdir(parents=True, exist_ok=True)
-    args.facts_out.write_text(json.dumps(facts, indent=1) + "\n", encoding="utf-8")
+        }
+        facts = {
+            "meta": {
+                "commit": commit,
+                "tracked_changes_at_run": tracked_changes,
+                "tenant_sha256": sha,
+                "document_sha256": doc_sha,
+                "s3_same_level_limit": s3_limit,
+                "links_made": links.made,
+                "links_overwritten": links.overwritten,
+                "kb13_compare": compare,
+            },
+            "episodes": [facts_of(eid, packs[eid]) for eid in ids],
+        }
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps({"meta": card_meta, "cards": cards}, indent=1) + "\n", encoding="utf-8")
+        args.facts_out.parent.mkdir(parents=True, exist_ok=True)
+        args.facts_out.write_text(json.dumps(facts, indent=1) + "\n", encoding="utf-8")
+    except Blocked as exc:
+        print(f"blocked: {exc}", file=sys.stderr)
+        return EXIT_BLOCKED
+    except Exception as exc:  # noqa: BLE001 - ADR-095 N5: the class only, never the text, cause or traceback
+        print(f"error: {type(exc).__name__}; {ERROR_TEXT}", file=sys.stderr)
+        return EXIT_ERROR
 
     lengths = sorted(len(packs[eid].to_json()) for eid in ids)
     print(
