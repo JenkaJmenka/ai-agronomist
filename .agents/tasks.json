@@ -5593,8 +5593,8 @@
       "notes": "Effort: M (three small edits; the tool runs six harness scenarios, so its tests are slow: report the durations). Planned 2026-12-22 (ADR-090 section 9.5). OWNER: tests/research/product/ is qa-engineer's (CLAUDE.md, File ownership). depends_on is empty because HI-11 is the base_ref itself (done, passes true). ORDER: this task is first in the review-fix line so that the snapshot tool exists on a commit whose src/ equals the measured code (agent/HI-11); HI-13 and HI-14 compare their HEAD with agent/HI-12. WHY A TOOL AND NOT A COMMITTED EXPECTED FILE: float results can differ in the last bit between machines, and a committed file would be a typed target (section 9.5.3). NOT VERIFIED BY THE ARCHITECT (no shell): that the upload trigger alone, with the row stored first, calibrates the humidity stuck_tolerant binding as usable on the two-season frame (self-check (i) says so or the task stops); the field names of SiteDetectorEpisode beyond those read in site_run_detector.py:557-590 and site_detection_data.py:230-241 (detector_id, channel, channels, detected_ts, onset_ts, end_ts, is_ongoing, mode); what _identity returns. The N5 line numbers of the review (83-84, 97-98) are those of agent/HI-9; on agent/HI-11 they are 87-88 and 101-102. The review's remark on repo_relative (two copies) is a guardrail that passed, not a comment: no change. Not run by the architect: any command.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -5625,7 +5625,7 @@
       "notes": "Effort: S to M. Planned 2026-12-22 (ADR-090 section 9.5). OWNER: src/models/ is ml-engineer's; the test file of HI-3 is listed by exact path (CLAUDE.md: a worker may include the tests for its own change when files_scope lists them). ORDER: before HI-14, so the detector offers the method and the argument before the runner uses them (the order of HI-3 then HI-4); after this task alone the runner still calls season_rest_levels with four arguments and never calls wants_season_rest_levels, which the defaults allow. CONTRACT: section 9.5.2 A1 and A2 add one optional method and one optional argument to D2; neither changes a returned value. WHY THE CACHE IS THE CALLER'S: the registry's detector objects serve every site of the single API replica, and ADR-030 section 3.2 forbids state between calls. THE FOUR KEY VALUES are the ones _week_rest_levels depends on (stuck_tolerant.py:451-467); the channel key and the week complete the key. NOT VERIFIED BY THE ARCHITECT (no shell): that no test outside tests/models/test_site_detection_stuck_season_rest.py names _week_season_of (Grep over the worktree of agent/HI-11 found only site_context.py:135, :162 and stuck_tolerant.py:1130); whether an __all__ or a package __init__ lists the helper (Grep found no __all__ in site_context.py). If a file outside files_scope must change for the rename, stop and report it. The mutation (4) may be impossible to trigger if nothing downstream mutates the list; the verifier says so instead of failing the task. ALERTING STAYS OFF. Not run by the architect: any command.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
