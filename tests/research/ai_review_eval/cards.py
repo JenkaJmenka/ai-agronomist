@@ -1,4 +1,4 @@
-"""The alert cards of the KB-13 test episodes with the repeat facts linked (ADR-094 section 3; task AG3-1).
+"""The alert cards of all labelled KB-13 episodes with the repeat facts linked (ADR-094 s. 3, ADR-096 s. 3; AG3-4).
 
     python -m tests.research.ai_review_eval.cards --episodes FILE --out FILE --facts-out FILE \\
         [--recheck FILE] [--compare-with FILE]
@@ -14,23 +14,25 @@ steps added so that ``compute_repeat_facts`` finds the site episodes the labels 
    episode's onset (both normalised to UTC in Python) gets ``anomaly_episode_id`` = the inserted alert
    row's id. A row the upload had already linked to another alert row is overwritten and counted.
 
-Only the episodes with split ``test`` are read. Everything happens in one scratch directory outside the
+Every episode of the episode file is read, split ``dev`` and split ``test`` (ADR-096 section 3). Everything happens in one scratch directory outside the
 repository (``run_real_data_check._make_scratch``), removed in a ``finally``, also on error.
 
 ``--out`` (outside the repository) holds ``{'meta', 'cards': {episode_id: pack.model_dump(mode='json')}}``.
-``--facts-out`` (the committed file of ADR-094 section 4.5) holds counts only: per test episode the
-``repeats`` ref, source, the counts of ``same_detector`` and ``same_level`` (null when ``same_level`` is
-null), ``no_level_reason`` and ``others_without_level``; no level, width, reading or onset of another
-episode. ``--compare-with`` (KB-13's card file, same format) compares each new card with KB-13's card as
-dicts without the key ``repeats``; ``kb13_compare.compared`` is the number of test episodes looked at
-(equal + differ + missing).
+``--facts-out`` (the committed file of ADR-094 section 4.5) holds counts only: per episode the ``repeats``
+ref, source, the counts of ``same_detector`` and ``same_level`` (null when ``same_level`` is null),
+``no_level_reason``, ``others_without_level`` and the episode's ``split``; no level, width, reading or onset
+of another episode. Its meta adds ``episodes_by_split`` (``{'dev': n, 'test': n}``). ``--compare-with``
+(KB-13's card file, same format) compares each new card with KB-13's card as dicts without the key
+``repeats``; ``kb13_compare.compared`` is the number of episodes looked at (equal + differ + missing); an
+episode absent from KB-13's file (KB-13 built no dev card) counts as missing.
 
 Exit 3 with a ``blocked:`` line and nothing written when: ``--out`` lies inside the repository; the tenant
 file is unset, names no file or its SHA-256 differs from the episode file's (as ``kb_eval/cards.py``); the
-episode file has no test episode; the recheck file's ``meta.document`` is missing, not an object or has a
-key ``setpoints``; its ``meta.rule_limits.S3_same_level_episodes`` is not a positive integer; the
-``--compare-with`` file is not a card file; a test episode has no matching site row; the scratch site has
-no measured channel of a test episode. Any other exception (ADR-095 N5) gives exit 1 and one line
+episode file has no episode, or an episode's split is neither ``dev`` nor ``test``; the recheck file's
+``meta.document`` is missing, not an object or has a key ``setpoints``; its
+``meta.rule_limits.S3_same_level_episodes`` is not a positive integer; the ``--compare-with`` file is not a
+card file; an episode of either split has no matching site row (the message gives the unmatched count per
+split); the scratch site has no measured channel of an episode. Any other exception (ADR-095 N5) gives exit 1 and one line
 ``error: <ExceptionClass>; ...`` without its text, cause or traceback, because the text can quote channel
 levels. Nothing under ``src/`` imports this module; it calls no service.
 """
@@ -77,7 +79,8 @@ EXIT_ERROR = 1
 ERROR_TEXT = "nothing more is printed because the text can quote channel levels"
 BUILDER = "build_f1_evidence"
 LINK_DETECTOR = "stuck_tolerant"
-SPLIT = "test"
+# ADR-096 section 3: both parts of the episode file are read.
+SPLITS = ("dev", "test")
 NO_SOURCE = "none"
 LEVEL_SET = "none"
 
@@ -98,16 +101,29 @@ def _utc(ts: dt.datetime) -> dt.datetime:
 # ---------------------------------------------------------------------------- inputs
 
 
-def load_test_episodes(path: Path) -> tuple[list[dict[str, Any]], str | None]:
-    """The test episodes of the episode file (``kb_eval/cards.load_episodes``, kept by split) and the sha."""
+def load_labelled_episodes(path: Path) -> tuple[list[dict[str, Any]], str | None]:
+    """Every episode of the episode file (``kb_eval/cards.load_episodes``) with its ``split``, and the sha.
+
+    Blocked when the file has no episode or an episode's split is neither ``dev`` nor ``test``.
+    """
     with open(path, encoding="utf-8") as fh:
         doc = json.load(fh)
-    test_ids = {e.get("episode_id") for e in (doc.get("episodes") or []) if e.get("split") == SPLIT}
+    split_of = {e.get("episode_id"): e.get("split") for e in (doc.get("episodes") or [])}
     episodes, sha = load_episodes(path)
-    kept = [ep for ep in episodes if ep["episode_id"] in test_ids]
-    if not kept:
-        raise Blocked(f"the episode file {path} has no episode with split {SPLIT!r}")
-    return kept, sha
+    if not episodes:
+        raise Blocked(f"the episode file {path} has no episode")
+    for ep in episodes:
+        split = split_of.get(ep["episode_id"])
+        if split not in SPLITS:
+            raise Blocked(f"episode {ep['episode_id']} has split {split!r}, not one of {list(SPLITS)}")
+        ep["split"] = split
+    return episodes, sha
+
+
+def split_counts(episodes: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """``{'dev': n, 'test': n}`` of the episodes."""
+    counts = Counter(str(ep["split"]) for ep in episodes)
+    return {split: counts.get(split, 0) for split in SPLITS}
 
 
 def load_document(path: Path) -> tuple[dict[str, Any], int]:
@@ -212,9 +228,13 @@ async def _build_cards(
             rows.append((ep, row.id))
         links = await link_site_episodes(db, rows)
         if links.unmatched:
+            unmatched = set(links.unmatched)
+            total = split_counts(episodes)
+            missed = split_counts([ep for ep in episodes if str(ep["episode_id"]) in unmatched])
+            per_split = ", ".join(f"{split} {missed[split]} of {total[split]}" for split in SPLITS)
             raise Blocked(
-                f"{len(links.unmatched)} of {len(episodes)} test episodes have no {LINK_DETECTOR} site episode "
-                "with their channel and onset; the cards would carry no same_level"
+                f"{len(links.unmatched)} of {len(episodes)} episodes have no {LINK_DETECTOR} site episode with "
+                f"their channel and onset (unmatched per split: {per_split}); the cards would carry no same_level"
             )
         await db.commit()
     packs: dict[str, EvidencePack] = {}
@@ -270,15 +290,15 @@ def run(
 # ---------------------------------------------------------------------------- outputs
 
 
-def facts_of(episode_id: str, pack: EvidencePack) -> dict[str, Any]:
-    """The committed counts of one card's ``repeats``: no level, width, reading or other onset."""
+def facts_of(episode_id: str, pack: EvidencePack, split: str) -> dict[str, Any]:
+    """The committed counts of one card's ``repeats`` and the episode's split: no level, width, reading or other onset."""
     r = pack.repeats
     if r is None:
         return {
             "episode_id": episode_id, "repeats_ref": None, "source": None,
             "same_detector_count": None, "same_detector_earlier_count": None,
             "same_level_count": None, "same_level_earlier_count": None,
-            "no_level_reason": None, "others_without_level": None,
+            "no_level_reason": None, "others_without_level": None, "split": split,
         }
     return {
         "episode_id": episode_id,
@@ -290,6 +310,7 @@ def facts_of(episode_id: str, pack: EvidencePack) -> dict[str, Any]:
         "same_level_earlier_count": None if r.same_level is None else r.same_level.earlier_count,
         "no_level_reason": r.no_level_reason,
         "others_without_level": r.others_without_level,
+        "split": split,
     }
 
 
@@ -298,7 +319,7 @@ def _without_repeats(card: Any) -> Any:
 
 
 def compare_cards(cards: Mapping[str, Any], kb13: Mapping[str, Any], episode_ids: Sequence[str]) -> dict[str, int]:
-    """Counts only: per test episode, the new card against KB-13's, both without ``repeats``."""
+    """Counts only: per episode, the new card against KB-13's, both without ``repeats``; absent from KB-13: missing."""
     equal = differ = missing = 0
     for eid in episode_ids:
         if eid not in kb13:
@@ -319,7 +340,7 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--episodes", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path, help="the card file; outside the repository")
-    parser.add_argument("--facts-out", required=True, type=Path, help="the committed repeat counts per test episode")
+    parser.add_argument("--facts-out", required=True, type=Path, help="the committed repeat counts per episode")
     parser.add_argument("--recheck", type=Path, default=DEFAULT_RECHECK, help="the recheck file of meta.document")
     parser.add_argument("--compare-with", type=Path, default=None, help="KB-13's card file; counts only")
     args = parser.parse_args(argv)
@@ -334,7 +355,7 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
             if source is None or not source.is_file():
                 raise Blocked(f"{TENANT_ENV} is unset or names no file")
         source = Path(source)
-        episodes, episode_sha = load_test_episodes(args.episodes)
+        episodes, episode_sha = load_labelled_episodes(args.episodes)
         sha = real1.file_sha256(source)
         if check_sha and sha != episode_sha:
             raise Blocked(f"the tenant file's sha256 {sha} differs from the episode file's {episode_sha}")
@@ -345,6 +366,8 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
 
         doc_sha = document_sha256(document)
         ids = [str(ep["episode_id"]) for ep in episodes]
+        split_of = {str(ep["episode_id"]): str(ep["split"]) for ep in episodes}
+        by_split = split_counts(episodes)
         cards = {eid: packs[eid].model_dump(mode="json") for eid in ids}
         compare = compare_cards(cards, kb13, ids) if kb13 is not None else None
         card_meta = {
@@ -368,8 +391,9 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
                 "links_made": links.made,
                 "links_overwritten": links.overwritten,
                 "kb13_compare": compare,
+                "episodes_by_split": by_split,
             },
-            "episodes": [facts_of(eid, packs[eid]) for eid in ids],
+            "episodes": [facts_of(eid, packs[eid], split_of[eid]) for eid in ids],
         }
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps({"meta": card_meta, "cards": cards}, indent=1) + "\n", encoding="utf-8")
@@ -388,6 +412,7 @@ def main(argv: list[str] | None = None, *, source: Path | None = None) -> int:
         f"median {statistics.median(lengths)}, largest {lengths[-1]}",
         file=sys.stderr,
     )
+    print(f"episodes: dev {by_split['dev']}, test {by_split['test']}", file=sys.stderr)
     print(f"links: made {links.made}, overwritten {links.overwritten}", file=sys.stderr)
     sources = Counter(f["source"] or NO_SOURCE for f in facts["episodes"])
     print(f"repeats source: {_counts_text(sources)}", file=sys.stderr)
