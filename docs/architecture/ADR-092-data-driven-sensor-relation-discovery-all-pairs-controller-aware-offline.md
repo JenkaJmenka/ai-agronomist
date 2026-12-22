@@ -1,7 +1,8 @@
 # ADR-092: Data-driven sensor relation discovery on the tenant_1 year — every channel pair, direction tests, controller-aware methods, a second period, pre-registered (offline research)
 
 - Status: **Proposed, 2026-12-16 (plan only).** Nothing runs before the orchestrator dispatches with Eugene's go.
-  Amended 2026-12-16 (§12, §13) and 2026-12-22 (§14; §15: the rule for a found link, §5.1, §5.2, §5.4).
+  Amended 2026-12-16 (§12, §13) and 2026-12-22 (§14; §15: the rule for a found link, §5.1, §5.2, §5.4; §16: the
+  code review of the branch, with §5.6, §6, §7, §9, §10 and §15.6 brought in line).
 - Date: 2026-12-16
 - Deciders: Eugene (the goal, the go, the owner of the new research directory §8, the questions of §11); architect
   (design, the fixed rules of §3–§6, tasks)
@@ -16,7 +17,8 @@
 - Related: ADR-064 (catalogue-first relation graph, §5 validation, §14 outcome: stop), ADR-029 (relation spike, the
   clean-week split), ADR-016 A.1 (the tenant file, the clean weeks, the crop changeover), ADR-047 D5 (what a
   committed result may hold), ADR-048 D5 and ADR-064 §16 (day and night from the light channel).
-- Tasks: `SRD-1` … `SRD-8` in `.agents/tasks.json`. All new. No existing task is changed.
+- Tasks: `SRD-1` … `SRD-8` in `.agents/tasks.json`. All new. No existing task is changed. Added 2026-12-22 (§16):
+  `SRD-9`, the review fixes, between `SRD-7` and `SRD-8`.
 
 **Nothing in this plan changes `src/`, an alert, a detector, a switch, a migration or `web/`.** All code is research
 and test code in one new directory under `tests/research/`. It imports from `src/` read-only; nothing under `src/`
@@ -82,7 +84,7 @@ points by content.
 | D5 | **One null for every method**: the driver shifted by whole days inside its block, which keeps every daily rhythm and breaks the coupling of the same hours. p-values from 99 shifts; Benjamini–Hochberg at q 0.05 per method and period over all pairs and strata (§4.5) |
 | D6 | **The second period is the stability check, both ways.** A cell significant in one period is `replicated` when the same method, stratum and sign give p < 0.05 in the other period with a lag within 60 min (§5.2). Amended 2026-12-22 (§15): a link is **found** only when a significant cell is confirmed on the other period at a level divided by the number of cells the pair brings to confirmation, and the pair passes Benjamini–Hochberg over all pairs (§5.1) |
 | D7 | **Each link gets strength, lag, direction, confidence** by fixed rules; confidence is `high` or `medium` from the number of method families (amended 2026-12-22, §15; before: `high`, `medium`, `low` from families and replication); `suggestive` pairs, which now include every pair with a significant cell that was not confirmed, are listed apart and not counted as found (§5) |
-| D8 | **A null site measures the false-link rate on the real data**: every channel shifted by its own number of days, then association and direction run on it; the count of links it "finds" is reported beside the real count (§5.6) |
+| D8 | **A null site measures the false-link rate on the real data**: every channel shifted by its own number of days, then association and direction run on it; the count of links it "finds" is reported beside the real count, both read under one Benjamini–Hochberg family (§5.6, §16.1) |
 | D9 | **No LLM, no paid call.** No module of the new directory imports `src.api.services.llm` or a provider SDK; a test and an acceptance check enforce it |
 | D10 | **All fixed values live in one module written by the first task** (`params.py`); later tasks import it and may not edit it (their `files_scope` excludes it). A change after a number was seen needs Eugene's word and a new ADR (§9) |
 | D11 | **Owner of the new directory**: qa-engineer, by the `tests/` row, as ADR-064 §10 decided for `tests/research/relation_graph/`; Eugene may move it to ml-engineer (research) before dispatch (§8) |
@@ -388,9 +390,19 @@ the same surrogates and FDR. The count of FDR-significant cells and of pairs wit
 figure of this pipeline on this file; it is a reading, not a pass mark.
 
 Amended 2026-12-22 (§15): "pairs with any significant cell" is the rule §5.1 no longer uses, so that count is now a
-reading of the cells only. The false-link figure of the amended rule is the number of pairs that §5.1 finds on the
-null site's cells (both primary strata are run, so each cell has its counterpart), beside the same count on the real
-site's cells of the same methods and strata. `SRD-7` does not compute it yet (§15.6).
+reading of the cells only. The false-link figure of the amended rule is `pairs_found`: the number of pairs that §5.1
+finds on the null site's cells (both primary strata are run, so each cell has its counterpart), beside the same
+count on the real site's cells of the same methods and strata. The runner computes it (`run_discovery.cell_reading`).
+
+Amended 2026-12-22 (§16.1): **both sides are read under the same Benjamini–Hochberg family.** The family of this
+comparison is: per method and per period, the tested cells of the four methods in the primary stratum. The null
+site's cells are that family by construction. The real site's cells of the same methods and strata are taken by
+their `p_tail` and BH is applied to them **again, over this family alone** (`nulls.apply_fdr`), before
+`significant`, the pairs with a significant cell and `pairs_found` are counted. The q-values they got in the run's
+main BH (§4.5, over all nine strata of a period) are not used for this comparison. The main result (the cells of
+`relation_discovery_tests.json`, the links, the per-stratum counts) is unchanged and keeps the family of §4.5. So a
+real-site figure of this block is not a sub-count of the main report: a primary-stratum cell can be significant in
+one family and not in the other. The report says which family the block uses.
 
 ### 5.7 What is committed (ADR-047 D5)
 
@@ -408,7 +420,8 @@ pattern of `tests/research/relation_graph/graph.py`) makes the runner raise.
 2. Directly under it: `catalogue adr-064.1: UNVERIFIED, … entries unreviewed`, built from the module.
 3. **The link table**, one row per found link, sorted by grade then strength: channel a, channel b, roles, physics
    label (and catalogue id), strength (r_A, r_B, MI), lag, direction, confidence, families and methods significant,
-   replicated (yes / no, which cells), strata where significant (season × light), mediator and suppressor.
+   `pair_q`, replicated (always yes for a found link, §5.2 as amended; the column lists which cells), strata where
+   significant (season × light), mediator and suppressor.
 4. The catalogue hypotheses not found, with ADR-064's status beside each.
 5. The `suggestive` pairs, each with its basis (`unconfirmed`, `weak_both_periods`), its `pair_p` and `pair_q`
    (amended 2026-12-22, §15).
@@ -422,15 +435,21 @@ What follows from it is Eugene's decision after he reads it (§11).
 
 ## 7. D12: the run on the Mac
 
-`SRD-8`, run by a person (the RG-8 pattern), in a detached worktree at `origin/agent/SRD-7`:
+`SRD-8`, run by a person (the RG-8 pattern), in a detached worktree at `origin/agent/SRD-9` (amended 2026-12-22,
+§16: before, `origin/agent/SRD-7`):
 
 1. `--preflight`: prints `frame:` (interval, rows, missing, off grid), the unit table, `plan:` (channels, pairs,
    tests per method) and an estimated wall time from timing one pair; writes nothing. Exit 3 on any block rule.
 2. The run: `run_discovery --out-dir <results> --jobs <cores − 1>`; resumable from a work directory outside the
-   repository; prints the wall time per stage.
+   repository; prints the wall time per stage. Amended 2026-12-22 (§16.4): the run prints its work directory first.
+   A stage is reused only when its key matches, and the key now also holds whether the tree had tracked changes. A
+   run on a tree that is not known to be clean refuses a work directory that already holds a stage file (exit 3). A
+   work directory the runner made itself is removed when the four files are written; one the person named is
+   removed by the person as the last step.
 3. `check_report` on the JSON (no tenant file needed).
 4. Commit four files with `git add -f` (`.gitignore` has `results/`): `relation_discovery_prep.json`,
    `relation_discovery_tests.json`, `relation_discovery.json`, `relation_discovery.md`.
+5. Remove the work directory (it holds the cleaned tenant series) and check that it is gone.
 
 If the preflight estimate is above 12 hours, the person stops and reports it: the architect then cuts strata or
 surrogates in a new pass, **before** any figure exists. The tenant file must have the sha256 recorded in
@@ -491,6 +510,32 @@ without an owner.
   Lowering q, dropping the replication or counting `suggestive` pairs would find more and mean less; those choices
   are fixed now.
 
+Added 2026-12-22 from the code review (§16; each is stated before any tenant figure exists):
+
+- **Granger's order is chosen outside its null** (§16.3). The order p is chosen once, by BIC on the observed data;
+  the surrogates reuse it. Every other method repeats its search inside each surrogate. So Granger's `p_tail` is
+  somewhat too small. Not corrected; the null site runs Granger the same way, so its figure includes the effect.
+- **The null site keeps a weekly rhythm** (§16.6). Any two channels are shifted against each other by a whole
+  number of weeks, and both periods are whole weeks long (26 and 19). Two channels that share a weekly pattern
+  (working days, weekday dosing) stay aligned on the null site and can read as a link there. This pushes the
+  false-link figure up, not down.
+- **The null site's shifts can coincide.** Two channels whose shifts are equal modulo a period's days keep their
+  coupling on the null site. With the 13 channels of tenant_1 none coincide (the first case needs 20 channels in
+  period B). The report names the case when it happens.
+- **The null-site figure is the figure of four methods in two strata.** It is read under its own BH family (§5.6).
+  It gives the scale of false links for that procedure; the headline links come from seven methods in eighteen
+  strata, a different procedure.
+- **Event windows overlap later events** (§16.6). A response window reaches 6 h; events and control times keep
+  only 2 h from other steps of the driver. The response to a later step can lie inside the window of an earlier
+  event or of a control time. Events and controls are affected alike: it adds noise, not a known bias.
+- **Private names of the product's CSV adapter.** `prep.py` imports `_NON_DATA_PATTERNS` and
+  `_detect_csv_properties` from `src/vendors/csv_adapter.py` so that the file is read exactly as an upload reads
+  it. A rename there breaks this package at import, loudly, in CI. Accepted: the owner of `csv_adapter.py` then
+  either keeps the name or the research package follows in its own task.
+- **Test time in CI.** The synthetic end-to-end tests take minutes on one xdist worker (their sizes are fixed by
+  §14.3 and §15.4 and are not shortened). If the per-test timeout of `backend-tests.yml` bites, the fix is a marker
+  and a separate job, a devops-lead task; nobody shortens a test to pass.
+
 ## 10. Tasks
 
 One stack, each task on the branch of the one before it (the RG pattern), so nothing is merged into `main` before
@@ -505,12 +550,13 @@ the whole harness has passed; the person's run is last.
 | `SRD-5` | qa-engineer | `agent/SRD-4` | `events.py` (event_response) |
 | `SRD-6` | qa-engineer | `agent/SRD-5` | `links.py`: found, replicated, strength, lag, direction, confidence, physics label (§5) |
 | `SRD-7` | qa-engineer | `agent/SRD-6` | `run_discovery.py` (preflight, stages, jobs, resume, null site), `report_markdown.py`, `check_report.py` |
-| `SRD-8` | qa-engineer's files, **run by a person on the Mac** | `agent/SRD-7` | The run on the tenant file; four result files |
+| `SRD-9` (added 2026-12-22, §16) | qa-engineer | `agent/SRD-7` | The fixes of the code review: one BH family for the null-site comparison, `check_report` on the amended grades, the work directory and resume rules, shared helpers, the new limits |
+| `SRD-8` | qa-engineer's files, **run by a person on the Mac** | `agent/SRD-9` (before §16: `agent/SRD-7`) | The run on the tenant file; four result files |
 
 `SRD-3`, `SRD-4` and `SRD-5` share no file and depend in content only on `SRD-1` and `SRD-2`; they sit in one line
 only so that `SRD-6` has one base. If speed matters more, the orchestrator may ask the architect for a second line.
-One pull request for `SRD-1` … `SRD-8` after the code review, a green CI full suite and Eugene's yes; it adds files
-under `tests/research/` only.
+One pull request for `SRD-1` … `SRD-9` and `SRD-8` after the code review, a green CI full suite and Eugene's yes; it
+adds files under `tests/research/` only.
 
 ## 11. Questions for Eugene
 
@@ -895,6 +941,19 @@ may be kept and amended. Against that draft:
 touch no other task. Both are `todo` and cannot start before `SRD-6` passes, so the architect amends them in a
 separate pass before `SRD-7` is dispatched.**
 
+**Outcome, 2026-12-22 (§16.2).** That pass did not happen: `SRD-7` was dispatched and passed on its first text. The
+code review found it. What became of each row of the table below:
+
+- Row 1 (`pairs_found` on the null site and the real site): the `SRD-7` code computes it, though its acceptance did
+  not ask for it. `SRD-9` puts both sides under one BH family (§16.1) and carries the test.
+- Row 2 (`pair_q` in the link table; basis, `pair_p` and families of a suggestive pair): done in the `SRD-7` code.
+- Row 3 (`check_report`): it checks `pair_q` ≤ `FDR_Q`, but its grade rule still held the removed grade `low`.
+  `SRD-9` replaces it (§16.2).
+- Row 4 (`REPORT_KEYS`): unchanged, as said.
+- Row 5 (`SRD-8`): rewritten in the §16 pass.
+
+The `SRD-7` record is not edited: it is closed, and its text is what the verifier judged.
+
 | Task | Where it rests on the old rule | What it needs |
 |---|---|---|
 | `SRD-7` | Spec, `headline.null_site`: "significant cells and pairs with any significant cell on the null site". That is the old found rule. It can still be computed, but it is no longer the false-link figure (§5.6) | Add: the pairs `links.pair_decisions` finds on the null site's cells, beside the same on the real site's cells of the same methods and strata |
@@ -902,3 +961,179 @@ separate pass before `SRD-7` is dispatched.**
 | `SRD-7` | Spec, `check_report`: "every link's grade is recomputed from its listed families and replicated flag by the table of §5.4" | Nothing breaks: for a found link the old and the amended table agree. It should also check that every listed link has `pair_q` ≤ `FDR_Q` |
 | `SRD-7` | `REPORT_KEYS` | Nothing: `build_links` keeps its four top-level keys; unconfirmed pairs are inside `suggestive` |
 | `SRD-8` | Spec, the numbers to report: "links per grade (high, medium, low)", "the number of low links"; notes: "many low links and few replicated ones", "the low grade carries little" | Wording only: grades `high` and `medium`; report the number of `suggestive` pairs per basis. Its acceptance holds no count and does not depend on the rule |
+
+## 16. Amendment, 2026-12-22: the code review of the branch, applied before the tenant run (SRD-9, SRD-8)
+
+- Decider: architect, on the orchestrator's goal of 2026-12-22 (Eugene: every review comment is applied in the same
+  pull request, none deferred). Eugene confirms §16.1 and §16.3 by dispatching `SRD-9`, or overrules them before
+  that. After `SRD-8` has produced a number, a change to either is a new decision (§9).
+- Input: `docs/review/claude-project-thread-7qbpki.md` (code-reviewer, 2026-12-22, verdict NEEDS FIXES: F1, F2,
+  N1 to N10).
+- Read for this amendment, in the checkout of the branch: the review; `run_discovery.py`, `check_report.py`,
+  `report_markdown.py`, `params.py`, `nulls.py` and `test_run.py` in full; `links.py:181-275`, `:373-379`,
+  `:601-636`; `direction.py:40-244`; `conditional.py:60-207`; `association.py:150-189`; `events.py:170-240`;
+  `prep.py:590-655`; the definitions and call sites of the duplicated helpers by search; the task records `SRD-1`
+  to `SRD-8`; `tasks/done/verifier-SRD-7.json`; `.github/workflows/backend-tests.yml` (the pytest lines).
+  Not run: any command, test or git command (the architect has no shell).
+- **No tenant figure exists.** `SRD-8` is `todo`. Every figure named below comes from the simulated site or from
+  arithmetic on the fixed values.
+
+### 16.1 F1: the null site and the real site under one BH family
+
+**What the review found.** The null site's cells get BH over the primary strata only (`run_discovery.py:611-616`).
+The real side of the comparison took the same cells with the `significant` flags of the run's main BH, which runs
+per method and period over all nine strata of a period (`run_discovery.py:676-678`). The two sides were judged
+against different thresholds. `test_run.py:488-495` built the expected value the same way, so it could not see it.
+
+**Decision: option (a) of the review.** The comparison has one family, and both sides use it. The rule is in §5.6.
+In code: one function selects the cells of `NULL_SITE_METHODS` in the primary strata and passes them through
+`nulls.apply_fdr`; `null_site_block` calls it for the real cells and for the null cells. For the null cells this
+changes nothing (they were already that family). No second BH is written. The block gains a text key that names the
+family, and the Markdown prints it beside the table.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| (a) Re-apply BH to the real site's cells of the four methods in the primary strata (chosen) | The two columns differ only in the data: same methods, same strata, same number of tests, same threshold rule. No extra run time. The main result is untouched | The real-site column is no longer a sub-count of the main report; the reader must be told | **yes** |
+| (b) Keep the mismatch and state it in `limits` | No code change | The pipeline's only empirical false-link figure would compare two different procedures; a limit line does not make it comparable | no |
+| (c) Run the null site in all 18 strata and use the main family on both sides | Both columns then follow the main procedure for these methods | About nine times the null-site run time. The day and night masks come from the real light channel, while the null site's light channel is shifted: those strata have no clear meaning on the null site | no |
+| (d) Judge the null site's cells at the real site's BH threshold | One threshold | The null site's result would depend on how much signal the real site has; it would no longer be the pipeline run on decoupled data | no |
+
+**Why this is decided now and is not tuning.**
+- The direction of the effect is not known. BH's threshold depends on how many cells of the family carry signal;
+  with nine strata instead of one the real side can gain or lose significant cells. Nobody has seen either figure
+  on the tenant file.
+- No fixed value changes. `FDR_Q`, the methods, the strata and the shift rule stay. `params.py` is not edited.
+- The found links, their grades and every cell of `relation_discovery_tests.json` are unaffected. Only the
+  `real_site` side of the `null_site` block and the same figures in the headline and in line 1 of the Markdown
+  change.
+
+**What the figure means, and its limit.** Both columns are now "this procedure of four methods in two strata, on
+this file", once with the couplings and once without. It is still a reading, not a pass mark. It is not the
+false-link rate of the headline links, which come from seven methods in eighteen strata under the pair rule of
+§5.1 (more cells per pair, and a larger `k_P`, which makes that rule stricter per candidate). Added to §9.
+
+### 16.2 F2: text that described a rule the code no longer has
+
+| Where | Stale | Now |
+|---|---|---|
+| §5.6 | "`SRD-7` does not compute it yet" | Rewritten: the runner computes `pairs_found` |
+| §6 item 3 | "replicated (yes / no …)" | A found link is always replicated; the column lists the cells; `pair_q` is a column |
+| §15.6 | "the architect amends them … before `SRD-7` is dispatched" | An outcome note under it |
+| `SRD-8` | "links per grade (high, medium, low)", "the number of low links", notes on the low grade | Rewritten (§16.7) |
+| `check_report.expected_grade` (`check_report.py:30-42`) and `test_run.py:728-735` | A branch that returns `low`; `replicated` as an input of the grade | `SRD-9`, below |
+
+**The grade check of `check_report`, as `SRD-9` builds it.** It follows the table of §5.4 as amended and nothing
+else:
+
+- `expected_grade(families)` takes the families only: `high` for two or more, `medium` for one, none for zero.
+  `replicated` is no longer an input of the grade.
+- A listed link whose `replicated` is not exactly `true` is a difference of its own. Every found link is
+  replicated (§5.2); a link that says otherwise is not a link the pipeline wrote.
+- A listed link whose grade is not `high` or `medium` is a difference, whatever the headline says.
+
+Why not keep the old branch "for safety": it was dead in a correct report (`links.py:628` writes `replicated`
+true for every link), and in an edited report it made the check agree with a link of grade `low` and `replicated`
+false whenever the headline was edited with it.
+
+**`SRD-7`'s record stays as it is.** It is `done` with a verifier PASS on the text it was dispatched with. Its
+acceptance did not cover `pairs_found`; `SRD-9`'s does.
+
+### 16.3 N1: Granger's order search is outside its null — kept, stated as a limit
+
+**What it is.** `direction.py:212-218` chooses the order p by the smallest BIC of the full model on the observed
+series; the surrogates (`:229-236`) are fitted at that p. The observed statistic had six orders to choose from and
+each null value had one. §4.2 and the `SRD-3` text ask for exactly this ("the surrogates … keep the chosen p"), so
+the code is as designed. The design is mildly anti-conservative for Granger.
+
+**Decision: no change to the method; the limit is written into §9 and into the report's limits.**
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Keep, state the limit (chosen) | The null site runs Granger by the same procedure on decoupled channels, so the false-link figure contains this effect and shows its net size on the file. A link is found only when the other period confirms it (§5.1). No passed method file changes days before the run | Granger's `p_tail` stays somewhat too small, in the significant cell and in the confirming cell alike. The size is not measured apart from the other causes | **yes** |
+| Choose p by BIC again inside every surrogate | The search is paid for in the null, as for every other method | Six fits per surrogate instead of one for the slowest direction method; changes `direction.py` and its tests after their PASS; BIC of the full model is mostly decided by y's own lags, which a shift of x does not touch, so the correction is expected to be small against its cost. Expected, not measured | no; Eugene may ask for it before `SRD-8`, as a new amendment with its own task |
+| One fixed order for every pair | No search at all | A new fixed value, typed after the methods were seen on the simulated site; one order cannot fit a 15-minute and a 6-hour link | no |
+
+The limit's id in the report is `granger_order_outside_null`.
+
+### 16.4 N2, N3: the work directory and resume
+
+**N2.** The stage file of `prep` holds the cleaned tenant series (`run_discovery.py:270-297`). Without
+`--work-dir` the runner made a directory under the system temp dir, never printed its path and never removed it
+(`:887-888`). Rules, for a run (a preflight has no work directory):
+
+1. The first line a run prints is its work directory, with the word `temporary` or `given`.
+2. A temporary directory (made by the runner) is removed when the four files are written, and when the run stops
+   on a block or stop rule (exit 3 or 4; it is then empty). The runner prints that it removed it.
+3. If the run ends any other way (an error, an interrupt), the temporary directory stays. Its path was printed
+   first, so the person can resume with `--work-dir <that path>` or remove it.
+4. A given directory is never removed by the runner: resuming is what it is for. `SRD-8` removes it as its last
+   step and checks that it is gone.
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Print always; remove a temporary directory on a finished run; the person removes a given one (chosen) | No tenant series is left behind unnoticed; resume still works after a crash | Two cases to test | **yes** |
+| Print only | Smallest change | Relies on the person every time, also for the default nobody chose | no |
+| Always remove at the end, also a given directory | One rule | A given directory is given to be reused; removing a path the person named is not the runner's call | no |
+
+**N3.** The stage key held the commit but not the state of the tree (`run_discovery.py:232-235`). With edited
+code on the same commit, old stage files matched. Two rules, because each closes a case the other leaves open:
+
+1. **The key includes the tracked-changes state** (`tracked_changes_at_run`: false, true or unknown). A stage
+   written on an edited tree never matches a later run on the clean commit, and the reverse.
+2. **No resume on a tree that is not known to be clean.** When `tracked_changes_at_run` is not false (true, or
+   unknown because git did not answer) and the work directory already holds a stage file, the run exits 3 with a
+   `blocked:` line before anything is read, computed or written. Two edited trees at one commit would otherwise
+   share a key.
+
+A run on an edited tree with an empty work directory still runs and records `tracked_changes_at_run` true, as
+before; `SRD-8`'s acceptance requires false. The key is now sha256 of (tenant sha256, commit, tracked-changes
+state, `params.as_json()`, stage name); this replaces the wording of §7 and of the `SRD-7` text.
+
+Consequence for the tests: a test that resumes must fix the git answer itself (a clean one), or it fails in a
+worktree with uncommitted edits and in a scratch copy without `.git`.
+
+### 16.5 N4, N10: structure, with no change of any figure
+
+- **N4.** `build_from_file` replaced the module attribute `inventory.site_rows` for the length of one call
+  (`run_discovery.py:348-360`) to see the rows `prep.build_site` fetched. Instead `prep.build_site` takes the rows
+  as an optional keyword argument (`prep.py:600-604` fetches them itself when none is given, as today), and
+  `build_from_file` fetches them once and passes them on. Nothing is patched at run time.
+- **N10.** `_precheck` and `_shifts` exist three times, `_untestable` four times, the coarse layout and the
+  target mask twice (`association.py:161-183`, `direction.py:62-111`, `conditional.py:133-199`, `events.py:299`).
+  They move to one new module, `shared.py`, and the four method modules import them. `nulls.py`, `links.py` and
+  `params.py` are not touched, so the p-values, BH and the link rules stay byte for byte.
+- **The methods are pre-registered and passed.** This is a move of code, not a change of a method. The check is
+  not the worker's word: the existing test files of the four methods pass without an edit, and the verifier
+  compares a digest of every cell of the four method runs on the small simulated site between `agent/SRD-7` and
+  the task's head. The two must be equal.
+
+### 16.6 N5 to N9, and the remarks of the review's tables
+
+| Note | Decision | Where |
+|---|---|---|
+| N5, private imports from `csv_adapter.py` | Limit, no code. The import is how the file is read exactly as an upload reads it (§3.1 item 1); a public alias would be a backend-engineer change to product code for a research package | §9 |
+| N6, the null site keeps weekly rhythms | Limit in §9 and in the report (`null_site_weekly_rhythm`). The shift rule is a fixed value of `params.py` and is not changed. The report also names the case where two shifts coincide modulo a period (`null_site_shift_collision`, only when it happens) | §9, `SRD-9` |
+| N7, event windows overlap later events | Limit in §9 and in the report (`event_windows_overlap`). Widening the gap to the 6-hour window would be a method change and would leave few events | §9, `SRD-9` |
+| N8, test time in CI | Limit, no code. The orchestrator watches the first CI runs of the pull request; a marker and a separate job would be a devops-lead task under `.github/` | §9 |
+| N9, bookkeeping of the verifier passes of `SRD-5` and `SRD-6` | The orchestrator's: it confirms it read the workers' reports for "no seed or rule tried and replaced" before the merge. No architect file changes | — |
+| Table remark: `PLAUSIBLE_RANGES` types four ranges that `OOB_LIMITS` holds | Not changed. `params.py` is frozen (D10); `test_prep.py` pins the four to `OOB_LIMITS`, so a drift fails a test | — |
+| Table remark: three loose type hints (`Cell.extra`, `prep._blocks`, `links._Index._decisions`) | Not changed in this pass: two of the three are in `nulls.py` and `links.py`, which `SRD-9` leaves untouched so that the statistics can be shown unchanged | — |
+
+### 16.7 What changes in the tasks
+
+- **`SRD-9`, new** (qa-engineer, on `agent/SRD-7`, depends on `SRD-7`): F1 (§16.1), F2 (§16.2), the limit of N1
+  (§16.3), N2 and N3 (§16.4), N4 and N10 (§16.5), the report limits of N6 and N7 (§16.6). Its `files_scope` lists
+  files of `tests/research/relation_discovery/` only, and leaves out `params.py`, `synthetic.py`, `nulls.py`,
+  `links.py` and the test files of the methods and the links.
+- **`SRD-8`, rewritten**: it runs at `agent/SRD-9` and depends on `SRD-9`; the grades are `high` and `medium`; it
+  reports the suggestive pairs per basis and `pairs_found` on both sides under the one family; it keeps the
+  `work-dir:` line, stops on a `blocked:` line about tracked changes, and removes the work directory last.
+- **`SRD-1` to `SRD-7`**: no field is edited.
+
+### 16.8 Not verified by the architect
+
+- The CI status of the branch and whether `agent/SRD-7` is on `origin` (no shell).
+- That the worktree of `SRD-9` carries this section: the verifier of `SRD-7` noted that its worktree's copy of this
+  ADR ended at §11. The `SRD-9` text is therefore complete without the ADR, and says where to read §16.
+- The run time of the changed tests. `SRD-9` adds no new end-to-end run of the pipeline to the test files.
+- The size of the Granger effect of §16.3 and of the weekly effect of N6. Both are stated, not measured.
