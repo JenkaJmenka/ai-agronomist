@@ -8274,8 +8274,8 @@
       "notes": "Effort: M. Plan of 2026-12-22, ADR-096 (goal AG3-R3). Owner: qa-engineer (tests/ row of CLAUDE.md; tests/research/ai_review_eval/ is not an ml-engineer research row). Base: origin/main (no base_ref): the goal brief says AG3-1 to AG3-3 are merged; dispatch.sh checks that AG3-1 and AG3-3 passed and are on origin/main. No paid call, no tenant file, no flag change, no file under src/, kb/ or web/. AG3-2 is superseded by AG3-5 and is never dispatched; its acceptance does not apply to these tools. The committed result files are written by AG3-5, not here. NOT VERIFIED by the architect (no shell): any command; that the files of AG3-1 and AG3-3 on origin/main equal the ones read in the main checkout (step 0 checks it); that the synthetic Connext file of tests/research/kb_eval/test_cards.py gives a stuck_tolerant site episode for a dev episode at a chosen onset (if it cannot, build the dev case the way test_main_links_and_writes_cards_and_facts builds its test case and say how); that run_ab.check_egress_all accepts a per-arm object at runtime (it reads .episode_id of each call and .packs[episode_id], run_ab.py:751-763). No test count is briefed.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
