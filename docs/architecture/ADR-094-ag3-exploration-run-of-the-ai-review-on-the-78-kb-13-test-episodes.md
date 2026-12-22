@@ -2,6 +2,8 @@
 
 - Status: **Proposed, 2026-12-16. Plan only.** No call is made before Eugene's typed go in `AG3-2` step 0.
 - Date: 2026-12-16
+- Amended by: ADR-095 (2026-12-22; review notes N1 to N6: the price joins the resume identity and must be above
+  0, one token rule, the report's cost comes from the meta with the failed-call caveat).
 - Deciders: Eugene (the goal; the go and the price; every merge); architect (everything below)
 - Follows: ADR-072 §4 to §9 (the KB-13 harness, its cards, its one read and its result), ADR-085 (the repeat
   facts `repeats` on the F1 card, §3; the AI review verdict, §5.1), ADR-047 D5 (what a committed result may
