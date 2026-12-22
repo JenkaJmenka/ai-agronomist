@@ -18,11 +18,14 @@ import pytest
 from sqlalchemy import func, select
 
 from src.api.services import cold_run_upload as upload_mod
+from src.api.services import site_detection_runner as runner_mod
+from src.config import SITE_DETECTOR_MIN_CLEAN_WEEKS
 from src.db.models import OperationalConfig
 from src.models.operational_config_store import default_operational_config
 from src.models.site_detection import stuck_tolerant
 from src.models.site_detection.site_context import build_site_context
 from tests.research.injection import detector_api, faults
+from tests.research.injection.conftest import TEMP_COL
 from tests.research.injection.metrics import Alert, wilson_interval
 from tests.research.injection.weeks import CLEAN_WEEKS_TEST
 from tests.research.product import real_data_recheck
@@ -536,14 +539,23 @@ def test_before_arm_patches_the_rest_level_table_and_restores_it(monkeypatch, tm
 
 def _prepare(stored_config, mp: pytest.MonkeyPatch):
     rows_at_upload: list[int] = []
+    rows_at_calibration: list[int] = []
     real_upload = upload_mod.run_cold_run_upload
+    real_calibrate = runner_mod.calibrate_site_detectors
 
     async def upload_spy(**kw):
         db = kw["persist_db"]
         rows_at_upload.append((await db.execute(select(func.count()).select_from(OperationalConfig))).scalar_one())
         return await real_upload(**kw)
 
+    async def calibrate_spy(db, **kw):
+        rows_at_calibration.append(
+            (await db.execute(select(func.count()).select_from(OperationalConfig))).scalar_one()
+        )
+        return await real_calibrate(db, **kw)
+
     mp.setattr(upload_mod, "run_cold_run_upload", upload_spy)
+    mp.setattr(runner_mod, "calibrate_site_detectors", calibrate_spy)
     det = srd.SiteRunDetector() if stored_config is None else srd.SiteRunDetector(stored_config=stored_config)
     try:
         det.prepare(product_frame(weeks=SMALL_WEEKS))
@@ -553,7 +565,7 @@ def _prepare(stored_config, mp: pytest.MonkeyPatch):
                 return [(r.tenant_id, r.greenhouse_id, r.config_json)
                         for r in (await db.execute(select(OperationalConfig))).scalars()]
 
-        return det._run(stored()), rows_at_upload
+        return det._run(stored()), rows_at_upload, rows_at_calibration
     finally:
         det.close()
         mp.undo()
@@ -561,8 +573,9 @@ def _prepare(stored_config, mp: pytest.MonkeyPatch):
 
 def test_prepare_stores_the_season_map_only_when_given(monkeypatch) -> None:
     document = copy.deepcopy(arm_cli.SEASON_DOCUMENT)
-    rows, at_upload = _prepare(document, monkeypatch)
-    assert at_upload == [1], "the row is committed before the upload"
+    rows, at_upload, at_calibration = _prepare(document, monkeypatch)
+    assert at_upload == [0], "the upload runs without the row (ADR-090 section 9.4)"
+    assert at_calibration == [1], "the row is committed before the frozen calibration"
     assert len(rows) == 1
     tenant, greenhouse, config_json = rows[0]
     assert (tenant, greenhouse) == (srd.TENANT_ID, srd.GREENHOUSE_ID)
@@ -572,8 +585,8 @@ def test_prepare_stores_the_season_map_only_when_given(monkeypatch) -> None:
     assert ctx.day_window is None and ctx.setpoints is None
     assert document == arm_cli.SEASON_DOCUMENT, "the given document is not changed"
 
-    rows, at_upload = _prepare(None, monkeypatch)
-    assert rows == [] and at_upload == [0]
+    rows, at_upload, at_calibration = _prepare(None, monkeypatch)
+    assert rows == [] and at_upload == [0] and at_calibration == [0]
 
 
 def test_season_document_is_the_default_documents_map() -> None:
@@ -583,6 +596,94 @@ def test_season_document_is_the_default_documents_map() -> None:
     assert doc["season_map"] == default_operational_config()["season_map"]
     assert {doc["season_map"][str(m)] for m in (1, 4, 10, 12)} == {"winter"}
     assert {doc["season_map"][str(m)] for m in (5, 9)} == {"summer"}
+
+
+# ADR-090 section 9.4: a frame on which the upload trigger's own calibration,
+# with the season map stored, takes more weeks for pair_air_canopy than the 13
+# explicit weeks may replace (13 < used + SITE_DETECTOR_MIN_CLEAN_WEEKS needs
+# used >= 10).
+#
+# Harness weeks 12..22 (11 contiguous weeks, 2026-03-26 .. 2026-06-11). The
+# clean-week selector counts Monday-aligned weeks at 90 % coverage, so two
+# consecutive harness weeks (Thursday to Thursday) make one clean week: 10
+# clean weeks, Mondays 2026-03-30 .. 2026-06-01. By their Thursday, the first
+# five lie in April (winter) and the last five in May/June (summer). Per season
+# the upload selects up to 8 (fresh database), so pair_air_canopy gets 5 + 5 =
+# 10; without the season map the pooled selection stops at 8, and 13 >= 8 + 4
+# replaces it. Ten harness weeks (12..21) give 9 clean weeks, 13 >= 9 + 4: the
+# explicit calibration replaces the params and nothing raises (measured), so 11
+# is the smallest contiguous block.
+#
+# The air temperature column is a 3-sample centred rolling mean of
+# product_frame's. product_frame's white noise on it (sd 0.3, variance ~0.09)
+# sits at the upload's noise rule (temperature baseline 0.01 x ratio 10): on
+# the unsmoothed frame the upload writes a noise anomaly episode in every week
+# (491 on these weeks, measured), and select_clean_weeks then finds no clean
+# week at all, so the upload trigger never calibrates. Only that column is
+# changed; no constant and no selector is patched.
+SEASON_GATE_WEEKS: tuple[int, ...] = tuple(range(12, 23))
+
+
+@pytest.fixture(scope="module")
+def season_gate_frame() -> pd.DataFrame:
+    frame = product_frame(weeks=SEASON_GATE_WEEKS)
+    frame[TEMP_COL] = frame[TEMP_COL].rolling(3, center=True, min_periods=1).mean().round(3)
+    return frame
+
+
+def test_row_before_the_upload_keeps_the_upload_calibration_and_the_guard_raises(season_gate_frame) -> None:
+    # The order of agent/HI-9, built by hand: the row is stored before prepare uploads.
+    det = srd.SiteRunDetector()
+    try:
+        det._open()
+
+        async def store_row() -> None:
+            async with det._sessions() as db:
+                db.add(OperationalConfig(
+                    tenant_id=srd.TENANT_ID,
+                    greenhouse_id=srd.GREENHOUSE_ID,
+                    config_json=copy.deepcopy(arm_cli.SEASON_DOCUMENT),
+                ))
+                await db.commit()
+
+        det._run(store_row())
+        with pytest.raises(RuntimeError, match=r"pair_air_canopy/.* is not calibrated on the"):
+            det.prepare(season_gate_frame)
+        kept = [r for r in det.detector_rows("pair_air_canopy") if r["params"] is not None]
+        assert len(kept) == 1
+        assert kept[0]["clean_weeks_used"] + SITE_DETECTOR_MIN_CLEAN_WEEKS > len(srd.CALIBRATION_SPANS)
+    finally:
+        det.close()
+
+
+def test_prepare_with_stored_config_freezes_every_kind_on_the_calibration_weeks(season_gate_frame) -> None:
+    expected = (
+        min(s for s, _ in srd.CALIBRATION_SPANS),
+        max(e for _, e in srd.CALIBRATION_SPANS),
+        len(srd.CALIBRATION_SPANS),
+    )
+    with srd.SiteRunDetector(stored_config=arm_cli.SEASON_DOCUMENT) as det:
+        det.prepare(season_gate_frame)
+        with_params = [r for r in det.detector_rows() if r["params"] is not None]
+        assert with_params
+        for r in with_params:
+            got = (r["calibrated_from"], r["calibrated_to"], r["clean_weeks_used"])
+            assert got == expected, (r["detector_id"], r["binding_key"], got)
+        assert "pair_air_canopy" in {r["detector_id"] for r in with_params}
+
+        async def stored():
+            async with det._sessions() as db:
+                return [r.config_json for r in (await db.execute(select(OperationalConfig))).scalars()]
+
+        configs = det._run(stored())
+        assert len(configs) == 1
+        assert build_site_context(configs[0], []).season_map == default_operational_config()["season_map"]
+
+        assert stuck_tolerant.SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES == ("relative_humidity",)
+        humidity = [r for r in with_params if r["detector_id"] == srd.STUCK_DETECTOR_ID
+                    and r["channels"] == ["humidity"]]
+        assert len(humidity) == 1
+        assert srf.season_levels_view(humidity[0]["params"])["season_levels_present"] is True
 
 
 @pytest.fixture(scope="module")
