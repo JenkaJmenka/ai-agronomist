@@ -57,6 +57,10 @@ harness number):
        with ``alert_on=ALERT_ON_LISTED_CHANNELS`` (PR-13, pair checks) one
        such alert per channel the row's ``channels`` list names instead.
 
+With ``stored_config`` (ADR-090 section 9.3), ``prepare`` first adds one
+``operational_config`` row holding a deep copy of that document for the scratch
+scope and commits it, then uploads; without it ``prepare`` is unchanged.
+
 ``close()`` (or leaving the ``with`` block) deletes the scratch directory with
 the database and every temporary CSV.
 
@@ -69,12 +73,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import datetime as dt
 import logging
 import os
 import shutil
 import tempfile
 from collections.abc import Iterator, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +94,7 @@ from src.api.services import csv_persist as persist_mod
 from src.api.services import site_detection_data as data_mod
 from src.api.services import site_detection_runner as runner_mod
 from src.db.models import Base, RawReading, SiteChannel, SiteDetector, SiteDetectorEpisode
+from src.db.models import OperationalConfig
 from src.vendors import csv_adapter as adapter_mod
 from tests.research.injection.corpus import timestamp_column, timestamps, write_raw_csv
 from tests.research.injection.metrics import Alert
@@ -188,7 +195,11 @@ class SiteRunDetector:
     """``run_site_detectors`` on a scratch database written by the upload path."""
 
     def __init__(
-        self, detector_ids: Sequence[str] = (STUCK_DETECTOR_ID,), *, alert_on: str = ALERT_ON_EPISODE_CHANNEL
+        self,
+        detector_ids: Sequence[str] = (STUCK_DETECTOR_ID,),
+        *,
+        alert_on: str = ALERT_ON_EPISODE_CHANNEL,
+        stored_config: Mapping[str, Any] | None = None,
     ) -> None:
         self.detector_ids = tuple(detector_ids)
         if not self.detector_ids:
@@ -196,6 +207,8 @@ class SiteRunDetector:
         if alert_on not in (ALERT_ON_EPISODE_CHANNEL, ALERT_ON_LISTED_CHANNELS):
             raise ValueError(f"alert_on must be {ALERT_ON_EPISODE_CHANNEL!r} or {ALERT_ON_LISTED_CHANNELS!r}")
         self.alert_on = alert_on
+        # The operational config document prepare stores before the upload (ADR-090 section 9.3); None: no row.
+        self.stored_config = stored_config
         # (detector_id, channel, channels, detected_ts) per episode row of the last alerts() call.
         self.last_episodes: list[tuple[str, str, tuple[str, ...], pd.Timestamp]] = []
         self.name = "site_run:" + "+".join(self.detector_ids)
@@ -353,6 +366,14 @@ class SiteRunDetector:
         path = self._temp_csv(clean_raw_frame, "clean")
 
         async def go() -> None:
+            if self.stored_config is not None:
+                async with self._sessions() as db:
+                    db.add(OperationalConfig(
+                        tenant_id=TENANT_ID,
+                        greenhouse_id=GREENHOUSE_ID,
+                        config_json=copy.deepcopy(dict(self.stored_config)),
+                    ))
+                    await db.commit()
             async with self._sessions() as db:
                 self._csv_props = await self._upload(db, path)
             async with self._sessions() as db:
