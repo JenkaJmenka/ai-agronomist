@@ -1,6 +1,7 @@
 # ADR-092: Data-driven sensor relation discovery on the tenant_1 year — every channel pair, direction tests, controller-aware methods, a second period, pre-registered (offline research)
 
 - Status: **Proposed, 2026-12-16 (plan only).** Nothing runs before the orchestrator dispatches with Eugene's go.
+  Amended 2026-12-16 (§12, §13) and 2026-12-22 (§14; §15: the rule for a found link, §5.1, §5.2, §5.4).
 - Date: 2026-12-16
 - Deciders: Eugene (the goal, the go, the owner of the new research directory §8, the questions of §11); architect
   (design, the fixed rules of §3–§6, tasks)
@@ -79,8 +80,8 @@ points by content.
 | D3 | **Strata**: two periods (A: 2026-01-01 → 2026-07-02; B: 2026-07-02 → 2026-11-12) × season (all, winter, summer by the product's `DEFAULT_SEASON_MAP`) × light (all, day, night). 18 strata (§3.2) |
 | D4 | **Seven methods in three families**: association (lagged rank cross-correlation, mutual information), direction (Granger, transfer entropy), controller-aware (partial correlation holding all other channels fixed, correlation with the residual after the controller channels, response to setpoint and actuator steps). Single-third-channel partial correlations are reported as mediator and suppressor diagnostics (§4) |
 | D5 | **One null for every method**: the driver shifted by whole days inside its block, which keeps every daily rhythm and breaks the coupling of the same hours. p-values from 99 shifts; Benjamini–Hochberg at q 0.05 per method and period over all pairs and strata (§4.5) |
-| D6 | **The second period is the stability check, both ways.** A link found in one period is `replicated` when the same method, stratum and sign give p < 0.05 in the other period with a lag within 60 min (§5.2) |
-| D7 | **Each link gets strength, lag, direction, confidence** by fixed rules; confidence is `high`, `medium`, `low` from the number of method families and replication; `suggestive` pairs are listed apart and not counted as found (§5) |
+| D6 | **The second period is the stability check, both ways.** A cell significant in one period is `replicated` when the same method, stratum and sign give p < 0.05 in the other period with a lag within 60 min (§5.2). Amended 2026-12-22 (§15): a link is **found** only when a significant cell is confirmed on the other period at a level divided by the number of cells the pair brings to confirmation, and the pair passes Benjamini–Hochberg over all pairs (§5.1) |
+| D7 | **Each link gets strength, lag, direction, confidence** by fixed rules; confidence is `high` or `medium` from the number of method families (amended 2026-12-22, §15; before: `high`, `medium`, `low` from families and replication); `suggestive` pairs, which now include every pair with a significant cell that was not confirmed, are listed apart and not counted as found (§5) |
 | D8 | **A null site measures the false-link rate on the real data**: every channel shifted by its own number of days, then association and direction run on it; the count of links it "finds" is reported beside the real count (§5.6) |
 | D9 | **No LLM, no paid call.** No module of the new directory imports `src.api.services.llm` or a provider SDK; a test and an acceptance check enforce it |
 | D10 | **All fixed values live in one module written by the first task** (`params.py`); later tasks import it and may not edit it (their `files_scope` excludes it). A change after a number was seen needs Eugene's word and a new ADR (§9) |
@@ -288,16 +289,40 @@ only light → temperature → humidity?" and "which channel hides this link?". 
 
 ### 5.1 The unit of the report
 
-A **link** is an unordered pair of channels. Its evidence is every (method, direction, period, stratum) cell. A
-link is **found** when at least one cell is FDR-significant (q ≤ 0.05) in period A or in period B.
+A **link** is an unordered pair of channels. Its evidence is every (method, direction, period, stratum) cell.
+
+**Amended 2026-12-22 (§15).** The first rule was: found when at least one cell is FDR-significant (q ≤ 0.05) in
+period A or in period B. A pair has 60 to about 200 cells, so that rule found nearly every pair (§15.1). The rule
+now is:
+
+1. A cell that is FDR-significant (§4.5) is a **significant cell**, as before. It makes its pair a candidate, not a
+   link.
+2. The **candidates of period P** are the pair's significant cells in P whose **counterpart** is tested. The
+   counterpart of a cell is the cell of the other period with the same method, direction, season and light. `k_P` is
+   the number of candidates of period P.
+3. The **confirmation value** of a candidate is its counterpart's `p_tail` when sign and lag agree as §5.2 says
+   (the same sign for a signed statistic; a lag within `REPLICATION_LAG_TOL_MINUTES` when both give one). Otherwise
+   it is 1.
+4. `pair_p` = the smallest, over both periods and their candidates, of 2 × `k_P` × confirmation value, capped at 1.
+   The 2 is the number of periods. A pair with no candidate has `pair_p` 1.
+5. `pair_q` = Benjamini–Hochberg over the `pair_p` of **every pair that has at least one tested cell**. The link is
+   **found** when `pair_q` ≤ `FDR_Q` (0.05).
+
+So a link is found when the data of one period points at a cell and the other period, which took no part in that
+choice, confirms the same cell. The error rate is controlled for pairs, the unit the report counts. No new fixed
+value: `FDR_Q`, `REPLICATION_LAG_TOL_MINUTES` and the number of periods already exist.
 
 ### 5.2 Replication (the stability check)
 
-A found link is **replicated** when at least one of its FDR-significant cells has, in the *other* period, the same
-method, the same stratum and direction: p_tail < `REPLICATION_P` (0.05), the same sign (for the signed statistics:
-xcorr, partial_all, controller_residual, event_response) and, where the method gives a lag, a lag within
-`REPLICATION_LAG_TOL_MINUTES` (60) of the first. Symmetric: a link found only in B can replicate on A. A cell that is
-untestable in the other period cannot replicate. The report gives, per link, which cells replicated.
+A significant cell is **replicated** when the *other* period has, for the same method, the same stratum and
+direction: p_tail < `REPLICATION_P` (0.05), the same sign (for the signed statistics: xcorr, partial_all,
+controller_residual, event_response) and, where the method gives a lag, a lag within `REPLICATION_LAG_TOL_MINUTES`
+(60) of the first. Symmetric: a cell significant only in B can replicate on A. A cell that is untestable in the other
+period cannot replicate. The report gives, per link, which cells replicated.
+
+Amended 2026-12-22 (§15): replication at 0.05 per cell describes cells; it no longer decides anything by itself.
+The decision is §5.1, which uses the same counterpart, sign and lag conditions at a stricter level. Every found link
+has at least one replicated cell, because its confirming cell has p_tail ≤ 0.025.
 
 ### 5.3 Strength, lag, direction
 
@@ -319,12 +344,18 @@ untestable in the other period cannot replicate. The report gives, per link, whi
 Families: `association` (xcorr, mi), `direction` (granger, te), `controller` (partial_all, controller_residual,
 event_response).
 
+Amended 2026-12-22 (§15). Families are the families with at least one significant cell, as before.
+
 | Grade | Rule |
 |---|---|
-| `high` | FDR-significant in at least 2 families **and** replicated |
-| `medium` | replicated with 1 family, **or** at least 2 families without replication |
-| `low` | 1 family, not replicated |
-| `suggestive` | not found, but some cell has p_tail < `SUGGESTIVE_P` (0.01) in one period and p_tail < 0.05 with the same sign in the other; **listed apart, never counted as found** |
+| `high` | found (§5.1), significant cells in at least 2 families |
+| `medium` | found (§5.1), significant cells in 1 family |
+| `suggestive` | **not found**, and (basis `unconfirmed`) at least one significant cell, or (basis `weak_both_periods`) some cell has p_tail < `SUGGESTIVE_P` (0.01) in one period and p_tail < 0.05 with the same sign in the other; **listed apart, never counted as found** |
+
+The table before the amendment had `medium` for "at least 2 families without replication" and `low` for "1 family,
+not replicated". Both rows described pairs that no second period confirmed. Such pairs are now `suggestive` with
+basis `unconfirmed`, and the grade `low` no longer exists. For a found link the old table and this one give the same
+grade, because every found link is replicated (§5.2).
 
 Nothing else (strength, the number of strata) changes a grade: one rule, read off the table.
 
@@ -356,6 +387,11 @@ the same surrogates and FDR. The count of FDR-significant cells and of pairs wit
 `null_site_links` beside the real site's count for the same methods and strata. It is the empirical false-link
 figure of this pipeline on this file; it is a reading, not a pass mark.
 
+Amended 2026-12-22 (§15): "pairs with any significant cell" is the rule §5.1 no longer uses, so that count is now a
+reading of the cells only. The false-link figure of the amended rule is the number of pairs that §5.1 finds on the
+null site's cells (both primary strata are run, so each cell has its counterpart), beside the same count on the real
+site's cells of the same methods and strata. `SRD-7` does not compute it yet (§15.6).
+
 ### 5.7 What is committed (ADR-047 D5)
 
 Counts, shares, correlations, partial correlations, MI and TE in bits, Granger log ratios, lags, p and q values,
@@ -374,8 +410,10 @@ pattern of `tests/research/relation_graph/graph.py`) makes the runner raise.
    label (and catalogue id), strength (r_A, r_B, MI), lag, direction, confidence, families and methods significant,
    replicated (yes / no, which cells), strata where significant (season × light), mediator and suppressor.
 4. The catalogue hypotheses not found, with ADR-064's status beside each.
-5. The `suggestive` pairs.
-6. Per stratum: the number of links significant, so the day / night and winter / summer differences are visible.
+5. The `suggestive` pairs, each with its basis (`unconfirmed`, `weak_both_periods`), its `pair_p` and `pair_q`
+   (amended 2026-12-22, §15).
+6. Per stratum: the number of found links with a significant cell in it, so the day / night and winter / summer
+   differences are visible.
 7. Prep: the unit table, the counts of every cleaning rule, rows, missing samples, weeks per period and season.
 8. The limits of §9 that apply.
 
@@ -425,9 +463,10 @@ without an owner.
   bins, BIC orders, 0.95 event quantile, 99 surrogates, q 0.05, p 0.05 / 0.01, 60-min lag tolerance) is typed here
   before any run, not taken from a source. They are fixed so they cannot be tuned. A second run with other values
   is a new, in-sample decision and needs Eugene's word.
-- **Multiplicity.** About 78 pairs (156 ordered) × 9 strata × 7 methods × 2 periods. BH controls the expected share
-  of false links among the found ones per method and period, not across methods. A link found by one method only and
-  not replicated (`low`) is the grade most likely to be false; the null site gives the scale.
+- **Multiplicity.** About 78 pairs (156 ordered) × 9 strata × 7 methods × 2 periods. BH of §4.5 controls the
+  expected share of false **cells** among the significant cells of one method and period. It does not control pairs:
+  a pair has up to about 200 cells. Amended 2026-12-22 (§15): the found rule of §5.1 controls the share of false
+  pairs among the found pairs, by confirmation on the other period. Its limits are in §15.5.
 - **The anomaly transform hides slow links.** A 7-day trailing profile removes the daily cycle and leaves weather
   swings of hours to days; a link that acts only through the daily cycle (light → temperature *as a daily shape*)
   is removed with it. ADR-064's `radiation_heats_air` still confirmed on the same anomalies, so not every such link is
@@ -698,3 +737,168 @@ Only `SRD-5`'s spec, acceptance, notes and status (back to `todo`; `attempts` st
 - `SRD-8` reports what the run gives.
 
 None is amended.
+
+## 15. Amendment, 2026-12-22: a link is found when the other period confirms it (SRD-6)
+
+- Decider: architect, on the orchestrator's goal of 2026-12-22. The worker called a change of §5.1 "a design change
+  for Eugene", and it is one: Eugene confirms it by dispatching `SRD-6` again, or overrules it before that. §15.3
+  gives the alternative he is most likely to weigh.
+- Read for this amendment: `tasks/done/worker-SRD-6.json`; the worker's files in `.claude/worktrees/SRD-6/`
+  (the goal names commit `5612d633`): `links.py` (all), the test names and the end-to-end configuration of
+  `test_links.py:573-596`, `nulls.py` (all), `synthetic.py` (all); the task records `SRD-6`, `SRD-7`, `SRD-8`.
+  Not run: any command (the architect has no shell).
+
+### 15.1 What happened
+
+The `SRD-6` worker stopped (`blocked`). `links.py` implements §5 as written, 13 rule tests pass, and one assertion of
+the end-to-end test fails: on the simulated site the pair `daily_only` / `noise_only`, two channels coupled to
+nothing, is found with grade `medium`. The worker changed no seed, period or rule.
+
+Measured by the worker (`synthetic_site(start=2026-04-01, days=140, seed=0)`, two periods of 70 days, season `all`
+× light all / day / night, 19 surrogates, all seven methods):
+
+| Reading | Value |
+|---|---|
+| Pairs found, of 36 | 33 |
+| Pairs that hold an uncoupled channel and are found, of 15 | 12 (9 `medium`, 3 `low`, none `high`) |
+| Of those 12, replicated in the sense of §5.2 | 1 (`noise_only` / `vent`, direction family only) |
+| `daily_only` / `noise_only` | found, 8 significant cells, 5 methods, 3 families, 6 of the 8 cells in period B, not replicated |
+| Tested cells of that pair | 60 |
+| Share of cells of uncoupled pairs that are FDR-significant, per method | 0.0 to 0.089 |
+
+Two causes, both visible without these figures:
+
+1. **The error rate was controlled for the wrong unit.** BH of §4.5 bounds the share of false cells among the
+   significant cells of one method and period. The report counts pairs. When most pairs are really coupled, BH
+   rejects many cells and its threshold on p moves close to q itself, so a cell of an uncoupled pair passes with a
+   chance of a few percent. A pair has 60 cells on the simulated site and up to about 200 on the tenant file. "Any
+   of them" is then close to certain. This holds with perfect p-values.
+2. **Agreement of methods is not independent evidence.** All seven methods read the same two series in the same
+   period. When two uncoupled series happen to move together for some days, cross-correlation, mutual information,
+   Granger and the partial correlations all see it. Six of the eight significant cells of the uncoupled pair lie in
+   period B. So the old row "`medium`: at least 2 families without replication" graded one chance event as if it
+   were several.
+
+The only evidence in this design that is independent under "no coupling" is the other period: it is a different
+stretch of time. D6 already made it the stability check. The old rule used it for the grade and not for the
+decision.
+
+### 15.2 Decision
+
+**A link is found when a significant cell of one period is confirmed by its counterpart in the other period, at a
+level divided by the number of cells the pair brings to confirmation, and the pair passes Benjamini–Hochberg at
+`FDR_Q` over all pairs.** The exact rule is §5.1 (steps 1 to 5). The grades become `high` (2 or more families) and
+`medium` (1 family); a pair with a significant cell that is not found is `suggestive` with basis `unconfirmed`
+(§5.4).
+
+Why each part is there:
+
+- **Confirmation on the other period** answers cause 2. The candidates of period A are chosen from A's data alone
+  (BH of §4.5 runs per method and period). Period B did not take part in that choice, so each candidate's
+  counterpart in B is an ordinary single test.
+- **The factor `k_P`** answers the multiplicity inside the pair. A pair that brings `k_A` candidates to period B
+  gets `k_A` tries there. Multiplying by `k_A` (Bonferroni) holds under any dependence between the cells, and the
+  cells of a pair are strongly dependent (nested strata, seven methods on one sample). A pair with one candidate
+  pays nothing; a pair with many pays for each.
+- **The factor 2** is for the two ways of confirming (A's candidates on B, B's on A). Half of the level goes to each.
+- **BH over the pairs** makes the statement the report needs: among the found links, the expected share of
+  uncoupled pairs is at most `FDR_Q`. It is the procedure and the q of §4.5, applied to the unit the report counts.
+  Every pair with a tested cell is in the family; a pair with no candidate enters with `pair_p` 1.
+- **Sign and lag** must agree as in §5.2. A counterpart of the other sign or at another lag confirms nothing.
+
+Why `pair_p` is a p-value. Take a pair that is uncoupled in both periods. Fix period A's data: the candidates and
+`k_A` are then fixed. For each candidate the chance that its counterpart in B has p_tail ≤ t / (2 `k_A`) is at most
+t / (2 `k_A`), so the chance that any does is at most t / 2. The same holds for B's candidates on A. Together:
+P(`pair_p` ≤ t) ≤ t. This needs two things: the two periods are independent for an uncoupled pair, and `p_tail` is
+valid at the level t / (2 `k_P`). §15.5 says how far each holds.
+
+What the rule does to a real link. A strong link is significant in many cells of both periods; its counterparts
+have very small p, and a factor of 2 × `k_P` changes nothing. A weak link with two candidates needs one counterpart
+at p ≤ 0.0125 where the old replication asked for 0.05. A link that is real in one period only is not found; it is
+listed as `suggestive` (`unconfirmed`) with its cells, families and `pair_p`. Every season lies in both periods
+(§3.2), so a winter-only or summer-only link can still be confirmed in its own stratum.
+
+### 15.3 Alternatives
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Confirm on the other period, Bonferroni over the pair's candidates, BH over pairs (chosen) | Uses the one independent replicate the design has; valid under any dependence between a pair's cells; the level a null pair must reach stays moderate (0.05 / 2k with a small k), where `p_tail` is nearest to right; no new fixed value | A link real in one period only is `suggestive`, not found; fewer links than before | **yes** |
+| One p per pair inside a period (Simes or Bonferroni over all the pair's cells), then BH over pairs | Keeps a link of one period as found; the grade table stays | A pair's 60 to 200 cells put the needed p near 0.05 / 200. That is far below 1 / (N + 1) = 0.01, the resolution of 99 surrogates, so the decision would rest on the Gaussian tail alone. For a right-skewed statistic (Granger's log ratio, MI, TE, a maximum over lags) that tail is too small: for a chi-square with 1 degree of freedom, the point it calls 2.5e-4 has a true tail of about 0.015. It also leaves the second period unused for the decision | no; the one Eugene may prefer if single-period links matter more than the error rate |
+| At least 2 families, or at least n methods, in one period | Simple; reads well | Cause 2: the methods share the sample, so their agreement has no error bound. The seen uncoupled pair has 3 families | no |
+| Found = replicated as §5.2 stands (0.05 per cell, no correction) | Simplest change | Each candidate gets its own 5 % try: a pair with k candidates has up to k × 5 %. No statement about the share of false links | no |
+| One BH over the cells of all methods and periods together | One threshold | Still controls cells, not pairs (cause 1) | no |
+| Keep the rule; report the uncoupled pair instead of asserting it (the worker's options a and b) | No design change | The headline count of the report would be mostly chance: 12 of 15 uncoupled pairs were found | no |
+| Many more surrogates and the empirical p with a correction over the pair's cells | Exact p-values | A level of 2.5e-4 needs several thousand surrogates per cell; §4.5 already rejected 999 for run time; changes `params.py` | no |
+
+### 15.4 Why this is not tuning
+
+- The rule is argued from the unit of the report and from which evidence is independent. No fixed value changes.
+  `params.py`, `synthetic.py` and `nulls.py` stay as they are.
+- It is stricter: every link it finds was found by the old rule and replicated by §5.2; it can only remove links.
+- The worker's figures were seen, and they bear on the rule. On the seen run `daily_only` / `noise_only` was not
+  replicated at 0.05, so the new rule would not find it there. `noise_only` / `vent` was replicated at 0.05; whether
+  it passes the divided level is not known. So the acceptance must not rest on that run.
+- The end-to-end check moves to **seed 6** (the task's number; no report names a run on it). Everything else the
+  worker fixed before its run stays: start 2026-04-01, 140 days, two periods of 70 days, season `all` × three light
+  strata, 19 surrogates, all methods. Only a new seed gives new random numbers for every channel: with the same seed
+  and another length, the first series drawn (the cloud factor, `synthetic.py:93`) would start with the same values.
+- The assertion keeps its first wording: every planted direct link is found and `daily_only` / `noise_only` is not.
+  If either fails on seed 6, that is a finding about the rule or about `p_tail`. The worker reports the cells and
+  stops; nobody changes the seed, a period, the surrogate count or the rule to pass.
+- The rule's own claim is tested apart from the simulator, on made-up cells with p-values that are valid by
+  construction (uniform for uncoupled pairs): there the old rule finds most uncoupled pairs and the new one keeps
+  their share among the found links at or below `FDR_Q`.
+
+### 15.5 Limits (added to §9)
+
+- **`p_tail` is an approximation, and the rule cannot repair it.** It treats the mean and SD of N surrogates as
+  known, and it assumes a normal null. Both make it too small in the far tail, more so with 19 surrogates than with
+  99, and more so for the right-skewed statistics. The rule is built so that an uncoupled pair is judged at a
+  moderate level (it brings few candidates). A pair that is really coupled in one period and brings many candidates
+  is judged deeper in the tail; a false confirmation there calls a one-period link a two-period link. It does not
+  invent a link between uncoupled channels.
+- **The single assertion on one uncoupled pair can fail by chance.** With valid p-values an uncoupled pair is found
+  with a chance of at most about 5 %; with 19 surrogates it is somewhat more. A failure is reported, not repaired
+  (§15.4).
+- **The periods are nearly, not exactly, independent.** The anomaly profile of the first week of period B uses the
+  last week of A (§4). The effect is one week in about nineteen.
+- **BH over pairs assumes positive dependence between pairs**, as §4.5 does between cells.
+- **The significant cells of a found link are still cell-level.** Families, strata, direction and the lag list of a
+  found link are read from all its significant cells (§5.3, §5.4), not only from the confirmed one. A found link's
+  second family can be a chance cell. `high` therefore means "confirmed, and seen by more than one kind of method",
+  not "confirmed twice".
+- **Fewer links.** The goal is as many links as possible at a controlled error rate. Pairs that one period shows
+  and the other does not confirm are in the report, under `suggestive`, with everything a reader needs to weigh
+  them. They are not in the headline count.
+- **A better `p_tail` is a separate decision.** A Student-t tail for the finite surrogate count, or a transform of
+  the skewed statistics before the tail, would change `nulls.p_values` (`SRD-2`, passed) and every q of the run. Not
+  decided here. If Eugene wants it, it is a new amendment before `SRD-8`, while no tenant figure exists.
+
+### 15.6 What changes in `SRD-6`, and the check of `SRD-7` and `SRD-8`
+
+`SRD-6`: spec, acceptance, notes and status (back to `todo`; `attempts` stays 0). The draft of commit `5612d633`
+may be kept and amended. Against that draft:
+
+- `links.py:135-146` (`found_pairs`: any significant cell) becomes the rule of §5.1, exposed as
+  `pair_decisions(cells)` so that it can also be applied to the null site's cells. BH is `nulls.bh_qvalues`
+  (`nulls.py:206-217`), imported.
+- `links.py:268-277` (`grade`) and `:47` (`GRADES`): `high` and `medium` only.
+- `links.py:298-307` (`_suggestive`): adds the basis `unconfirmed`, with `pair_p`, `pair_q`, the candidate counts,
+  families, methods and strata of the pair.
+- `links.py:528-529` (`significant_per_stratum`): counts found links only.
+- Each link gains `pair_p`, `pair_q`, `candidates` and `confirming_cell`; the counts gain `pairs_tested` and
+  `unconfirmed`. Strength, lag, direction, the physics label and `missed` keep their rules and read the new found.
+- `test_links.py`: the confirmation rules on made-up cells, the error-rate test on made-up cells, the end-to-end
+  test on seed 6.
+
+**`SRD-7` and `SRD-8` were checked against the old rule. Both name it. Neither is edited here: the goal says to
+touch no other task. Both are `todo` and cannot start before `SRD-6` passes, so the architect amends them in a
+separate pass before `SRD-7` is dispatched.**
+
+| Task | Where it rests on the old rule | What it needs |
+|---|---|---|
+| `SRD-7` | Spec, `headline.null_site`: "significant cells and pairs with any significant cell on the null site". That is the old found rule. It can still be computed, but it is no longer the false-link figure (§5.6) | Add: the pairs `links.pair_decisions` finds on the null site's cells, beside the same on the real site's cells of the same methods and strata |
+| `SRD-7` | Spec, the link table and the suggestive block of the Markdown | Add `pair_q` to the link table; show the basis, `pair_p` and families of each suggestive pair |
+| `SRD-7` | Spec, `check_report`: "every link's grade is recomputed from its listed families and replicated flag by the table of §5.4" | Nothing breaks: for a found link the old and the amended table agree. It should also check that every listed link has `pair_q` ≤ `FDR_Q` |
+| `SRD-7` | `REPORT_KEYS` | Nothing: `build_links` keeps its four top-level keys; unconfirmed pairs are inside `suggestive` |
+| `SRD-8` | Spec, the numbers to report: "links per grade (high, medium, low)", "the number of low links"; notes: "many low links and few replicated ones", "the low grade carries little" | Wording only: grades `high` and `medium`; report the number of `suggestive` pairs per basis. Its acceptance holds no count and does not depend on the rule |
