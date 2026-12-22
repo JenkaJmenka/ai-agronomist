@@ -8359,8 +8359,8 @@
       "notes": "Effort: XS. Plan of 2026-12-22, ADR-098. Owner: backend-engineer (requirements*.txt row of CLAUDE.md). Single PR, base origin/main, no base_ref. The failing pair was measured by Eugene on his Mac only; whether it reproduces on Linux is unknown and is measured by the worker, not assumed. Existing local venvs (Eugene's Mac) do not change by themselves: after merge, `pip install -r requirements.txt` again; the orchestrator tells Eugene, no doc task is planned. AG3-5 step 2 (the cards step on the Mac) benefits once this is on main; AG3-5 is not changed. NOT VERIFIED by the architect (no shell): any command; that python3.11 and the CPU torch index are reachable from the worker's machine; which SQLAlchemy 2.0.x pip resolves on the day. No test count is briefed.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
