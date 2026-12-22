@@ -372,13 +372,30 @@ def test_pre_check_refuses_an_arm_above_the_ceiling(tmp_path: Path, live: None, 
     assert "dry run: PASS" in out
     run_usd = float(re.search(r"run USD ([0-9.]+)", out).group(1))  # type: ignore[union-attr]
     assert run_usd > 20
+    # ADR-097 N2: the number of calls made, computed here by the ceiling rule without the runner's spend or bound
+    # helpers. A call is made only when the spend of the records already made (at the fake provider's reported
+    # tokens) plus this call's bound (the expected input tokens of the pack sent times price2, plus 1024 output
+    # tokens times 20, per million) is at or below USD 20; the first call that would pass it stops the run.
+    fake_in, fake_out = 1500, 60  # the fake provider's reported tokens (_resp's defaults, via _grounded)
+    reported = _resp("{}")
+    assert (reported.input_tokens, reported.output_tokens) == (fake_in, fake_out)
+    plan = [(arm, e) for arm in ARMS for e in calls]  # no repeats, no dev: run 1 of the test episodes by onset
+    expected, spent = 0, Fraction(0)
+    for arm, e in plan:
+        pack = EvidencePack.model_validate(s["cards"][e]) if arm == "with_repeats" else _bare(s["cards"][e])
+        bound = (Fraction(_expected_tokens(pack)) * p2 + 1024 * 20) / 1_000_000
+        if spent + bound > 20:
+            break
+        expected += 1
+        spent += (fake_in * p2 + fake_out * 20) / Fraction(1_000_000)
+    assert 0 < expected < len(plan)
     code = _go(s, provider, "--price-input", price2)
     err = capsys.readouterr().err
-    assert len(provider.requests) >= 1
-    assert code != 2, err
+    assert code == 3, err
     # The run's bound is printed, not refused; the spend is held by the check before every call.
     assert f"run USD {run_usd:.2f}" in err
-    assert code == 0 or "stopped: ceiling" in err
+    assert "stopped: ceiling" in err
+    assert len(provider.requests) == expected
 
 
 @pytest.mark.parametrize("missing", ["switch", "key", "tenant", "greenhouse", "go"])

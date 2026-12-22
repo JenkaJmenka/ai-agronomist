@@ -548,10 +548,14 @@ def test_cards_cover_dev_and_test_episodes(source: Path, tmp_path: Path, monkeyp
     assert res["out"]["meta"]["episodes"] == 5
     assert "episodes: dev 2, test 3" in res["stderr"].splitlines()
 
+
+def test_cards_block_on_a_dev_episode_without_a_site_row(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # ADR-097 N8: its own test with its own function monkeypatch (_main wraps REAL-1's upload once per test).
     # A dev episode with no site row blocks the whole run (exit 3) and writes neither file.
     blocked = tmp_path / "blocked"
     blocked.mkdir()
-    monkeypatch.undo()  # _main wraps REAL-1's upload; start again from the real one
     res = _main(blocked, source, monkeypatch, dev_onsets=DEV_ONSETS, dev_rows=DEV_LEVELS[:1])
     assert res["code"] == 3
     assert res["stderr"].startswith("blocked:")

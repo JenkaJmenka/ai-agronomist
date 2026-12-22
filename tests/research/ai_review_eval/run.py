@@ -201,7 +201,7 @@ def record_key(rec: Mapping[str, Any]) -> tuple[str, Any, Any]:
 # ---------------------------------------------------------------------------- plan and estimate
 
 
-def _onset(ep: Mapping[str, Any]) -> datetime:
+def onset_of(ep: Mapping[str, Any]) -> datetime:
     ts = datetime.fromisoformat(str(ep["onset"]))
     return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
 
@@ -211,7 +211,7 @@ def plan_calls(episode_doc: Mapping[str, Any]) -> list[Call]:
 
     Raises Refused for a split other than dev or test and for a dev episode with ``repeat`` true.
     """
-    eps = sorted(episode_doc["episodes"], key=lambda e: (_onset(e), str(e["episode_id"])))
+    eps = sorted(episode_doc["episodes"], key=lambda e: (onset_of(e), str(e["episode_id"])))
     for e in eps:
         if e.get("split") not in SPLITS:
             raise Refused(f"episode {e['episode_id']} has split {e.get('split')!r}, not one of {list(SPLITS)}")
