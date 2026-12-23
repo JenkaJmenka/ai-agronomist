@@ -27,6 +27,7 @@ no clock is read.
 from __future__ import annotations
 
 from collections import OrderedDict
+from dataclasses import dataclass
 from itertools import combinations
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -181,6 +182,27 @@ def _plan_by_location(
 
 
 # ---------------------------------------------------------------------------
+# display-only view of the residual (ADR-099 D4)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ResidualView:
+    """The residual of a pair check with its clean band, for display only (ADR-099 D4).
+
+    ``frame`` is indexed by UTC timestamp with the float columns ``residual``,
+    ``centre``, ``scale``, ``lower`` and ``upper`` (``centre -/+ k * scale``).
+    ``k``, ``window_minutes`` and ``share`` are those of the params the view
+    was drawn with. Detection and evidence never read it.
+    """
+
+    frame: pd.DataFrame
+    k: float
+    window_minutes: float
+    share: float
+
+
+# ---------------------------------------------------------------------------
 # shared detector body
 # ---------------------------------------------------------------------------
 
@@ -190,6 +212,8 @@ class _PairCheck:
 
     detector_id = ""
     lookback_hours: float = float(max(RESIDUAL_RULE_WINDOW_MINUTES)) / 60.0
+    # The residual in role and quantity words, never a channel key (ADR-099 D4).
+    residual_formula: str = ""
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:  # pragma: no cover - abstract
         raise NotImplementedError
@@ -329,6 +353,52 @@ class _PairCheck:
             )
         return episodes
 
+    # -- display-only view (ADR-099 D4) -------------------------------------
+
+    def view_params(self, params: Mapping[str, Any], at: Any) -> Optional[Mapping[str, Any]]:
+        """The params the view at ``at`` is drawn with: ``params`` when usable, else None."""
+        return params if params.get("usable") else None
+
+    def residual_view(
+        self,
+        bound: Bound,
+        frame: pd.DataFrame,
+        params: Mapping[str, Any],
+        *,
+        at: Any,
+    ) -> Optional[ResidualView]:
+        """Residual, per-hour centre and scale and the clean band at k on the residual's UTC index.
+
+        None when no params apply at ``at``, the frame is empty or the residual
+        is empty. Pure: reads only its arguments.
+        """
+        chosen = self.view_params(params, at)
+        if chosen is None or frame.empty:
+            return None
+        r = self.residual(bound, frame)
+        if r.empty:
+            return None
+        k = float(chosen["k"])
+        window = float(chosen["window_minutes"])
+        share = float(chosen.get("share", RESIDUAL_RULE_SHARE))
+        scale = _scale_from_params(chosen)
+        z = standardise(r, scale)
+        idx = z.index
+        hours = idx.hour.to_numpy()
+        centre = scale["centre"].to_numpy()[hours]
+        spread = scale["scale"].to_numpy()[hours]
+        view = pd.DataFrame(
+            {
+                "residual": r.reindex(idx).to_numpy(dtype="float64"),
+                "centre": centre.astype("float64"),
+                "scale": spread.astype("float64"),
+                "lower": (centre - k * spread).astype("float64"),
+                "upper": (centre + k * spread).astype("float64"),
+            },
+            index=idx,
+        )
+        return ResidualView(frame=view, k=k, window_minutes=window, share=share)
+
 
 # ---------------------------------------------------------------------------
 # the three checks
@@ -339,6 +409,7 @@ class PsychrometricPairCheck(_PairCheck):
     """Measured humidity deficit vs Tetens from air temperature and RH."""
 
     detector_id = "pair_psychrometric"
+    residual_formula = "measured humidity deficit − humidity deficit computed from air temperature and relative humidity"
     _QUANTITIES: Tuple[str, ...] = (Q_AIR_T, Q_RH, Q_HD)
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:
@@ -390,6 +461,7 @@ class AirCanopyPairCheck(_PairCheck):
     """
 
     detector_id = "pair_air_canopy"
+    residual_formula = "canopy temperature − air temperature"
     accepts_site_context = True
     # The runner selects clean weeks per season only for a kind that declares it (ADR-048 section 9.3).
     calibrates_per_season = True
@@ -470,6 +542,30 @@ class AirCanopyPairCheck(_PairCheck):
 
         return site_context.detect_by_season(detect_one, frame, params)
 
+    def view_params(self, params: Mapping[str, Any], at: Any) -> Optional[Mapping[str, Any]]:
+        """The params of the season of ``at`` (UTC month), chosen exactly as ``detect_by_season`` does.
+
+        Without ``seasonal``: the base rule. With it: the season's own params
+        when usable, else the pooled params (top level without ``seasonal``,
+        ``usable`` True) when ``pooled_usable``, else None.
+        """
+        if "seasonal" not in params:
+            return super().view_params(params, at)
+        seasonal = params["seasonal"]
+        smap = {str(m): str(s) for m, s in seasonal["season_map"].items()}
+        name = smap.get(str(site_context._utc(at).month))
+        if name is None:
+            return None
+        seasons: Mapping[str, Any] = seasonal.get("seasons") or {}
+        own = seasons.get(name)
+        if isinstance(own, Mapping) and own.get("usable"):
+            return own
+        if params.get("pooled_usable"):
+            pooled_params = {k: v for k, v in params.items() if k != "seasonal"}
+            pooled_params["usable"] = True
+            return pooled_params
+        return None
+
     def _episode_evidence(self, params: Mapping[str, Any], times: pd.DatetimeIndex) -> Dict[str, Any]:
         """``regime``: where most finite samples of the episode lie (a tie is day), when params hold one."""
         regime = params.get("regime")
@@ -496,6 +592,7 @@ class RedundantPairCheck(_PairCheck):
     """Two indoor channels of one quantity and one location."""
 
     detector_id = "pair_redundant"
+    residual_formula = "first sensor − second sensor"
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:
         """One Bound per unordered pair sharing quantity and location (None equals None)."""

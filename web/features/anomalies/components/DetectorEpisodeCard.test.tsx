@@ -13,7 +13,7 @@ vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
   MonitoringJumpLink: (props: {
     timestamp: string;
     channels?: readonly string[] | null;
-    episode?: { start_ts: string; end_ts: string } | null;
+    episode?: { start_ts: string; end_ts: string; record_id?: string | null } | null;
   }) => (
     <a
       href="/monitoring"
@@ -21,6 +21,7 @@ vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
       data-channels={(props.channels ?? []).join(",")}
       data-start={props.episode?.start_ts}
       data-end={props.episode?.end_ts}
+      data-record={props.episode?.record_id ?? "none"}
     >
       Monitoring →
     </a>
@@ -128,6 +129,20 @@ describe("DetectorEpisodeCard", () => {
     expect(link.getAttribute("data-channels")).toBe("air_temperature,canopy_temperature");
     expect(link.getAttribute("data-start")).toBe("2026-01-01T00:00:00Z");
     expect(link.getAttribute("data-end")).toBe("2026-01-01T06:00:00Z");
+  });
+
+  it("passes the record id to the Monitoring link", () => {
+    const { unmount } = render(
+      <DetectorEpisodeCard episode={{ ...SITE_EPISODE, episode_id: "ep-x", record_id: "rec-y" }} />,
+    );
+    expect(screen.getByTestId("jump-link").getAttribute("data-record")).toBe("rec-y");
+    unmount();
+
+    // No record id on the row: the episode id is the same anomaly_episodes row.
+    render(
+      <DetectorEpisodeCard episode={{ ...SITE_EPISODE, episode_id: "ep-x", record_id: null }} />,
+    );
+    expect(screen.getByTestId("jump-link").getAttribute("data-record")).toBe("ep-x");
   });
 
   it("links with the episode channel when affected_sensors is empty", () => {
