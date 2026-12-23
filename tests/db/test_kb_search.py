@@ -302,7 +302,7 @@ async def test_given_query_field_matches_null_and_equal_chunks(session):
         crop="tomato", stage="flowering", detector="flatline", sensor_type="relative_humidity"
     )
     expected = ["flatline", "generic", "humidity", "tomato", "tomato_flowering"]
-    # By key: detector rows, then rows of the query's sensor_type, then chunk_id (ADR-102 section 6).
+    # By key: detector rows, then rows of the query's sensor_type, then chunk_id (ADR-103 section 6).
     assert await by_key(session, filters=filters) == [
         "flatline", "humidity", "generic", "tomato", "tomato_flowering",
     ]
@@ -401,7 +401,7 @@ async def test_detector_rows_come_first_by_key_and_survive_the_limit(session):
 
 
 async def test_sensor_type_rows_come_first_by_key_and_survive_the_limit(session):
-    # ADR-102 section 6: among rows of the detector, the rows of the query's
+    # ADR-103 section 6: among rows of the detector, the rows of the query's
     # sensor_type come before the generic ones, though their chunk_ids sort later.
     generic = [f"playbooks/stuck#{slug}" for slug in ("a", "b", "c")]
     humidity = [f"playbooks/stuck-humidity#{slug}" for slug in ("a", "b")]

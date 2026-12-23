@@ -1,5 +1,5 @@
 AI review, not a human agronomist's opinion.
-Date: 2026-12-23. brief: KBR-1 (ADR-102). Files read: `.agents/rules/common.md`, `.agents/rules/worker.md`, `.agents/lessons.md`; `src/api/services/llm/types.py` (lines 1-207); `src/api/services/llm/evidence.py`; ADR-102 (KB fix and retest) sections 3, 5.1 and 5.4; ADR-030 section 6; ADR-048 D5; ADR-055 section 4; ADR-061 sections 3 and 5; ADR-085 section 3; `kb/alert_playbooks/stuck-tolerant.md`. No other file was read.
+Date: 2026-12-23. brief: KBR-1 (ADR-103). Files read: `.agents/rules/common.md`, `.agents/rules/worker.md`, `.agents/lessons.md`; `src/api/services/llm/types.py` (lines 1-207); `src/api/services/llm/evidence.py`; ADR-103 (KB fix and retest) sections 3, 5.1 and 5.4; ADR-030 section 6; ADR-048 D5; ADR-055 section 4; ADR-061 sections 3 and 5; ADR-085 section 3; `kb/alert_playbooks/stuck-tolerant.md`. No other file was read.
 
 # Which card facts separate a stuck relative-humidity probe from humidity that is held or rests normally
 
