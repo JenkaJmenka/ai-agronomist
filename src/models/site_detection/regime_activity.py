@@ -11,10 +11,14 @@ reason:
 | ``air_rise`` | ``indoor_sensor`` / ``air_temperature``               | a light channel (outdoor before indoor), outdoor air temperature |
 | ``light``    | ``indoor_sensor`` / a light quantity                  | an outdoor light channel                        |
 
-A sample can fire only where ``site_context.regime_at`` gives a period of kind
-``empty`` (``site_context.in_regime(..., kinds=('empty',))``): a ``no_crop``
-house may be heated, lit or aired on purpose (ADR-107 D4). Firing samples less
-than ``SITE_REGIME_EPISODE_GAP_HOURS`` apart are one episode.
+A sample can fire only where ``site_context.regime_at`` gives a period of a kind
+the class declares in ``active_only_in_regimes`` (``REGIME_EMPTY`` only, read by
+``site_context.in_regime(..., kinds=active_only_in_regimes)`` here and by
+``site_context.active_regime_kinds`` in the regime pass, ADR-109 D5): a
+``no_crop`` house may be heated, lit or aired on purpose (ADR-107 D4). Firing
+samples less than ``SITE_REGIME_EPISODE_GAP_HOURS`` apart are one episode.
+``continued_from`` gives the runner a continued episode whose
+``duration_hours`` counts from the stored onset (ADR-109 D8).
 
 "Dark" is ``light_level.dark_level`` of the light channel's clean weeks
 (ADR-048 D5), the only learned part. Every margin, step and time is a typed
@@ -30,6 +34,7 @@ reads no clock. It never reads the periods of a context except through
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -48,6 +53,7 @@ from src.config import (
 from src.models.site_detection import light_level, site_context
 from src.models.site_detection.budget import merge_runs
 from src.models.site_detection.contracts import (
+    REGIME_EMPTY,
     Bound,
     ChannelBinding,
     Episode,
@@ -75,12 +81,13 @@ RULE_AIR_RISE = "air_rise"
 RULE_LIGHT = "light"
 RULES: Tuple[str, ...] = (RULE_PIPE, RULE_OPENING, RULE_AIR_RISE, RULE_LIGHT)
 
-# The only regime kind this detector runs in (ADR-107 D4).
-_EMPTY_KINDS: Tuple[str, ...] = ("empty",)
-
 _BINDING_SEP = ":"
 _SECONDS_PER_HOUR = 3600.0
 _MINUTES_PER_HOUR = 60.0
+
+# What every ``_rule_*`` function returns: the fire mask, the measure compared
+# with the limit, the expected values, and whether the mask must be held.
+RuleResult = Tuple[np.ndarray, np.ndarray, Dict[str, Any], bool]
 
 
 # ---------------------------------------------------------------------------
@@ -155,21 +162,27 @@ def _column(frame: pd.DataFrame, key: Optional[str]) -> pd.Series:
 
 
 def _held(cond: np.ndarray, index: pd.DatetimeIndex, minutes: float) -> np.ndarray:
-    """Samples of runs of consecutive true samples that last at least ``minutes`` (first to last sample)."""
-    out = np.zeros(cond.shape, dtype=bool)
-    need = pd.Timedelta(minutes=minutes)
-    n = cond.size
-    i = 0
-    while i < n:
-        if not cond[i]:
-            i += 1
-            continue
-        j = i
-        while j + 1 < n and cond[j + 1]:
-            j += 1
-        if index[j] - index[i] >= need:
-            out[i : j + 1] = True
-        i = j + 1
+    """Samples of runs of consecutive true samples that last at least ``minutes`` (first to last sample).
+
+    Vectorised from the run boundaries of the mask: ``np.diff`` of the mask
+    padded with False on both sides gives +1 at each run's first sample and -1
+    after its last one.
+    """
+    mask = np.asarray(cond).astype(bool)
+    out = np.zeros(mask.shape, dtype=bool)
+    if mask.size == 0:
+        return out
+    step = np.diff(np.concatenate(([0], mask.astype(np.int8), [0])))
+    starts = np.flatnonzero(step == 1)
+    lasts = np.flatnonzero(step == -1) - 1
+    if starts.size == 0:
+        return out
+    long_enough = np.asarray(index[lasts] - index[starts] >= pd.Timedelta(minutes=minutes), dtype=bool)
+    starts, lasts = starts[long_enough], lasts[long_enough]
+    marks = np.zeros(mask.size + 1, dtype=np.int64)
+    np.add.at(marks, starts, 1)
+    np.add.at(marks, lasts + 1, -1)
+    out[:] = np.cumsum(marks[:-1]) > 0
     return out
 
 
@@ -183,11 +196,11 @@ def _iso(ts: Any) -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
-# rules: each returns (fire mask, measure compared with the limit, expected)
+# rules: each returns a RuleResult (fire mask, measure compared with the limit, expected, held)
 # ---------------------------------------------------------------------------
 
 
-def _rule_pipe(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mapping[str, float]):
+def _rule_pipe(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mapping[str, float]) -> RuleResult:
     pipe = _column(f, subject).to_numpy()
     air = _column(f, w.get("air")).to_numpy()
     with np.errstate(invalid="ignore"):
@@ -197,7 +210,7 @@ def _rule_pipe(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mappin
     return cond, margin, expected, True
 
 
-def _rule_opening(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mapping[str, float]):
+def _rule_opening(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mapping[str, float]) -> RuleResult:
     pos = _column(f, subject).to_numpy()
     step = np.full(pos.shape, np.nan)
     finite = np.flatnonzero(np.isfinite(pos))
@@ -213,7 +226,7 @@ def _rolling(s: pd.Series, how: str) -> np.ndarray:
     return getattr(r, how)().to_numpy(dtype="float64")
 
 
-def _rule_air_rise(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mapping[str, float]):
+def _rule_air_rise(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mapping[str, float]) -> RuleResult:
     air_s = _column(f, subject)
     light_s = _column(f, w.get("light"))
     out_s = _column(f, w.get("outdoor_air"))
@@ -249,7 +262,7 @@ def _rule_air_rise(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Ma
     return cond, rise, expected, False
 
 
-def _rule_light(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mapping[str, float]):
+def _rule_light(f: pd.DataFrame, subject: str, w: Mapping[str, str], dark: Mapping[str, float]) -> RuleResult:
     inside = _column(f, subject).to_numpy()
     outside = _column(f, w.get("outdoor_light")).to_numpy()
     d_in = dark.get(subject)
@@ -287,6 +300,8 @@ class RegimeActivityDetector:
     accepts_site_context = True
     detects_with_context = True
     continues_episodes = True
+    # The regime kinds this kind is active in only (ADR-107 D4, ADR-109 D5).
+    active_only_in_regimes: Tuple[str, ...] = (REGIME_EMPTY,)
     episode_gap_hours: float = float(SITE_REGIME_EPISODE_GAP_HOURS)
     lookback_hours: float = float(SITE_REGIME_AIR_RISE_WINDOW_MINUTES) / _MINUTES_PER_HOUR
 
@@ -296,7 +311,7 @@ class RegimeActivityDetector:
         """One Bound per subject channel (``'<rule>:<channel_key>'``), or one Inactive per rule (``'<rule>'``)."""
         out: List[PlanEntry] = []
 
-        def emit(rule: str, subjects: List[ChannelBinding], subject_reason: str, witnesses: Sequence[Tuple]) -> None:
+        def emit(rule: str, subjects: List[ChannelBinding], subject_reason: str, witnesses: Sequence[Tuple[Optional[ChannelBinding], str]]) -> None:
             if not subjects:
                 out.append(Inactive(rule, subject_reason))
                 return
@@ -376,15 +391,15 @@ class RegimeActivityDetector:
         params: Mapping[str, Any],
         context: Optional[SiteContext] = None,
     ) -> List[Episode]:
-        """Episodes of the binding's rule inside periods of kind ``empty``; [] without context or usable params."""
+        """Episodes of the binding's rule inside periods of the declared kinds; [] without context or usable params."""
         if context is None or not isinstance(params, Mapping) or params.get("usable") is not True:
             return []
         rule_fn = _RULE_FNS.get(_rule_of(bound))
         if rule_fn is None or not bound.channels or frame is None or frame.empty:
             return []
         f = _prepare(frame)
-        empty = site_context.in_regime(context, f.index, kinds=_EMPTY_KINDS)
-        if not empty.any():
+        active = site_context.in_regime(context, f.index, kinds=self.active_only_in_regimes)
+        if not active.any():
             return []
         subject = bound.channels[0]
         w = _witnesses(bound)
@@ -393,7 +408,7 @@ class RegimeActivityDetector:
         if any(key not in dark for key in _light_channels(bound)):
             return []
         cond, measure, expected, held = rule_fn(f, subject, w, dark)
-        cond = np.asarray(cond, dtype=bool) & empty
+        cond = np.asarray(cond, dtype=bool) & active
         if held:
             cond = _held(cond, f.index, SITE_REGIME_MIN_MINUTES)
         fire_pos = np.flatnonzero(cond)
@@ -424,6 +439,33 @@ class RegimeActivityDetector:
                 )
             )
         return episodes
+
+    # -- continuation ------------------------------------------------------
+
+    def continued_from(self, episode: Episode, onset: pd.Timestamp) -> Episode:
+        """``episode`` moved onto the earlier stored ``onset`` of the episode it continues (ADR-109 D8).
+
+        A copy whose ``evidence['observed']['duration_hours']`` grows by the
+        hours from ``onset`` to the episode's own onset, so the duration counts
+        from the final onset; every other evidence value is unchanged and the
+        input episode and its evidence dicts are not mutated. ``firing_samples``,
+        the peak and the witnesses stay those of the latest run. When ``onset``
+        is not earlier than the episode's onset, the episode is returned
+        unchanged.
+        """
+        new_onset = pd.Timestamp(onset)
+        if not new_onset < pd.Timestamp(episode.onset):
+            return episode
+        added = float((pd.Timestamp(episode.onset) - new_onset).total_seconds() / _SECONDS_PER_HOUR)
+        evidence = dict(episode.evidence or {})
+        observed = evidence.get("observed")
+        if isinstance(observed, Mapping):
+            observed = dict(observed)
+            duration = observed.get("duration_hours")
+            if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+                observed["duration_hours"] = float(duration) + added
+            evidence["observed"] = observed
+        return replace(episode, onset=new_onset, evidence=evidence)
 
     def _evidence(
         self,

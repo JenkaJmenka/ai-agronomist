@@ -21,11 +21,15 @@ Regime periods (ADR-107 D3, D5, D6, D7): the site context holds the scope's
   filtered with ``week_in_regime``); stored params whose budget ``week_counts``
   name a week now marked are stale, so the binding is recalibrated on the
   weeks that remain, or goes to ``calibrating``.
-- Detection: a kind with ``detects_with_context = True`` gets ``context=`` in
-  ``detect``; an episode for which ``site_context.assumes_crop`` is True and
-  whose onset lies in a marked period is not written; a kind with
-  ``continues_episodes = True`` extends its stored episode when the new one
-  starts within ``episode_gap_hours`` of its end.
+- Detection: a kind for which ``site_context.detects_with_context`` is True
+  gets ``context=`` in ``detect``; an episode for which
+  ``site_context.assumes_crop`` is True and whose onset lies in a marked
+  period is not written; a kind with ``continues_episodes = True`` extends its
+  stored episode when the new one starts within ``episode_gap_hours`` of the
+  stored row's reference time: its ``end_ts``, else its ``updated_at``
+  (ADR-109 D7; ``updated_at`` is never earlier than the row's last firing
+  sample, so a true continuation is never split). A kind whose class has
+  ``continued_from`` rewrites the moved episode itself (ADR-109 D8).
 
 Rules of this module:
 
@@ -259,13 +263,6 @@ def _calibrates_per_season(detector: Any) -> bool:
     return _accepts_context(detector) and getattr(detector, "calibrates_per_season", False) is True
 
 
-def _detects_with_context(detector: Any) -> bool:
-    """ADR-107 D7: only a kind whose class attribute ``detects_with_context`` is exactly ``True``
-    gets ``context=`` in ``detect``. Identity with True, as ``_accepts_context``.
-    """
-    return getattr(detector, "detects_with_context", False) is True
-
-
 def _continues_episodes(detector: Any) -> bool:
     """ADR-107 D7: a kind whose class attribute ``continues_episodes`` is exactly ``True``
     continues its stored episode across runs. Identity with True, as ``_accepts_context``.
@@ -347,8 +344,8 @@ async def _regime_periods(db: AsyncSession, *, tenant_id: str, greenhouse_id: st
         RegimePeriod(
             period_id=str(pid),
             kind=str(kind),
-            start=_day_start(start),
-            end=None if end is None else _day_start(end) + dt.timedelta(days=1),
+            start=pd.Timestamp(_day_start(start)),
+            end=None if end is None else pd.Timestamp(_day_start(end) + dt.timedelta(days=1)),
         )
         for pid, kind, start, end in rows
     ]
@@ -413,9 +410,11 @@ def _calibrate_binding_sync(
     return params, counts
 
 
-def _call_detect(detector: Any, bound: Bound, frame: pd.DataFrame, params: Any, ctx: Optional[SiteContext]) -> Any:
+def _call_detect(
+    detector: Any, bound: Bound, frame: pd.DataFrame, params: Any, ctx: Optional[SiteContext]
+) -> Iterable[Episode]:
     """``detect(bound, frame, params, context=ctx)`` for a kind that detects with the context (ADR-107 D7), else the three-argument call."""
-    if _detects_with_context(detector):
+    if site_context.detects_with_context(detector):
         return detector.detect(bound, frame, params, context=ctx)
     return detector.detect(bound, frame, params)
 
@@ -794,11 +793,23 @@ async def _alert_counts_by_week(
     return [sum(1 for o in onsets if ws <= o < we) for ws, we in weeks]
 
 
+def _continued_sync(detector: Any, ep: Episode, onset: pd.Timestamp) -> Episode:
+    """``detector.continued_from(ep, onset)``, checked as ``_detect_sync`` checks ``detect`` (ADR-109 D8)."""
+    moved = detector.continued_from(ep, onset)
+    if not isinstance(moved, Episode):
+        raise TypeError(f"continued_from returned {type(moved).__name__}, expected Episode")
+    if _utc(moved.onset) != _utc(onset):
+        raise ValueError(f"continued_from returned onset {moved.onset}, expected {onset}")
+    assert_json_value(dict(moved.evidence or {}))
+    return moved
+
+
 async def _continue_stored(
     db: AsyncSession,
     *,
     tenant_id: str,
     greenhouse_id: str,
+    detector: Any,
     detector_id: str,
     binding_key: str,
     episodes: Sequence[Episode],
@@ -806,21 +817,29 @@ async def _continue_stored(
 ) -> list[Episode]:
     """ADR-107 D7, one condition one episode: continue the stored episode across runs.
 
-    An episode whose onset is later than the onset of a stored episode of the
-    same binding and at most ``gap`` after that stored episode's end (or the
-    stored episode is ongoing or has no end) takes the stored onset, so the
-    upsert extends the stored row. Of several such stored episodes, the newest
-    onset wins. Every other episode is returned unchanged.
+    The reference time of a stored episode of the same binding is its
+    ``end_ts``, else its ``updated_at`` (ADR-109 D7). A new episode continues
+    the stored one only when ``stored onset < onset <= reference + gap``, and
+    then takes the stored onset, so the upsert extends the stored row.
+    ``updated_at`` is never earlier than the row's last firing sample, so a true
+    continuation is never split; ``detected_ts`` is not a reference, because it
+    is the first firing sample of a run and would split a long ongoing episode.
+    Of several qualifying stored episodes, the newest onset wins. When the
+    kind's class has a callable ``continued_from``, the moved episode is
+    ``detector.continued_from(ep, stored onset)`` (in ``asyncio.to_thread``;
+    it must be an ``Episode`` with exactly the stored onset and JSON evidence),
+    else ``replace(ep, onset=stored onset)`` (ADR-109 D8). Every other episode
+    is returned unchanged.
     """
     latest = max(_utc(ep.onset) for ep in episodes)
     stored = [
-        (_utc(onset), _utc(end), bool(ongoing))
-        for onset, end, ongoing in (
+        (_utc(onset), _utc(end) if end is not None else _utc(updated))
+        for onset, end, updated in (
             await db.execute(
                 select(
                     SiteDetectorEpisode.onset_ts,
                     SiteDetectorEpisode.end_ts,
-                    SiteDetectorEpisode.is_ongoing,
+                    SiteDetectorEpisode.updated_at,
                 ).where(
                     SiteDetectorEpisode.tenant_id == tenant_id,
                     SiteDetectorEpisode.greenhouse_id == greenhouse_id,
@@ -833,18 +852,23 @@ async def _continue_stored(
     ]
     if not stored:
         return list(episodes)
+    continued_from = getattr(type(detector), "continued_from", None)
     out: list[Episode] = []
     for ep in episodes:
         onset = _utc(ep.onset)
         qualifying = [
             s_onset
-            for s_onset, s_end, s_ongoing in stored
-            if s_onset < onset and (s_ongoing or s_end is None or onset <= s_end + gap)
+            for s_onset, reference in stored
+            if s_onset < onset and reference is not None and onset <= reference + gap
         ]
-        if qualifying:
-            out.append(replace(ep, onset=pd.Timestamp(max(qualifying))))
-        else:
+        if not qualifying:
             out.append(ep)
+            continue
+        new_onset = pd.Timestamp(max(qualifying))
+        if callable(continued_from):
+            out.append(await asyncio.to_thread(_continued_sync, detector, ep, new_onset))
+        else:
+            out.append(replace(ep, onset=new_onset))
     return out
 
 
@@ -898,6 +922,7 @@ async def _detect_detector(
                 db,
                 tenant_id=tenant_id,
                 greenhouse_id=greenhouse_id,
+                detector=detector,
                 detector_id=detector_id,
                 binding_key=entry.binding_key,
                 episodes=keep,
@@ -1134,8 +1159,39 @@ async def run_site_detectors(
     return written
 
 
+# --------------------------------------------------------------------------- #
+# public names for the regime pass (ADR-109 D11)
+# --------------------------------------------------------------------------- #
+
+
+async def load_channel_bindings(db: AsyncSession, *, tenant_id: str, greenhouse_id: str) -> list[ChannelBinding]:
+    """The scope's ``ChannelBinding`` list from its channel inventory."""
+    return await _load_bindings(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id)
+
+
+async def load_site_context(
+    db: AsyncSession, *, tenant_id: str, greenhouse_id: str, bindings: Sequence[ChannelBinding]
+) -> SiteContext:
+    """The scope's site context: stored operational config, bindings and marked regime periods."""
+    return await _site_context(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, bindings=bindings)
+
+
+async def plan_detector(detector: Any, bindings: Sequence[ChannelBinding]) -> list:
+    """The detector's plan entries for ``bindings``, with ``plan`` run in ``asyncio.to_thread``."""
+    return await _plan(detector, bindings)
+
+
+def to_utc(ts: Any) -> Optional[dt.datetime]:
+    """Aware UTC datetime for a datetime / pandas Timestamp; None for None/NaT."""
+    return _utc(ts)
+
+
 __all__ = [
     "bindings_from_inventory",
     "calibrate_site_detectors",
+    "load_channel_bindings",
+    "load_site_context",
+    "plan_detector",
     "run_site_detectors",
+    "to_utc",
 ]

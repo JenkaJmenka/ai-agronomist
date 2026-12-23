@@ -15,7 +15,8 @@ from src.config import (
     SITE_REGIME_POSITION_STEP,
 )
 from src.models.site_detection.contracts import Bound, ChannelBinding, Inactive, RegimePeriod, assert_json_value
-from src.models.site_detection.regime_activity import RegimeActivityDetector
+from src.models.site_detection.regime_activity import RegimeActivityDetector, _held
+from src.models.site_detection.site_context import active_regime_kinds
 from src.models.site_detection.site_context import build_site_context
 
 DET = RegimeActivityDetector()
@@ -348,3 +349,100 @@ def test_evidence_is_a_json_value_with_the_section_5_1_fields():
     # An open period has end None in the evidence.
     (ep,) = DET.detect(_bound("pipe", "pipe"), frame, NO_LIGHT_PARAMS, _context("empty", end=None))
     assert ep.evidence["context"]["regime"]["end"] is None
+
+
+# ---------------------------------------------------------------------------
+# the declaration, _held, continued_from (ADR-109 D5, D8, D10)
+# ---------------------------------------------------------------------------
+
+
+def test_the_activity_kind_declares_the_empty_regime_only():
+    assert RegimeActivityDetector.active_only_in_regimes == ("empty",)
+    assert "active_only_in_regimes" in vars(RegimeActivityDetector)  # a class attribute
+    assert active_regime_kinds(DET) == ("empty",)
+
+
+def _held_reference(cond: np.ndarray, index: pd.DatetimeIndex, minutes: float) -> np.ndarray:
+    """A plain loop: every run of consecutive true samples lasting at least ``minutes`` (first to last)."""
+    out = np.zeros(cond.shape, dtype=bool)
+    need = pd.Timedelta(minutes=minutes)
+    i, n = 0, len(cond)
+    while i < n:
+        if not cond[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and cond[j + 1]:
+            j += 1
+        if index[j] - index[i] >= need:
+            out[i : j + 1] = True
+        i = j + 1
+    return out
+
+
+def test_held_equals_a_plain_loop_on_random_masks_and_uneven_timestamps():
+    rng = np.random.default_rng(20261223)
+    minutes = 30.0
+    checked = 0
+    for _ in range(300):
+        n = int(rng.integers(1, 120))
+        gaps = rng.integers(1, 20, size=n)  # uneven steps of 1..19 minutes
+        index = DAY + pd.to_timedelta(np.cumsum(gaps), unit="min")
+        cond = rng.random(n) < rng.uniform(0.2, 0.95)
+        expected = _held_reference(cond, index, minutes)
+        got = _held(cond, index, minutes)
+        assert got.dtype == bool and got.shape == cond.shape
+        assert np.array_equal(got, expected), (cond.tolist(), list(gaps))
+        checked += 1
+    assert checked >= 200
+    # Edge cases: empty mask, all true, all false, one sample, a run of exactly the minimum.
+    idx = DAY + pd.to_timedelta(np.arange(7) * 5, unit="min")
+    edge_cases = [
+        (np.zeros(0, dtype=bool), idx[:0]),
+        (np.ones(7, dtype=bool), idx),
+        (np.zeros(7, dtype=bool), idx),
+        (np.ones(1, dtype=bool), idx[:1]),
+        (np.array([False, True, True, True, True, True, True]), idx),  # 25 min: short of 30
+        (np.array([True, True, True, True, True, True, True]), idx),  # exactly 30 min
+    ]
+    for cond, index in edge_cases:
+        assert np.array_equal(_held(cond, index, minutes), _held_reference(cond, index, minutes)), cond.tolist()
+    assert _held(np.ones(7, dtype=bool), idx, minutes).all()  # exactly the minimum is held
+    assert not _held(edge_cases[4][0], idx, minutes).any()
+    assert not _held(np.ones(1, dtype=bool), idx[:1], minutes).any()
+    assert _held(np.ones(1, dtype=bool), idx[:1], 0.0).all()
+
+
+def test_continued_from_takes_the_earlier_onset_and_counts_the_duration_from_it():
+    idx = _index()
+    (ep,) = DET.detect(_bound("pipe", "pipe"), _warm_pipe_frame(idx), NO_LIGHT_PARAMS, _context("empty"))
+    before = {**ep.evidence, "observed": dict(ep.evidence["observed"])}
+    duration = ep.evidence["observed"]["duration_hours"]
+    earlier = ep.onset - pd.Timedelta(hours=10)
+
+    moved = DET.continued_from(ep, earlier)
+
+    assert moved.onset == earlier
+    assert moved.evidence["observed"]["duration_hours"] == duration + 10.0
+    observed_rest = {k: v for k, v in moved.evidence["observed"].items() if k != "duration_hours"}
+    assert observed_rest == {k: v for k, v in before["observed"].items() if k != "duration_hours"}
+    assert {k: v for k, v in moved.evidence.items() if k != "observed"} == {
+        k: v for k, v in before.items() if k != "observed"
+    }
+    assert (moved.channel, moved.channels, moved.detected, moved.end, moved.ongoing) == (
+        ep.channel,
+        ep.channels,
+        ep.detected,
+        ep.end,
+        ep.ongoing,
+    )
+    assert_json_value(moved.evidence)
+    # The input episode and its evidence are unchanged.
+    assert ep.onset == DAY + pd.Timedelta("02:00:00")
+    assert ep.evidence == before
+    assert ep.evidence["observed"]["duration_hours"] == duration
+
+    # An onset later than the episode's own: returned unchanged.
+    later = ep.onset + pd.Timedelta(hours=1)
+    assert DET.continued_from(ep, later) is ep
+    assert DET.continued_from(ep, ep.onset) is ep

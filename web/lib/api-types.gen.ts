@@ -4563,8 +4563,11 @@ export interface components {
         RegimePeriodItem: {
             /** Id */
             id: string;
-            /** Kind */
-            kind: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "empty" | "no_crop";
             /**
              * Start Date
              * Format: date

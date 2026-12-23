@@ -17,7 +17,9 @@ imports nothing from ``src.api``, ``src.db``, ``src.live`` or ``src.vendors``.
   marked periods; ``in_regime``, ``week_in_regime`` and ``regime_spans`` are
   the same interval rule in other forms. All four use ``_in_half_open``; no
   other module reads the periods of a context. ``assumes_crop`` asks a kind
-  whether an episode assumes a crop (ADR-107 D6).
+  whether an episode assumes a crop (ADR-107 D6); ``active_regime_kinds``
+  reads the regime kinds a kind declares it is active in (ADR-109 D5), and
+  ``detects_with_context`` whether ``detect`` takes the context (ADR-109 D6).
 """
 
 from __future__ import annotations
@@ -337,3 +339,29 @@ def assumes_crop(detector: Any, bound: Bound, context: Optional[SiteContext], ep
     if getattr(detector, "declares_crop_assumption", False) is not True:
         return False
     return detector.assumes_crop(bound, context, episode) is True
+
+
+def detects_with_context(detector: Any) -> bool:
+    """True only when the kind's CLASS attribute ``detects_with_context`` is exactly True (ADR-109 D6).
+
+    The one definition of the predicate: the runner passes ``context=`` to
+    ``detect`` exactly when this is True. Identity with True, read from
+    ``type(detector)``, so an instance attribute or a MagicMock gives False.
+    """
+    return getattr(type(detector), "detects_with_context", False) is True
+
+
+def active_regime_kinds(detector: Any) -> Optional[Tuple[str, ...]]:
+    """The regime kinds a kind declares it is active in only, or None (ADR-109 D5).
+
+    The CLASS attribute ``active_only_in_regimes`` when it is a non-empty tuple
+    whose items are all in ``REGIME_KINDS``; None when it is absent, not a
+    tuple, empty, names an unknown kind, or is set on the instance only. A
+    malformed declaration reads as none, so it fails toward keeping episodes.
+    """
+    kinds = getattr(type(detector), "active_only_in_regimes", None)
+    if not isinstance(kinds, tuple) or not kinds:
+        return None
+    if any(not isinstance(k, str) or k not in REGIME_KINDS for k in kinds):
+        return None
+    return kinds

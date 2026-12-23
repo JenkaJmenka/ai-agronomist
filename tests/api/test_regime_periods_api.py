@@ -281,3 +281,30 @@ def test_delete_schedules_the_pass_with_the_old_range(client, passes) -> None:
         (TENANT, GH, _day(2026, 3, 1), _day(2026, 4, 1)),
         (TENANT, GH, _day(2026, 5, 1), None),
     ]
+
+
+def test_refuses_a_period_id_longer_than_36_characters_with_422(client, passes) -> None:
+    _post(client, "empty", "2026-07-01", "2026-07-20")
+    passes.clear()
+    too_long, unknown = "x" * 37, "y" * 36
+    body = _body("no_crop", "2026-07-01", "2026-07-20")
+
+    assert client.put(_url(period_id=too_long), json=body, headers=KEY).status_code == 422
+    assert client.delete(
+        _url(period_id=too_long), params={"tenant_id": TENANT}, headers=KEY
+    ).status_code == 422
+    # 36 characters reach the lookup: an unknown id is a 404.
+    assert client.put(_url(period_id=unknown), json=body, headers=KEY).status_code == 404
+    assert client.delete(
+        _url(period_id=unknown), params={"tenant_id": TENANT}, headers=KEY
+    ).status_code == 404
+    assert passes == []
+    assert _spans(_list(client)) == [("empty", "2026-07-01", "2026-07-20")]
+
+
+def test_a_listed_period_has_one_of_the_two_kinds_in_the_openapi_schema() -> None:
+    from src.api.main import app
+
+    schema = app.openapi()["components"]["schemas"]["RegimePeriodItem"]
+    assert schema["properties"]["kind"]["enum"] == ["empty", "no_crop"]
+    assert "kind" in schema["required"]
