@@ -239,7 +239,7 @@ def test_seasonal_params_and_evidence_are_json_values() -> None:
 
 
 # ---------------------------------------------------------------------------
-# regime periods (ADR-102 D2, D3; task RP-1)
+# regime periods (ADR-107 D2, D3; task RP-1)
 # ---------------------------------------------------------------------------
 
 UTC = "UTC"

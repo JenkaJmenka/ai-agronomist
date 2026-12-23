@@ -1,4 +1,4 @@
-# ADR-102: Greenhouse regime periods ("empty", "no_crop") — one stored fact, one read point, three readers
+# ADR-107: Greenhouse regime periods ("empty", "no_crop") — one stored fact, one read point, three readers
 
 - Status: **Proposed, 2026-12-23.** Tasks `RP-1` .. `RP-6` in `.agents/tasks.json` (one stack, one PR).
 - Date: 2026-12-23
@@ -7,8 +7,7 @@
   ADR-081 (operator mute: the pattern of a small per-greenhouse table), ADR-101 (taxonomy thread, **not in this
   checkout**: read at `/mnt/project-files/analysis/detection-refactor/`; §5.1 evidence format), the root-cause
   trace of 2026-12-23 (same folder: "no operating regime" is cause 1 of 4).
-- Number: Glob shows ADR-100 as the highest file here. ADR-101 is taken by the taxonomy thread (a proposed
-  document outside this checkout), so this is 102. The orchestrator checks that no branch holds an `ADR-102*`.
+- Number: 107. Written on 2026-12-23 under the number 102 and renumbered the same day, because the control-set ADR keeps 102 and the KB fix and retest ADR keeps 103 on main (ADR-106, task RP-7). 101 is the taxonomy thread (a proposed document outside this checkout).
 
 ## 0. What was read, what was not
 
@@ -229,7 +228,7 @@ lifecycle rules.
 
 ## 10. Not verified (no shell)
 
-The alembic head on `origin/main` (048 assumes 047); that no branch holds another ADR-102; the foreign keys on
+The alembic head on `origin/main` (048 assumes 047); that no branch holds another ADR-107; the foreign keys on
 `anomaly_episodes` (RP-4 STEP 0); the evidence keys `stuck_tolerant` writes for the flat level (RP-1 STEP 0); how
 long the pass of D9 takes on a year of rows; every command in the tasks' acceptance lists. No number in this ADR
 is a target.

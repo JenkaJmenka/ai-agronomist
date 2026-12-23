@@ -1,4 +1,4 @@
-"""Crop-assumption declarations of the site detector kinds (ADR-102 D6; task RP-1).
+"""Crop-assumption declarations of the site detector kinds (ADR-107 D6; task RP-1).
 
 ``site_context.assumes_crop(detector, bound, context, episode)`` is True only
 when the kind's class attribute ``declares_crop_assumption`` is exactly True
@@ -99,7 +99,7 @@ def test_a_mock_detector_never_assumes_a_crop():
     assert assumes_crop(Declared(), bound, CONTEXT, episode) is True
 
 
-# --- stuck_tolerant (ADR-102 D6, ADR-103 D1) ------------------------------------------------
+# --- stuck_tolerant (ADR-107 D6, ADR-108 D1) ------------------------------------------------
 
 
 def _stuck(key: str, evidence) -> tuple:

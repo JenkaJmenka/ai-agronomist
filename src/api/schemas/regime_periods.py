@@ -1,4 +1,4 @@
-"""Request and response schemas for /api/greenhouses/{id}/regime-periods (ADR-102 D10)."""
+"""Request and response schemas for /api/greenhouses/{id}/regime-periods (ADR-107 D10)."""
 
 from __future__ import annotations
 

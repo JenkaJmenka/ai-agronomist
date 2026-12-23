@@ -4,7 +4,7 @@
   from ``RawReading.data``, at the stored cadence (never resampled).
 - ``select_clean_weeks``: the UTC weeks (Monday 00:00) a site detector may
   calibrate on. ``excluded_spans`` (the scope's marked regime periods,
-  ADR-102 D5) drops every week that overlaps a span, and an episode row whose
+  ADR-107 D5) drops every week that overlaps a span, and an episode row whose
   onset lies inside a span blocks no week.
 - ``newest_raw_timestamp`` and ``scopes_with_rows_after``: what the detection
   timer needs to decide which greenhouses have new rows.
@@ -221,7 +221,7 @@ async def _blocked_weeks(
 
     One query per table over the whole span of ``weeks``. An ``anomaly_episodes``
     or alert-mode ``site_detector_episodes`` row whose onset lies inside one of
-    ``excluded_spans`` blocks no week (ADR-102 D5); None or [] keeps every row.
+    ``excluded_spans`` blocks no week (ADR-107 D5); None or [] keeps every row.
     """
     if not weeks:
         return set()
@@ -332,7 +332,7 @@ async def select_clean_weeks(
     clean weeks per season). None: every candidate week is tested.
 
     ``excluded_spans`` (optional, ``(start, end or None)`` half-open spans, the
-    marked regime periods of ADR-102 D5): a candidate week that overlaps a span
+    marked regime periods of ADR-107 D5): a candidate week that overlaps a span
     is dropped before the blocked and coverage tests (``max_weeks`` counts the
     weeks that remain, as with ``week_filter``), and an ``anomaly_episodes`` or
     alert-mode ``site_detector_episodes`` row whose onset lies inside a span

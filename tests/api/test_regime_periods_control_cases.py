@@ -1,4 +1,4 @@
-"""Regime periods on the production path: three control cases (ADR-102 D5-D9, D12; task RP-5).
+"""Regime periods on the production path: three control cases (ADR-107 D5-D9, D12; task RP-5).
 
 Each case of ``regime_control_cases.py`` is stored on the production path:
 the production weeks before the block as one upload (``raw_readings`` through
@@ -19,7 +19,7 @@ Why the block arrives week by week: one upload of the whole frame calibrates
 on the newest complete weeks, which then include the unmarked block, and
 ``pair_air_canopy`` learned on them reports no episode in the block (measured
 on the quiet case; reported in RP-5, not asserted here). Measured and kept by
-the rule by onset (ADR-102 D6): the first night's ``pair_air_canopy`` episode
+the rule by onset (ADR-107 D6): the first night's ``pair_air_canopy`` episode
 has its onset 15 minutes before the block's first day, so marking the block
 does not remove it.
 """
@@ -219,7 +219,7 @@ async def api(
                 yield db
 
         app.dependency_overrides[get_db] = override_get_db
-        # The background pass opens its own session (ADR-102 D9): on the same database.
+        # The background pass opens its own session (ADR-107 D9): on the same database.
         monkeypatch.setattr(regime_apply, "AsyncSessionLocal", site.factory)
         client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
         clients.append(client)
@@ -534,7 +534,7 @@ async def test_the_same_block_marked_no_crop_writes_no_activity_episode(uploaded
     st = await states(site)
     assert_runnable(st, (ACTIVITY, PIPE_BINDING), (ACTIVITY, VENT_BINDING))
     assert activity(rows) == [], f"activity episodes in a no_crop period: {brief(activity(rows))}"
-    # The period is applied: no_crop silences the crop checks like empty does (ADR-102 D4).
+    # The period is applied: no_crop silences the crop checks like empty does (ADR-107 D4).
     assert crop_check_in_block(rows) == [], brief(crop_check_in_block(rows))
 
 

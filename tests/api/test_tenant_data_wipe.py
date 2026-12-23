@@ -254,7 +254,7 @@ async def test_should_report_zero_counts_when_the_scope_is_already_empty(
 async def test_should_wipe_the_regime_periods_of_the_tenant_and_keep_another_tenants(
     db_session: AsyncSession,
 ) -> None:
-    """Marked regime periods (ADR-102 D1) go with the wiped greenhouse only."""
+    """Marked regime periods (ADR-107 D1) go with the wiped greenhouse only."""
     day = datetime.date(2026, 7, 1)
     db_session.add_all(
         [

@@ -4,13 +4,13 @@ Revision ID: 048
 Revises: 047
 Create Date: 2026-12-23
 
-ADR-102 D1, D2. One row per marked period of one greenhouse. A period covers
+ADR-107 D1, D2. One row per marked period of one greenhouse. A period covers
 whole UTC days from ``start_date`` to ``end_date`` (both inclusive); a NULL
 ``end_date`` is an open period with no end. ``kind`` is 'empty' or 'no_crop'.
 Periods of one greenhouse must not overlap; the API refuses an overlap (the
 database does not enforce it).
 
-Additive only: creates one table and one index; writes no row (ADR-102 D12).
+Additive only: creates one table and one index; writes no row (ADR-107 D12).
 SQLite and PostgreSQL: no dialect branching. Literals are hard-coded on
 purpose: a migration must not import src/.
 """

@@ -1,4 +1,4 @@
-"""Activity in a greenhouse a user marked empty (ADR-102 D7, D8).
+"""Activity in a greenhouse a user marked empty (ADR-107 D7, D8).
 
 One kind, ``activity_in_empty_house``, four rules. Each rule is one binding per
 subject channel, so a missing sensor shows as an ``Inactive`` entry with its
@@ -13,12 +13,12 @@ reason:
 
 A sample can fire only where ``site_context.regime_at`` gives a period of kind
 ``empty`` (``site_context.in_regime(..., kinds=('empty',))``): a ``no_crop``
-house may be heated, lit or aired on purpose (ADR-102 D4). Firing samples less
+house may be heated, lit or aired on purpose (ADR-107 D4). Firing samples less
 than ``SITE_REGIME_EPISODE_GAP_HOURS`` apart are one episode.
 
 "Dark" is ``light_level.dark_level`` of the light channel's clean weeks
 (ADR-048 D5), the only learned part. Every margin, step and time is a typed
-default of ``src/config.py``, NOT calibrated and NOT measured (ADR-102 section 9
+default of ``src/config.py``, NOT calibrated and NOT measured (ADR-107 section 9
 item 3): an episode carries the facts and makes no claim about the cause.
 
 Channels are chosen by inventory role, quantity and status only
@@ -75,7 +75,7 @@ RULE_AIR_RISE = "air_rise"
 RULE_LIGHT = "light"
 RULES: Tuple[str, ...] = (RULE_PIPE, RULE_OPENING, RULE_AIR_RISE, RULE_LIGHT)
 
-# The only regime kind this detector runs in (ADR-102 D4).
+# The only regime kind this detector runs in (ADR-107 D4).
 _EMPTY_KINDS: Tuple[str, ...] = ("empty",)
 
 _BINDING_SEP = ":"
@@ -281,7 +281,7 @@ _RULE_FNS = {
 
 
 class RegimeActivityDetector:
-    """Activity in a house marked empty (SiteDetector, ADR-102 D7)."""
+    """Activity in a house marked empty (SiteDetector, ADR-107 D7)."""
 
     detector_id = DETECTOR_ID
     accepts_site_context = True
@@ -440,7 +440,7 @@ class RegimeActivityDetector:
         end: pd.Timestamp,
         measure: Any,
     ) -> Dict[str, Any]:
-        """The ADR-101 section 5.1 shape (ADR-102 D7): aggregates and the peak sample only, never a series."""
+        """The ADR-101 section 5.1 shape (ADR-107 D7): aggregates and the peak sample only, never a series."""
         rule = _rule_of(bound)
         binding = next((b for b in context.bindings if b.channel_key == subject), None)
         peak_ts = f.index[peak]

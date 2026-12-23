@@ -1,4 +1,4 @@
-"""Site detection runner and the marked regime periods (ADR-102 D2, D3, D5, D6, D7; task RP-3).
+"""Site detection runner and the marked regime periods (ADR-107 D2, D3, D5, D6, D7; task RP-3).
 
 The runner fills the site context from ``greenhouse_regime_periods`` and acts on
 it in three places: clean weeks (a marked week is never one, and params learned

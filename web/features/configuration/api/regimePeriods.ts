@@ -1,4 +1,4 @@
-/** Greenhouse regime periods (ADR-102 D10) via the BFF: empty and no-crop day ranges. */
+/** Greenhouse regime periods (ADR-107 D10) via the BFF: empty and no-crop day ranges. */
 
 import { z } from "zod";
 

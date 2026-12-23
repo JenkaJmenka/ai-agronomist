@@ -1,4 +1,4 @@
-/** Pure helpers for greenhouse regime periods (ADR-102 D2, D11). Dates are ISO `YYYY-MM-DD`. */
+/** Pure helpers for greenhouse regime periods (ADR-107 D2, D11). Dates are ISO `YYYY-MM-DD`. */
 
 const KIND_LABELS: Readonly<Record<string, string>> = {
   empty: "Empty greenhouse",

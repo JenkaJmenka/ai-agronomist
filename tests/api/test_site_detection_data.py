@@ -319,7 +319,7 @@ async def test_no_rows_no_weeks(db_session):
     assert await _clean(db_session) == []
 
 
-# ----------------------- excluded spans (ADR-102 D5) ---------------------- #
+# ----------------------- excluded spans (ADR-107 D5) ---------------------- #
 
 DAY = dt.timedelta(days=1)
 

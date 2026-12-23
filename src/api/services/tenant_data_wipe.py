@@ -6,7 +6,7 @@ Two entry points, matching the two routes in ``src/api/routes/upload.py``:
   tenant/greenhouse: SensorReading + RawReading (including synthetic inject
   rows), related Incident / IncidentAction rows, operator feedback, learning
   logs, metrics snapshots, site detector state / events / episodes / mutes,
-  greenhouse regime periods (ADR-102), F2
+  greenhouse regime periods (ADR-107), F2
   channel-mapping runs and proposals (ADR-041 §5.7; ``site_channels`` are
   kept), and the live Redis stream.
 - ``wipe_live_demo_data`` — Go Live / mock SCADA persisted rows only; client
@@ -199,7 +199,7 @@ async def wipe_tenant_data(
     # the FK only with PRAGMA foreign_keys=ON). Operator mutes go too
     # (ADR-081 section 2): a wiped greenhouse must not recalibrate silently
     # muted, and muted_by is personal data kept only while muted. Marked
-    # regime periods go with them (ADR-102 D1): they describe the wiped site.
+    # regime periods go with them (ADR-107 D1): they describe the wiped site.
     for site_detector_model in (
         SiteDetectorEpisode,
         SiteDetectorEvent,

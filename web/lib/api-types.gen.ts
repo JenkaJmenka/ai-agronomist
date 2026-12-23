@@ -1914,7 +1914,7 @@ export interface paths {
          * @description Mark a period; 409 when it overlaps another period of the greenhouse.
          *
          *     After the response, a background pass applies the new period's day range
-         *     to the greenhouse's stored data (ADR-102 D9).
+         *     to the greenhouse's stored data (ADR-107 D9).
          */
         post: operations["post_regime_period_api_greenhouses__greenhouse_id__regime_periods_post"];
         delete?: never;
@@ -1937,7 +1937,7 @@ export interface paths {
          *
          *     After the response, a background pass applies the change to the
          *     greenhouse's stored data over the union of the old and the new day range
-         *     (ADR-102 D9).
+         *     (ADR-107 D9).
          */
         put: operations["put_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__put"];
         post?: never;
@@ -1947,7 +1947,7 @@ export interface paths {
          *
          *     After the response, a background pass applies the removal to the
          *     greenhouse's stored data over the old day range, which brings silenced
-         *     episodes back (ADR-102 D9).
+         *     episodes back (ADR-107 D9).
          */
         delete: operations["delete_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__delete"];
         options?: never;

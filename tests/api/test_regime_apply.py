@@ -1,4 +1,4 @@
-"""A regime-period change applied to stored data at once (ADR-102 D9; task RP-4).
+"""A regime-period change applied to stored data at once (ADR-107 D9; task RP-4).
 
 ``reconcile_regime_episodes`` deletes the stored site-detector episodes the
 marks contradict (crop-assumption episodes with onset in a marked period,

@@ -18,7 +18,7 @@ export const OPEN_PERIOD_KEY = "edit_period";
 const NEW_PERIOD = "new";
 
 /**
- * Empty and no-crop periods of the greenhouse (ADR-102 D11). Loads and fails
+ * Empty and no-crop periods of the greenhouse (ADR-107 D11). Loads and fails
  * on its own: a load error is shown inline, never thrown to the page.
  */
 export function RegimePeriodsSection() {
