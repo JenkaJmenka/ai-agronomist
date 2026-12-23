@@ -9061,8 +9061,8 @@
       "notes": "Effort: S. Second review of ADR-103 section 5.3 (amended 2026-12-23). Owner: agronomist. DISPATCH as KBR-4 (ADR-103 section 13 item 2): `scripts/agents/dispatch.sh agronomist --target kb-stuck-humidity-chunk-review-2 --brief <abs file>`, the orchestrator commits the one report on agent/KBR-4a from origin/main (trailer agent-role: agronomist), then `dispatch.sh verifier KBR-4a`. WHAT FOLLOWS: KBR-6 starts only when this report's summary line says revise 0 and reject 0. Otherwise the paid retest is not run, KBR-6 and KBR-7 stay todo, and the orchestrator reports this review to Eugene with a recommendation; Eugene decides the next step in typed words. No further fix task, review or run is planned without his word; the KB work does not stop automatically. No paid call.",
       "assignee": "agronomist",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
