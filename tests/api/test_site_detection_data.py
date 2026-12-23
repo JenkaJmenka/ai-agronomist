@@ -71,7 +71,7 @@ async def _seed_weeks(db, n_weeks: int = 4, make: Callable[[int], dict[str, Any]
     await db.commit()
 
 
-async def _clean(db, *, until: dt.datetime = W[4], max_weeks: int = 10, keys=KEYS):
+async def _clean(db, *, until: dt.datetime = W[4], max_weeks: int = 10, keys=KEYS, **kw):
     return await select_clean_weeks(
         db,
         tenant_id=TENANT,
@@ -79,6 +79,7 @@ async def _clean(db, *, until: dt.datetime = W[4], max_weeks: int = 10, keys=KEY
         channel_keys=keys,
         until=until,
         max_weeks=max_weeks,
+        **kw,
     )
 
 
@@ -316,6 +317,63 @@ async def test_max_weeks_newest_first(db_session):
 
 async def test_no_rows_no_weeks(db_session):
     assert await _clean(db_session) == []
+
+
+# ----------------------- excluded spans (ADR-102 D5) ---------------------- #
+
+DAY = dt.timedelta(days=1)
+
+
+async def test_a_week_that_overlaps_an_excluded_span_is_not_clean(db_session):
+    await _seed_weeks(db_session, 5)
+    # One day inside week 1.
+    assert await _clean(db_session, excluded_spans=[(W[1] + 2 * DAY, W[1] + 3 * DAY)]) == [
+        _week(3),
+        _week(2),
+        _week(0),
+    ]
+    # An open span from the middle of week 2 removes weeks 2 and 3.
+    assert await _clean(db_session, excluded_spans=[(W[2] + 3 * DAY, None)]) == [_week(1), _week(0)]
+    # max_weeks counts the weeks that remain.
+    assert await _clean(
+        db_session, until=W[5], max_weeks=2, excluded_spans=[(W[4] + DAY, W[4] + 2 * DAY)]
+    ) == [_week(3), _week(2)]
+
+
+async def test_the_weeks_around_an_excluded_span_stay_clean(db_session):
+    await _seed_weeks(db_session, 4)
+    # Exactly week 1, half-open: the end at W[2] does not touch week 2.
+    assert await _clean(db_session, excluded_spans=[(W[1], W[2])]) == [_week(3), _week(2), _week(0)]
+
+
+async def _seed_ongoing_rows_from_week_1(db) -> None:
+    await _seed_weeks(db, 4)
+    onset = W[1] + 2 * DAY
+    db.add(_anomaly(onset, onset, ongoing=True))
+    db.add(_det_episode("alert", onset + dt.timedelta(hours=1), None))
+    await db.commit()
+
+
+async def test_an_ongoing_episode_that_starts_in_an_excluded_span_does_not_block_later_weeks(db_session):
+    await _seed_ongoing_rows_from_week_1(db_session)
+    assert await _clean(db_session, excluded_spans=[(W[1], W[2])]) == [_week(3), _week(2), _week(0)]
+
+
+async def test_the_same_ongoing_episode_blocks_later_weeks_without_the_span(db_session):
+    await _seed_ongoing_rows_from_week_1(db_session)
+    assert await _clean(db_session) == [_week(0)]
+    # A span that does not hold the onset leaves the rows blocking.
+    assert await _clean(db_session, excluded_spans=[(W[0], W[1])]) == []
+
+
+async def test_without_excluded_spans_the_result_is_unchanged(db_session):
+    await _seed_weeks(db_session, 4)
+    db_session.add(_anomaly(W[1] + 2 * DAY, W[1] + 2 * DAY + dt.timedelta(hours=6)))
+    await db_session.commit()
+    expected = [_week(3), _week(2), _week(0)]
+    assert await _clean(db_session) == expected
+    assert await _clean(db_session, excluded_spans=None) == expected
+    assert await _clean(db_session, excluded_spans=[]) == expected
 
 
 # ----------------------------- timer -------------------------------------- #

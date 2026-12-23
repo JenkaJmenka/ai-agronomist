@@ -3,7 +3,9 @@
 - ``load_channel_frame``: the detection frame, one float column per channel key
   from ``RawReading.data``, at the stored cadence (never resampled).
 - ``select_clean_weeks``: the UTC weeks (Monday 00:00) a site detector may
-  calibrate on.
+  calibrate on. ``excluded_spans`` (the scope's marked regime periods,
+  ADR-102 D5) drops every week that overlaps a span, and an episode row whose
+  onset lies inside a span blocks no week.
 - ``newest_raw_timestamp`` and ``scopes_with_rows_after``: what the detection
   timer needs to decide which greenhouses have new rows.
 
@@ -142,6 +144,25 @@ def _overlaps(
     return _utc(end) >= ws
 
 
+_Span = tuple[dt.datetime, dt.datetime | None]
+
+
+def _spans(excluded_spans: Sequence[_Span] | None) -> list[_Span]:
+    """``excluded_spans`` as UTC ``(start, end or None)``; [] for None."""
+    return [(_utc(s), None if e is None else _utc(e)) for s, e in (excluded_spans or ())]
+
+
+def _week_in_span(ws: dt.datetime, we: dt.datetime, spans: Sequence[_Span]) -> bool:
+    """The half-open week ``[ws, we)`` overlaps a half-open span ``[start, end)`` (open end: no end)."""
+    return any(s < we and (e is None or e > ws) for s, e in spans)
+
+
+def _onset_in_span(onset: dt.datetime, spans: Sequence[_Span]) -> bool:
+    """``start <= onset < end`` for some span (open end: no end)."""
+    t = _utc(onset)
+    return any(s <= t and (e is None or t < e) for s, e in spans)
+
+
 def _week_has_coverage(
     frame: pd.DataFrame, ws: dt.datetime, we: dt.datetime, channel_keys: Sequence[str]
 ) -> bool:
@@ -194,13 +215,17 @@ async def _blocked_weeks(
     greenhouse_id: str,
     channel_keys: Sequence[str],
     weeks: Sequence[tuple[dt.datetime, dt.datetime]],
+    excluded_spans: Sequence[tuple[dt.datetime, dt.datetime | None]] | None = None,
 ) -> set[int]:
     """Indexes of ``weeks`` hit by conditions (b), (c) or (d).
 
-    One query per table over the whole span of ``weeks``.
+    One query per table over the whole span of ``weeks``. An ``anomaly_episodes``
+    or alert-mode ``site_detector_episodes`` row whose onset lies inside one of
+    ``excluded_spans`` blocks no week (ADR-102 D5); None or [] keeps every row.
     """
     if not weeks:
         return set()
+    spans = _spans(excluded_spans)
     span_start = min(ws for ws, _ in weeks)
     span_end = max(we for _, we in weeks)
 
@@ -263,6 +288,10 @@ async def _blocked_weeks(
             ).all()
         ]
 
+    if spans:
+        anomaly_rows = [r for r in anomaly_rows if not _onset_in_span(r[0], spans)]
+        detector_rows = [r for r in detector_rows if not _onset_in_span(r[0], spans)]
+
     blocked: set[int] = set()
     for i, (ws, we) in enumerate(weeks):
         if any(_overlaps(o, e, bool(g), ws, we) for o, e, g in anomaly_rows):
@@ -283,6 +312,7 @@ async def select_clean_weeks(
     until: dt.datetime,
     max_weeks: int,
     week_filter: Callable[[dt.datetime, dt.datetime], bool] | None = None,
+    excluded_spans: Sequence[tuple[dt.datetime, dt.datetime | None]] | None = None,
 ) -> list[tuple[dt.datetime, dt.datetime]]:
     """Clean UTC weeks ``(monday_00:00, next_monday_00:00)``, newest first.
 
@@ -300,6 +330,13 @@ async def select_clean_weeks(
     week is dropped before the blocked and coverage tests unless the filter
     returns True; ``max_weeks`` then counts the weeks that pass (ADR-048 D4,
     clean weeks per season). None: every candidate week is tested.
+
+    ``excluded_spans`` (optional, ``(start, end or None)`` half-open spans, the
+    marked regime periods of ADR-102 D5): a candidate week that overlaps a span
+    is dropped before the blocked and coverage tests (``max_weeks`` counts the
+    weeks that remain, as with ``week_filter``), and an ``anomaly_episodes`` or
+    alert-mode ``site_detector_episodes`` row whose onset lies inside a span
+    blocks no week. None or []: exactly the behaviour without it.
     """
     if max_weeks <= 0:
         return []
@@ -316,11 +353,19 @@ async def select_clean_weeks(
     weeks = [(last_end - (i + 1) * WEEK, last_end - i * WEEK) for i in range(n_weeks)]
     if week_filter is not None:
         weeks = [(ws, we) for ws, we in weeks if week_filter(ws, we)]
+    spans = _spans(excluded_spans)
+    if spans:
+        weeks = [(ws, we) for ws, we in weeks if not _week_in_span(ws, we, spans)]
     if not weeks:
         return []
 
     blocked = await _blocked_weeks(
-        db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, channel_keys=keys, weeks=weeks
+        db,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        channel_keys=keys,
+        weeks=weeks,
+        excluded_spans=spans,
     )
     candidates = [w for i, w in enumerate(weeks) if i not in blocked]
 

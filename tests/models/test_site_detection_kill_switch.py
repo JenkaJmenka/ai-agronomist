@@ -152,12 +152,13 @@ def _shipped_dict(raw: Optional[str]) -> Dict[str, bool]:
 
 
 def test_env_unset_keeps_the_merged_values() -> None:
-    # The PR-G3 gate record of 2026-12-10.
+    # The PR-G3 gate record of 2026-12-10, plus the ADR-102 D8 record.
     assert _shipped_dict(None) == {
         "stuck_tolerant": True,
         "pair_psychrometric": False,
         "pair_air_canopy": True,
         "pair_redundant": False,
+        "activity_in_empty_house": True,
     }
 
 

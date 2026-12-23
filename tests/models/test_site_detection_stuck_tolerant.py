@@ -354,7 +354,7 @@ def test_evidence_is_json_and_has_no_series(det, params, faults):
     week, _ = faults
     eps = det.detect(BOUND, week.to_frame(KEY), params)
     assert eps
-    expected = {"frozen_level", "spread", "tolerance", "min_hours", "clean_spread_quantiles", "duration_hours", "sample_count"}
+    expected = {"frozen_level", "spread", "tolerance", "dwell_width", "min_hours", "clean_spread_quantiles", "duration_hours", "sample_count"}
     for e in eps:
         assert_json_value(e.evidence)
         assert set(e.evidence) == expected
@@ -362,6 +362,7 @@ def test_evidence_is_json_and_has_no_series(det, params, faults):
         flat = [v for v in e.evidence.values() if isinstance(v, (list, tuple))]
         assert all(len(v) < e.evidence["sample_count"] for v in flat)  # ... and no series of them
         assert e.evidence["clean_spread_quantiles"] == params["clean_spread_quantiles"]
+        assert e.evidence["dwell_width"] == params["dwell_width"]
 
 
 def test_calibrate_signature_has_no_fault_input(det):

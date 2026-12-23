@@ -37,6 +37,7 @@ from src.api.services.tenant_data_wipe import (
 )
 from src.db.models import (
     Base,
+    GreenhouseRegimePeriod,
     Incident,
     IncidentAction,
     LearningLog,
@@ -247,6 +248,36 @@ async def test_should_report_zero_counts_when_the_scope_is_already_empty(
     assert result["cleared"] is True
     assert result["deleted_sensor"] == 0
     assert result["deleted_incident_actions"] == 0
+
+
+@pytest.mark.asyncio
+async def test_should_wipe_the_regime_periods_of_the_tenant_and_keep_another_tenants(
+    db_session: AsyncSession,
+) -> None:
+    """Marked regime periods (ADR-102 D1) go with the wiped greenhouse only."""
+    day = datetime.date(2026, 7, 1)
+    db_session.add_all(
+        [
+            GreenhouseRegimePeriod(
+                tenant_id=TENANT, greenhouse_id=GREENHOUSE, kind="empty", start_date=day
+            ),
+            GreenhouseRegimePeriod(
+                tenant_id=OTHER_TENANT, greenhouse_id=GREENHOUSE, kind="no_crop", start_date=day
+            ),
+            GreenhouseRegimePeriod(
+                tenant_id=TENANT, greenhouse_id=OTHER_GREENHOUSE, kind="empty", start_date=day
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    await wipe_tenant_data(db_session, _FakeLiveRuntime(), TENANT, GREENHOUSE)
+
+    rows = (await db_session.execute(select(GreenhouseRegimePeriod))).scalars().all()
+    assert sorted((r.tenant_id, r.greenhouse_id) for r in rows) == [
+        (TENANT, OTHER_GREENHOUSE),
+        (OTHER_TENANT, GREENHOUSE),
+    ]
 
 
 # ---------------------------------------------------------------------------
