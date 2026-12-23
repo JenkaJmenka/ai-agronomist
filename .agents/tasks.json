@@ -9231,8 +9231,8 @@
       "notes": "Effort: M. Plan of 2026-12-23, ADR-102 D9. Owner: backend-engineer (src/api/; its own tests are listed in files_scope). STACKED ON agent/RP-3: dispatch after RP-3's verifier PASS; never merge a stack branch into its base before its PASS (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: delete, not hide (D9; what operators attached to a deleted row is lost, open point 6, and the web form warns); the pass runs in the API process in the background (D9; single replica, CLAUDE.md); trigger 'upload' (D9); no LLM enqueue; legacy upload episodes are not touched (D6). The runner's private helpers (_load_bindings, _site_context, _plan) may be imported as they are; if you need one changed, stop and report (the runner is not in this task's scope). NOT VERIFIED by the architect (no shell): the foreign keys on anomaly_episodes and their ON DELETE rules (STEP 0); how long the pass takes on a year of rows; whether the API test client runs BackgroundTasks inline (the three route tests replace the function for that reason). No test count other than the named cases is briefed.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
