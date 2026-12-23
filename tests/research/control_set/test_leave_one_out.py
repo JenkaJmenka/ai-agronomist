@@ -519,3 +519,113 @@ def test_report_is_counts_only_and_names_the_filter_limit(monkeypatch, world):
     assert f"no switch for stuck_tolerant: {lo.REASON_SITE_KIND}" in lines
     assert f"no switch for change_point: {lo.REASON_NO_SWITCH}" in lines
     assert not any(_TS_RE.search(ln) for ln in lines)
+
+
+# ---------------------------------------------------------------------------
+# beyond the 14 of the spec: the command line, the child's order and the error paths (coverage, no upload)
+# ---------------------------------------------------------------------------
+
+
+def test_arm_child_applies_the_switch_before_the_arm(monkeypatch, tmp_path):
+    order: list = []
+    monkeypatch.setattr(switches, "apply_switch", lambda name: order.append(("switch", name)) or "ok")
+
+    def fake_arm(tenant, **kwargs):
+        order.append(("arm", tenant, kwargs["extra_env"], Path(kwargs["episodes_out"]).name))
+        return {"total": {"passed": 1, "cases": 1}, "cases": []}
+
+    monkeypatch.setattr(run, "run_arm", fake_arm)
+    monkeypatch.setenv(run.TENANT_ENV, "/data/tenant.csv")
+    out = tmp_path / "switch_site_detectors.json"
+    assert lo.main(["--arm-child", "site_detectors", "--json-out", str(out), "--cases", str(tmp_path / "c.json")]) == 0
+    assert order == [("switch", "site_detectors"),
+                     ("arm", "/data/tenant.csv", {"SITE_DETECTORS_ENABLED": "false"}, "switch_site_detectors_episodes.json")]
+    assert json.loads(out.read_text())["result"]["total"] == {"passed": 1, "cases": 1}
+
+    # an unavailable switch: no arm is run, the status is written
+    order.clear()
+    monkeypatch.setattr(switches, "apply_switch", lambda name: order.append(("switch", name)) or "switch_unavailable")
+    out2 = tmp_path / "switch_noise.json"
+    assert lo.main(["--arm-child", "noise", "--json-out", str(out2)]) == 0
+    assert order == [("switch", "noise")]
+    assert json.loads(out2.read_text()) == {"arm": "noise", "status": "switch_unavailable"}
+    with pytest.raises(SystemExit):
+        lo.main(["--arm-child", "noise"])                                   # no --json-out
+
+
+def test_switch_arm_timeout_and_missing_result_are_errors(monkeypatch, world):
+    def timeout(cmd, *, env, timeout):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(lo, "_launch", timeout)
+    entry = lo.run_switch_arm("noise", world["tenant"], cases_path=world["cases"], work_dir=world["work"], timeout=5)
+    assert entry["status"] == "error" and entry["exit_code"] is None and "timeout" in entry["stderr_last"]
+
+    monkeypatch.setattr(lo, "_launch", lambda cmd, *, env, timeout: subprocess.CompletedProcess(cmd, 0, "", ""))
+    entry = lo.run_switch_arm("noise", world["tenant"], cases_path=world["cases"], work_dir=world["work"])
+    assert entry["status"] == "error" and entry["stderr_last"] == "the child wrote no result file"
+
+    # without today's score the entry carries the figures but no case ids
+    FakeChild(monkeypatch, world["today"], {"noise": ({"R02"}, {"real": [], "generated": []})})
+    entry = lo.run_switch_arm("noise", world["tenant"], cases_path=world["cases"], work_dir=world["work"])
+    assert entry["status"] == "ok" and entry["passed"] == 2 and entry["gained"] is None
+
+    with pytest.raises(KeyError):
+        lo.run_switch_arm("lstm", world["tenant"], cases_path=world["cases"], work_dir=world["work"])
+    with pytest.raises(ValueError, match="inside the repository"):
+        lo.run_switch_arm("noise", world["tenant"], cases_path=world["cases"], work_dir=REPO_ROOT / "cs6_no")
+    assert not (REPO_ROOT / "cs6_no").exists()
+
+
+def test_leave_one_out_refuses_a_score_of_other_cases(world):
+    with pytest.raises(ValueError, match="today's score was taken on cases"):
+        lo.leave_one_out(None, {**world["today"], "cases_sha256": "0" * 64}, WORLD, cases_path=world["cases"],
+                         work_dir=world["work"], switch_arms=False)
+    with pytest.raises(ValueError, match="need the tenant file"):
+        lo.leave_one_out(None, world["today"], WORLD, cases_path=world["cases"], work_dir=world["work"])
+    report = lo.leave_one_out(None, world["today"], WORLD, cases_path=world["cases"], work_dir=world["work"],
+                              switch_arms=False)
+    assert all(a["switch"] is None for a in report["arms"])
+    lines = lo.render_text(report)
+    assert lines[1].endswith("| switch not run")
+    assert lines[6].endswith("| switch none (filter only)")
+
+
+def test_main_writes_the_report_and_prints_the_text(monkeypatch, world, tmp_path, capsys):
+    score_path, episodes_path = tmp_path / "score.json", tmp_path / "episodes.json"
+    score_path.write_text(json.dumps(world["today"]), encoding="utf-8")
+    episodes_path.write_text(json.dumps(WORLD), encoding="utf-8")
+    out_dir = tmp_path / "out"
+    base = ["--score", str(score_path), "--episodes", str(episodes_path), "--cases", str(world["cases"])]
+
+    # blocked: no tenant for the switch arms; an out-dir inside the repository; alerting forced off
+    monkeypatch.delenv(run.TENANT_ENV, raising=False)
+    monkeypatch.delenv(run.FORCE_OFF_ENV, raising=False)
+    assert lo.main(base + ["--out-dir", str(out_dir)]) == run.EXIT_BLOCKED
+    assert capsys.readouterr().out.strip() == run.BLOCKED_TENANT
+    assert lo.main(base + ["--out-dir", str(REPO_ROOT / "cs6_no"), "--no-switch-arms"]) == run.EXIT_BLOCKED
+    assert capsys.readouterr().out.startswith("blocked:") and not (REPO_ROOT / "cs6_no").exists()
+    world["tenant"].write_text("x", encoding="utf-8")
+    monkeypatch.setenv(run.TENANT_ENV, str(world["tenant"]))
+    monkeypatch.setenv(run.FORCE_OFF_ENV, "1")
+    assert lo.main(base + ["--out-dir", str(out_dir)]) == run.EXIT_BLOCKED
+    assert capsys.readouterr().out.startswith(f"blocked: {run.FORCE_OFF_ENV}")
+    monkeypatch.delenv(run.FORCE_OFF_ENV)
+    assert not out_dir.exists()
+    with pytest.raises(SystemExit):
+        lo.main(["--out-dir", str(out_dir)])                               # no --score / --episodes
+
+    # with the switch arms (children faked)
+    fake = FakeChild(monkeypatch, world["today"])
+    assert lo.main(base + ["--out-dir", str(out_dir)]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    report = json.loads((out_dir / lo.REPORT_FILE).read_text(encoding="utf-8"))
+    assert printed == lo.render_text(report) + [f"wrote {out_dir.resolve() / lo.REPORT_FILE}"]
+    assert [c["name"] for c in fake.calls] == list(switches.SWITCH_NAMES)
+    assert Path(fake.calls[0]["cmd"][fake.calls[0]["cmd"].index("--json-out") + 1]).parent == (
+        out_dir.resolve() / lo.WORK_DIR_NAME)
+
+    # a score of other cases is blocked
+    score_path.write_text(json.dumps({**world["today"], "cases_sha256": "0" * 64}), encoding="utf-8")
+    assert lo.main(base + ["--out-dir", str(out_dir), "--no-switch-arms"]) == run.EXIT_BLOCKED
+    assert capsys.readouterr().out.startswith("blocked: today's score was taken on cases")
