@@ -43,6 +43,7 @@ EVIDENCE_KEYS = {
     "frozen_level",
     "spread",
     "tolerance",
+    "dwell_width",
     "min_hours",
     "clean_spread_quantiles",
     "duration_hours",

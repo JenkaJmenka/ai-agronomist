@@ -11,10 +11,12 @@ from unittest.mock import MagicMock
 
 import pandas as pd
 
+from src.models.site_detection import stuck_tolerant
 from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, RegimePeriod
 from src.models.site_detection.pair_checks import AirCanopyPairCheck, PsychrometricPairCheck, RedundantPairCheck
 from src.models.site_detection.registry import registered_detectors
 from src.models.site_detection.site_context import assumes_crop, build_site_context
+from src.models.site_detection.stuck_tolerant import StuckTolerantDetector
 
 T0 = pd.Timestamp("2026-11-15 03:00", tz="UTC")
 
@@ -28,6 +30,8 @@ BINDINGS = [
     _binding("canopy", "canopy_temperature"),
     _binding("rh", "relative_humidity", unit="%"),
     _binding("air2", "air_temperature"),
+    _binding("vpd", "humidity_deficit", unit="g/m3"),
+    _binding("rh_frac", "relative_humidity", unit="fraction"),
 ]
 CONTEXT = build_site_context(
     None, BINDINGS, regime_periods=[RegimePeriod("p", "empty", pd.Timestamp("2026-11-01", tz="UTC"), None)]
@@ -93,3 +97,76 @@ def test_a_mock_detector_never_assumes_a_crop():
             return True
 
     assert assumes_crop(Declared(), bound, CONTEXT, episode) is True
+
+
+# --- stuck_tolerant (ADR-102 D6, ADR-103 D1) ------------------------------------------------
+
+
+def _stuck(key: str, evidence) -> tuple:
+    return Bound(key, (key,)), _episode((key,), evidence)
+
+
+def _stuck_evidence(frozen_level, dwell_width, tolerance=0.05):
+    ev = {"frozen_level": frozen_level, "spread": 0.0, "tolerance": tolerance, "min_hours": 3.0}
+    if dwell_width is not None:
+        ev["dwell_width"] = dwell_width
+    return ev
+
+
+def test_stuck_tolerant_assumes_a_crop_only_for_humidity_at_the_saturation_limit(monkeypatch):
+    det = StuckTolerantDetector()
+    assert type(det).declares_crop_assumption is True
+    # Relative humidity frozen at 100 % and within dwell_width of it (the zone edge is inclusive).
+    for frozen in (100.0, 99.9, 99.75):
+        bound, episode = _stuck("rh", _stuck_evidence(frozen, 0.25))
+        assert assumes_crop(det, bound, CONTEXT, episode) is True, frozen
+    # Humidity deficit rests at its lower limit 0.
+    bound, episode = _stuck("vpd", _stuck_evidence(0.1, 0.2))
+    assert assumes_crop(det, bound, CONTEXT, episode) is True
+    # The registered instance answers the same.
+    registered = {d.detector_id: d for d in registered_detectors()}
+    bound, episode = _stuck("rh", _stuck_evidence(100.0, 0.25))
+    assert assumes_crop(registered["stuck_tolerant"], bound, CONTEXT, episode) is True
+    # Without context, the binding is unknown: False.
+    assert assumes_crop(det, bound, None, episode) is False
+    # A relative humidity in another unit has no saturation level: False.
+    bound_frac, episode_frac = _stuck("rh_frac", _stuck_evidence(100.0, 0.25))
+    assert assumes_crop(det, bound_frac, CONTEXT, episode_frac) is False
+    # Missing or non-finite evidence (an episode stored before dwell_width joined it): False.
+    for evidence in (
+        _stuck_evidence(100.0, None),
+        _stuck_evidence(100.0, float("nan")),
+        _stuck_evidence(float("nan"), 0.25),
+        {"dwell_width": 0.25},
+    ):
+        bound, episode = _stuck("rh", evidence)
+        assert assumes_crop(det, bound, CONTEXT, episode) is False, evidence
+    # The quantity list is read at call time: without humidity in it, no crop is assumed.
+    monkeypatch.setattr(stuck_tolerant, "SITE_LIMIT_REST_WITHOUT_EXPLANATION", ("humidity_deficit",))
+    bound, episode = _stuck("rh", _stuck_evidence(100.0, 0.25))
+    assert assumes_crop(det, bound, CONTEXT, episode) is False
+
+
+def test_stuck_tolerant_does_not_for_an_air_temperature_binding():
+    det = StuckTolerantDetector()
+    # Any level, even one that would sit at a humidity limit: the binding quantity decides.
+    for frozen in (100.0, 0.0, 21.5):
+        bound, episode = _stuck("air", _stuck_evidence(frozen, 0.25))
+        assert assumes_crop(det, bound, CONTEXT, episode) is False, frozen
+    # A channel that has no binding in the context.
+    bound, episode = _stuck("unknown", _stuck_evidence(100.0, 0.25))
+    assert assumes_crop(det, bound, CONTEXT, episode) is False
+
+
+def test_stuck_tolerant_does_not_for_humidity_frozen_away_from_the_limit():
+    det = StuckTolerantDetector()
+    # Just outside the zone and far from it.
+    for frozen in (99.7, 97.0, 60.0):
+        bound, episode = _stuck("rh", _stuck_evidence(frozen, 0.25))
+        assert assumes_crop(det, bound, CONTEXT, episode) is False, frozen
+    # tolerance is never the width: a wide tolerance does not widen the zone.
+    bound, episode = _stuck("rh", _stuck_evidence(97.0, 0.25, tolerance=5.0))
+    assert assumes_crop(det, bound, CONTEXT, episode) is False
+    # Humidity deficit away from 0.
+    bound, episode = _stuck("vpd", _stuck_evidence(3.0, 0.2))
+    assert assumes_crop(det, bound, CONTEXT, episode) is False

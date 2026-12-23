@@ -818,6 +818,36 @@ class StuckTolerantDetector:
     detector_id = "stuck_tolerant"
     lookback_hours: float = float(max(STUCK_TOLERANT_MIN_HOURS_GRID))
     accepts_site_context = True
+    # A humidity episode at its saturation limit assumes a transpiring crop (ADR-102 D6).
+    declares_crop_assumption = True
+
+    def assumes_crop(self, bound: Bound, context: Optional[SiteContext], episode: Episode) -> bool:
+        """True only for an episode frozen in the limit-rest zone of a quantity that needs no explanation.
+
+        The bound channel's binding quantity must be in
+        ``SITE_LIMIT_REST_WITHOUT_EXPLANATION`` (read at call time) and have a
+        saturation level (``_saturation_level``, quantity and unit), and the
+        evidence ``frozen_level`` must lie within the evidence ``dwell_width``
+        of that level, as ``_at_limit`` defines the zone (ADR-102 D6, ADR-103
+        D1). False without context, for any other binding, and when either
+        evidence value is missing or not finite (an episode stored before
+        ``dwell_width`` joined the evidence). ``tolerance`` is never the width.
+        """
+        if context is None or not bound.channels:
+            return False
+        key = bound.channels[0]
+        binding = _binding_of(context, key)
+        if binding is None or binding.quantity not in SITE_LIMIT_REST_WITHOUT_EXPLANATION:
+            return False
+        level = _saturation_level(context, key)
+        if level is None:
+            return False
+        evidence = episode.evidence if isinstance(episode.evidence, Mapping) else {}
+        frozen = _number(evidence.get("frozen_level"))
+        width = _number(evidence.get("dwell_width"))
+        if frozen is None or width is None:
+            return False
+        return bool(_at_limit(np.array([frozen]), level[0], width)[0])
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:
         """One Bound per scorable binding, binding_key = channel_key.
@@ -1019,6 +1049,8 @@ class StuckTolerantDetector:
                 "frozen_level": float(np.median(seg)),
                 "spread": _spread(seg),
                 "tolerance": tolerance,
+                # The width the limit-rest rule used: assumes_crop reads it (ADR-103 D1).
+                "dwell_width": dwell_width,
                 "min_hours": min_hours,
                 "clean_spread_quantiles": dict(params.get("clean_spread_quantiles", {})),
                 "duration_hours": float((ts[end_p] - ts[onset_p]).total_seconds() / 3600.0),
