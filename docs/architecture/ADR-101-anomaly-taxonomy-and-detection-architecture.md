@@ -3,6 +3,9 @@
 - Status: **Proposed, 2026-12-23, amended the same day (amendment 1, see the update note below).** Reference
   document; plan only. No task is added or changed in `.agents/tasks.json` (both goals forbid it). Nothing here
   changes `src/`, a switch, a flag or a Railway variable.
+  **Decision 1 recorded 2026-12-23 (third pass, §9.1 and §11):** Eugene decided item 18 of §9 (replace the five
+  `PhysicsValidator` rules by the relations of §3.5). That pass adds the gated tasks `PV-G0` and `T-PV-*` to
+  `.agents/tasks.json`; nothing else of §9 is decided, and this ADR still changes no code, switch or variable.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -92,6 +95,13 @@ live alerts (§8.4).
 12. **Рішення за Євгеном — §9** (пункти 11 і 15 зняті; додано 17–23). Найважливіші нові: 17 (перевести
     `pair_air_canopy` у тінь), 18 (прибрати п'ять правил `PhysicsValidator`), 19 (один власник перевірки
     дефіциту вологості).
+13. **Рішення 23.12.2026, 16:44 (картка, відповідь «Замінити»): пункт 18 вирішено.** П'ять правил
+    `PhysicsValidator` замінюємо простими фізичними зв'язками §3.5: старі правила прибрати. Це змінює алерти на
+    live-даних. Робити **лише після** того, як контрольний набір (ADR-102, `tests/research/control_set/`) існує
+    і дав базову лінію. Відповідь стосується тільки цієї заміни, не інших видалень. Запис: §9.1; план і задачі:
+    §11. Нового детектора заміна не додає: PH-1 і PH-3 уже є в коді (`pair_psychrometric`, `pair_air_canopy`),
+    решта зв'язків §3.5.1 лишаються неактивними або контекстом. Після заміни повітря 45–80 °C чи −40…5 °C на
+    live вже не буде алертом (§8.4 C1), доки немає межі сайту (п. 23, не вирішено).
 
 ## 0. What was read, what was not
 
@@ -619,7 +629,8 @@ is [R]'s and was not re-verified here.
 
 ## 9. Open decisions for Eugene
 
-Each changes what the operator sees. The recommendation is the architect's; none is taken.
+Each changes what the operator sees. The recommendation is the architect's; none is taken, except an item
+marked **DECIDED** in its row and recorded in §9.1.
 
 | # | Decision | Recommendation | What the product loses |
 |---|---|---|---|
@@ -640,12 +651,28 @@ Each changes what the operator sees. The recommendation is the architect's; none
 | 15 | ~~May a `low` confidence episode alert?~~ | **Withdrawn (amendment 1)**: there is no confidence grade, §5.2 | — |
 | 16 | Who labels: operator feedback as the only real labels; a target count before any promotion of a shadow type | Yes; name the count | Nothing; it is the main risk [A2] names |
 | 17 | `pair_air_canopy` (PH-3) alerts today (switch on, `config.py:3046-3050`). Force it to shadow now, with `SITE_DETECTOR_ALERTING_FORCE_OFF` on the api **and** the worker service, until an operator has labelled its episodes | Yes. The variable is yours to set; this ADR sets nothing | Its alerts (41 true / 19 false / 58 unclear by our rules on the one real file). Episodes stay visible as shadow |
-| 18 | Remove all five `PhysicsValidator` rules (§3.5.4). Limits live in the one table of type 2; relations live in §3.5.1 | Yes, as one decision: rules 3 and 4 are duplicates, 1 and 2 claim faults physics does not support, 5 only hides | §8.4 C1 … C5. If "air below 5 °C" matters to you as an alert, say so: it becomes a site limit or a setpoint check, not a physics rule |
-| 19 | One owner of the humidity deficit check: keep `pair_psychrometric`, remove `validate_row` as a check and the upload stat-pair suppression (§3.5.3) | Yes | §8.4 C6, C7. At tenant_1 the kept check is inactive (derived deficit), so after this **nothing** checks the deficit there. That is the honest state: today's checks compare a number with itself |
+| 18 | **DECIDED 2026-12-23: replace (§9.1, D1). Gated on the control-set baseline (§11.1).** Remove all five `PhysicsValidator` rules (§3.5.4). Limits live in the one table of type 2; relations live in §3.5.1 | Yes, as one decision: rules 3 and 4 are duplicates, 1 and 2 claim faults physics does not support, 5 only hides | §8.4 C1 … C5. If "air below 5 °C" matters to you as an alert, say so: it becomes a site limit or a setpoint check, not a physics rule |
+| 19 | One owner of the humidity deficit check: keep `pair_psychrometric`, remove `validate_row` as a check and the upload stat-pair suppression (§3.5.3). **Still open as its own item**; planned as `T-PV-4b` and `T-PV-4c` because the goal of the third pass asks for it, and held for Eugene's word (§9.1 scope note) | Yes | §8.4 C6, C7. At tenant_1 the kept check is inactive (derived deficit), so after this **nothing** checks the deficit there. That is the honest state: today's checks compare a number with itself |
 | 20 | New type `pinned_at_limit` and a duration cap on every excuse (R7) | Yes, shadow first; the cap is measured on clean weeks, not typed in | The silence over long stays at 0 or 100 % |
 | 21 | `level_shift` is a relabel of a `noise` detection, not a detector (R4); humidity level shift is shadow | Yes | The label `accuracy_decline` on a step |
 | 22 | `noise` alerts above the budget by your exception of 2026-11-30 (p90 5.8 against 3). Keep the exception, or put `noise` in shadow until it meets the budget | Keep for tenant_1, recorded as an exception; no other site inherits it | Nothing now |
 | 23 | Limits of type 2: re-key the one table from four column names to quantities and allow a per-site override | Yes | Nothing; it is what lets items 18 C1 and C2 be answered per site |
+
+### 9.1 Decisions taken
+
+| # | Item of §9 | Decision | Who, when | Words | Scope | Gate |
+|---|---|---|---|---|---|---|
+| D1 | 18 | **Replace**: the five `PhysicsValidator` rules are replaced by the few simple physical relations of §3.5. The old rules are removed; the relations of §3.5.1 are what "physics" means from then on | Eugene, 2026-12-23 16:44 | Card option: «Замінити» | Only the `PhysicsValidator` replacement. It changes alerts on live data (§8.4 C1 … C5) and Eugene decided it knowing that. It is **not** a go for any other removal of §8 or §9 | Nothing is built before the control set (ADR-102, `tests/research/control_set/`, built in another thread) exists on `origin/main` and has given a baseline (§11.1) |
+
+**Scope note on item 19 (the architect's reading, not Eugene's words).** The goal of this pass lists, as part of
+the replacement, "PH-1 stays `pair_psychrometric`: remove the three other deficit checks (`validate_row` use,
+upload stat-pair suppression)". One of the three is `PhysicsValidator` rule 1 and is inside D1. The other two
+are item 19 (§8.4 C6 and C7): they are not rules of `PhysicsValidator`, C7 changes **upload** alerts, not live
+ones, and the card answer as relayed names only the five rules. They are planned (`T-PV-4b`, `T-PV-4c`) because
+§3.5.3 is part of §3.5 and the goal asks for them, but item 19 is **not** marked decided here. The orchestrator
+asks Eugene one question before either task is dispatched: "Does «Замінити» also remove the fixed-tolerance
+deficit check of the API pipeline and the upload pair suppression (item 19)?" and passes his words with
+`--decision`. `T-PV-1` … `T-PV-4` do not depend on the answer.
 
 ## 10. Limits of this ADR
 
@@ -664,3 +691,134 @@ Each changes what the operator sees. The recommendation is the architect's; none
 - Type 11 and the duration cap of R7 are designs without a measurement.
 - §8 lists what was found by reading the named files; it is not a complete audit of `src/models/`.
 - No number here is a target. A later task that cites one re-measures it on `origin/main` first.
+
+## 11. Plan for decision D1: the `PhysicsValidator` replacement (third pass, 2026-12-23)
+
+Plan only. Read for this pass (Read, Grep, Glob; the architect has no shell, nothing was run):
+`physics_validator.py` (all), `comprehensive_pipeline.py:204-231`, `:1318-1557`, `:1764-1865`, `:2110-2229`,
+`upload_portions.py:120-317`, `:636-649`, `scoring/precedence.py:378-440`, `live/enrichment.py:128-232`,
+`psychrometric_validator.py:86-119`, `pair_checks.py:1-40`, `:400-489`, `scripts/agents/dispatch.sh:1-170`,
+`scripts/agents/tasktool.py:28-167`, `tests/parity/test_scoring_parity.py:1-305`, `tests/parity/test_clock_b1.py:55-88`,
+`tests/unit/test_scada_detectors.py:222-370`, `tests/api/test_comprehensive_pipeline_sprint_a.py:120-159`,
+`:550-617`, `tests/fixtures/scoring_parity_snapshot.json:100-169`, and Grep over `src/` and `tests/` for every
+name the tasks cite. **Not read:** `origin/main` (the checkout was not compared with it), ADR-102 and
+`tests/research/control_set/` (neither is in this checkout), `tests/parity/_golden_corpus.py` beyond its names,
+`_rule_stage`, `tests/api/test_psychrometric_suppression.py` beyond its test names.
+
+### 11.1 The gate, and how it is enforced
+
+- **Fact.** This checkout holds no `ADR-102*`, no `tests/research/control_set/` and no task whose text names
+  the control set (Glob and Grep, 2026-12-23). So no control-set task id exists to depend on.
+- **Fact.** `dispatch.sh` starts a worker whatever the task's `status` is. It refuses on two things only: the
+  retry count, and a `depends_on` entry that has not passed or whose branch is not merged into the base
+  (`dispatch.sh:124-148`). The schema has no "blocked" status (`tasktool.py:49-51`). A status that
+  `dispatch.sh` will not start therefore does not exist.
+- **Decision.** One gate task, `PV-G0` (the `HI-G1` / `KB-G1` pattern, assignee architect): it records in §11.5
+  that the control set and its baseline are on `origin/main`, with the path, the command and the commit, and
+  writes `blocked` when they are not. Every `T-PV-*` task depends on it, directly or through its chain, and
+  says "blocked until the ADR-102 control set baseline is merged" in its notes.
+- **Trade-off.** One more task and one more small PR (the record). Against it: a note in a description stops
+  nobody, and a `depends_on` on a gate is the only block the script enforces. Rejected: `status: failed` or
+  `escalated` as a parking state (they mean something else to `report.sh` and to the orchestrator's rule 6, and
+  `dispatch.sh` does not refuse them either).
+- **If a control-set task id is on `origin/main`** (the orchestrator checks with
+  `git show origin/main:.agents/tasks.json`): a short architect pass adds that id to `PV-G0.depends_on`.
+  Nothing else changes.
+- **If the baseline can be reproduced only on Eugene's Mac:** `PV-G0` records that and writes `blocked`; the
+  control-set lines of the acceptance criteria below then need a new architect pass.
+
+### 11.2 What "replace" builds, honestly
+
+D1 adds **no new detector**. Of the relations of §3.5.1: PH-1 is `pair_psychrometric` and PH-3 is
+`pair_air_canopy`, both in the code; PH-2 has no channel at any site and is not built; PH-4 and PH-5 are
+context, and no mechanism that shows a relation as context is decided or planned here; PH-6 is shadow with no
+implementation. So the replacement is: remove the five rules, name the two existing checks as PH-1 and PH-3 in
+their own text, and nothing else. The alerting switches of the two kinds (`config.py:3046-3050`) are not
+touched: `pair_psychrometric` stays off, `pair_air_canopy` stays on (item 17, open).
+
+Consequences Eugene should hear with the plan, each already in §8.4:
+
+- After `T-PV-2`, a window of air temperature between 45 and 80 °C, or between −40 and 5 °C, is **no alert on
+  live or on the API**. The golden case `heat_excursion` (about 55 °C for a whole window) is an anomaly today
+  only through rule 4 (`scoring_parity_snapshot.json:109-163`: no detector voted). Item 23 (a site limit) is
+  not decided and not built, so nothing takes the rule's place.
+- After `T-PV-3`, light at night is no alert on live or on the API (`night_light` golden case).
+- After `T-PV-2`, windows that rule 5 quieted are judged like any other (C5): more results, not fewer.
+
+### 11.3 The tasks
+
+One owner per task (CLAUDE.md table). The goal's suggested split is kept, with three changes that the
+ownership table and the code force:
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `PV-G0` | architect | Gate record (§11.1, §11.5) | none |
+| `T-PV-1` | qa-engineer | Before-snapshot of today's `PhysicsValidator` on named fixture windows, three layers: the validator, the live tick (`run_rules`), the API run | none (tests only) |
+| `T-PV-1b` | qa-engineer | Control-set cases: night lamp light, T and RH rising together (misting), normal diurnal cycle; their baseline on today's code | none (tests only) |
+| `T-PV-2` | ml-engineer | Remove rules 3, 4 and 5 from `physics_validator.py` | **C1, C2, C5** (live, API) |
+| `T-PV-3` | backend-engineer | The pipeline stops calling `PhysicsValidator`: rules 1 and 2 stop acting; the confirm and suppress paths fed by it and the four fault-map entries go | **C3, C4** (live, API) |
+| `T-PV-3b` | ml-engineer | Delete `src/models/physics_validator.py` (no importer left) | none: snapshots byte-identical |
+| `T-PV-4` | ml-engineer | Text only: `pair_checks.py` names its two checks PH-1 and PH-3 of §3.5.1 | none |
+| `T-PV-4b` | backend-engineer | Remove the `validate_row` overlay of the API pipeline and its suppression | **C6** (API). Held: §9.1 scope note |
+| `T-PV-4c` | backend-engineer | Remove the upload stat-pair suppression | **C7** (upload). Held: §9.1 scope note |
+
+1. **`T-PV-1` is two tasks.** The snapshot can be specified to the file today. The control-set cases cannot:
+   the set's format is in a thread this pass could not read. Two tasks keep the unknown out of the known one.
+2. **`T-PV-3` (ml + backend in the goal) is two tasks, backend first.** A task never spans two owners. Order
+   chosen: the backend removes the call (this is where rules 1 and 2 stop acting), then the ml-engineer deletes
+   a module nobody imports, which must leave every snapshot byte-identical. The other order (ml empties the
+   rules, backend removes dead code) leaves an empty class alive for one PR and needs a fifth ml task.
+3. **`T-PV-4` (ml in the goal) is three tasks, two of them the backend's.** The two deficit checks to remove
+   are in `src/api/` (`comprehensive_pipeline.py:2134-2164`, `:1533-1551`; `upload_portions.py:246-317`,
+   `:647-649`), which the table gives to the backend-engineer. The ml part is text in `pair_checks.py`.
+
+**Before and after, in every task that changes behaviour.** `T-PV-1` commits
+`tests/fixtures/physics_validator_snapshot.json`. `T-PV-2` and `T-PV-3` regenerate it and
+`tests/fixtures/scoring_parity_snapshot.json`; the diff of the two files **is** the before/after comparison,
+and each task's acceptance names the cases that may change and says every other case is byte-identical.
+`T-PV-4b` and `T-PV-4c` each land a named test that fails on the base and passes at the head.
+
+**Order and deployment.** Every task is based on `origin/main` and starts after its dependency is merged
+(`dispatch.sh` checks). A merge to `main` deploys (Railway), so the live behaviour changes in two steps
+(`T-PV-2`, then `T-PV-3`), each small enough to revert by itself. Trade-off: two production changes instead of
+one; chosen because each then has its own snapshot diff and its own revert.
+
+**"Rename in text" is read narrowly.** `detector_id` values are stored with episodes and read by the web
+client and the LLM layer (`web/features/anomalies/components/DetectorEpisodeCard.tsx:12-13`,
+`src/api/services/llm/site_detectors.py:19`); `residual_formula` is shown to the operator. None of them is
+renamed. UI text and LLM prompts are item 9 of §9, which is open, and are not planned here.
+
+### 11.4 Left for the prune pass (found while planning, not planned)
+
+- `apply_rule_votes(physics_confirmed=…)` and `band_promotion(physics_suppressed=…)` (`precedence.py:381-439`,
+  ml-engineer) keep their parameters; after `T-PV-4b` the pipeline passes `False` to both. Removing a parameter
+  needs the caller's owner in the same change.
+- The `psychro_context` carry of the upload path (`upload_portions.py:135-140`, `scoring/stream_stages.py:377-532`,
+  `workers/upload_consumer.py:105-223`, `:495-617`, `mq/schemas.py:21-26`) is collected and no longer read
+  after `T-PV-4c`. It is part of a versioned queue payload, so it is not removed in passing.
+- `validate_row` and `PSYCHROMETRIC_HD_TOLERANCE` (`psychrometric_validator.py:90-119`, `config.py:1378-1380`)
+  have no caller in `src/` after `T-PV-4b` and `T-PV-4c`; their own tests keep them green.
+- The response key `physics_validation` stays in the pipeline result (the API schema and stored payloads carry
+  it); after `T-PV-4b` its value is the empty string on the normal path.
+- `humidity_fault` stays an allowed fault type (`schemas/incidents.py:43`, migration 029): old rows carry it.
+- `tests/parity/test_clock_b1.py` uses rule 2 as its probe that the live explain run got the data's own time
+  (`:82`). `T-PV-3` gives it another probe (the recorded sequence timestamp); the clock guarantee itself
+  (ADR-014 B1) must stay tested.
+
+### 11.5 Gate record (PV-G0)
+
+No record yet. **No `T-PV-*` task is dispatched before a row stands here.**
+
+Row form: `| PV-G0 | <met or not met> | <YYYY-MM-DD> | <path of the control set> | <baseline file> | <commit on origin/main> | <the comparison command> | <where it runs: repository fixtures, or a file outside the repository> |`
+
+### 11.6 Limits of this plan
+
+- Nothing was run. Which strict `xfail` rows of `tests/parity/test_scoring_parity.py` flip, and what the two
+  golden cases return after each removal, is reasoning from the snapshot and the code; the workers measure it
+  and report the difference.
+- The reasons the before-snapshot cases are expected to give (`T-PV-1`) are read from
+  `physics_validator.py:101-178`, not measured. A case that gives another reason on `origin/main` is a finding
+  to report, not a value to tune.
+- How often any of the five rules fires on a real site is still unmeasured (§10). The control set is what
+  bounds the change; this plan does not know its size or its cases.
+- The line numbers are of this checkout on 2026-12-23. Workers find places by content.
