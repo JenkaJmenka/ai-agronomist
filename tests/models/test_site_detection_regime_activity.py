@@ -62,7 +62,7 @@ def _frame(idx: pd.DatetimeIndex, **cols: np.ndarray) -> pd.DataFrame:
 
 
 def _between(idx: pd.DatetimeIndex, a: str, b: str) -> np.ndarray:
-    return np.asarray((idx >= DAY + pd.Timedelta(a)) & (idx <= DAY + pd.Timedelta(b)))
+    return np.asarray((idx >= DAY + pd.Timedelta(f"{a}:00")) & (idx <= DAY + pd.Timedelta(f"{b}:00")))
 
 
 def _bound(rule: str, key: str) -> Bound:
@@ -84,10 +84,10 @@ def _air_rise_frame(light: float = 0.0, outdoor_start: float = 5.0, outdoor_end:
     air = np.full(len(idx), 10.0)
     ramp = _between(idx, "02:00", "03:00")
     air[ramp] = np.linspace(10.0, 10.0 + SITE_REGIME_AIR_RISE_C + 2.0, int(ramp.sum()))
-    air[idx > DAY + pd.Timedelta("03:00")] = 10.0 + SITE_REGIME_AIR_RISE_C + 2.0
+    air[idx > DAY + pd.Timedelta("03:00:00")] = 10.0 + SITE_REGIME_AIR_RISE_C + 2.0
     out_air = np.full(len(idx), outdoor_start)
     out_air[ramp] = np.linspace(outdoor_start, outdoor_end, int(ramp.sum()))
-    out_air[idx > DAY + pd.Timedelta("03:00")] = outdoor_end
+    out_air[idx > DAY + pd.Timedelta("03:00:00")] = outdoor_end
     return _frame(idx, air=air, out_light=np.full(len(idx), light), out_air=out_air)
 
 
@@ -155,14 +155,14 @@ def test_a_warm_pipe_in_an_empty_period_gives_one_episode_with_channel_value_and
     assert len(episodes) == 1
     ep = episodes[0]
     assert ep.channel == "pipe" and ep.channels == ("pipe",)
-    assert ep.onset == DAY + pd.Timedelta("02:00")
+    assert ep.onset == DAY + pd.Timedelta("02:00:00")
     assert ep.detected == ep.onset
-    assert ep.end == DAY + pd.Timedelta("03:00")
+    assert ep.end == DAY + pd.Timedelta("03:00:00")
     assert ep.ongoing is False
     facts = ep.evidence["facts"]
     assert facts["channel"] == "pipe"
     assert facts["value"] == 12.0 + SITE_REGIME_PIPE_ABOVE_AIR_C + 5.0
-    assert pd.Timestamp(facts["time"]) == DAY + pd.Timedelta("02:00")
+    assert pd.Timestamp(facts["time"]) == DAY + pd.Timedelta("02:00:00")
     assert facts["rule"] == "pipe"
 
     # Still warm at the last sample of the frame: ongoing, no end.
@@ -197,12 +197,12 @@ def test_a_warm_pipe_in_a_no_crop_period_gives_nothing():
 def test_a_vent_step_in_an_empty_period_gives_an_episode():
     idx = _index()
     vent = np.zeros(len(idx))
-    vent[idx >= DAY + pd.Timedelta("04:00")] = SITE_REGIME_POSITION_STEP + 15.0
-    vent[idx == DAY + pd.Timedelta("03:00")] = np.nan  # a missing sample does not hide the step
+    vent[idx >= DAY + pd.Timedelta("04:00:00")] = SITE_REGIME_POSITION_STEP + 15.0
+    vent[idx == DAY + pd.Timedelta("03:00:00")] = np.nan  # a missing sample does not hide the step
     bound = _bound("opening", "vent")
     (ep,) = DET.detect(bound, _frame(idx, vent=vent), NO_LIGHT_PARAMS, _context("empty"))
     assert ep.channel == "vent"
-    assert ep.onset == DAY + pd.Timedelta("04:00")
+    assert ep.onset == DAY + pd.Timedelta("04:00:00")
     assert ep.evidence["facts"]["value"] == SITE_REGIME_POSITION_STEP + 15.0
     # A change below the step does not fire.
     small = np.where(vent > 0, SITE_REGIME_POSITION_STEP / 2.0, 0.0)
@@ -213,7 +213,7 @@ def test_an_air_rise_with_dark_light_and_flat_outdoor_air_gives_an_episode():
     frame = _air_rise_frame(light=0.0)
     (ep,) = DET.detect(_bound("air_rise", "air"), frame, LIGHT_PARAMS, _context("empty"))
     assert ep.channel == "air"
-    assert DAY + pd.Timedelta("02:00") < ep.onset <= DAY + pd.Timedelta("03:00")
+    assert DAY + pd.Timedelta("02:00:00") < ep.onset <= DAY + pd.Timedelta("03:00:00")
     assert ep.evidence["rule"] == "air_rise"
     witnesses = ep.evidence["context"]["witnesses"]
     assert witnesses["light"] == {"channel": "out_light", "value": 0.0}
@@ -262,7 +262,7 @@ def test_indoor_light_with_dark_outdoor_light_gives_an_episode_and_with_bright_o
     dark_outside = _frame(idx, in_light=lamps, out_light=np.zeros(len(idx)))
     (ep,) = DET.detect(bound, dark_outside, params, _context("empty"))
     assert ep.channel == "in_light"
-    assert ep.onset == DAY + pd.Timedelta("01:00") and ep.end == DAY + pd.Timedelta("02:00")
+    assert ep.onset == DAY + pd.Timedelta("01:00:00") and ep.end == DAY + pd.Timedelta("02:00:00")
     assert ep.evidence["calibration"] == {"dark_levels": params["dark_levels"]}
 
     bright_outside = _frame(idx, in_light=lamps, out_light=np.full(len(idx), 500.0))
@@ -321,7 +321,7 @@ def test_evidence_is_a_json_value_with_the_section_5_1_fields():
     assert ev["subject"] == {"channel": "pipe", "role": "heating_circuit", "quantity": "pipe_temperature"}
     observed = ev["observed"]
     assert observed["peak_value"] == 12.0 + SITE_REGIME_PIPE_ABOVE_AIR_C + 5.0
-    assert pd.Timestamp(observed["peak_time"]) == DAY + pd.Timedelta("02:00")
+    assert pd.Timestamp(observed["peak_time"]) == DAY + pd.Timedelta("02:00:00")
     assert observed["firing_samples"] == 8 * 12 + 1
     assert observed["duration_hours"] == 8.0
     assert ev["expected"]["pipe_above_air_c"] == SITE_REGIME_PIPE_ABOVE_AIR_C
