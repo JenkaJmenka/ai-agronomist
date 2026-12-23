@@ -8,7 +8,7 @@ from src.dashboard.services.api_client import DEFAULT_API_URL
 import pandas as pd
 import streamlit as st
 
-from src.dashboard.components.sensor_columns import get_all_sensor_columns
+from src.common.sensor_columns import get_all_sensor_columns
 from src.dashboard.components.anomaly_table import render as render_anomaly_table
 from src.dashboard.components.anomaly_table_view import render as render_anomaly_table_view
 from src.dashboard.components.charts import (

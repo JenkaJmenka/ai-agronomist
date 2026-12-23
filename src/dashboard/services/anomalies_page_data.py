@@ -24,7 +24,7 @@ from src.dashboard.components.inference_results import build_sensor_dataframe_fr
 from src.dashboard.services.anomaly_events import flagged_anomaly_mask
 from src.dashboard.services.diagnosis_enricher import enrich_dataframe
 from src.dashboard.services.incident_loader import fetch_incidents_in_range
-from src.dashboard.services.tz_normalize import strip_tz
+from src.common.tz_normalize import strip_tz
 
 _CHART_MAX_POINTS = 2000
 _TABLE_PAGE_SIZE = 10
