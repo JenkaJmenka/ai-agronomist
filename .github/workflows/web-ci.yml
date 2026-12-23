@@ -8,7 +8,7 @@ on:
   # until #75 happened to touch web/ and exposed the gap. That is the same
   # class of hole as a test subset silently not covering a changed path.
   push:
-    branches: [fe/nextjs-migration, main]
+    branches: [main]
   # pull_request keeps the path filter: a PR that only touches backend code
   # has no FE regression to check, and this is the one place the filter's
   # review-time cost/benefit still favors skipping the run.

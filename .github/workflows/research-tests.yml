@@ -1,0 +1,142 @@
+name: research-tests
+
+# `pytest (research)` runs only tests/research (offline research spikes,
+# ADR-029). It used to be a second job inside backend-tests.yml. It has its own
+# workflow so that a research failure cannot turn the `backend-tests` workflow
+# red: Railway's "Wait for CI" may wait on whole workflows (check suites), and
+# research spikes must not block a deploy.
+#
+# It is not a required check, so a detector or config refactor is not blocked
+# by research spikes that import production internals. It runs on the same
+# triggers, path filter, env and xdist settings as `pytest (unit + integration)`
+# in backend-tests.yml, so its failures stay visible on every PR and push.
+# The two jobs partition tests/ (minus tests/load) exactly: backend-tests runs
+# with --ignore=tests/research, this workflow runs only tests/research. No test
+# runs twice, none is dropped.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: research-tests-${{ github.ref }}
+  # cancel-in-progress is true only for pull_request events.
+  # See backend-tests.yml for the reasoning: never cancel push-to-main runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history is only needed on pull_request to three-dot diff.
+          # On push/schedule the composite action exits before diffing, so a
+          # shallow clone of depth 1 is sufficient and faster.
+          # String literals required: 0 is falsy in GitHub Actions expressions,
+          # so `cond && 0 || 1` evaluates to 1 for every event.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+
+      - name: Detect backend changes
+        id: detect
+        uses: ./.github/actions/backend-changed
+
+  pytest-research:
+    name: pytest (research)
+    # Not a required check (see header). Same needs/if as the gate job in
+    # backend-tests.yml so a failed `changes` job still runs research instead
+    # of skipping it.
+    needs: changes
+    # Run unless the changes job explicitly output 'false'.
+    # If changes failed (output is empty) we treat it as backend=true so the
+    # job fails closed rather than open: a skipped job satisfies status
+    # checks, allowing a broken commit through.
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python and restore venv cache
+        uses: ./.github/actions/python-deps
+        with:
+          # pytest-xdist is not in requirements.txt — install it here so the
+          # shared venv cache key (requirements*.txt hash) stays stable.
+          extra-packages: pytest-xdist
+
+      - name: Run test suite
+        env:
+          # conftest.py pins DATABASE_URL to a local SQLite file; set here too
+          # so a runner with a stray value cannot redirect the suite.
+          DATABASE_URL: sqlite+aiosqlite:///./test_global.db
+          # Run the seeded accuracy gate (marker accuracy_seeded) in CI.
+          ACCURACY_SEEDED: "1"
+        run: |
+          # python -m pytest, not bare pytest: it puts the repo root on
+          # sys.path so `import src...` resolves.
+          # tests/research only: the rest of tests/ runs in the
+          # `pytest (unit + integration)` job of backend-tests.yml.
+          # tests/conftest.py still applies (pytest loads conftests up to the
+          # rootdir), so fixtures and the per-worker SQLite file are the same.
+          # -p no:randomly keeps ordering deterministic.
+          # -n auto --dist loadfile: xdist parallel workers; loadfile keeps
+          # tests from the same module on the same worker (SQLite file-locking
+          # compatible — conftest.py gives each worker its own SQLite file).
+          # --junitxml: provides total-count data for the floor check below,
+          # replacing the old second --collect-only pass (~8 s saved per run).
+          python -m pytest tests/research \
+            -q \
+            --timeout=300 \
+            -p no:randomly \
+            -n auto \
+            --dist loadfile \
+            --junitxml=junit.xml
+
+      - name: Fail if the suite collected far fewer tests than expected
+        env:
+          SUITE_LABEL: pytest research
+          # tests/research collected 961 on 2cb20a96.
+          MIN_TESTS: "800"
+        run: |
+          # Assert a floor on collection so a silent import/collection failure
+          # cannot pass for a green suite. Parse from the junitxml produced
+          # above. Bump the floor as the suite grows.
+          count=$(python3 - << 'EOF'
+          import xml.etree.ElementTree as ET, sys
+          try:
+              tree = ET.parse("junit.xml")
+              root = tree.getroot()
+              # pytest may emit <testsuites><testsuite> or a bare <testsuite>
+              suite = root.find("testsuite") if root.tag == "testsuites" else root
+              if suite is None:
+                  suite = root
+              print(suite.get("tests", "0"))
+          except Exception as e:
+              print(f"0", file=sys.stderr)
+              print(f"Cannot parse junit.xml: {e}", file=sys.stderr)
+              print("0")
+          EOF
+          )
+          echo "Total tests from junitxml: ${count:-0}"
+          # Write the counts to the job summary (same format as backend-tests).
+          python3 - << 'EOF' >> "$GITHUB_STEP_SUMMARY" || true
+          import os, xml.etree.ElementTree as ET
+          root = ET.parse("junit.xml").getroot()
+          suites = root.findall("testsuite") if root.tag == "testsuites" else [root]
+          total = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
+          passed = total["tests"] - total["failures"] - total["errors"] - total["skipped"]
+          print(f"### Test baseline ({os.environ['SUITE_LABEL']})")
+          print(f"`{passed} passed, {total['skipped']} skipped or xfailed, {total['failures']} failed, {total['errors']} errors` "
+                f"on `{os.environ.get('GITHUB_SHA', '')[:9]}` ({os.environ.get('GITHUB_REF_NAME', '')})")
+          print("junit counts xfail as skipped; the pytest log line above splits them.")
+          EOF
+          if [ "${count:-0}" -lt "$MIN_TESTS" ]; then
+            echo "Expected at least $MIN_TESTS tests, got ${count:-0}"
+            echo "This may indicate a silent import or collection failure."
+            exit 1
+          fi

@@ -1,9 +1,9 @@
-"""``ExcessivePass1DiscardError`` reaches the tenant as HTTP 400 on both routes.
+"""``ExcessivePass1DiscardError`` reaches the tenant as HTTP 400 on the upload route.
 
 The discard guard's contract is that no API change was needed to surface it:
 ``ExcessivePass1DiscardError`` subclasses ``ValueError``, and
 ``bootstrap.InsufficientDataError`` **is** ``ValueError``
-(``src/models/bootstrap.py:53``), so both upload paths already map it to a 400.
+(``src/models/bootstrap.py:53``), so the upload path already maps it to a 400.
 
 That reasoning is correct and was entirely untested. It is also the kind of
 claim that rots quietly: a later refactor narrowing either ``except`` clause to
@@ -11,14 +11,11 @@ a concrete class would turn a precise 400 into a generic 500 — the route would
 still *respond*, so nothing would look broken, and the tenant would simply stop
 being told what was wrong with their upload.
 
-Two mappings are pinned:
+One mapping is pinned: ``src/api/routes/inference.py`` — the handlers around
+``resolve_upload_checkpoint``. (The standalone ``POST /api/v1/bootstrap/run``
+route that a second class here pinned was removed: it had no caller.)
 
-* ``src/api/routes/bootstrap.py`` — ``except InsufficientDataError`` around
-  ``ColdStartBootstrap.run``.
-* ``src/api/routes/inference.py`` — the handlers around
-  ``resolve_upload_checkpoint``.
-
-Both assert the **message survives into the response body**, not merely the
+The tests assert the **message survives into the response body**, not merely the
 status code. ``ColdStartBootstrap.run`` deliberately raises with the
 tenant-safe ``warning.message`` rather than the log text, precisely because
 ``str(exc)`` becomes this body; a 400 carrying a generic string would discard
@@ -91,87 +88,6 @@ def client(empty_database: AsyncSession) -> TestClient:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
-
-
-class TestBootstrapRoute:
-    """``POST /api/v1/bootstrap/run``."""
-
-    def test_excessive_discard_returns_400(self, client: TestClient) -> None:
-        with (
-            patch("src.api.routes.bootstrap.ColdStartBootstrap") as pass1_cls,
-            patch("src.api.routes.bootstrap.Pass2BootstrapDetector"),
-        ):
-            pass1_cls.return_value.run.side_effect = ExcessivePass1DiscardError(
-                TENANT_SAFE_DETAIL
-            )
-            response = client.post(
-                "/api/v1/bootstrap/run",
-                data={"tenant_id": "tenant-abc"},
-                files={"file": ("upload.csv", _upload_csv_bytes(), "text/csv")},
-            )
-
-        assert response.status_code == 400
-
-    def test_the_tenant_safe_message_survives_into_the_body(
-        self, client: TestClient
-    ) -> None:
-        """A 400 that drops the message tells the tenant nothing actionable."""
-        with (
-            patch("src.api.routes.bootstrap.ColdStartBootstrap") as pass1_cls,
-            patch("src.api.routes.bootstrap.Pass2BootstrapDetector"),
-        ):
-            pass1_cls.return_value.run.side_effect = ExcessivePass1DiscardError(
-                TENANT_SAFE_DETAIL
-            )
-            response = client.post(
-                "/api/v1/bootstrap/run",
-                data={"tenant_id": "tenant-abc"},
-                files={"file": ("upload.csv", _upload_csv_bytes(), "text/csv")},
-            )
-
-        assert response.json()[RESPONSE_MESSAGE_KEY] == TENANT_SAFE_DETAIL
-
-    def test_the_400_body_leaks_no_internal_identifiers(
-        self, client: TestClient
-    ) -> None:
-        with (
-            patch("src.api.routes.bootstrap.ColdStartBootstrap") as pass1_cls,
-            patch("src.api.routes.bootstrap.Pass2BootstrapDetector"),
-        ):
-            pass1_cls.return_value.run.side_effect = ExcessivePass1DiscardError(
-                TENANT_SAFE_DETAIL
-            )
-            response = client.post(
-                "/api/v1/bootstrap/run",
-                data={"tenant_id": "tenant-abc"},
-                files={"file": ("upload.csv", _upload_csv_bytes(), "text/csv")},
-            )
-
-        body = response.text
-        for identifier in ("BOOTSTRAP_", "MAD", "IsolationForest", "Traceback"):
-            assert identifier not in body
-
-    def test_an_unrelated_runtime_error_still_returns_500(
-        self, client: TestClient
-    ) -> None:
-        """Negative control: 400 is specific to the discard stop, not universal.
-
-        Without this, a route that returned 400 for every exception would pass
-        the two tests above.
-        """
-        with (
-            patch("src.api.routes.bootstrap.ColdStartBootstrap") as pass1_cls,
-            patch("src.api.routes.bootstrap.Pass2BootstrapDetector"),
-        ):
-            pass1_cls.return_value.run.side_effect = RuntimeError("GPU fell over")
-            response = client.post(
-                "/api/v1/bootstrap/run",
-                data={"tenant_id": "tenant-abc"},
-                files={"file": ("upload.csv", _upload_csv_bytes(), "text/csv")},
-            )
-
-        assert response.status_code == 500
-        assert TENANT_SAFE_DETAIL not in response.text
 
 
 class TestInferenceUploadRoute:

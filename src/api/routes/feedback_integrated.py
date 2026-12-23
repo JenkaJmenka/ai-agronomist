@@ -50,9 +50,11 @@ def _observe_online_learner_from_feedback(
     sequence so the learner still gets a gradient signal.
     """
     # Import here to avoid a circular import at module load time.
-    from src.api.routes.learning import _get_manager  # noqa: PLC0415
+    from src.api.services.online_learning_manager import (  # noqa: PLC0415
+        get_online_learning_manager,
+    )
 
-    manager = _get_manager()
+    manager = get_online_learning_manager()
 
     raw_sequence = getattr(incident, "sequence", None)
     if raw_sequence is not None:

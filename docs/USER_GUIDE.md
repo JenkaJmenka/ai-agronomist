@@ -88,16 +88,14 @@ Every anomaly type is documented in the [Anomaly Catalog](ANOMALY_CATALOG.md).
 docker compose up -d
 ```
 
-This starts PostgreSQL, RabbitMQ, Redis, the FastAPI API, the background worker,
-and the legacy Streamlit dashboard. The Next.js frontend is run separately (see
-below).
+This starts PostgreSQL, RabbitMQ, Redis, the FastAPI API and the background
+worker. The Next.js frontend is run separately (see below).
 
 | Service | URL |
 |---------|-----|
 | API | http://localhost:8000 |
 | API docs (OpenAPI) | http://localhost:8000/docs |
 | RabbitMQ management | http://localhost:15672 |
-| Streamlit (legacy) | http://localhost:8501 |
 
 ## Option B — local development
 
@@ -1091,10 +1089,9 @@ Use for a quick assessment of a new dataset. Results appear on Anomaly Detection
 but nothing persists.
 
 > Because it runs inside the HTTP request, this path is only suitable for
-> modestly sized files — a large CSV will hit a request timeout. The legacy
-> Streamlit dashboard enforced a hard cap of `UPLOAD_SYNC_MAX_ROWS` (20,000
-> rows) here; the Next.js path does not, so use one of the queued modes for
-> anything large.
+> modestly sized files — a large CSV will hit a request timeout. The Next.js
+> path enforces no row cap here, so use one of the queued modes for anything
+> large.
 
 > Even in analyze mode, if the tenant has **no active model**, cold-start training
 > runs opportunistically so the analysis is not done against a generic baseline.
@@ -1268,19 +1265,17 @@ feedback becomes excellent at last week's fault and blind to everything else.
 
 ## Online learning
 
-Continuous incremental adaptation, separate from full retraining:
+Continuous incremental adaptation, separate from full retraining.
 
-```bash
-curl -X POST http://localhost:8000/api/learning/observe \
-  -H "Content-Type: application/json" \
-  -d '{"tenant_id":"tenant_1","greenhouse_id":"gh_A","sequences":[[...]]}'
-```
+The `/api/learning/*` routes (`observe`, `jobs/observe`, `predict`,
+`statistics`, `history`, `drift`, model reset) were removed in 2026-12: no page
+called them. Online learning is not available in this deployment: it needs a
+shared base model, and models resolve per tenant (BACKLOG-12). To reset a
+tenant's trained models use `DELETE /api/models/{tenant_id}/versions`; to read
+the active model use `GET /api/models/{tenant_id}`.
 
 `ONLINE_LEARNING_RATE` 1e-4, `ONLINE_UPDATE_INTERVAL` 50, `ONLINE_BATCH_SIZE` 32,
-gradient clipping at 1.0.
-
-Drift is tracked at `DRIFT_WINDOW_SIZE` 100 with `DRIFT_THRESHOLD` 0.3; check it
-with `GET /api/learning/drift`.
+gradient clipping at 1.0 remain the learner's settings in `src/config.py`.
 
 ---
 

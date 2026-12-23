@@ -1,4 +1,4 @@
-# Production image: full FastAPI + Streamlit stack (CPU PyTorch)
+# Production image: FastAPI API and worker stack (CPU PyTorch)
 FROM python:3.11-slim-bookworm
 
 WORKDIR /app
@@ -18,7 +18,7 @@ RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/wh
 
 COPY . .
 
-RUN chmod +x docker/start-api.sh docker/start-dashboard.sh docker/start-worker.sh \
+RUN chmod +x docker/start-api.sh docker/start-worker.sh \
     && mkdir -p logs models/checkpoints data/synthetic \
     && useradd -m -u 1000 appuser \
     && chown -R appuser:appuser /app

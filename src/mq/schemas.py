@@ -102,17 +102,6 @@ class UploadFinalizeMessage(BaseModel):
     job_id: str
 
 
-class OnlineTrainingPortionMessage(BaseModel):
-    """A portion of sequences for the online-learning loop."""
-
-    job_id: str
-    tenant_id: str
-    greenhouse_id: Optional[str] = None
-    portion_idx: int = Field(..., ge=0)
-    portion_count: int = Field(..., ge=1)
-    sequences: list[list[list[float]]]
-
-
 class RetrainJobMessage(BaseModel):
     """Full LSTM-VAE retraining job; the worker streams data from the DB."""
 

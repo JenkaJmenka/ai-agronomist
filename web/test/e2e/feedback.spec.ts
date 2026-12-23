@@ -264,6 +264,15 @@ async function mockRepeats(page: import("@playwright/test").Page) {
   await page.route(REPEATS_ROUTE, (route) =>
     route.fulfill({ json: repeatsAnswer(episodeIdOf(route.request().url())) }),
   );
+  await page.route("**/api/bff/anomalies/episodes/*/detector-evidence**", (route) =>
+    route.fulfill({
+      json: {
+        episode_id: episodeIdOf(route.request().url()),
+        available: false,
+        reason: "no_site_detector_episode",
+      },
+    }),
+  );
 }
 
 test("opens the AI review panel from an episode row", async ({ page }) => {

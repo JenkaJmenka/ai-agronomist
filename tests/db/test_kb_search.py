@@ -302,7 +302,10 @@ async def test_given_query_field_matches_null_and_equal_chunks(session):
         crop="tomato", stage="flowering", detector="flatline", sensor_type="relative_humidity"
     )
     expected = ["flatline", "generic", "humidity", "tomato", "tomato_flowering"]
-    assert await by_key(session, filters=filters) == expected
+    # By key: detector rows, then rows of the query's sensor_type, then chunk_id (ADR-103 section 6).
+    assert await by_key(session, filters=filters) == [
+        "flatline", "humidity", "generic", "tomato", "tomato_flowering",
+    ]
     assert sorted(await by_vector(session, filters=filters)) == expected
 
 
@@ -395,6 +398,25 @@ async def test_detector_rows_come_first_by_key_and_survive_the_limit(session):
     ids = await by_key(session, filters=KbFilters(detector="flatline"), limit=4)
     assert ids == ["z_flatline_playbook", *generic[:3]]
     assert len(ids) == 4
+
+
+async def test_sensor_type_rows_come_first_by_key_and_survive_the_limit(session):
+    # ADR-103 section 6: among rows of the detector, the rows of the query's
+    # sensor_type come before the generic ones, though their chunk_ids sort later.
+    generic = [f"playbooks/stuck#{slug}" for slug in ("a", "b", "c")]
+    humidity = [f"playbooks/stuck-humidity#{slug}" for slug in ("a", "b")]
+    assert max(generic) < min(humidity)
+    await add(
+        session,
+        *(make_chunk(chunk_id, detector="stuck_tolerant") for chunk_id in generic),
+        *(
+            make_chunk(chunk_id, detector="stuck_tolerant", sensor_type="relative_humidity")
+            for chunk_id in humidity
+        ),
+    )
+    filters = KbFilters(detector="stuck_tolerant", sensor_type="relative_humidity")
+    assert await by_key(session, filters=filters, limit=2) == humidity
+    assert await by_key(session, filters=filters, limit=5) == [*humidity, *generic]
 
 
 async def test_most_specific_scope_wins_by_key(session):

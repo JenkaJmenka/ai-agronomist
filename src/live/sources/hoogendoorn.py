@@ -45,7 +45,7 @@ from typing import Any, ClassVar
 
 import httpx
 
-from src.live.events import CHANNEL_BOUNDS, SourceReading
+from src.live.events import SourceReading
 from src.live.sources.base import SourceConfig
 from src.live.sources.polling import PollingSourceConnector, parse_iso_timestamp
 from src.vendors.base import DataSourceConnectionError
@@ -256,9 +256,9 @@ class HoogendoornConnector(PollingSourceConnector):
             if not math.isfinite(fval):
                 continue
 
-            lo, hi = CHANNEL_BOUNDS[canonical]
-            clamped = max(lo, min(hi, fval))
-
+            # Pass the value through unchanged: an out-of-range reading
+            # (hardware fault, CO2 enrichment) must reach the OOB detector as
+            # measured, never clamped (OOB_LIMITS judges it).
             readings.append(
                 SourceReading(
                     source_id=self._config.source_id,
@@ -266,7 +266,7 @@ class HoogendoornConnector(PollingSourceConnector):
                     tenant_id=self._config.tenant_id,
                     greenhouse_id=self._config.greenhouse_id,
                     timestamp=ts,
-                    channels={canonical: clamped},
+                    channels={canonical: fval},
                 )
             )
 

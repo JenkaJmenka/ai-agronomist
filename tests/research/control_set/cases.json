@@ -1,0 +1,1080 @@
+{
+  "set_version": 2,
+  "timezone": "UTC",
+  "generated_seed": 0,
+  "sources": {
+    "F": "analysis/browser-check-2026-12-23/findings.md",
+    "T": "analysis/detector-types-generated-vs-real-2026-12-23.md",
+    "RR": "tests/research/results/real_data_recheck_deficit_min_duration.json",
+    "W": "tests/research/injection/weeks.py",
+    "INJ": "tests/research/injection/faults.py",
+    "E": "Eugene, goal of the amendment (ADR-102 section 9)"
+  },
+  "cases": [
+    {
+      "id": "R01",
+      "kind": "real",
+      "type": "stuck_fault",
+      "title": "Humidity saturated for a month",
+      "channels": [
+        "humidity"
+      ],
+      "period": {
+        "start": "2026-11-24T17:45:00+00:00",
+        "end": "2026-12-25T07:15:00+00:00"
+      },
+      "expected": {
+        "episodes": "1",
+        "channels": [
+          "humidity"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-11-24T17:45:00+00:00",
+          "end": "2026-12-25T07:15:00+00:00"
+        },
+        "tolerance_start_hours": 6,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "F",
+      "note": "cause open",
+      "chart_panels": [
+        [
+          "humidity"
+        ],
+        [
+          "measured_hd"
+        ],
+        [
+          "temperature",
+          "outdoor_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R02",
+      "kind": "real",
+      "type": "setpoint_excursion",
+      "title": "Cold weeks, air far below the heating setpoint",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-11-12T18:10:00+00:00",
+        "end": "2026-12-17T00:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-11-12T00:00:00+00:00",
+          "end": "2026-12-25T00:00:00+00:00"
+        },
+        "tolerance_start_hours": 48,
+        "tolerance_end_hours": 24
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "F",
+      "note": "cause open",
+      "chart_panels": [
+        [
+          "temperature",
+          "calculated_heating_temp",
+          "outdoor_temp"
+        ],
+        [
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ],
+        [
+          "humidity"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R03",
+      "kind": "real",
+      "type": "pair_air_canopy",
+      "title": "Steady plant to air offset at night",
+      "channels": [
+        "temperature",
+        "measured_plant_temp"
+      ],
+      "period": {
+        "start": "2026-12-26T16:00:00+00:00",
+        "end": "2026-12-30T09:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "0",
+        "channels": [
+          "temperature",
+          "measured_plant_temp"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "pair_air_canopy"
+        ],
+        "period": {
+          "start": "2026-12-26T16:00:00+00:00",
+          "end": "2026-12-30T09:00:00+00:00"
+        },
+        "tolerance_start_hours": 0,
+        "tolerance_end_hours": 0
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "F",
+      "note": "",
+      "chart_panels": [
+        [
+          "temperature",
+          "measured_plant_temp"
+        ],
+        [
+          "light"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R04",
+      "kind": "real",
+      "type": "statistical",
+      "title": "Humidity step down in one sample",
+      "channels": [
+        "humidity",
+        "measured_hd"
+      ],
+      "period": {
+        "start": "2026-12-25T09:05:00+00:00",
+        "end": "2026-12-25T09:35:00+00:00"
+      },
+      "expected": {
+        "episodes": "1",
+        "channels": [
+          "humidity",
+          "measured_hd"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-12-25T09:05:00+00:00",
+          "end": "2026-12-25T09:35:00+00:00"
+        },
+        "tolerance_start_hours": 0.5,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "F",
+      "note": "",
+      "chart_panels": [
+        [
+          "humidity"
+        ],
+        [
+          "measured_hd"
+        ],
+        [
+          "light"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R05",
+      "kind": "real",
+      "type": "statistical",
+      "title": "Heating pipes switching on and off",
+      "channels": [
+        "measured_pipe_1_temp",
+        "measured_pipe_2_temp"
+      ],
+      "period": {
+        "start": "2026-12-03T00:00:00+00:00",
+        "end": "2026-12-10T00:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "0",
+        "channels": [
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "statistical"
+        ],
+        "period": {
+          "start": "2026-12-03T00:00:00+00:00",
+          "end": "2026-12-10T00:00:00+00:00"
+        },
+        "tolerance_start_hours": 0,
+        "tolerance_end_hours": 0
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "F",
+      "note": "",
+      "chart_panels": [
+        [
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ],
+        [
+          "temperature",
+          "calculated_heating_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R06",
+      "kind": "real",
+      "type": "statistical",
+      "title": "Deficit rises with the midday sun",
+      "channels": [
+        "measured_hd"
+      ],
+      "period": {
+        "start": "2026-10-19T00:00:00+00:00",
+        "end": "2026-10-26T00:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "0",
+        "channels": [
+          "measured_hd"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "statistical"
+        ],
+        "period": {
+          "start": "2026-10-19T00:00:00+00:00",
+          "end": "2026-10-26T00:00:00+00:00"
+        },
+        "tolerance_start_hours": 0,
+        "tolerance_end_hours": 0
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "F",
+      "note": "",
+      "chart_panels": [
+        [
+          "measured_hd"
+        ],
+        [
+          "humidity"
+        ],
+        [
+          "light"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R07",
+      "kind": "real",
+      "type": "statistical",
+      "title": "Small deficit changes near saturation",
+      "channels": [
+        "measured_hd"
+      ],
+      "period": {
+        "start": "2026-12-04T00:00:00+00:00",
+        "end": "2026-12-12T00:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "0",
+        "channels": [
+          "measured_hd"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "statistical"
+        ],
+        "period": {
+          "start": "2026-12-04T00:00:00+00:00",
+          "end": "2026-12-12T00:00:00+00:00"
+        },
+        "tolerance_start_hours": 0,
+        "tolerance_end_hours": 0
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "F",
+      "note": "",
+      "chart_panels": [
+        [
+          "measured_hd"
+        ],
+        [
+          "humidity"
+        ],
+        [
+          "light"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R08",
+      "kind": "real",
+      "type": "stuck_tolerant",
+      "title": "Air temperature flat at night, first",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-10-02T02:05:00+00:00",
+        "end": "2026-10-02T05:20:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "stuck_fault",
+          "stuck_tolerant"
+        ],
+        "period": {
+          "start": "2026-10-02T02:05:00+00:00",
+          "end": "2026-10-02T05:20:00+00:00"
+        },
+        "tolerance_start_hours": 2,
+        "tolerance_end_hours": 2
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "RR",
+      "note": "",
+      "chart_panels": [
+        [
+          "temperature",
+          "calculated_heating_temp"
+        ],
+        [
+          "measured_pipe_1_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R09",
+      "kind": "real",
+      "type": "stuck_tolerant",
+      "title": "Air temperature flat at night, second",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-10-10T01:00:00+00:00",
+        "end": "2026-10-10T03:55:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "stuck_fault",
+          "stuck_tolerant"
+        ],
+        "period": {
+          "start": "2026-10-10T01:00:00+00:00",
+          "end": "2026-10-10T03:55:00+00:00"
+        },
+        "tolerance_start_hours": 2,
+        "tolerance_end_hours": 2
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "RR",
+      "note": "",
+      "chart_panels": [
+        [
+          "temperature",
+          "calculated_heating_temp"
+        ],
+        [
+          "measured_pipe_1_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R10",
+      "kind": "real",
+      "type": "stuck_tolerant",
+      "title": "Air temperature flat in the evening",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-11-06T21:10:00+00:00",
+        "end": "2026-11-06T23:20:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "stuck_fault",
+          "stuck_tolerant"
+        ],
+        "period": {
+          "start": "2026-11-06T21:10:00+00:00",
+          "end": "2026-11-06T23:20:00+00:00"
+        },
+        "tolerance_start_hours": 2,
+        "tolerance_end_hours": 2
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "RR",
+      "note": "",
+      "chart_panels": [
+        [
+          "temperature",
+          "calculated_heating_temp"
+        ],
+        [
+          "measured_pipe_1_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R11",
+      "kind": "real",
+      "type": "normal",
+      "title": "Normal winter week",
+      "channels": [
+        "temperature",
+        "humidity",
+        "measured_plant_temp",
+        "measured_hd",
+        "measured_pipe_1_temp",
+        "measured_pipe_2_temp"
+      ],
+      "period": {
+        "start": "2026-02-05T00:00:00+00:00",
+        "end": "2026-02-12T00:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "0",
+        "channels": [
+          "temperature",
+          "humidity",
+          "measured_plant_temp",
+          "measured_hd",
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-02-05T00:00:00+00:00",
+          "end": "2026-02-12T00:00:00+00:00"
+        },
+        "tolerance_start_hours": 0,
+        "tolerance_end_hours": 0
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "W",
+      "note": "",
+      "chart_panels": [
+        [
+          "temperature",
+          "measured_plant_temp"
+        ],
+        [
+          "humidity"
+        ],
+        [
+          "measured_hd"
+        ],
+        [
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R12",
+      "kind": "real",
+      "type": "normal",
+      "title": "Normal spring week",
+      "channels": [
+        "temperature",
+        "humidity",
+        "measured_plant_temp",
+        "measured_hd",
+        "measured_pipe_1_temp",
+        "measured_pipe_2_temp"
+      ],
+      "period": {
+        "start": "2026-05-07T00:00:00+00:00",
+        "end": "2026-05-14T00:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "0",
+        "channels": [
+          "temperature",
+          "humidity",
+          "measured_plant_temp",
+          "measured_hd",
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-05-07T00:00:00+00:00",
+          "end": "2026-05-14T00:00:00+00:00"
+        },
+        "tolerance_start_hours": 0,
+        "tolerance_end_hours": 0
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "W",
+      "note": "",
+      "chart_panels": [
+        [
+          "temperature",
+          "measured_plant_temp"
+        ],
+        [
+          "humidity"
+        ],
+        [
+          "measured_hd"
+        ],
+        [
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R13",
+      "kind": "real",
+      "type": "normal",
+      "title": "Normal summer week",
+      "channels": [
+        "temperature",
+        "humidity",
+        "measured_plant_temp",
+        "measured_hd",
+        "measured_pipe_1_temp",
+        "measured_pipe_2_temp"
+      ],
+      "period": {
+        "start": "2026-07-16T00:00:00+00:00",
+        "end": "2026-07-23T00:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "0",
+        "channels": [
+          "temperature",
+          "humidity",
+          "measured_plant_temp",
+          "measured_hd",
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-07-16T00:00:00+00:00",
+          "end": "2026-07-23T00:00:00+00:00"
+        },
+        "tolerance_start_hours": 0,
+        "tolerance_end_hours": 0
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "W",
+      "note": "",
+      "chart_panels": [
+        [
+          "temperature",
+          "measured_plant_temp"
+        ],
+        [
+          "humidity"
+        ],
+        [
+          "measured_hd"
+        ],
+        [
+          "measured_pipe_1_temp",
+          "measured_pipe_2_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "R14",
+      "kind": "real",
+      "type": "setpoint_not_reached",
+      "title": "Heating setpoint flat while the air stays far below it",
+      "channels": [
+        "temperature",
+        "calculated_heating_temp"
+      ],
+      "period": {
+        "start": "2026-11-12T00:00:00+00:00",
+        "end": "2026-12-25T00:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [
+          "calculated_heating_temp"
+        ],
+        "count_types": [
+          "setpoint_not_reached"
+        ],
+        "period": {
+          "start": "2026-11-12T00:00:00+00:00",
+          "end": "2026-12-25T00:00:00+00:00"
+        },
+        "tolerance_start_hours": 48,
+        "tolerance_end_hours": 48
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "E",
+      "note": "cause open; target behaviour: no detector on the upload path compares the air with its setpoint today, so the first score reads this case as missed",
+      "chart_panels": [
+        [
+          "temperature",
+          "calculated_heating_temp",
+          "outdoor_temp"
+        ],
+        [
+          "measured_pipe_1_temp"
+        ]
+      ],
+      "generated": null
+    },
+    {
+      "id": "G01",
+      "kind": "generated",
+      "type": "spike",
+      "title": "Spike on the air temperature",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-06-27T06:00:00+00:00",
+        "end": "2026-06-27T06:05:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-06-27T06:00:00+00:00",
+          "end": "2026-06-27T06:05:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "",
+      "chart_panels": null,
+      "generated": {
+        "family": "spike",
+        "variant": "default",
+        "week": 25,
+        "day": 3
+      }
+    },
+    {
+      "id": "G02",
+      "kind": "generated",
+      "type": "temperature_stuck",
+      "title": "Air temperature held flat",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-07-04T10:00:00+00:00",
+        "end": "2026-07-04T18:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-07-04T10:00:00+00:00",
+          "end": "2026-07-04T18:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "",
+      "chart_panels": null,
+      "generated": {
+        "family": "temperature_stuck",
+        "variant": "default",
+        "week": 26,
+        "day": 3
+      }
+    },
+    {
+      "id": "G03",
+      "kind": "generated",
+      "type": "noise",
+      "title": "Noise on the air temperature",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-07-11T14:00:00+00:00",
+        "end": "2026-07-11T18:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-07-11T14:00:00+00:00",
+          "end": "2026-07-11T18:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "",
+      "chart_panels": null,
+      "generated": {
+        "family": "noise",
+        "variant": "default",
+        "week": 27,
+        "day": 3
+      }
+    },
+    {
+      "id": "G04",
+      "kind": "generated",
+      "type": "level_shift",
+      "title": "Level shift of the air temperature",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-07-25T22:00:00+00:00",
+        "end": "2026-07-26T10:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-07-25T22:00:00+00:00",
+          "end": "2026-07-26T10:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "",
+      "chart_panels": null,
+      "generated": {
+        "family": "level_shift",
+        "variant": "default",
+        "week": 29,
+        "day": 3
+      }
+    },
+    {
+      "id": "G05",
+      "kind": "generated",
+      "type": "humidity_stuck",
+      "title": "Humidity held flat for a day",
+      "channels": [
+        "humidity"
+      ],
+      "period": {
+        "start": "2026-08-01T02:00:00+00:00",
+        "end": "2026-08-02T02:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "humidity"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-08-01T02:00:00+00:00",
+          "end": "2026-08-02T02:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "",
+      "chart_panels": null,
+      "generated": {
+        "family": "humidity_stuck",
+        "variant": "24h_sigma_0",
+        "week": 30,
+        "day": 3
+      }
+    },
+    {
+      "id": "G06",
+      "kind": "generated",
+      "type": "humidity_offset",
+      "title": "Humidity offset downwards for three days",
+      "channels": [
+        "humidity"
+      ],
+      "period": {
+        "start": "2026-08-22T06:00:00+00:00",
+        "end": "2026-08-25T06:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "humidity"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-08-22T06:00:00+00:00",
+          "end": "2026-08-25T06:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "",
+      "chart_panels": null,
+      "generated": {
+        "family": "humidity_offset",
+        "variant": "-10_72h",
+        "week": 33,
+        "day": 3
+      }
+    },
+    {
+      "id": "G07",
+      "kind": "generated",
+      "type": "decouple_temp_up",
+      "title": "Air temperature rises while the light does not",
+      "channels": [
+        "temperature"
+      ],
+      "period": {
+        "start": "2026-08-29T14:00:00+00:00",
+        "end": "2026-08-29T18:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "temperature"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-08-29T14:00:00+00:00",
+          "end": "2026-08-29T18:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "",
+      "chart_panels": null,
+      "generated": {
+        "family": "decouple_temp_up",
+        "variant": "delta_4",
+        "week": 34,
+        "day": 3
+      }
+    },
+    {
+      "id": "G08",
+      "kind": "generated",
+      "type": "decouple_light_down",
+      "title": "Light drops while the air temperature does not",
+      "channels": [
+        "light"
+      ],
+      "period": {
+        "start": "2026-09-19T10:00:00+00:00",
+        "end": "2026-09-19T14:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "light"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "*"
+        ],
+        "period": {
+          "start": "2026-09-19T10:00:00+00:00",
+          "end": "2026-09-19T14:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "",
+      "chart_panels": null,
+      "generated": {
+        "family": "decouple_light_down",
+        "variant": "f_0.25",
+        "week": 37,
+        "day": 3
+      }
+    },
+    {
+      "id": "G09",
+      "kind": "generated",
+      "type": "humidity_stuck",
+      "title": "Humidity held flat with jitter at the late summer onset",
+      "channels": [
+        "humidity"
+      ],
+      "period": {
+        "start": "2026-09-07T02:00:00+00:00",
+        "end": "2026-09-08T02:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "humidity"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "stuck_fault",
+          "stuck_tolerant"
+        ],
+        "period": {
+          "start": "2026-09-07T02:00:00+00:00",
+          "end": "2026-09-08T02:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "the onset at which the fault check of the humidity rest level rule lost its faults; only the stuck types count",
+      "chart_panels": null,
+      "generated": {
+        "family": "humidity_stuck",
+        "variant": "24h_sigma_0.1",
+        "week": 35,
+        "day": 5
+      }
+    }
+  ]
+}

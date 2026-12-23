@@ -12,7 +12,7 @@ import {
 } from "@/features/operations/api/operations";
 import { type ValidationResult, validateCsvFile } from "@/lib/upload-validator";
 
-export type UploadMode = "analyze" | "persist" | "persist_train";
+export type UploadMode = "analyze" | "persist";
 
 export type UploadOutcome =
   | { readonly kind: "sync"; readonly result: SyncUploadResult }
@@ -23,6 +23,12 @@ interface UploadArgs {
   readonly gh: string;
   readonly file: File;
   readonly mode: UploadMode;
+  /**
+   * Train a new model from this upload even when the tenant already has an
+   * active one (`train_model=true`). Without it a model is trained only when
+   * none exists yet.
+   */
+  readonly retrain: boolean;
 }
 
 export interface CsvUploadState {
@@ -43,13 +49,14 @@ function toOptions(args: UploadArgs): UploadOptions {
     gh: args.gh,
     file: args.file,
     persistData: args.mode !== "analyze",
-    trainModel: args.mode === "persist_train",
+    trainModel: args.retrain,
   };
 }
 
 /**
  * CSV pre-validation + upload mutation. Analyze-only files run the sync
- * inference path; persist/train files queue an async worker job (plan §8 P4).
+ * inference path; persisted or retraining uploads queue an async worker job
+ * (plan §8 P4), so model training never runs inside the HTTP request.
  */
 export function useCsvUpload(): CsvUploadState {
   const [validation, setValidation] = useState<ValidationResult | null>(null);
@@ -57,7 +64,7 @@ export function useCsvUpload(): CsvUploadState {
 
   const mutation = useMutation<UploadOutcome, Error, UploadArgs>({
     mutationFn: async (args) => {
-      if (args.mode === "analyze") {
+      if (args.mode === "analyze" && !args.retrain) {
         return { kind: "sync", result: await uploadCsvSync(toOptions(args)) };
       }
       return { kind: "job", accepted: await uploadCsvAsync(toOptions(args)) };

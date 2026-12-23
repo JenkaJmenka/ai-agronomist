@@ -244,8 +244,7 @@ class TestDownsamplingParams:
 
 
 class TestAnomaliesInWindow:
-    """G2: /api/readings/anomalies-in-window (route-level; the filter itself
-    is covered by tests/services/test_anomaly_insights.py)."""
+    """G2: /api/readings/anomalies-in-window (route-level)."""
 
     _WINDOW = {
         "start": BASE_TS.isoformat(),

@@ -64,6 +64,18 @@ def auth_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     register_test_api_key("tenant_b", "secret-b")
 
 
+# POST /api/feedback/mark-anomaly with an unknown incident: once auth lets the
+# request through, the handler answers 404 "Incident not found". That 404 is
+# the proof auth passed (the old /api/feedback/mark route these tests used was
+# removed: no caller).
+INCIDENT_NOT_FOUND = "Incident not found"
+
+
+def _assert_reached_handler(response) -> None:
+    assert response.status_code == status.HTTP_404_NOT_FOUND, response.text
+    assert response.json()["message"] == INCIDENT_NOT_FOUND
+
+
 class TestAuthDefaultOff:
     def test_feedback_mark_without_key_when_auth_disabled(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -71,7 +83,7 @@ class TestAuthDefaultOff:
         monkeypatch.setattr("src.config.AUTH_ENABLED", False)
         monkeypatch.setattr("src.api.auth.AUTH_ENABLED", False)
         response = client.post(
-            "/api/feedback/mark",
+            "/api/feedback/mark-anomaly",
             json={
                 "customer_id": "tenant_a",
                 "incident_id": "inc_1",
@@ -79,7 +91,7 @@ class TestAuthDefaultOff:
                 "operator_id": "op_1",
             },
         )
-        assert response.status_code == status.HTTP_200_OK
+        _assert_reached_handler(response)
 
 
 class TestAuthEnabled:
@@ -87,7 +99,7 @@ class TestAuthEnabled:
         self, client: TestClient, auth_enabled: None
     ) -> None:
         response = client.post(
-            "/api/feedback/mark",
+            "/api/feedback/mark-anomaly",
             json={
                 "customer_id": "tenant_a",
                 "incident_id": "inc_1",
@@ -101,7 +113,7 @@ class TestAuthEnabled:
         self, client: TestClient, auth_enabled: None
     ) -> None:
         response = client.post(
-            "/api/feedback/mark",
+            "/api/feedback/mark-anomaly",
             headers={"X-API-Key": "wrong-key"},
             json={
                 "customer_id": "tenant_a",
@@ -116,7 +128,7 @@ class TestAuthEnabled:
         self, client: TestClient, auth_enabled: None
     ) -> None:
         response = client.post(
-            "/api/feedback/mark",
+            "/api/feedback/mark-anomaly",
             headers={"X-API-Key": "secret-a"},
             json={
                 "customer_id": "tenant_b",
@@ -127,11 +139,11 @@ class TestAuthEnabled:
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_feedback_mark_200_valid_key(
+    def test_feedback_mark_valid_key_reaches_handler(
         self, client: TestClient, auth_enabled: None
     ) -> None:
         response = client.post(
-            "/api/feedback/mark",
+            "/api/feedback/mark-anomaly",
             headers={"X-API-Key": "secret-a"},
             json={
                 "customer_id": "tenant_a",
@@ -140,7 +152,7 @@ class TestAuthEnabled:
                 "operator_id": "op_1",
             },
         )
-        assert response.status_code == status.HTTP_200_OK
+        _assert_reached_handler(response)
 
 
 @pytest.mark.asyncio
@@ -186,7 +198,7 @@ class TestWebCredentialTenantHeader:
         self, client: TestClient, web_auth_enabled: None
     ) -> None:
         response = client.get(
-            "/api/feedback/statistics/tenant_a",
+            "/api/feedback/learning-progress/tenant_a",
             headers={"X-API-Key": "web-secret"},
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -195,7 +207,7 @@ class TestWebCredentialTenantHeader:
         self, client: TestClient, web_auth_enabled: None
     ) -> None:
         response = client.get(
-            "/api/feedback/statistics/tenant_a",
+            "/api/feedback/learning-progress/tenant_a",
             headers={"X-API-Key": "web-secret", "X-Tenant-Id": "tenant_b"},
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
@@ -204,7 +216,7 @@ class TestWebCredentialTenantHeader:
         self, client: TestClient, web_auth_enabled: None
     ) -> None:
         response = client.get(
-            "/api/feedback/statistics/tenant_a",
+            "/api/feedback/learning-progress/tenant_a",
             headers={"X-API-Key": "web-secret", "X-Tenant-Id": "tenant_a"},
         )
         assert response.status_code == status.HTTP_200_OK
@@ -217,7 +229,7 @@ class TestWebCredentialTenantHeader:
         monkeypatch.setattr("src.api.auth.AUTH_ENABLED", True)
         register_test_web_api_key("scoped-web-secret", tenant_ids=frozenset({"tenant_a"}))
         response = client.get(
-            "/api/feedback/statistics/tenant_b",
+            "/api/feedback/learning-progress/tenant_b",
             headers={"X-API-Key": "scoped-web-secret", "X-Tenant-Id": "tenant_b"},
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
@@ -232,7 +244,7 @@ class TestIntegrationCredentialTenantHeader:
         # auth_enabled registers "tenant_a" -> "secret-a" as an integration
         # credential (register_test_api_key's default caller_type).
         response = client.get(
-            "/api/feedback/statistics/tenant_a",
+            "/api/feedback/learning-progress/tenant_a",
             headers={"X-API-Key": "secret-a", "X-Tenant-Id": "tenant_a"},
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST

@@ -3,7 +3,6 @@ concurrency = thread, greenlet
 source = src
 branch = True
 omit =
-    src/dashboard/*
     src/db/seeds.py
 
 [report]
