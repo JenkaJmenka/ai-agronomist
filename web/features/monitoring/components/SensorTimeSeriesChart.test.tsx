@@ -24,10 +24,18 @@ import { SensorTimeSeriesChart } from "@/features/monitoring/components/SensorTi
 type ChartOptions = Omit<uPlot.Options, "width" | "height">;
 
 let captured: ChartOptions | null = null;
+let capturedData: uPlot.AlignedData | null = null;
 
 vi.mock("@/components/charts/UPlotChart", () => ({
-  UPlotChart: ({ options }: { readonly options: ChartOptions }) => {
+  UPlotChart: ({
+    options,
+    data,
+  }: {
+    readonly options: ChartOptions;
+    readonly data: uPlot.AlignedData;
+  }) => {
     captured = options;
+    capturedData = data;
     return null;
   },
 }));
@@ -75,6 +83,7 @@ function renderChart(): ChartOptions {
 
 beforeEach(() => {
   captured = null;
+  capturedData = null;
 });
 
 afterEach(() => {
@@ -125,5 +134,127 @@ describe("SensorTimeSeriesChart series strokes", () => {
     // #cccccc at the band alpha — concrete rgba, because canvas fillStyle does
     // not reliably parse color-mix().
     expect(ctx.fillStyle).toMatch(/^rgba\(204, 204, 204, 0?\.\d+\)$/);
+  });
+});
+
+// Made-up channel names; every reading scores far below the threshold.
+const QUIET_ROWS: SensorRow[] = [
+  { timestamp: "2026-06-01T00:00:00+00:00", probe_a: 1, probe_b: 2, anomaly_score: 0.01 },
+  { timestamp: "2026-06-01T06:00:00+00:00", probe_a: 1, probe_b: 2, anomaly_score: 0.01 },
+];
+const FLAGGED_ROWS: SensorRow[] = QUIET_ROWS.map((row) => ({ ...row, anomaly_score: 0.9 }));
+const PROBE_CHANNELS = ["probe_a", "probe_b"];
+const PROBE_VISIBLE: ReadonlySet<string> = new Set(PROBE_CHANNELS);
+const BAND_START = Date.parse("2026-06-01T01:00:00Z") / 1000;
+const EPISODE: readonly [number, number] = [BAND_START, BAND_START + 600];
+/** Probe colour for --sev-warning, so the episode fill is told from the score band. */
+const WARNING_PROBE = "#102030";
+const EPISODE_FILL = /^rgba\(16, 32, 48, 0?\.\d+\)$/;
+
+interface FillCall {
+  readonly style: string;
+  readonly rect: readonly number[];
+}
+
+/** Runs the captured drawClear hook against a fake uPlot; returns its fills and strokes. */
+function paint(options: ChartOptions): { fills: FillCall[]; strokes: number } {
+  const drawClear = options.hooks?.drawClear?.[0] as (chart: uPlot) => void;
+  const fills: FillCall[] = [];
+  let strokes = 0;
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    save: () => {},
+    restore: () => {},
+    beginPath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    stroke: () => {
+      strokes += 1;
+    },
+    fillRect: (...rect: number[]) => {
+      fills.push({ style: ctx.fillStyle, rect });
+    },
+  };
+  // x maps linearly: BAND_START lands at pixel 100, 1 s per pixel.
+  drawClear({
+    ctx,
+    bbox: { left: 0, top: 10, width: 1000, height: 200 },
+    valToPos: (value: number) => value - BAND_START + 100,
+  } as unknown as uPlot);
+  return { fills, strokes };
+}
+
+function renderEpisodeChart(
+  rows: SensorRow[],
+  extra: { episodeBand?: readonly [number, number] | null; showAnomalyBands?: boolean } = {},
+) {
+  setTokens({ "--sev-warning": WARNING_PROBE, "--sev-critical": "#cccccc" });
+  const utils = render(
+    <SensorTimeSeriesChart
+      rows={rows}
+      channels={PROBE_CHANNELS}
+      visible={PROBE_VISIBLE}
+      threshold={0.5}
+      scopeKey="test:acme:gh1"
+      {...extra}
+    />,
+  );
+  if (captured === null) throw new Error("UPlotChart was never rendered");
+  return { ...utils, options: captured };
+}
+
+describe("SensorTimeSeriesChart episode band", () => {
+  it("paints the episode band when no reading is flagged", () => {
+    const { options } = renderEpisodeChart(QUIET_ROWS, { episodeBand: EPISODE });
+    const { fills, strokes } = paint(options);
+    expect(fills).toHaveLength(1);
+    expect(fills[0].rect).toEqual([100, 10, 600, 200]);
+    expect(fills[0].style).toMatch(EPISODE_FILL);
+    expect(strokes).toBe(1);
+  });
+
+  it("paints the episode band when score bands are switched off", () => {
+    const { options } = renderEpisodeChart(FLAGGED_ROWS, {
+      episodeBand: EPISODE,
+      showAnomalyBands: false,
+    });
+    const { fills } = paint(options);
+    // Score bands are off, so the only fill is the episode span.
+    expect(fills).toHaveLength(1);
+    expect(fills[0].rect).toEqual([100, 10, 600, 200]);
+    expect(fills[0].style).toMatch(EPISODE_FILL);
+  });
+
+  it("paints no episode band without the prop", () => {
+    const { options } = renderEpisodeChart(FLAGGED_ROWS);
+    const { fills, strokes } = paint(options);
+    // Control: the flagged rows still paint their score band.
+    expect(fills.length).toBeGreaterThan(0);
+    for (const fill of fills) expect(fill.style).not.toMatch(EPISODE_FILL);
+    expect(strokes).toBe(0);
+  });
+
+  it("marks the chart wrapper when an episode band is set", () => {
+    const { container, rerender } = renderEpisodeChart(QUIET_ROWS, { episodeBand: EPISODE });
+    expect(container.querySelector('[data-episode-band="true"]')).not.toBeNull();
+    const before = capturedData;
+    const optionsBefore = captured;
+
+    rerender(
+      <SensorTimeSeriesChart
+        rows={QUIET_ROWS}
+        channels={PROBE_CHANNELS}
+        visible={PROBE_VISIBLE}
+        threshold={0.5}
+        scopeKey="test:acme:gh1"
+        episodeBand={null}
+      />,
+    );
+    expect(container.querySelector("[data-episode-band]")).toBeNull();
+    // Clearing the band hands the chart new data (a repaint), not new options.
+    expect(capturedData).not.toBe(before);
+    expect(captured).toBe(optionsBefore);
   });
 });

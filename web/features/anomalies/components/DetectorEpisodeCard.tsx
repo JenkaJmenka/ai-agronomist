@@ -81,7 +81,11 @@ export function DetectorEpisodeCard({ episode }: { readonly episode: AnomalyEpis
         <MonitoringJumpLink
           timestamp={episode.start_ts}
           channels={jumpChannels}
-          episode={{ start_ts: episode.start_ts, end_ts: episode.end_ts }}
+          episode={{
+            start_ts: episode.start_ts,
+            end_ts: episode.end_ts,
+            record_id: episode.record_id ?? episode.episode_id,
+          }}
         />
       </div>
     </div>

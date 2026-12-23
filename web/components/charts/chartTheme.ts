@@ -29,6 +29,7 @@ const LIGHT_FALLBACK = {
   chart8: "#475569", // --chart-8
   sevLstm: "#a8197f", // --sev-lstm
   sevCritical: "#c0262d", // --sev-critical
+  sevWarning: "#9a5b00", // --sev-warning
 } as const;
 
 interface ChartTokens {
@@ -48,6 +49,11 @@ interface ChartTokens {
   readonly sevCritical: string;
   /** `sevCritical` at `ANOMALY_BAND_ALPHA` — concrete rgba(), canvas-safe. */
   readonly anomalyBand: string;
+  readonly sevWarning: string;
+  /** `sevWarning` at `ANOMALY_BAND_ALPHA` — the episode span fill (ADR-099 D2). */
+  readonly episodeBand: string;
+  /** Edge lines of the episode span. */
+  readonly episodeBandEdge: string;
 }
 
 /** Resolved once per theme — getComputedStyle forces style recalc. */
@@ -78,6 +84,7 @@ function hexToRgba(hex: string, alpha: number): string {
 export function chartTokens(): ChartTokens {
   if (cached !== null) return cached;
   const sevCritical = readToken("--sev-critical", LIGHT_FALLBACK.sevCritical);
+  const sevWarning = readToken("--sev-warning", LIGHT_FALLBACK.sevWarning);
   cached = {
     text: readToken("--text-muted", LIGHT_FALLBACK.text),
     line: readToken("--border", LIGHT_FALLBACK.line),
@@ -94,6 +101,9 @@ export function chartTokens(): ChartTokens {
     sevLstm: readToken("--sev-lstm", LIGHT_FALLBACK.sevLstm),
     sevCritical,
     anomalyBand: hexToRgba(sevCritical, ANOMALY_BAND_ALPHA),
+    sevWarning,
+    episodeBand: hexToRgba(sevWarning, ANOMALY_BAND_ALPHA),
+    episodeBandEdge: sevWarning,
   };
   return cached;
 }
