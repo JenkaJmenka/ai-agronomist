@@ -1,0 +1,88 @@
+{
+  "model": "claude-opus-5-5",
+  "prompt_version": "ai-review-2026-12-16.1",
+  "max_output_tokens": 1024,
+  "cards_sha256": "5fc4b2d9378eaff119672417926b4ad1528b7e1e1b2256bb6dcbb5d87a5fd7ba",
+  "episodes_sha256": "a5ae44397cc8461fe476ee004548cd163669dccf3c7c4525c851159d423d94c3",
+  "commit": "9abe58740b9e03a024db89a7c30f1988cfb9a90c",
+  "price_input": 4.0,
+  "price_output": 20.0,
+  "arms": [
+    "with_repeats",
+    "no_repeats"
+  ],
+  "tracked_changes_at_run": false,
+  "ceiling_usd": 20,
+  "go": "go",
+  "go_recorded_utc": "2026-12-23T11:07:54.487668+00:00",
+  "started_utc": "2026-12-23T11:07:54.487668+00:00",
+  "segments_started_utc": [
+    "2026-12-23T11:07:54.487668+00:00",
+    "2026-12-23T11:28:17.851145+00:00"
+  ],
+  "ended_utc": "2026-12-23T11:49:13.996646+00:00",
+  "calls": {
+    "planned": 344,
+    "recorded": 344,
+    "failed": 0,
+    "planned_by_arm": {
+      "with_repeats": 172,
+      "no_repeats": 172
+    },
+    "recorded_by_arm": {
+      "with_repeats": 172,
+      "no_repeats": 172
+    }
+  },
+  "tokens": {
+    "input": 1402938,
+    "output": 243284,
+    "records_without_counts": 0
+  },
+  "spend_usd": 10.477432,
+  "by_arm": {
+    "with_repeats": {
+      "input": 724309,
+      "output": 119951,
+      "spend_usd": 5.296256
+    },
+    "no_repeats": {
+      "input": 678629,
+      "output": 123333,
+      "spend_usd": 5.181176
+    }
+  },
+  "estimate": {
+    "calls": 344,
+    "test_run_1": 156,
+    "test_run_2": 34,
+    "dev_run_1": 154,
+    "input_tokens": 1410423,
+    "input_token_factor_percent": 162,
+    "output_tokens": 352256,
+    "bound_usd": 12.686812,
+    "by_arm": {
+      "with_repeats": {
+        "calls": 172,
+        "test_run_1": 78,
+        "test_run_2": 17,
+        "dev_run_1": 77,
+        "input_tokens": 723878,
+        "input_token_factor_percent": 162,
+        "output_tokens": 176128,
+        "bound_usd": 6.418072
+      },
+      "no_repeats": {
+        "calls": 172,
+        "test_run_1": 78,
+        "test_run_2": 17,
+        "dev_run_1": 77,
+        "input_tokens": 686545,
+        "input_token_factor_percent": 162,
+        "output_tokens": 176128,
+        "bound_usd": 6.26874
+      }
+    }
+  },
+  "stop": null
+}
