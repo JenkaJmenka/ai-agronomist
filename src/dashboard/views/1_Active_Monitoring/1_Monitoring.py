@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.utils.profiling import timed
-from src.dashboard.components.sensor_columns import get_all_sensor_columns
+from src.common.sensor_columns import get_all_sensor_columns
 from src.dashboard.components.charts import (
     apply_datetime_filter,
     get_sensor_label,

@@ -14,7 +14,7 @@ from src.dashboard.services.diagnosis_enricher import (
     canonical_slot_for_column,
     resolve_stuck_duration_hours,
 )
-from src.dashboard.services.tz_normalize import strip_tz
+from src.common.tz_normalize import strip_tz
 from src.utils.profiling import timed
 
 logger = logging.getLogger("dashboard.monitoring_jump")

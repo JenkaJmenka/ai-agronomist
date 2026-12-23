@@ -64,7 +64,7 @@ def merge_anomaly_scores_into_readings(
             merged["anomaly_score"] = pd.NA
         return merged
 
-    from src.dashboard.services.tz_normalize import ts_merge_key
+    from src.common.tz_normalize import ts_merge_key
 
     merged["timestamp"] = pd.to_datetime(merged["timestamp"])
     scores["timestamp"] = pd.to_datetime(scores["timestamp"])

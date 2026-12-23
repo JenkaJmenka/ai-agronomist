@@ -9,8 +9,11 @@ import { type UploadMode, useCsvUpload } from "@/features/operations/hooks/useCs
 const MODE_LABELS: Readonly<Record<UploadMode, string>> = {
   analyze: "Find anomalies (no persistence)",
   persist: "Ingest data",
-  persist_train: "Ingest data + train model",
 };
+
+/** Same wording as the Streamlit "Retrain model from this upload" checkbox. */
+const RETRAIN_HELP =
+  "Trains a new model from this CSV even if the tenant already has one. When unchecked, a model is trained only when none exists yet.";
 
 /** Shown while the preview mode is selected (ADR-030 §3.3, §13 decision 1). */
 const PREVIEW_NOTE =
@@ -27,12 +30,13 @@ interface UploadPanelProps {
 /**
  * CSV upload with client-side pre-validation and a two-step confirm: the
  * first click validates and shows a summary; only the explicit confirm
- * click POSTs (plan §8 P4 gate). Analyze-only runs sync inference;
- * persist/train queues a worker job surfaced on /jobs.
+ * click POSTs (plan §8 P4 gate). Analyze-only runs sync inference; an
+ * ingest or a retrain queues a worker job surfaced on /jobs.
  */
 export function UploadPanel({ tenant, gh }: UploadPanelProps) {
   const [file, setFile] = useState<File | null>(null);
   const [mode, setMode] = useState<UploadMode>("analyze");
+  const [retrain, setRetrain] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const {
     validation,
@@ -60,7 +64,7 @@ export function UploadPanel({ tenant, gh }: UploadPanelProps) {
   const handleConfirm = () => {
     if (!file) return;
     setIsConfirming(false);
-    upload({ tenant, gh, file, mode });
+    upload({ tenant, gh, file, mode, retrain });
   };
 
   const canUpload = Boolean(file) && validation?.isValid === true && !isUploading;
@@ -94,6 +98,19 @@ export function UploadPanel({ tenant, gh }: UploadPanelProps) {
           </label>
         ))}
       </fieldset>
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={retrain}
+            onChange={(event) => setRetrain(event.target.checked)}
+            data-testid="upload-retrain-toggle"
+            className="accent-accent"
+          />
+          Retrain model from this upload
+        </label>
+        <p className="text-xs text-text-muted">{RETRAIN_HELP}</p>
+      </div>
       {mode === "analyze" ? (
         <p data-testid="upload-preview-note" className="text-sm text-text-muted">
           {PREVIEW_NOTE}
@@ -124,7 +141,8 @@ export function UploadPanel({ tenant, gh }: UploadPanelProps) {
             <span className="font-semibold tabular-nums">
               {tenant} / {gh}
             </span>{" "}
-            — {MODE_LABELS[mode]}?
+            — {MODE_LABELS[mode]}
+            {retrain ? " + retrain the model" : ""}?
           </p>
           <div className="flex gap-2">
             <Button onClick={handleConfirm} data-testid="upload-confirm">

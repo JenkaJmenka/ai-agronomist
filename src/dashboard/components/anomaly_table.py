@@ -540,7 +540,7 @@ def render(
 
     monitor_columns = available_columns
     if monitor_columns is None and source_df is not None and not source_df.empty:
-        from src.dashboard.components.sensor_columns import get_all_sensor_columns
+        from src.common.sensor_columns import get_all_sensor_columns
 
         monitor_columns = get_all_sensor_columns(source_df)
 

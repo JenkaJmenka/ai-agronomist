@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from src.dashboard.components.sensor_columns import (
+from src.common.sensor_columns import (
     get_all_sensor_columns,
     get_climate_columns,
     get_gas_columns,

@@ -18,7 +18,8 @@ tuples are imported, never copied; it is read after the two tables above.
 ``SOLAR_COLUMN_ALIASES`` is deliberately absent ("light" stays unclassified,
 ADR-026 §3; the other solar names are ambiguous).
 
-``is_gas_column`` and ``is_exogenous_weather_column`` are substring helpers;
+``is_gas_column`` (``src.common.sensor_columns``) and ``is_exogenous_weather_column``
+(``src.models.cold_run_detector``) are substring helpers;
 they are used here for declaration only (ADR-016 §1.4).
 
 No database or API imports belong in this module.
@@ -31,6 +32,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
+from src.common.sensor_columns import is_gas_column
 from src.config import (
     MEASURED_HD_COLUMN_ALIASES,
     OUTDOOR_TEMP_COLUMN_ALIASES,
@@ -38,7 +40,6 @@ from src.config import (
     SETPOINT_COLUMN_ALIASES,
     VENTILATION_SETPOINT_COLUMN_ALIASES,
 )
-from src.dashboard.components.sensor_columns import is_gas_column
 from src.models.cold_run_detector import is_exogenous_weather_column
 
 ROLES: tuple[str, ...] = (
