@@ -16,6 +16,7 @@ from src.api.schemas.anomaly_episodes import (
     AnomalyEpisodesResponse,
     EpisodeRepeatsResponse,
 )
+from src.api.schemas.detector_evidence import DetectorEvidenceResponse
 from src.api.schemas.episode_explanations import EpisodeExplanationResponse
 from src.api.services import episode_explanation_service, readings_service
 from src.api.services.anomaly_episode_service import (
@@ -27,6 +28,10 @@ from src.api.services.anomaly_group_service import (
     _build_sorted_incidents,
     _enrich_samples_fast,
     fetch_anomaly_groups,
+)
+from src.api.services.detector_evidence_service import (
+    build_evidence,
+    linked_site_episode,
 )
 from src.api.services.episode_repeats import (
     REPEAT_WINDOW_DAYS,
@@ -328,6 +333,41 @@ async def get_episode_repeats(
         "no_level_reason": f.no_level_reason,
         "others_without_level": f.others_without_level,
     }
+
+
+@router.get(
+    "/episodes/{episode_id}/detector-evidence", response_model=DetectorEvidenceResponse
+)
+async def get_episode_detector_evidence(
+    episode_id: str,
+    tenant_id: str = Query(..., min_length=1),
+    greenhouse_id: str = Query(default="default"),
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Any:
+    """The site detector evidence of one persisted episode (ADR-099 D3).
+
+    Deliberately not cached. Two statements: the ``anomaly_episodes`` row and
+    the linked ``site_detector_episodes`` row. 404 only when the tenant and
+    greenhouse have no such ``anomaly_episodes`` row; without a linked site
+    row the answer is 200 with ``available`` false.
+    """
+    enforce_tenant_access(auth_tenant, tenant_id)
+    record = (
+        await db.execute(
+            select(AnomalyEpisodeRecord).where(
+                AnomalyEpisodeRecord.id == episode_id,
+                AnomalyEpisodeRecord.tenant_id == tenant_id,
+                AnomalyEpisodeRecord.greenhouse_id == greenhouse_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    linked = await linked_site_episode(
+        db, record_id=record.id, tenant_id=tenant_id, greenhouse_id=greenhouse_id
+    )
+    return build_evidence(record, linked)
 
 
 @router.get("/enriched")
