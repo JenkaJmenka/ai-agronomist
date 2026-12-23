@@ -3,9 +3,12 @@
 - Status: Proposed (plan only; Eugene accepted step 2 of the plan, "measure first, refactor later", 2026-12-23).
   **Amended 2026-12-23** by Eugene's second goal of that day: renumbered from ADR-101, real case R14, "cause open",
   target type names. The amendment record is §9; the text below is the amended plan.
+  **Amended again 2026-12-23** by Eugene's third goal of that day: generated case G09 (a humidity freeze at the one
+  onset where the fault check of the humidity rest-level rule lost its faults), G08 moved to another week to make
+  room for it, 23 cases, `set_version` 2, task `CS-9`. The record is §10; the text below is the amended plan.
 - Date: 2026-12-23
 - Deciders: Eugene (goal, labels); architect (design, tasks)
-- Tasks: `CS-1` .. `CS-8` in `.agents/tasks.json`, all qa-engineer, all under `tests/research/control_set/`
+- Tasks: `CS-1` .. `CS-9` in `.agents/tasks.json`, all qa-engineer, all under `tests/research/control_set/`
 - Touches no file under `src/`, `web/`, `alembic/`, no production flag, no paid call.
 - Number: this ADR was written as ADR-101. The number 101 now belongs to
   `ADR-101-anomaly-taxonomy-and-detection-architecture` (another thread). Every "ADR-101" in this file means that
@@ -49,6 +52,21 @@ Not verified, and said again where it matters:
 6. R14 is Eugene's statement in the goal (the setpoint channel holds one value from 12 Nov to 24 Dec while the air
    is far below it). The architect saw no reading and no chart of it; the dates are days, not times.
 
+For the amendment of §10, read in the main checkout (again no shell): `tests/research/control_set/cases.json`,
+`generated.py`, `schema.py:225-300`, `test_schema.py`, `test_generated.py:56-135` (all on disk as CS-1 and CS-3
+left them), `tests/research/injection/faults.py`, `weeks.py`, `conftest.py:22-49`,
+`tests/research/results/baseline_rules.md:100-125`, `product_stuck.md:57-68`, the task `HI-10` in
+`.agents/tasks.json` and ADR-090 D4. Not verified, for §10:
+
+7. **The report of `agent/HI-10R` was not read.** `.git/refs/remotes/origin/agent/HI-10R` exists, but
+   `git show` needs a shell. The family and variant of the 8 lost faults are therefore an inference (§10.2), and
+   CS-9 checks it in its STEP 0 before it writes G09.
+8. The periods of G09 and of the moved G08 are computed by hand from `weeks.py:16-22` and `faults.py:163-175`, by
+   the same arithmetic that gave the eight rows CS-1 then confirmed against the schedule.
+9. What the rule of `agent/HI-10R` is in code. The goal calls it "the new humidity rest-level rule"; ADR-090 is
+   the plan the architect knows for it. Whether it acts at all inside one plain upload into an empty site is not
+   known (open question 11).
+
 ## 1. Context
 
 Detection will be refactored. Today there is no single number that says whether a change made detection better or
@@ -82,14 +100,16 @@ where a case comes from is a key of the file's `sources` table, not free text. T
 file is read (`corpus.py:6-8`); the file is 2025 data shifted into 2026.
 
 `label_status` is `proposed` or `confirmed_by_eugene`. A case is confirmed only with `confirmed_by: "eugene"` and
-a `confirmed_at` date; `proposed` has both null. The validator rejects every other combination. **All 22 cases
+a `confirmed_at` date; `proposed` has both null. The validator rejects every other combination. **All 23 cases
 start `proposed`, the generated ones too**: the fault is known by construction, but whether "one or more episodes
 within one hour" is the right expectation is Eugene's call. No agent sets `confirmed_by_eugene` without a message
 of Eugene that names the case ids; that edit is a later task, not planned here.
 
-`set_version` is 1. A change of any `expected` block, or a case added or removed, raises it. Confirming a label
-without changing `expected` does not. Every score prints `set_version` and the sha256 of `cases.json`: two scores
-are comparable only when both match. (The amendment of §9 keeps version 1: no file and no score existed yet.)
+`set_version` is 2 (it was 1 until CS-9). A change of any `expected` block, or a case added or removed, raises
+it. Confirming a label without changing `expected` does not. Every score prints `set_version` and the sha256 of
+`cases.json`: two scores are comparable only when both match. (The amendment of §9 kept version 1: no file and no
+score existed yet. The amendment of §10 raises it: a file with version 1 is on `origin/main` since CS-1, and CS-9
+adds a case and moves another. No score of version 1 exists, so nothing is lost.)
 
 **`note` and "cause open" (amendment).** `note` is free text without a digit. Eugene does not know what the
 greenhouse did from 12 Nov to 25 Dec (empty, cold, or controls frozen). The cases of that time, R01, R02 and R14,
@@ -126,7 +146,7 @@ Two uploads per arm:
   directory (the REAL-1 precedent, `run_real_data_check.py:182-183`), deleted with it. "Never copied" means: never
   into the repository and never left behind. If Eugene wants no temporary copy at all, the worker must first show
   that `run_cold_run_upload` leaves its input untouched; not assumed here.
-- **generated**: the tenant year with the eight fixed faults injected (D5), written by `corpus.write_raw_csv`
+- **generated**: the tenant year with the nine fixed faults injected (D5), written by `corpus.write_raw_csv`
   into the scratch directory.
 
 ### D4. Normalised episode, and what counts
@@ -182,17 +202,22 @@ name. The output (stdout and `control_set_score.json`) holds case ids, counts, t
 set version and hashes — never a reading value. The episode list with its timestamps goes to a file outside the
 repository only (the charts use it).
 
-### D5. Generated cases: eight events of the existing schedule, seed 0, one upload
+### D5. Generated cases: nine events of the existing schedule, seed 0, one upload
 
 `generated.py` builds each event from `(family, variant, week, day)` with `faults.schedule_events`
-(`faults.py:163-175`) and injects all eight into one copy of the tenant frame with `faults.inject(..., seed=0)`
-(`faults.py:280`; seed 0 as `tests/research/results/baseline_rules.json:3`). One event per week, eight different
+(`faults.py:163-175`) and injects all of them into one copy of the tenant frame with `faults.inject(..., seed=0)`
+(`faults.py:280`; seed 0 as `tests/research/results/baseline_rules.json:3`). One event per week, nine different
 test weeks of `weeks.CLEAN_WEEKS_TEST`, so no two interact. The cases file stores week and day **and** the
 resulting period; a CS-1 test fails if the schedule no longer gives that period.
 
+`generated.py` (CS-3, merged) holds no count and no case id: `build_generated` takes every case of kind
+`generated` from the list it is given (`generated.py:82-98`). A ninth case needs no change there. It does refuse
+two cases in one week (`generated.py:91-94`, tested by `test_two_cases_in_one_week_are_refused`), which is why
+the amendment of §10 moves G08 out of week 35 before G09 takes it. Free test weeks after CS-9: 28, 41, 42.
+
 Known difference from the committed harness numbers: `product_stuck.json` and `product_pairs.json` were measured
 with a calibration frozen on 13 clean weeks; here the upload calibrates itself on the file that holds the faults,
-as production would. Eight events of at most 72 h in a year. The figures are therefore not comparable with
+as production would. Nine events of at most 72 h in a year. The figures are therefore not comparable with
 PR-12/PR-13, and need not be: the control set is compared only with itself.
 
 ### D6. Leave-one-out: a real switch where one exists today, a filter for every source
@@ -317,14 +342,14 @@ Committing the first counts-only result (`tests/research/results/control_set_sco
 
 CI has no tenant file. The tests of CS-1..CS-7 run on committed fixtures and synthetic frames through the same
 upload path (`tests/fixtures/native_dec_stuck_fault.csv`, `tests/research/product/conftest.py` `product_frame`).
-The 22 expectations are judged only on the Mac. No acceptance criterion holds a score.
+The 23 expectations are judged only on the Mac. No acceptance criterion holds a score.
 
 ## 3. Limits of the measure
 
 - L1. LSTM stand-in: a constant score; since ADR-014 B9 the LSTM cannot raise an alert.
 - L2. Empty site, one upload, SQLite, the sync path. Production holds earlier uploads, timer runs and binding
   states that already moved, so production counts can differ from the scratch run.
-- L3. Twenty-two cases are a ratchet, not an accuracy estimate. One case is 4.5 points.
+- L3. Twenty-three cases are a ratchet, not an accuracy estimate. One case is 4.3 points.
 - L4. Proposed labels are the architect's reading of the two source files, which are themselves an AI reading
   ("NOT a human label"), and for R14 of Eugene's words in the goal. Until Eugene confirms, the score says "agrees
   with the proposal".
@@ -342,6 +367,10 @@ The 22 expectations are judged only on the Mac. No acceptance criterion holds a 
     R14's. One `setpoint_not_reached` episode on `temperature` over the period passes both.
 - L7. A target-behaviour case (R14) cannot pass until a detector of its type exists on the upload path. It lowers
   today's score by one case on purpose; it is the ratchet for that detector, not a fault of the measure.
+- L8. (Amendment of §10.) The set can show what a detector change does to its 23 situations. It is not the fault
+  check of that change: one generated freeze at one onset does not stand for the 124 generated faults of that
+  check, and the upload here calibrates on the file that holds the faults (D5) while the fault check freezes its
+  calibration on 13 clean weeks. A fault lost there can be found here, and the reverse.
 
 ## 4. Shapes (the contract)
 
@@ -349,7 +378,7 @@ The 22 expectations are judged only on the Mac. No acceptance criterion holds a 
 
 ```json
 {
-  "set_version": 1,
+  "set_version": 2,
   "timezone": "UTC",
   "generated_seed": 0,
   "sources": {"F": "analysis/browser-check-2026-12-23/findings.md", "T": "analysis/detector-types-generated-vs-real-2026-12-23.md",
@@ -405,7 +434,7 @@ Every entry of `types` has exactly the keys `name` and `target` (the table of D8
 ### 4.4 Score
 
 ```json
-{"set_version": 1, "cases_sha256": "...", "total": {"passed": 0, "cases": 22},
+{"set_version": 2, "cases_sha256": "...", "total": {"passed": 0, "cases": 23},
  "confirmed": {"passed": 0, "cases": 0},
  "by_type": [{"name": "statistical", "passed": 0, "cases": 4}],
  "cases": [{"id": "R01", "result": "fail", "reason": "count", "expected": "1", "matched": 18,
@@ -486,26 +515,56 @@ Why these, and what to look at on the charts:
 Chart panels of R14: `[[temperature, calculated_heating_temp, outdoor_temp], [measured_pipe_1_temp]]` (Eugene's
 goal). The panels of the other cases are in the CS-1 spec.
 
-Generated, 8. `episodes: "1+"`, `count_types: ["*"]`, `silent_channels: []`, tolerance 1/1
-(`faults.HIT_WINDOW_AFTER_END` is 60 min), `source_ref: "INJ"`, `note: ""`, expected channel = the fault's channel,
-period = the event.
+Generated, 9. `episodes: "1+"`, `silent_channels: []`, tolerance 1/1 (`faults.HIT_WINDOW_AFTER_END` is 60 min),
+`source_ref: "INJ"`, expected channel = the fault's channel, period = the event. `count_types` is `["*"]` and
+`note` is `""` for G01 to G08; G09 differs in both (below).
 
-| id | type = family | variant | channel | week | day | period (computed by hand from `weeks.py` and `faults.py:163-175`) |
-|---|---|---|---|---|---|---|
-| G01 | spike | default | temperature | 25 | 3 | 2026-06-27 06:00 -> 06:05 |
-| G02 | temperature_stuck | default | temperature | 26 | 3 | 2026-07-04 10:00 -> 18:00 |
-| G03 | noise | default | temperature | 27 | 3 | 2026-07-11 14:00 -> 18:00 |
-| G04 | level_shift | default | temperature | 29 | 3 | 2026-07-25 22:00 -> 2026-07-26 10:00 |
-| G05 | humidity_stuck | 24h_sigma_0 | humidity | 30 | 3 | 2026-08-01 02:00 -> 2026-08-02 02:00 |
-| G06 | humidity_offset | -10_72h | humidity | 33 | 3 | 2026-08-22 06:00 -> 2026-08-25 06:00 |
-| G07 | decouple_temp_up | delta_4 | temperature | 34 | 3 | 2026-08-29 14:00 -> 18:00 |
-| G08 | decouple_light_down | f_0.25 | light | 35 | 3 | 2026-09-05 10:00 -> 14:00 |
+| id | type = family | variant | channel | week | day | period (computed by hand from `weeks.py` and `faults.py:163-175`) | ct |
+|---|---|---|---|---|---|---|---|
+| G01 | spike | default | temperature | 25 | 3 | 2026-06-27 06:00 -> 06:05 | * |
+| G02 | temperature_stuck | default | temperature | 26 | 3 | 2026-07-04 10:00 -> 18:00 | * |
+| G03 | noise | default | temperature | 27 | 3 | 2026-07-11 14:00 -> 18:00 | * |
+| G04 | level_shift | default | temperature | 29 | 3 | 2026-07-25 22:00 -> 2026-07-26 10:00 | * |
+| G05 | humidity_stuck | 24h_sigma_0 | humidity | 30 | 3 | 2026-08-01 02:00 -> 2026-08-02 02:00 | * |
+| G06 | humidity_offset | -10_72h | humidity | 33 | 3 | 2026-08-22 06:00 -> 2026-08-25 06:00 | * |
+| G07 | decouple_temp_up | delta_4 | temperature | 34 | 3 | 2026-08-29 14:00 -> 18:00 | * |
+| G08 | decouple_light_down | f_0.25 | light | **37** | 3 | **2026-09-19 10:00 -> 14:00** (until CS-9: week 35, 2026-09-05 10:00 -> 14:00) | * |
+| G09 | humidity_stuck | 24h_sigma_0.1 | humidity | 35 | 5 | 2026-09-07 02:00 -> 2026-09-08 02:00 | stuck_fault, stuck_tolerant |
 
-The periods were computed by the architect without running code. **The schedule is the authority**: CS-1 writes
-the period `schedule_events` gives for (family, variant, week, day) and reports any difference from this table.
+G09: title `Humidity held flat with jitter at the late summer onset`; note `the onset at which the fault check of
+the humidity rest level rule lost its faults; only the stuck types count`. Why this variant, why these count
+types and why G08 moved: §10.
+
+The periods were computed by the architect without running code. **The schedule is the authority**: CS-1 wrote
+the period `schedule_events` gives for (family, variant, week, day) and found the rows G01 to G08 of the first
+table equal to it (`cases.json` on main; `test_generated_case_periods_equal_the_harness_schedule`). CS-9 does the
+same for G09 and the moved G08.
 G06 and G08 are families today's rules almost never catch (types file: 4 % and 0 of 24). They are in the set
 because a set of only-caught faults cannot show progress. Their `target` is `null` (D8): the target taxonomy does
 not detect them either, so they are expected to stay missed unless ADR-101 §3.3 changes.
+
+### 5.1 The cases a humidity rule is read on (amendment of §10)
+
+Eugene checks the humidity rest-level rule of `agent/HI-10R` on the control set once the set exists. These are
+the cases to read for it, as the committed `cases.json` holds them:
+
+| Case | What it is | What it says about a humidity rule |
+|---|---|---|
+| R01 | **Real saturation**: humidity at its upper limit from 24 Nov 17:45 to 25 Dec 07:15 (`cases.json:15-60`); exactly one episode of any type; `cause open` | whether a month at the limit is one episode, many pieces or silence. See open question 9: a rule that calls the limit a rest gives silence, and R01 reads silence as missed |
+| R11, R12, R13 | Normal winter, spring and summer weeks; `humidity` is one of the six channels; no episode of any type | the false-alarm side: a flat night at a usual level must stay silent. R13 (week 28) is the summer one |
+| G05 | **A really stuck sensor, by construction**: humidity held at its onset value for a day, no jitter, week 30 day 3, 1 Aug 02:00 | a frozen sensor is still found. Counts every type, so read its `matched_by_source` line: today's exact flat-line rule `stuck_fault` can pass it without the per-site stuck check (`baseline_rules.md:112`, `:127`) |
+| G09 | The same kind of freeze with jitter at 7 Sep 02:00, the onset where the fault check lost its faults; only the stuck types count | the deciding case: it passes only when a stuck check reports the freeze at that onset |
+| R04 | Real one-sample humidity step at the end of the saturation | not a flat-line case; it shows that the end of the plateau is not swallowed |
+| G06 | Humidity offset for three days | not a flat-line case; expected to stay missed |
+
+Covered: real saturation at the limit (R01) and a frozen humidity sensor (G05, G09). **Not in the set:** a real
+frozen humidity sensor away from the limit. The architect knows none in the tenant year; "really stuck" is
+generated. "At 100 %" is the findings' reading of R01 (title `Humidity saturated for a month`); the cases file
+holds no value and the architect saw no reading.
+
+How the rule is read on the set (a later run, not planned here): the one command of D9 on `origin/main` (CS-8)
+and once more on a checkout that holds both the set and the rule; then the per-case lines of the cases above,
+with `matched_by_source`, are compared. Both scores must carry the same `set_version` and `cases_sha256`.
 
 ## 6. Alternatives rejected
 
@@ -545,6 +604,23 @@ not detect them either, so they are expected to stay missed unless ADR-101 §3.3
 8. (Amendment) `humidity_offset` and the two `decouple_*` families have `target` `null` because ADR-101 §3.3 says
    they are not detected. Say if G06 to G08 should leave the set for that reason. Recommendation: keep them, they
    cost nothing and show it if that changes.
+9. (Amendment of §10) R01 expects exactly one episode for the month of saturation. A rest-level rule exists to
+   keep the per-site stuck check silent while humidity rests at a usual level, the limit included. With such a
+   rule R01 can only pass through another source, and reads missed when all are silent. Both readings of
+   saturation are defensible; they cannot both be the expectation. Recommendation: decide on the R01 chart
+   together with open question 7 (`stuck_at_physical_limit`); until then read R01's line as a count of pieces,
+   not as a verdict on the rule. R01 is not changed here.
+10. (Amendment of §10) G09's variant is an inference, not read from the report of `agent/HI-10R` (§10.2). CS-9
+    reads the report first and stops if it names something else.
+11. (Amendment of §10) Whether the rest-level rule acts in the control set's upload at all. By ADR-090 D4 the
+    levels per season are built "only with a stored season map"; the set uploads one file into an empty scratch
+    site (D3). If no season map exists there, the two runs of §5.1 are equal and say nothing about the rule. The
+    run on the rule's branch must first show that the rule was active (the fault check has `build_active` for
+    this); that run is not planned here.
+12. (Amendment of §10) G05 keeps `count_types: ["*"]`, so it can pass without the per-site stuck check (§5.1).
+    Say if G05 should count the stuck types only, like G09: one edit of `cases.json` and a new `set_version`.
+    Recommendation: leave it; G05 then says "a frozen sensor is reported by something", G09 says "by a stuck
+    check".
 
 ## 8. Tasks
 
@@ -557,7 +633,11 @@ not detect them either, so they are expected to stay missed unless ADR-101 §3.3
 | CS-5 | `run.py` (today's score) + tests | CS-1, CS-2, CS-3, CS-4 | origin/main |
 | CS-6 | `switches.py`, `leave_one_out.py` + tests | CS-5 | agent/CS-5 |
 | CS-7 | `run_all.py` + tests | CS-6 | agent/CS-6 |
-| CS-8 | the run on Eugene's Mac; commit two counts-only files | CS-7 | origin/main |
+| CS-8 | the run on Eugene's Mac; commit two counts-only files | CS-7, CS-9 | origin/main |
+| CS-9 | G09 added and G08 moved in `cases.json`; `test_schema.py` follows | CS-1 | origin/main |
+
+CS-9 (amendment of §10) touches `cases.json` and `test_schema.py` only, files no task of the stack CS-5 -> CS-6 ->
+CS-7 edits, so it runs beside that stack. CS-8 waits for it: the first score must be of the set with 23 cases.
 
 CS-1..CS-4 run in parallel; each creates the same zero-byte `tests/research/control_set/__init__.py`, so the four
 branches merge without a conflict. CS-5 lists CS-4 only so that the stack CS-5 -> CS-6 -> CS-7 (one PR) starts
@@ -578,3 +658,79 @@ No task was added or removed; no `files_scope`, `depends_on`, assignee or model 
 What the amendment costs: one more field in every `expected` block and two more keys in every score entry (CS-2);
 R02 now claims an end eight days later than the findings did (open question 6); today's score has one case that
 cannot pass yet (L7).
+
+## 10. Amendment of 2026-12-23, the third goal: G09, and G08 moved (CS-9)
+
+State when written: CS-1 to CS-4 are `done` with a verifier PASS; `cases.json` with 22 cases and `set_version` 1
+is in the main checkout. CS-5 to CS-8 are `todo`. No score exists.
+
+### 10.1 Why
+
+The fault check of the humidity rest-level rule (`agent/HI-10R`) lost 8 of 124 generated faults; 6 were allowed.
+All 8 are at one onset: week 35, day 5 (Eugene's goal). Eugene chose to read the rule on the control set, once
+the set exists. The set had no case at that onset, so it could not show the loss.
+
+### 10.2 Which fault G09 is
+
+**The onset.** Week 35 is the 22nd of the 25 clean weeks (index 21 of `weeks.CLEAN_WEEKS`, `weeks.py:12-14`).
+Its day-5 event starts at `ONSET_HOURS[(21 + 3) % 6]` = 02:00 (`faults.py:56`, `:168-171`), on
+`week_start(35)` + 4 days = 7 Sep. Every family without a fixed hour has its week-35 day-5 event at
+**2026-09-07 02:00 UTC**.
+
+**The family.** Humidity families of the schedule: `rh_offset`, `humidity_stuck` (8 variants), `humidity_offset`
+(4 variants) (`faults.py:94-126`). The fault check runs "all eight humidity_stuck variants" and nothing else
+(task `HI-10`, STEP 2). Eight lost faults at one onset is what one lost onset gives in that check: the eight
+variants share it. **Inference, not read** (§0 item 7).
+
+**The variant: `24h_sigma_0.1`.** Only one of the eight can be in the frame: all hold the same channel from the
+same minute, and of two overlapping events the later one overwrites the earlier (`faults.py:35-38`). Chosen for
+what the case must decide:
+
+| Variant | For | Against |
+|---|---|---|
+| `24h_sigma_0` | differs from G05 in the onset only | today's exact flat-line rule `stuck_fault` reports it whatever the per-site check does (`baseline_rules.md:112`, `:127`): the case would pass with the rule's loss in it |
+| **`24h_sigma_0.1`** | jitter keeps the exact flat-line rule out, so only a jitter-tolerant stuck check can report it; same hold length as G05; the per-site check found all eight variants equally often before the rule (`product_stuck.md:61-68`), so no variant is the easy one | differs from G05 in two things, onset and jitter |
+| an `8h_*` variant | a shorter fault | no reason to prefer it: the hold level, which is what a rest-level rule looks at, is the same value (`faults.py:269-276`) |
+
+**Count types: `stuck_fault`, `stuck_tolerant`, not `*`.** Today's rules report 21 of 24 `24h_sigma_0.1` test
+events, with a median delay of 1450 min for a 1440 min fault (`baseline_rules.md:114`, run of 2026-12-09): they
+fire on the step back when the hold ends, as `statistical` and `noise`, never as `stuck_fault` (`:128`). With `*` and the one-hour end tolerance that would pass G09 without any
+stuck check. Both stuck keys are listed, as R08 to R10 do, so that the case survives the merge of the stuck
+detectors into one type (D8); with jitter in the fault, `stuck_fault` cannot be what passes it today.
+Trade-off: G09 is the only generated case that does not count every type, so "generated" is no longer one rule
+(§5 says so), and a correct report under an unmapped source name would not count; such a source is listed in
+`unmapped_sources`, so it is seen.
+
+G09 says nothing about the two other humidity families: the fault check did not run them.
+
+### 10.3 G08 moves from week 35 to week 37
+
+G08 (`decouple_light_down`, light) held week 35 day 3. `build_generated` refuses two cases in one week
+(`generated.py:91-94`) and `test_generated_cases_use_distinct_test_weeks` demands distinct weeks. So the answer to
+"does CS-3 need a code change when a case is added" is: **no for a case in a free week; G09's week was taken.**
+
+| Option | Cost | Taken |
+|---|---|---|
+| **Move G08 to week 37, day 3** (the next free test week; fixed hour 10, so 19 Sep 10:00 -> 14:00) | One expectation of an unscored set changes its date. G08 is expected to stay missed (§5), and its light is two weeks later in the season | **yes** |
+| Let `generated.py` allow two events in one week when channels and periods are apart | Edits merged code and its test (CS-3's files), drops the simple rule "one event per week" of D5, and the goal limits CS-9 to `cases.json` and `test_schema.py` | no |
+| Put the humidity case at another onset | Not the onset Eugene named | no |
+
+`test_generated.py:60-65` uses the old G08 row (week 35 day 3) as a fact about the schedule. It stays true: the
+schedule did not change, only the set's choice. That file is not edited.
+
+### 10.4 What changes, and where
+
+| # | Change | Where in this ADR | Tasks |
+|---|---|---|---|
+| 1 | G09 (9 generated, 23 cases) | header, D2, D3, D5, D10, L3, L8, §4.4, §5, §5.1 | new CS-9; text of CS-3 and CS-5; CS-8 now also depends on CS-9 |
+| 2 | G08: week 35 -> 37, period follows | §5 | CS-9 |
+| 3 | `set_version` 1 -> 2 | D2, §4.1, §4.4 | CS-9 |
+| 4 | The cases a humidity rule is read on | §5.1, open questions 9 to 12 | none |
+
+Tasks not changed in content: CS-1, CS-2, CS-4 (done), CS-6, CS-7 (their text names no count of cases). CS-1's
+spec and acceptance keep "22" and "14 8": they are the record of what was verified then; its notes point here.
+**CS-3 is merged already** and needs no code change (D5); its text now says nine.
+
+What the amendment costs: one more point in the score (4.3 instead of 4.5 per case); a generated case with its
+own count types; G08 on another date than every earlier text; and a case whose variant rests on an inference
+until CS-9's STEP 0 has read the report.
