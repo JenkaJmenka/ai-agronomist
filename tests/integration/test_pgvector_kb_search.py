@@ -250,7 +250,7 @@ async def test_pgvector_detector_rows_first_by_key(postgres_session: AsyncSessio
 
 
 async def test_pgvector_sensor_type_rows_first_by_key(postgres_session: AsyncSession):
-    # ADR-102 section 6 on PostgreSQL: rows of the query's sensor_type come before
+    # ADR-103 section 6 on PostgreSQL: rows of the query's sensor_type come before
     # the detector's generic rows, though their chunk_ids sort later.
     assert is_postgres_session(postgres_session)
     generic = [f"playbooks/stuck#{slug}" for slug in ("a", "b", "c")]

@@ -369,7 +369,7 @@ async def test_switches_reach_every_step_independently(db_session):
     assert len(unchecked_licence) == len(unreviewed) == 4
 
 
-# ADR-102 section 6: on the real kb/, the humidity query keeps the humidity playbook.
+# ADR-103 section 6: on the real kb/, the humidity query keeps the humidity playbook.
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 KB_DIR = REPO_ROOT / "kb"
