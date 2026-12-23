@@ -18,7 +18,7 @@ from src.dashboard.constants import (
 from src.api.services.readings_service import merge_anomaly_scores_into_readings
 from src.dashboard.services.api_client import DashboardApiClient
 from src.dashboard.services.diagnosis_enricher import resolve_stuck_duration_hours
-from src.dashboard.services.tz_normalize import (
+from src.common.tz_normalize import (
     align_bound_to_series,
     normalize_series_tz,
 )

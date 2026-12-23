@@ -19,7 +19,7 @@ from src.dashboard.components.charts import (
 from src.dashboard.components.color_manager import get_chart_color_manager
 from src.dashboard.components.data_availability import render_no_sensor_data_hint
 from src.dashboard.components.global_sidebar import render_global_sidebar
-from src.dashboard.components.sensor_columns import get_climate_columns
+from src.common.sensor_columns import get_climate_columns
 from src.dashboard.components.timeline import (
     init_monitoring_session_state,
     render_timeline_controls,

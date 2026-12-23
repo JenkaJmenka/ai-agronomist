@@ -121,7 +121,7 @@ def infer_affected_sensors_from_row(row: pd.Series) -> list[str]:
     if isinstance(persisted, str) and persisted.strip():
         return [persisted.strip()]
 
-    from src.dashboard.components.sensor_columns import is_climate_column
+    from src.common.sensor_columns import is_climate_column
 
     scored: list[tuple[str, float]] = []
     for col in row.index:

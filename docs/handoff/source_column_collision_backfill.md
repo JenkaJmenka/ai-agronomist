@@ -264,7 +264,7 @@ for a data correction with no schema change behind it.
   the web frontend (`grep -rn` across `web/` for `.source` usage, matching
   `eventsource`/`datasource` excluded): no consumer reads this field. It is
   dead weight in the payload, not a functional break.
-- **Streamlit dashboard** — `src/dashboard/components/sensor_columns.py`'s
+- **Streamlit dashboard** — `src/common/sensor_columns.py`'s (moved from `src/dashboard/components/`)
   `_METADATA_COLUMNS` set already excludes `"source"` from sensor-column
   classification, so a stale header value is never charted as if it were
   sensor data. The dashboard's one visible "Source" column

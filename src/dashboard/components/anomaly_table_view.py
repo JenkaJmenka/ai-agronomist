@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
+from src.common.sensor_columns import get_all_sensor_columns
 from src.dashboard.components.anomaly_table import (
     _affected_sensors_label,
     _fault_badge_html,
@@ -26,7 +27,6 @@ from src.dashboard.components.anomaly_table import (
 )
 from src.dashboard.components.anomaly_table_view_style import view_css
 from src.dashboard.components.monitoring_jump import queue_monitoring_jump
-from src.dashboard.components.sensor_columns import get_all_sensor_columns
 from src.dashboard.components.table_export import render_export_button
 from src.dashboard.constants import MONITORING_PAGE
 

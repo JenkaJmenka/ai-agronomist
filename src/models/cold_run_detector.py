@@ -20,7 +20,7 @@ from src.config import (
     GAS_Z_WARNING as _Z_WARNING,
     ROLLING_Z_EXOGENOUS_SUBSTRINGS,
 )
-from src.dashboard.components.sensor_columns import is_gas_column
+from src.common.sensor_columns import is_gas_column
 from src.models.gas_anomaly_detector import (
     GasAnomaly,
     GasBaseline,
