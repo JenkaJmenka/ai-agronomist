@@ -9037,8 +9037,8 @@
       "notes": "Effort: XS. Revision round of ADR-103 section 5.3 (amended 2026-12-23, Eugene: improve the KB, do not stop). Owner: backend-engineer (kb/ row of CLAUDE.md, ADR-066). Same rules as KBR-3. The chunks stay unreviewed; the AI review is not a reviewer's signature (kb/README.md rule 6). No paid call, no ingest into any database but the --check validator, no flag change. The spec quotes only the review's 'what to change' cells; neither the review nor this task holds a key, an id or a figure of the scored set. OTHER THREAD: may touch kb/; the orchestrator agrees it before dispatch (ADR-103 section 11). NOT VERIFIED by the architect (no shell): any command; that origin/main holds the review exactly as read on branch agent/KBR-4 on 2026-12-23 (STEP 0 checks it); that GNU sed treats '{' in the address regex of the acceptance as a literal (it does in BRE).",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
