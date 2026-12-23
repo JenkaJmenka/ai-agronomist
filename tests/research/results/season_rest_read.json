@@ -1,0 +1,118 @@
+{
+ "meta": {
+  "inputs": {
+   "reference": "tests/research/results/real_data_recheck_deficit_min_duration.json",
+   "current": "tests/research/results/real_data_recheck_season_rest.json",
+   "inventory": "tests/research/results/real_data_check.json"
+  },
+  "reference_commit": "e250d1672b0eaf0d7967bc0ceaf3760605edec20",
+  "current_commit": "5f35f0a18b652145afcf0d94fef0f64bdac805d0",
+  "current_config_source": "code default",
+  "humidity_key": "humidity",
+  "arm": "full"
+ },
+ "word": {
+  "word": "met",
+  "failed": []
+ },
+ "lines": {
+  "cleared": {
+   "f": 111,
+   "n_false": 136,
+   "t": 0,
+   "n_true": 8,
+   "u": 0,
+   "n_unclear": 11,
+   "interval_false": [
+    0.7427080316999173,
+    0.8722741111156114
+   ],
+   "interval_true": [
+    0.0,
+    0.32440756488388023
+   ],
+   "word": "met",
+   "reason": "the lower Wilson 95 % limit of f/n_false is above the upper limit of t/n_true"
+  }
+ },
+ "guards": {
+  "no_new_span": {
+   "holds": true,
+   "count": 0,
+   "new_spans": []
+  },
+  "others_unchanged": {
+   "holds": true,
+   "stuck_tolerant_differences": [],
+   "pair_air_canopy_differences": [],
+   "verdict_changes_not_judged": []
+  }
+ },
+ "beside": {
+  "alerting_bindings": [],
+  "alert_mode_episodes": 0,
+  "current_counts": {
+   "humidity": {
+    "true": 12,
+    "false": 18,
+    "unclear": 13,
+    "total": 43
+   },
+   "stuck_tolerant": {
+    "true": 40,
+    "false": 44,
+    "unclear": 15,
+    "total": 99
+   }
+  },
+  "reference_true_humidity": [
+   {
+    "onset": "2026-02-01T21:45:00+00:00",
+    "end": "2026-02-02T00:25:00+00:00",
+    "covered": "yes"
+   },
+   {
+    "onset": "2026-02-06T14:55:00+00:00",
+    "end": "2026-02-06T16:55:00+00:00",
+    "covered": "yes"
+   },
+   {
+    "onset": "2026-04-26T23:25:00+00:00",
+    "end": "2026-04-27T01:55:00+00:00",
+    "covered": "yes"
+   },
+   {
+    "onset": "2026-09-12T00:00:00+00:00",
+    "end": "2026-09-12T02:15:00+00:00",
+    "covered": "yes"
+   },
+   {
+    "onset": "2026-11-17T12:10:00+00:00",
+    "end": "2026-11-17T14:15:00+00:00",
+    "covered": "yes"
+   },
+   {
+    "onset": "2026-11-20T10:20:00+00:00",
+    "end": "2026-11-20T14:15:00+00:00",
+    "covered": "yes"
+   },
+   {
+    "onset": "2026-12-28T06:40:00+00:00",
+    "end": "2026-12-28T08:50:00+00:00",
+    "covered": "yes"
+   },
+   {
+    "onset": "2026-12-31T20:45:00+00:00",
+    "end": "2026-12-31T23:00:00+00:00",
+    "covered": "yes"
+   }
+  ]
+ },
+ "limits": [
+  "one site",
+  "one year (2025 data shifted into 2026, §4)",
+  "8 true episodes",
+  "verdicts by rules (circular, ADR-065 §1 finding 4)",
+  "in sample (§3 item 1)"
+ ]
+}
