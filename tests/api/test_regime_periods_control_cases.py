@@ -182,8 +182,10 @@ def detectors_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
 def uploaded(
     template_dir: Path, tmp_path: Path, detectors_enabled: None
 ) -> Callable[..., Any]:
-    """``await uploaded(builder, weeks_after=0)``: a fresh copy of the case's uploaded site."""
-    opened: list[FileSite] = []
+    """``await uploaded(builder, weeks_after=0)``: a fresh copy of the case's stored site.
+
+    Engines use NullPool, so no connection outlives a test's sessions.
+    """
 
     async def make(builder: Callable[..., tuple[pd.DataFrame, str]], weeks_after: int = 0) -> FileSite:
         key = (builder.__name__, weeks_after)
@@ -199,13 +201,9 @@ def uploaded(
             _TEMPLATES[key] = path
         copy = tmp_path / f"{builder.__name__}_{weeks_after}.sqlite"
         shutil.copyfile(_TEMPLATES[key], copy)
-        site = FileSite(copy)
-        opened.append(site)
-        return site
+        return FileSite(copy)
 
-    yield make
-    # Engines use NullPool: nothing is left open once each test's sessions closed.
-    opened.clear()
+    return make
 
 
 @pytest.fixture
@@ -384,6 +382,11 @@ def humidity_at_limit_in_block(rows: list[Ep]) -> list[Ep]:
     return out
 
 
+def brief(rows: list[Ep]) -> list[tuple[str, str, str, str]]:
+    """(detector, binding, onset, mode) per episode: a short failure message."""
+    return [(e.detector_id, e.binding_key, e.onset.isoformat(), e.mode) for e in rows]
+
+
 def activity(rows: list[Ep]) -> list[Ep]:
     return [e for e in rows if e.detector_id == ACTIVITY]
 
@@ -450,7 +453,7 @@ async def test_nothing_marked_the_crop_checks_report_the_block_and_no_activity_e
     assert_runnable(st, air_canopy_key(st), (ACTIVITY, PIPE_BINDING), (ACTIVITY, VENT_BINDING))
 
     assert crop_check_in_block(rows), "no pair_air_canopy episode has its onset in the unmarked block"
-    assert activity(rows) == [], f"activity episodes without a marked period: {activity(rows)}"
+    assert activity(rows) == [], f"activity episodes without a marked period: {brief(activity(rows))}"
 
 
 async def test_quiet_empty_house_marking_the_block_empty_removes_the_crop_check_episodes_and_writes_no_activity_episode(
@@ -473,9 +476,9 @@ async def test_quiet_empty_house_marking_the_block_empty_removes_the_crop_check_
     # The pair check is calibrated on the weeks before the block.
     assert st[pair_key].calibrated_to is not None and st[pair_key].calibrated_to <= BLOCK_START
 
-    assert crop_check_in_block(rows) == [], f"crop-check episodes left in the block: {crop_check_in_block(rows)}"
-    assert humidity_at_limit_in_block(rows) == []
-    assert activity(rows) == [], f"activity episodes in a quiet empty house: {activity(rows)}"
+    assert crop_check_in_block(rows) == [], f"crop-check episodes left in the block: {brief(crop_check_in_block(rows))}"
+    assert humidity_at_limit_in_block(rows) == [], brief(humidity_at_limit_in_block(rows))
+    assert activity(rows) == [], f"activity episodes in a quiet empty house: {brief(activity(rows))}"
     assert block_weeks_in(calibration_weeks(st)) == {}, "a week of the marked block is still a calibration week"
     # No anomaly_episodes row of a deleted crop-check episode is left behind.
     anomalies = await anomaly_rows(site)
@@ -499,7 +502,7 @@ async def test_heating_in_an_empty_house_one_activity_episode_per_channel_with_c
     assert_runnable(st, (ACTIVITY, PIPE_BINDING), (ACTIVITY, VENT_BINDING))
 
     pipe = [e for e in activity(rows) if e.binding_key == PIPE_BINDING]
-    assert len(pipe) == 1, f"pipe activity episodes: {pipe}"
+    assert len(pipe) == 1, f"pipe activity episodes: {brief(pipe)}"
     facts = pipe[0].evidence["facts"]
     assert facts["channel"] == KEY_PIPE and pipe[0].channel == KEY_PIPE
     t = _ts(facts["time"])
@@ -509,7 +512,7 @@ async def test_heating_in_an_empty_house_one_activity_episode_per_channel_with_c
     assert facts["value"] == pytest.approx(float(frame.loc[pd.Timestamp(t), KEY_PIPE]))
 
     vent = [e for e in activity(rows) if e.binding_key == VENT_BINDING]
-    assert len(vent) == 1, f"vent activity episodes: {vent}"
+    assert len(vent) == 1, f"vent activity episodes: {brief(vent)}"
     vfacts = vent[0].evidence["facts"]
     assert vfacts["channel"] == KEY_VENT and vent[0].channel == KEY_VENT
     vt = _ts(vfacts["time"])
@@ -530,9 +533,9 @@ async def test_the_same_block_marked_no_crop_writes_no_activity_episode(uploaded
     rows = await episodes(site)
     st = await states(site)
     assert_runnable(st, (ACTIVITY, PIPE_BINDING), (ACTIVITY, VENT_BINDING))
-    assert activity(rows) == [], f"activity episodes in a no_crop period: {activity(rows)}"
+    assert activity(rows) == [], f"activity episodes in a no_crop period: {brief(activity(rows))}"
     # The period is applied: no_crop silences the crop checks like empty does (ADR-102 D4).
-    assert crop_check_in_block(rows) == []
+    assert crop_check_in_block(rows) == [], brief(crop_check_in_block(rows))
 
 
 async def test_a_sensor_check_stays_on_in_an_empty_period(uploaded, api, caplog) -> None:
@@ -545,7 +548,7 @@ async def test_a_sensor_check_stays_on_in_an_empty_period(uploaded, api, caplog)
     st = await states(site)
     assert_runnable(st, (STUCK, KEY_AIR))
     # The period is applied (the crop checks are silent) ...
-    assert crop_check_in_block(rows) == []
+    assert crop_check_in_block(rows) == [], brief(crop_check_in_block(rows))
     # ... and the sensor check on the air probe is written.
     # The onset of a stuck episode is the start of its trailing window, which may reach back
     # up to min_hours before the freeze; the frozen day is one episode of at least half a day.
@@ -568,7 +571,7 @@ async def test_deleting_the_period_brings_the_crop_check_episodes_back_and_remov
     client = api(site)
     period = await post_period(client, caplog, "empty", BLOCK_FIRST_DAY, BLOCK_LAST_DAY)
     marked = await episodes(site)
-    assert crop_check_in_block(marked) == []
+    assert crop_check_in_block(marked) == [], brief(crop_check_in_block(marked))
     assert {e.binding_key for e in activity(marked)} >= {PIPE_BINDING, VENT_BINDING}
     activity_anomaly_ids = {e.anomaly_episode_id for e in activity(marked) if e.anomaly_episode_id}
 
@@ -577,7 +580,7 @@ async def test_deleting_the_period_brings_the_crop_check_episodes_back_and_remov
     rows = await episodes(site)
     assert await period_count(site) == 0
     assert crop_check_in_block(rows), "the crop-check episodes of the block did not come back"
-    assert activity(rows) == [], f"activity episodes left after the period was deleted: {activity(rows)}"
+    assert activity(rows) == [], f"activity episodes left after the period was deleted: {brief(activity(rows))}"
     anomalies = await anomaly_rows(site)
     assert ACTIVITY not in anomalies.values()
     assert not (activity_anomaly_ids & set(anomalies))
@@ -597,9 +600,9 @@ async def test_a_period_that_lies_wholly_in_the_past_of_the_stored_data_works(up
 
     rows = await episodes(site)
     st = await states(site)
-    assert crop_check_in_block(rows) == []
+    assert crop_check_in_block(rows) == [], brief(crop_check_in_block(rows))
     pipe = [e for e in activity(rows) if e.binding_key == PIPE_BINDING]
-    assert len(pipe) == 1, f"pipe activity episodes: {pipe}"
+    assert len(pipe) == 1, f"pipe activity episodes: {brief(pipe)}"
     assert HEATED[0] <= _ts(pipe[0].evidence["facts"]["time"]) < HEATED[1]
     assert all(in_block(e.onset) for e in activity(rows))
     assert block_weeks_in(calibration_weeks(st)) == {}
