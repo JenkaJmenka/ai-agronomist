@@ -151,7 +151,12 @@ test("a user edits and deletes a period", async ({ page }) => {
 
   // A reload with the id in the URL reopens the same panel.
   await section.getByTestId("regime-period-edit-p-1").click();
+  // Wait until the panel and its id are in the URL before the reload, or the
+  // reload can win the race against the client-side URL update.
+  await expect(panel.getByRole("heading", { name: "Edit period" })).toBeVisible();
+  await expect(page).toHaveURL(/edit_period=p-1/);
   await page.reload();
+  await expect(page).toHaveURL(/edit_period=p-1/);
   await expect(panel.getByRole("heading", { name: "Edit period" })).toBeVisible();
   await panel.getByTestId("regime-delete-trigger").click();
   expect(api.writes).toHaveLength(1);
