@@ -9204,8 +9204,8 @@
       "notes": "Effort: M. Plan of 2026-12-23, ADR-102 D3, D5, D6, D7. Owner: backend-engineer (src/api/; its own tests are listed in files_scope). STACKED ON agent/RP-2: dispatch after RP-2's verifier PASS; never merge a stack branch into its base before its PASS (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: silence by onset, no clipping (D6); a row that starts in a marked period blocks no week (D5); a stale binding recalibrates or goes to calibrating (D5); the continuation rule is only for kinds that declare it (D7); the legacy upload rules are not touched (D6, open point 1); no new lifecycle branch for the new kind (D8). NOT VERIFIED by the architect (no shell): git state; whether upsert_detector_state keeps or clears params when a binding goes to calibrating (the test asserts the state and that the binding writes no episode, not the params column); whether the FakeDetector of the runner tests can carry class attributes (if not, define small fakes in the new test file); which tests outside files_scope pin four registered kinds. No test count other than the named cases is briefed.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
