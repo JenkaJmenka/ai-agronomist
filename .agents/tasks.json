@@ -8705,8 +8705,8 @@
       "notes": "Effort: M. Plan of 2026-12-23, ADR-102. Owner: ml-engineer (src/models/, src/config.py; its own tests under tests/models/ are listed in files_scope). First task of the stack RP-1 -> RP-6 (one PR, head agent/RP-6). DECISIONS THE WORKER DOES NOT REOPEN: regime_at in site_context.py is the single read point (D3); rule 3 runs only in kind 'empty' (D4); silence is declared per binding and episode, humidity only at the saturation limit (D6); no lamp-state path, because the vocabulary has no such quantity (D7, open point 2); the heating setpoint is not a subject (D7); the kind alerts from the merge on (D8); the typed defaults are defaults and are not tuned in this task (rules/common.md 3). NOT VERIFIED by the architect (no shell): git state; the evidence keys stuck_tolerant writes for its flat level and whether params always carry limit_rest for a humidity binding (STEP 0; when they do not, assumes_crop is False and the report says so); the signature of light_level.dark_level beyond its docstring; which tests under tests/api pin the number of registered kinds. No test count other than the named cases and no metric is briefed.",
       "assignee": "ml-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "failed",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
