@@ -1,0 +1,86 @@
+{
+  "types": {
+    "stuck_fault": {
+      "name": "stuck_fault",
+      "target": "stuck"
+    },
+    "stuck_tolerant": {
+      "name": "stuck_tolerant",
+      "target": "stuck"
+    },
+    "pair_air_canopy": {
+      "name": "pair_air_canopy",
+      "target": "pair_divergence"
+    },
+    "pair_psychrometric": {
+      "name": "pair_psychrometric",
+      "target": "pair_divergence"
+    },
+    "pair_redundant": {
+      "name": "pair_redundant",
+      "target": "pair_divergence"
+    },
+    "statistical": {
+      "name": "statistical",
+      "target": null
+    },
+    "noise": {
+      "name": "noise",
+      "target": "noise"
+    },
+    "drift": {
+      "name": "drift",
+      "target": "drift"
+    },
+    "setpoint_excursion": {
+      "name": "setpoint_excursion",
+      "target": "setpoint_not_reached"
+    },
+    "setpoint_not_reached": {
+      "name": "setpoint_not_reached",
+      "target": "setpoint_not_reached"
+    },
+    "normal": {
+      "name": "normal",
+      "target": null
+    },
+    "spike": {
+      "name": "spike",
+      "target": "spike"
+    },
+    "temperature_stuck": {
+      "name": "temperature_stuck",
+      "target": "stuck"
+    },
+    "humidity_stuck": {
+      "name": "humidity_stuck",
+      "target": "stuck"
+    },
+    "level_shift": {
+      "name": "level_shift",
+      "target": "level_shift"
+    },
+    "humidity_offset": {
+      "name": "humidity_offset",
+      "target": null
+    },
+    "decouple_temp_up": {
+      "name": "decouple_temp_up",
+      "target": null
+    },
+    "decouple_light_down": {
+      "name": "decouple_light_down",
+      "target": null
+    }
+  },
+  "sources": {
+    "stuck_fault": "stuck_fault",
+    "stuck_tolerant": "stuck_tolerant",
+    "pair_air_canopy": "pair_air_canopy",
+    "pair_psychrometric": "pair_psychrometric",
+    "pair_redundant": "pair_redundant",
+    "statistical": "statistical",
+    "noise": "noise",
+    "drift_watch": "drift"
+  }
+}
