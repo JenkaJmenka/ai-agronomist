@@ -7,7 +7,7 @@ Coverage
 - stop() cancels all tasks cleanly (no lingering tasks, no CancelledError leaks).
 - source_statuses() returns a list of dicts for the configured scope.
 - source_statuses() returns [] for unknown scopes.
-- Scorer passthrough: when LiveScorer is unavailable the runtime still publishes.
+- Scorer passthrough: a scope with no scorer still publishes.
 """
 
 from __future__ import annotations
@@ -72,20 +72,24 @@ def _mock_config(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _block_live_scorer(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the lazy LiveScorer import fail so we test the passthrough path.
+    """Stub ``src.live.scoring`` so scopes build with no scorer (passthrough).
 
-    We insert a sentinel module object that raises ImportError when
-    ``from src.live.scoring import LiveScorer`` is attempted inside
+    We insert a stand-in module whose ``LiveScorer(...)`` returns None when
+    ``from src.live.scoring import LiveScorer`` runs inside
     ``build_from_config``.
     """
-    # Remove a cached real module if present, then insert a broken sentinel.
+    # Remove a cached real module if present, then insert the stand-in.
     sys.modules.pop("src.live.scoring", None)
     broken = MagicMock()
     broken.__spec__ = None  # mark as not a real spec
 
     class _FailImport:
+        # ``LiveScorer(...)`` returns None: the scope runs unscored. The
+        # builder no longer catches ImportError, so this must import.
         def __getattr__(self, name: str):
-            raise ImportError("LiveScorer not available in test")
+            if name == "LiveScorer":
+                return lambda **_kwargs: None
+            raise AttributeError(name)
 
     sys.modules["src.live.scoring"] = _FailImport()  # type: ignore[assignment]
     yield
@@ -204,10 +208,10 @@ async def test_source_statuses_unknown_scope_returns_empty(hub: LiveHub) -> None
 async def test_scorer_passthrough_when_unavailable(
     hub: LiveHub, fake_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """When LiveScorer is unavailable, readings are still published (passthrough)."""
+    """A scope with no scorer still publishes readings (passthrough)."""
     monkeypatch.setattr("src.live.runtime.LIVE_AUTOSTART_ENABLED", True)
     runtime = LiveRuntime.build_from_config(hub)
-    # Scorer should be None since we injected the broken sentinel.
+    # Scorer should be None since the stand-in builds none.
     assert runtime._scopes[0].scorer is None
 
     await runtime.start()
