@@ -1863,6 +1863,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/anomalies/episodes/{episode_id}/detector-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Episode Detector Evidence
+         * @description The site detector evidence of one persisted episode (ADR-099 D3).
+         *
+         *     Deliberately not cached. Two statements: the ``anomaly_episodes`` row and
+         *     the linked ``site_detector_episodes`` row. 404 only when the tenant and
+         *     greenhouse have no such ``anomaly_episodes`` row; without a linked site
+         *     row the answer is 200 with ``available`` false.
+         */
+        get: operations["get_episode_detector_evidence_api_anomalies_episodes__episode_id__detector_evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/anomalies/episodes/{episode_id}/detector-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Episode Detector Series
+         * @description The residual of the linked episode's bound channels with its clean band (ADR-099 D5).
+         *
+         *     Deliberately not cached; read only. ``start`` and ``end`` come together
+         *     (422 otherwise, and when ``end`` is not after ``start``); without them the
+         *     window is the episode span padded on both sides. 404 only when the tenant
+         *     and greenhouse have no such ``anomaly_episodes`` row; a series that cannot
+         *     be drawn is 200 with ``available`` false and a ``reason``.
+         */
+        get: operations["get_episode_detector_series_api_anomalies_episodes__episode_id__detector_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/anomalies/enriched": {
         parameters: {
             query?: never;
@@ -3288,6 +3339,228 @@ export interface components {
              * @default 22
              */
             end_hour: number;
+        };
+        /**
+         * DetectorEvidenceResponse
+         * @description The site detector evidence of one persisted episode.
+         */
+        DetectorEvidenceResponse: {
+            /**
+             * Episode Id
+             * @description Id of the anomaly_episodes row asked for.
+             */
+            episode_id: string;
+            /**
+             * Available
+             * @description True when a site detector episode links to this row.
+             */
+            available: boolean;
+            /**
+             * Reason
+             * @description Why no evidence is available; null when available.
+             */
+            reason?: "no_site_detector_episode" | null;
+            /**
+             * Detector Id
+             * @description Id of the site detector that found the episode.
+             */
+            detector_id?: string | null;
+            /**
+             * Binding Key
+             * @description Binding of the site detector the episode was found on.
+             */
+            binding_key?: string | null;
+            /**
+             * Mode
+             * @description Mode of the site detector episode ('shadow' or 'alert').
+             */
+            mode?: string | null;
+            /**
+             * Channels
+             * @description Channel keys the site detector episode covers.
+             */
+            channels?: string[];
+            /**
+             * Onset Ts
+             * @description Onset of the site detector episode, ISO-8601 UTC.
+             */
+            onset_ts?: string | null;
+            /**
+             * Detected Ts
+             * @description When the site detector declared the episode, ISO-8601 UTC.
+             */
+            detected_ts?: string | null;
+            /**
+             * End Ts
+             * @description End of the site detector episode, else of the alert row, ISO-8601 UTC.
+             */
+            end_ts?: string | null;
+            /**
+             * Is Ongoing
+             * @description True while the site detector episode has not ended.
+             */
+            is_ongoing?: boolean | null;
+            /**
+             * Duration Hours
+             * @description Duration in hours the detector stored in its evidence.
+             */
+            duration_hours?: number | null;
+            /**
+             * Sample Count
+             * @description Number of finite samples the detector stored in its evidence.
+             */
+            sample_count?: number | null;
+            /** @description Residual-against-band block, set when the evidence has that shape. */
+            pair?: components["schemas"]["PairEvidence"] | null;
+            /**
+             * Facts
+             * @description Every other top-level scalar entry of the evidence; nested values are left out.
+             */
+            facts?: {
+                [key: string]: boolean | number | string | null;
+            };
+            /**
+             * Residual Description
+             * @description Plain-text formula of the registered detector's residual.
+             */
+            residual_description?: string | null;
+            /**
+             * Has Difference View
+             * @description True when a pair block exists and the registered detector can draw its residual.
+             * @default false
+             */
+            has_difference_view: boolean;
+        };
+        /**
+         * DetectorSeriesPoint
+         * @description One timestamp of the residual with its clean band.
+         */
+        DetectorSeriesPoint: {
+            /**
+             * Ts
+             * @description Timestamp of the reading, ISO-8601 UTC.
+             */
+            ts: string;
+            /**
+             * Residual
+             * @description Residual the detector computes at this timestamp; null when not finite.
+             */
+            residual?: number | null;
+            /**
+             * Centre
+             * @description Centre of the clean band for this timestamp's UTC hour; null when not finite.
+             */
+            centre?: number | null;
+            /**
+             * Lower
+             * @description Lower edge of the clean band (centre - k * scale); null when not finite.
+             */
+            lower?: number | null;
+            /**
+             * Upper
+             * @description Upper edge of the clean band (centre + k * scale); null when not finite.
+             */
+            upper?: number | null;
+        };
+        /**
+         * DetectorSeriesResponse
+         * @description The residual of the bound channels with its clean band, recomputed from stored readings.
+         */
+        DetectorSeriesResponse: {
+            /**
+             * Episode Id
+             * @description Id of the anomaly_episodes row asked for.
+             */
+            episode_id: string;
+            /**
+             * Available
+             * @description True when a residual series could be drawn.
+             */
+            available: boolean;
+            /**
+             * Reason
+             * @description Why no series is available; null when available.
+             */
+            reason?: ("no_site_detector_episode" | "no_difference_view" | "no_params" | "no_readings") | null;
+            /**
+             * Detector Id
+             * @description Id of the site detector that found the episode.
+             */
+            detector_id?: string | null;
+            /**
+             * Channels
+             * @description Channel keys the residual is computed from, in their stored order.
+             */
+            channels?: string[];
+            /**
+             * Residual Description
+             * @description Plain-text formula of the registered detector's residual.
+             */
+            residual_description?: string | null;
+            /**
+             * K
+             * @description Band multiple of the params the band is drawn with.
+             */
+            k?: number | null;
+            /**
+             * Onset Ts
+             * @description Onset of the site detector episode, ISO-8601 UTC.
+             */
+            onset_ts?: string | null;
+            /**
+             * Detected Ts
+             * @description When the site detector declared the episode, ISO-8601 UTC.
+             */
+            detected_ts?: string | null;
+            /**
+             * End Ts
+             * @description End of the site detector episode, else of the alert row, ISO-8601 UTC.
+             */
+            end_ts?: string | null;
+            /**
+             * Is Ongoing
+             * @description True while the site detector episode has not ended.
+             */
+            is_ongoing?: boolean | null;
+            /**
+             * Window Start
+             * @description Start of the served window (inclusive), ISO-8601 UTC.
+             */
+            window_start?: string | null;
+            /**
+             * Window End
+             * @description End of the served window (inclusive), ISO-8601 UTC.
+             */
+            window_end?: string | null;
+            /**
+             * Window Clamped
+             * @description True when the window was cut to the span limit, centred on the middle of the episode.
+             * @default false
+             */
+            window_clamped: boolean;
+            /**
+             * Downsampled
+             * @description True when only every n-th reading is returned (the last one always kept).
+             * @default false
+             */
+            downsampled: boolean;
+            /**
+             * Band Source
+             * @description Where the band comes from: the params stored now for this detector and binding. After a recalibration it can differ from the band in force at detection time.
+             * @default current_calibration
+             * @constant
+             */
+            band_source: "current_calibration";
+            /**
+             * Calibrated To
+             * @description End of the calibration span of the stored params, ISO-8601 UTC.
+             */
+            calibrated_to?: string | null;
+            /**
+             * Points
+             * @description Residual and band per reading, in time order.
+             */
+            points?: components["schemas"]["DetectorSeriesPoint"][];
         };
         /**
          * DriftInfoItem
@@ -5053,6 +5326,57 @@ export interface components {
             sources: {
                 [key: string]: "default" | "override";
             };
+        };
+        /**
+         * PairEvidence
+         * @description Evidence of a residual check against a clean per-hour band.
+         */
+        PairEvidence: {
+            /**
+             * Residual Mean
+             * @description Mean residual over the finite samples of the episode.
+             */
+            residual_mean?: number | null;
+            /**
+             * Clean Band Median
+             * @description Mean centre of the clean per-hour band over the episode.
+             */
+            clean_band_median?: number | null;
+            /**
+             * Clean Band Scale
+             * @description Mean scale of the clean per-hour band over the episode.
+             */
+            clean_band_scale?: number | null;
+            /**
+             * Share Beyond K
+             * @description Share (0..1) of the episode's samples at or beyond k scales.
+             */
+            share_beyond_k?: number | null;
+            /**
+             * K
+             * @description Band multiple the residual had to exceed.
+             */
+            k?: number | null;
+            /**
+             * Window Minutes
+             * @description Length in minutes of the persistence window.
+             */
+            window_minutes?: number | null;
+            /**
+             * Regime
+             * @description Regime the band was drawn for, when the detector stored one.
+             */
+            regime?: string | null;
+            /**
+             * Season
+             * @description Season the band was drawn for, when the detector stored one.
+             */
+            season?: string | null;
+            /**
+             * Calibration
+             * @description Calibration the band came from, when the detector stored one.
+             */
+            calibration?: string | null;
         };
         /**
          * PredictRequest
@@ -9102,6 +9426,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpisodeRepeatsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_episode_detector_evidence_api_anomalies_episodes__episode_id__detector_evidence_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id?: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectorEvidenceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_episode_detector_series_api_anomalies_episodes__episode_id__detector_series_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                greenhouse_id?: string;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectorSeriesResponse"];
                 };
             };
             /** @description Validation Error */
