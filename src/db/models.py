@@ -1819,12 +1819,12 @@ class SiteDetectorMute(Base):
         )
 
 
-# The kinds a greenhouse regime period can have (ADR-102 D1, D4).
+# The kinds a greenhouse regime period can have (ADR-107 D1, D4).
 GREENHOUSE_REGIME_KINDS = ("empty", "no_crop")
 
 
 class GreenhouseRegimePeriod(Base):
-    """Dates one greenhouse is marked 'empty' or 'no_crop' (ADR-102 D1, D2).
+    """Dates one greenhouse is marked 'empty' or 'no_crop' (ADR-107 D1, D2).
 
     A period covers whole UTC days from ``start_date`` to ``end_date``, both
     inclusive; a NULL ``end_date`` is an open period with no end. Periods of

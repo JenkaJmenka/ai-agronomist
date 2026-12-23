@@ -1,4 +1,4 @@
-"""GET, POST, PUT and DELETE /api/greenhouses/{id}/regime-periods (ADR-102 D2, D10).
+"""GET, POST, PUT and DELETE /api/greenhouses/{id}/regime-periods (ADR-107 D2, D10).
 
 Tenant and greenhouse ids are made up (D12).
 """
@@ -28,7 +28,7 @@ UTC = dt.timezone.utc
 
 @pytest.fixture(autouse=True)
 def passes(monkeypatch) -> list[tuple]:
-    """Replace the background pass (ADR-102 D9) with a recorder of its arguments."""
+    """Replace the background pass (ADR-107 D9) with a recorder of its arguments."""
     calls: list[tuple] = []
 
     async def record(*args):
@@ -222,7 +222,7 @@ def test_lists_only_the_periods_of_the_asked_greenhouse(client) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# the background pass after a change (ADR-102 D9)
+# the background pass after a change (ADR-107 D9)
 # --------------------------------------------------------------------------- #
 
 

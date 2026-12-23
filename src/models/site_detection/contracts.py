@@ -21,7 +21,7 @@ other kind is called exactly as before. ``Bound.context_channels`` lists
 channels a detector reads without being bound to them; ``Episode.shadow_only``
 marks an episode the runner must never write as an alert (ADR-048 D4).
 
-Regime periods (ADR-102 D2, D3). The ``regime_periods`` field of ``SiteContext`` holds the
+Regime periods (ADR-107 D2, D3). The ``regime_periods`` field of ``SiteContext`` holds the
 user's marked periods (``RegimePeriod``, kind in ``REGIME_KINDS``) as plain
 values. Only ``site_context`` reads them (``regime_at`` and its three forms);
 no other module touches the field.
@@ -107,19 +107,19 @@ class Episode:
     shadow_only: bool = False
 
 
-# Kinds of a marked regime period (ADR-102 D4): the house is empty, or it has
+# Kinds of a marked regime period (ADR-107 D4): the house is empty, or it has
 # no crop. A vocabulary, not a tuned value.
 REGIME_KINDS: Tuple[str, ...] = ("empty", "no_crop")
 
 
 @dataclass(frozen=True)
 class RegimePeriod:
-    """One marked period of a greenhouse (ADR-102 D2).
+    """One marked period of a greenhouse (ADR-107 D2).
 
     ``start`` is a UTC timestamp (inclusive), ``end`` a UTC timestamp
     (exclusive) or None for an open period. ``kind`` is one of
     ``REGIME_KINDS``. Read only through ``site_context.regime_at`` and its
-    forms (ADR-102 D3).
+    forms (ADR-107 D3).
     """
 
     period_id: str
@@ -135,7 +135,7 @@ class SiteContext:
     Each config part is None when it is absent or malformed in the stored
     document; code defaults are never filled in. Built by
     ``site_context.build_site_context``. ``regime_periods`` are the valid
-    marked periods sorted by start (ADR-102 D3); read them only through
+    marked periods sorted by start (ADR-107 D3); read them only through
     ``site_context.regime_at`` and its forms.
     """
 

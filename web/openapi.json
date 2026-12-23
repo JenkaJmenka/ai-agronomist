@@ -8168,7 +8168,7 @@
           "Regime periods"
         ],
         "summary": "Post Regime Period",
-        "description": "Mark a period; 409 when it overlaps another period of the greenhouse.\n\nAfter the response, a background pass applies the new period's day range\nto the greenhouse's stored data (ADR-102 D9).",
+        "description": "Mark a period; 409 when it overlaps another period of the greenhouse.\n\nAfter the response, a background pass applies the new period's day range\nto the greenhouse's stored data (ADR-107 D9).",
         "operationId": "post_regime_period_api_greenhouses__greenhouse_id__regime_periods_post",
         "parameters": [
           {
@@ -8255,7 +8255,7 @@
           "Regime periods"
         ],
         "summary": "Put Regime Period",
-        "description": "Replace kind and dates of one period; 404 for a period of another scope.\n\nAfter the response, a background pass applies the change to the\ngreenhouse's stored data over the union of the old and the new day range\n(ADR-102 D9).",
+        "description": "Replace kind and dates of one period; 404 for a period of another scope.\n\nAfter the response, a background pass applies the change to the\ngreenhouse's stored data over the union of the old and the new day range\n(ADR-107 D9).",
         "operationId": "put_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__put",
         "parameters": [
           {
@@ -8349,7 +8349,7 @@
           "Regime periods"
         ],
         "summary": "Delete Regime Period",
-        "description": "Delete one period; 404 for a period of another scope.\n\nAfter the response, a background pass applies the removal to the\ngreenhouse's stored data over the old day range, which brings silenced\nepisodes back (ADR-102 D9).",
+        "description": "Delete one period; 404 for a period of another scope.\n\nAfter the response, a background pass applies the removal to the\ngreenhouse's stored data over the old day range, which brings silenced\nepisodes back (ADR-107 D9).",
         "operationId": "delete_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__delete",
         "parameters": [
           {

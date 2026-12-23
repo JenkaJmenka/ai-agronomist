@@ -1,13 +1,12 @@
-# ADR-103: RP-1 scope widened: `dwell_width` joins the stuck_tolerant evidence, and the pair-check registry pin follows the fifth kind
+# ADR-108: RP-1 scope widened: `dwell_width` joins the stuck_tolerant evidence, and the pair-check registry pin follows the fifth kind
 
 - Status: proposed (2026-12-23)
 - Goal owner: Eugene (standing rule of 2026-12-23: "choose the recommended option")
 - Deciders: architect
-- Amends: task `RP-1` only (`spec`, `files_scope`). ADR-102 D1 to D8 are unchanged; this ADR fills in how D6's
+- Amends: task `RP-1` only (`spec`, `files_scope`). ADR-107 D1 to D8 are unchanged; this ADR fills in how D6's
   "limit-rest zone" is read from an episode.
 - Tasks: `RP-1` in `.agents/tasks.json`. `RP-2` to `RP-6` are unchanged.
-- Number: 103 is the next free number. 101 is not in this checkout but ADR-102 and the RP-1 spec cite an
-  ADR-101 (section 5.1), so it is taken on another branch.
+- Number: 108. Written on 2026-12-23 under the number 103 and renumbered the same day together with ADR-107 (written under the number 102), because the control-set ADR keeps 102 and the KB fix and retest ADR keeps 103 on main (ADR-106, task RP-7).
 
 ## 0. What was read
 
@@ -16,14 +15,14 @@ on `agent/RP-1`), `src/models/site_detection/stuck_tolerant.py:976-1030` and the
 (`:264-300`, `:939-962`, `:986`), `tests/models/test_site_detection_pair_checks.py:153-166`,
 `tests/models/test_site_detection_stuck_tolerant.py:352-364`, `test_site_detection_stuck_limit_rest.py:37`,
 `:252-260`, `test_site_detection_stuck_min_duration.py:42-50`, `test_site_detection_stuck_heating.py:42-50`,
-ADR-102 D6 (`:93-106`), and a search for `frozen_level` / `dwell_width` under `src/api`, `tests/api`, `web/src`.
+ADR-107 D6 (`:93-106`), and a search for `frozen_level` / `dwell_width` under `src/api`, `tests/api`, `web/src`.
 
 The architect has no shell: nothing was run, and the branch `agent/RP-1` was not read. Every measurement
 quoted is the worker's, on `fe6ed151`, 2026-12-23.
 
 ## 1. What the worker found
 
-1. **Item (4) cannot be built from the evidence as it is.** ADR-102 D6 silences a humidity `stuck_tolerant`
+1. **Item (4) cannot be built from the evidence as it is.** ADR-107 D6 silences a humidity `stuck_tolerant`
    episode only when its flat level is in the limit-rest zone. The zone is "within `dwell_width` of the limit
    level" (`stuck_tolerant.py:280`, `:300`), with `dwell_width = min(tolerance, noise_floor)` (`:940`).
    `assumes_crop(bound, context, episode)` gets no params. The evidence (`:1018-1026`) carries `frozen_level`
@@ -48,7 +47,7 @@ missing or not finite.
 |---|---|---|
 | **A. Add `dwell_width` to the evidence (chosen; the worker's recommendation)** | The episode carries the exact width the rule used; no signature change; one scalar | Four key-set pins change; episodes stored before this change have no `dwell_width` |
 | B. Use evidence `tolerance` as the width | No test edit | A different, wider zone than the rule's: a humidity sensor frozen near but not at the limit would be silenced. D6 says that case stays on |
-| C. Pass params into `assumes_crop` | No evidence change | Changes the D6 contract and the RP-3 runner call; params may have been recalibrated since the episode (ADR-102 D5), so they need not be the ones that produced it |
+| C. Pass params into `assumes_crop` | No evidence change | Changes the D6 contract and the RP-3 runner call; params may have been recalibrated since the episode (ADR-107 D5), so they need not be the ones that produced it |
 
 Consequences:
 

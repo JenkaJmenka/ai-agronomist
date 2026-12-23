@@ -1,4 +1,4 @@
-"""Create, list, edit and delete greenhouse regime periods (ADR-102 D10).
+"""Create, list, edit and delete greenhouse regime periods (ADR-107 D10).
 
 A period marks whole UTC days of one greenhouse as 'empty' or 'no_crop'
 (D1, D2). Periods of one greenhouse never overlap (409). Any date is
@@ -100,7 +100,7 @@ async def post_regime_period(
     """Mark a period; 409 when it overlaps another period of the greenhouse.
 
     After the response, a background pass applies the new period's day range
-    to the greenhouse's stored data (ADR-102 D9).
+    to the greenhouse's stored data (ADR-107 D9).
     """
     enforce_tenant_access(auth_tenant, body.tenant_id)
     try:
@@ -138,7 +138,7 @@ async def put_regime_period(
 
     After the response, a background pass applies the change to the
     greenhouse's stored data over the union of the old and the new day range
-    (ADR-102 D9).
+    (ADR-107 D9).
     """
     enforce_tenant_access(auth_tenant, body.tenant_id)
     old = await get_period(
@@ -184,7 +184,7 @@ async def delete_regime_period(
 
     After the response, a background pass applies the removal to the
     greenhouse's stored data over the old day range, which brings silenced
-    episodes back (ADR-102 D9).
+    episodes back (ADR-107 D9).
     """
     enforce_tenant_access(auth_tenant, tenant_id)
     old = await get_period(

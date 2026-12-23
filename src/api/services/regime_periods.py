@@ -1,4 +1,4 @@
-"""Store of greenhouse regime periods ('empty', 'no_crop'), ADR-102 D1, D2.
+"""Store of greenhouse regime periods ('empty', 'no_crop'), ADR-107 D1, D2.
 
 Every function filters by tenant and greenhouse. None commits: the route owns
 the transaction. Periods of one greenhouse must not overlap, whatever their

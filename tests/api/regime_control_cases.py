@@ -1,4 +1,4 @@
-"""Control cases for greenhouse regime periods (ADR-102 D5-D9, D12; task RP-5).
+"""Control cases for greenhouse regime periods (ADR-107 D5-D9, D12; task RP-5).
 
 Builders only: this module holds no test, no fixture and no database access.
 ``test_regime_periods_control_cases.py`` stores each frame through the
@@ -43,7 +43,7 @@ import pandas as pd
 
 UTC = dt.timezone.utc
 
-# Made-up scope (ADR-102 D12).
+# Made-up scope (ADR-107 D12).
 TENANT = "t_regime_ctrl"
 GH = "gh_regime_ctrl"
 

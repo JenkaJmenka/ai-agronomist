@@ -40,7 +40,7 @@ interface RegimePeriodFormProps {
   readonly error: string | null;
 }
 
-/** Kind and dates of one regime period (ADR-102 D11); save and delete are two-step. */
+/** Kind and dates of one regime period (ADR-107 D11); save and delete are two-step. */
 export function RegimePeriodForm({
   initial,
   onSubmit,

@@ -1,4 +1,4 @@
-"""Apply a regime-period change to stored data at once (ADR-102 D9).
+"""Apply a regime-period change to stored data at once (ADR-107 D9).
 
 After a period is created, edited or deleted, the API starts one background
 pass for the greenhouse:
@@ -50,7 +50,7 @@ from src.models.site_detection.registry import registered_detectors
 
 logger = logging.getLogger(__name__)
 
-# The only regime kind in which the activity kind may keep an episode (ADR-102 D4).
+# The only regime kind in which the activity kind may keep an episode (ADR-107 D4).
 _ACTIVITY_KIND = "empty"
 
 
@@ -158,7 +158,7 @@ async def apply_regime_change(
     span_start: dt.datetime,
     span_end: Optional[dt.datetime],
 ) -> None:
-    """Reconcile, recalibrate and re-run the touched span of one greenhouse (ADR-102 D9).
+    """Reconcile, recalibrate and re-run the touched span of one greenhouse (ADR-107 D9).
 
     Returns at once when the site detectors are disabled or the scope has no
     non-synthetic row. ``span_end`` None is an open end. The run covers

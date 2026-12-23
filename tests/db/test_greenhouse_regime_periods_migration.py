@@ -1,6 +1,6 @@
 """Migration greenhouse_regime_periods and the GreenhouseRegimePeriod model (SQLite chain).
 
-ADR-102 D1, D12: one additive table with a kind check, a date check and a
+ADR-107 D1, D12: one additive table with a kind check, a date check and a
 scope index; the migration writes no row.
 """
 

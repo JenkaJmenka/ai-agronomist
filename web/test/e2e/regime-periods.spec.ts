@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** Greenhouse Profile: empty and no-crop periods (ADR-102 D11). Every /api/bff route is mocked. */
+/** Greenhouse Profile: empty and no-crop periods (ADR-107 D11). Every /api/bff route is mocked. */
 
 interface Period {
   id: string;

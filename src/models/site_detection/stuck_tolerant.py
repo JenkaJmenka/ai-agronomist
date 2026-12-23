@@ -818,7 +818,7 @@ class StuckTolerantDetector:
     detector_id = "stuck_tolerant"
     lookback_hours: float = float(max(STUCK_TOLERANT_MIN_HOURS_GRID))
     accepts_site_context = True
-    # A humidity episode at its saturation limit assumes a transpiring crop (ADR-102 D6).
+    # A humidity episode at its saturation limit assumes a transpiring crop (ADR-107 D6).
     declares_crop_assumption = True
 
     def assumes_crop(self, bound: Bound, context: Optional[SiteContext], episode: Episode) -> bool:
@@ -828,7 +828,7 @@ class StuckTolerantDetector:
         ``SITE_LIMIT_REST_WITHOUT_EXPLANATION`` (read at call time) and have a
         saturation level (``_saturation_level``, quantity and unit), and the
         evidence ``frozen_level`` must lie within the evidence ``dwell_width``
-        of that level, as ``_at_limit`` defines the zone (ADR-102 D6, ADR-103
+        of that level, as ``_at_limit`` defines the zone (ADR-107 D6, ADR-108
         D1). False without context, for any other binding, and when either
         evidence value is missing or not finite (an episode stored before
         ``dwell_width`` joined the evidence). ``tolerance`` is never the width.
@@ -1049,7 +1049,7 @@ class StuckTolerantDetector:
                 "frozen_level": float(np.median(seg)),
                 "spread": _spread(seg),
                 "tolerance": tolerance,
-                # The width the limit-rest rule used: assumes_crop reads it (ADR-103 D1).
+                # The width the limit-rest rule used: assumes_crop reads it (ADR-108 D1).
                 "dwell_width": dwell_width,
                 "min_hours": min_hours,
                 "clean_spread_quantiles": dict(params.get("clean_spread_quantiles", {})),

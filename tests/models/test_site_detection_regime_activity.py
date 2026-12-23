@@ -1,4 +1,4 @@
-"""activity_in_empty_house: activity in a greenhouse a user marked empty (ADR-102 D7; task RP-1)."""
+"""activity_in_empty_house: activity in a greenhouse a user marked empty (ADR-107 D7; task RP-1)."""
 
 from __future__ import annotations
 

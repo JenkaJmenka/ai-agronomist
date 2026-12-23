@@ -13,11 +13,11 @@ imports nothing from ``src.api``, ``src.db``, ``src.live`` or ``src.vendors``.
   season without its own usable calibration is ``shadow_only`` (ADR-048 D4).
 - ``context_signature`` is the stable digest a detector stores in its params
   so the runner can tell when the context changed (ADR-048 D1).
-- Regime periods (ADR-102 D3): ``regime_at`` is the one read point of the
+- Regime periods (ADR-107 D3): ``regime_at`` is the one read point of the
   marked periods; ``in_regime``, ``week_in_regime`` and ``regime_spans`` are
   the same interval rule in other forms. All four use ``_in_half_open``; no
   other module reads the periods of a context. ``assumes_crop`` asks a kind
-  whether an episode assumes a crop (ADR-102 D6).
+  whether an episode assumes a crop (ADR-107 D6).
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ def build_site_context(
     Each part is kept only when valid; a missing or malformed part is None and
     the other parts are kept. No code default is filled in (ADR-048 D2). A
     period is kept when its kind is in ``REGIME_KINDS`` and its end is None or
-    after its start; the kept periods are sorted by start (ADR-102 D3).
+    after its start; the kept periods are sorted by start (ADR-107 D3).
     """
     doc: Mapping[str, Any] = stored_config if isinstance(stored_config, Mapping) else {}
     setpoints = doc.get("setpoints")
@@ -269,7 +269,7 @@ def context_signature(parts: Mapping[str, Any]) -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
-# regime periods (ADR-102 D3, D6)
+# regime periods (ADR-107 D3, D6)
 # ---------------------------------------------------------------------------
 
 
@@ -328,7 +328,7 @@ def regime_spans(context: Optional[SiteContext]) -> List[Tuple[pd.Timestamp, Opt
 
 
 def assumes_crop(detector: Any, bound: Bound, context: Optional[SiteContext], episode: Episode) -> bool:
-    """True only when the kind declares a crop assumption and says this episode assumes a crop (ADR-102 D6).
+    """True only when the kind declares a crop assumption and says this episode assumes a crop (ADR-107 D6).
 
     The class attribute ``declares_crop_assumption`` must be exactly ``True``
     (identity, as the runner's ``_accepts_context``, so a MagicMock gives False)

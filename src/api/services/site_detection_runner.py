@@ -12,7 +12,7 @@
   ``anomaly_episodes`` rows of alert-mode episodes (``write_alert_rows``,
   ADR-030 §9.3).
 
-Regime periods (ADR-102 D3, D5, D6, D7): the site context holds the scope's
+Regime periods (ADR-107 D3, D5, D6, D7): the site context holds the scope's
 ``greenhouse_regime_periods`` rows as UTC day spans, read only through the
 ``site_context`` functions.
 
@@ -260,14 +260,14 @@ def _calibrates_per_season(detector: Any) -> bool:
 
 
 def _detects_with_context(detector: Any) -> bool:
-    """ADR-102 D7: only a kind whose class attribute ``detects_with_context`` is exactly ``True``
+    """ADR-107 D7: only a kind whose class attribute ``detects_with_context`` is exactly ``True``
     gets ``context=`` in ``detect``. Identity with True, as ``_accepts_context``.
     """
     return getattr(detector, "detects_with_context", False) is True
 
 
 def _continues_episodes(detector: Any) -> bool:
-    """ADR-102 D7: a kind whose class attribute ``continues_episodes`` is exactly ``True``
+    """ADR-107 D7: a kind whose class attribute ``continues_episodes`` is exactly ``True``
     continues its stored episode across runs. Identity with True, as ``_accepts_context``.
     """
     return getattr(detector, "continues_episodes", False) is True
@@ -282,7 +282,7 @@ def _parse_week_key(key: Any) -> Optional[dt.datetime]:
 
 
 def _learned_on_marked_week(row: Optional[_StoredState], ctx: SiteContext) -> bool:
-    """ADR-102 D5: True when a week of the row's stored budget ``week_counts`` is now marked.
+    """ADR-107 D5: True when a week of the row's stored budget ``week_counts`` is now marked.
 
     Such params were learned on a week that is no longer clean. A key that
     cannot be parsed is ignored.
@@ -323,7 +323,7 @@ def _day_start(day: dt.date) -> dt.datetime:
 
 
 async def _regime_periods(db: AsyncSession, *, tenant_id: str, greenhouse_id: str) -> list[RegimePeriod]:
-    """The scope's ``greenhouse_regime_periods`` rows as UTC day spans (ADR-102 D2).
+    """The scope's ``greenhouse_regime_periods`` rows as UTC day spans (ADR-107 D2).
 
     ``start`` = ``start_date`` 00:00 UTC; ``end`` = the day after ``end_date``
     00:00 UTC, or None for a NULL ``end_date`` (an open period).
@@ -358,7 +358,7 @@ async def _site_context(
     db: AsyncSession, *, tenant_id: str, greenhouse_id: str, bindings: Sequence[ChannelBinding]
 ) -> SiteContext:
     """The scope's context from its STORED ``operational_config`` row (ADR-048 D2)
-    and its marked regime periods (ADR-102 D2, D3).
+    and its marked regime periods (ADR-107 D2, D3).
 
     Read from the database on every call (column query; no store, no code
     defaults): a scope without a row gets a context whose config parts are None,
@@ -414,7 +414,7 @@ def _calibrate_binding_sync(
 
 
 def _call_detect(detector: Any, bound: Bound, frame: pd.DataFrame, params: Any, ctx: Optional[SiteContext]) -> Any:
-    """``detect(bound, frame, params, context=ctx)`` for a kind that detects with the context (ADR-102 D7), else the three-argument call."""
+    """``detect(bound, frame, params, context=ctx)`` for a kind that detects with the context (ADR-107 D7), else the three-argument call."""
     if _detects_with_context(detector):
         return detector.detect(bound, frame, params, context=ctx)
     return detector.detect(bound, frame, params)
@@ -482,7 +482,7 @@ async def _calibrate_detector(
     stored = await _stored_states(
         db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, detector_id=detector_id
     )
-    # ADR-102 D5: a week that overlaps a marked period is never a clean week.
+    # ADR-107 D5: a week that overlaps a marked period is never a clean week.
     excluded_spans = site_context.regime_spans(ctx)
     explicit = (
         sorted(
@@ -557,7 +557,7 @@ async def _calibrate_detector(
                 excluded_spans=excluded_spans,
             )
         n = len(weeks)
-        # ADR-102 D5: params learned on a week that is now marked are stale.
+        # ADR-107 D5: params learned on a week that is now marked are stale.
         stale = _learned_on_marked_week(row, ctx)
 
         # ADR-048 D1: a changed context signature means the stored params were
@@ -804,7 +804,7 @@ async def _continue_stored(
     episodes: Sequence[Episode],
     gap: dt.timedelta,
 ) -> list[Episode]:
-    """ADR-102 D7, one condition one episode: continue the stored episode across runs.
+    """ADR-107 D7, one condition one episode: continue the stored episode across runs.
 
     An episode whose onset is later than the onset of a stored episode of the
     same binding and at most ``gap`` after that stored episode's end (or the
@@ -883,7 +883,7 @@ async def _detect_detector(
             continue
         episodes = await asyncio.to_thread(_detect_sync, detector, entry, frame, row.params, ctx)
         keep = [ep for ep in episodes if _ends_at_or_after(ep, span_start)]
-        # ADR-102 D6: an episode that assumes a crop and starts inside a marked
+        # ADR-107 D6: an episode that assumes a crop and starts inside a marked
         # period is not written (rule by onset, in either mode).
         keep = [
             ep
