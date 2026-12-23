@@ -5,8 +5,12 @@ Tenant and greenhouse ids are made up (D12).
 
 from __future__ import annotations
 
+import datetime as dt
+
+import pytest
 from sqlalchemy import select
 
+from src.api.routes import regime_periods as regime_routes
 from src.db.models import GreenhouseRegimePeriod
 from tests.api.test_site_detectors_api import (  # noqa: F401  (fixtures)
     GH,
@@ -19,6 +23,19 @@ from tests.api.test_site_detectors_api import (  # noqa: F401  (fixtures)
 )
 
 OTHER_GH = "gh_sd_other"
+UTC = dt.timezone.utc
+
+
+@pytest.fixture(autouse=True)
+def passes(monkeypatch) -> list[tuple]:
+    """Replace the background pass (ADR-102 D9) with a recorder of its arguments."""
+    calls: list[tuple] = []
+
+    async def record(*args):
+        calls.append(args)
+
+    monkeypatch.setattr(regime_routes, "run_regime_change_in_background", record)
+    return calls
 
 
 def _url(gh: str = GH, period_id: str | None = None) -> str:
@@ -202,3 +219,65 @@ def test_lists_only_the_periods_of_the_asked_greenhouse(client) -> None:
     assert _post(client, "no_crop", "2026-07-01", "2026-07-20", gh=OTHER_GH).status_code == 201
     assert _spans(_list(client, GH)) == [("empty", "2026-07-01", "2026-07-20")]
     assert _spans(_list(client, OTHER_GH)) == [("no_crop", "2026-07-01", "2026-07-20")]
+
+
+# --------------------------------------------------------------------------- #
+# the background pass after a change (ADR-102 D9)
+# --------------------------------------------------------------------------- #
+
+
+def _day(y: int, m: int, d: int) -> dt.datetime:
+    return dt.datetime(y, m, d, tzinfo=UTC)
+
+
+def test_create_schedules_the_pass_with_the_new_range(client, passes) -> None:
+    assert _post(client, "empty", "2026-07-01", "2026-07-20").status_code == 201
+    assert _post(client, "no_crop", "2026-08-01", None).status_code == 201
+    # A refused create schedules nothing.
+    assert _post(client, "empty", "2026-07-10", "2026-07-12").status_code == 409
+    assert passes == [
+        # Whole UTC days: the end is the day after end_date, 00:00.
+        (TENANT, GH, _day(2026, 7, 1), _day(2026, 7, 21)),
+        (TENANT, GH, _day(2026, 8, 1), None),
+    ]
+
+
+def test_edit_schedules_the_pass_with_the_union_of_the_old_and_the_new_range(client, passes) -> None:
+    created = _post(client, "empty", "2026-07-10", "2026-07-20").json()
+    later = _post(client, "empty", "2026-09-10", "2026-09-20").json()
+    passes.clear()
+    # Moved later: the old start and the new end.
+    r = client.put(_url(period_id=created["id"]), json=_body("no_crop", "2026-07-15", "2026-07-25"), headers=KEY)
+    assert r.status_code == 200
+    # Shrunk inside the old range: the old range.
+    r = client.put(_url(period_id=created["id"]), json=_body("no_crop", "2026-07-17", "2026-07-18"), headers=KEY)
+    assert r.status_code == 200
+    # An open new end makes the union open.
+    r = client.put(_url(period_id=later["id"]), json=_body("empty", "2026-09-01", None), headers=KEY)
+    assert r.status_code == 200
+    # A period of another greenhouse: 404, nothing scheduled.
+    assert client.put(
+        _url(OTHER_GH, created["id"]), json=_body("empty", "2026-07-01", None), headers=KEY
+    ).status_code == 404
+    assert passes == [
+        (TENANT, GH, _day(2026, 7, 10), _day(2026, 7, 26)),
+        (TENANT, GH, _day(2026, 7, 15), _day(2026, 7, 26)),
+        (TENANT, GH, _day(2026, 9, 1), None),
+    ]
+
+
+def test_delete_schedules_the_pass_with_the_old_range(client, passes) -> None:
+    closed = _post(client, "empty", "2026-03-01", "2026-03-31").json()
+    open_ = _post(client, "no_crop", "2026-05-01", None).json()
+    passes.clear()
+    for item in (closed, open_):
+        r = client.delete(_url(period_id=item["id"]), params={"tenant_id": TENANT}, headers=KEY)
+        assert r.status_code == 204
+    # Deleting again: 404, nothing scheduled.
+    assert client.delete(
+        _url(period_id=closed["id"]), params={"tenant_id": TENANT}, headers=KEY
+    ).status_code == 404
+    assert passes == [
+        (TENANT, GH, _day(2026, 3, 1), _day(2026, 4, 1)),
+        (TENANT, GH, _day(2026, 5, 1), None),
+    ]
