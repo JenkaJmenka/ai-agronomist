@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,7 +17,10 @@ from src.api.schemas.anomaly_episodes import (
     AnomalyEpisodesResponse,
     EpisodeRepeatsResponse,
 )
-from src.api.schemas.detector_evidence import DetectorEvidenceResponse
+from src.api.schemas.detector_evidence import (
+    DetectorEvidenceResponse,
+    DetectorSeriesResponse,
+)
 from src.api.schemas.episode_explanations import EpisodeExplanationResponse
 from src.api.services import episode_explanation_service, readings_service
 from src.api.services.anomaly_episode_service import (
@@ -31,6 +35,7 @@ from src.api.services.anomaly_group_service import (
 )
 from src.api.services.detector_evidence_service import (
     build_evidence,
+    build_series,
     linked_site_episode,
 )
 from src.api.services.episode_repeats import (
@@ -53,6 +58,11 @@ router = APIRouter(prefix="/api/anomalies", tags=["Anomalies"])
 
 
 _parse_iso = parse_iso_param
+
+
+def _as_utc(ts: datetime) -> datetime:
+    """A UTC-aware datetime; a query value without offset is UTC."""
+    return ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
 
 
 async def _load_incidents(
@@ -368,6 +378,55 @@ async def get_episode_detector_evidence(
         db, record_id=record.id, tenant_id=tenant_id, greenhouse_id=greenhouse_id
     )
     return build_evidence(record, linked)
+
+
+@router.get(
+    "/episodes/{episode_id}/detector-series", response_model=DetectorSeriesResponse
+)
+async def get_episode_detector_series(
+    episode_id: str,
+    tenant_id: str = Query(..., min_length=1),
+    greenhouse_id: str = Query(default="default"),
+    start: Optional[str] = Query(default=None),
+    end: Optional[str] = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    auth_tenant: str | None = Depends(require_api_key),
+) -> Any:
+    """The residual of the linked episode's bound channels with its clean band (ADR-099 D5).
+
+    Deliberately not cached; read only. ``start`` and ``end`` come together
+    (422 otherwise, and when ``end`` is not after ``start``); without them the
+    window is the episode span padded on both sides. 404 only when the tenant
+    and greenhouse have no such ``anomaly_episodes`` row; a series that cannot
+    be drawn is 200 with ``available`` false and a ``reason``.
+    """
+    enforce_tenant_access(auth_tenant, tenant_id)
+    if (start is None) != (end is None):
+        raise HTTPException(status_code=422, detail="start and end must be given together")
+    window_start = _parse_iso(start, "start") if start is not None else None
+    window_end = _parse_iso(end, "end") if end is not None else None
+    if window_start is not None and window_end is not None:
+        if _as_utc(window_end) <= _as_utc(window_start):
+            raise HTTPException(status_code=422, detail="end must be after start")
+    record = (
+        await db.execute(
+            select(AnomalyEpisodeRecord).where(
+                AnomalyEpisodeRecord.id == episode_id,
+                AnomalyEpisodeRecord.tenant_id == tenant_id,
+                AnomalyEpisodeRecord.greenhouse_id == greenhouse_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    return await build_series(
+        db,
+        record=record,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        start=window_start,
+        end=window_end,
+    )
 
 
 @router.get("/enriched")

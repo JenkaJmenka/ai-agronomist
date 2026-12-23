@@ -103,3 +103,93 @@ class DetectorEvidenceResponse(BaseModel):
         default=False,
         description="True when a pair block exists and the registered detector can draw its residual.",
     )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/anomalies/episodes/{episode_id}/detector-series (ADR-099 D5)
+# ---------------------------------------------------------------------------
+
+SeriesUnavailableReason = Literal[
+    "no_site_detector_episode", "no_difference_view", "no_params", "no_readings"
+]
+
+
+class DetectorSeriesPoint(BaseModel):
+    """One timestamp of the residual with its clean band."""
+
+    ts: str = Field(description="Timestamp of the reading, ISO-8601 UTC.")
+    residual: Optional[float] = Field(
+        default=None, description="Residual the detector computes at this timestamp; null when not finite."
+    )
+    centre: Optional[float] = Field(
+        default=None, description="Centre of the clean band for this timestamp's UTC hour; null when not finite."
+    )
+    lower: Optional[float] = Field(
+        default=None, description="Lower edge of the clean band (centre - k * scale); null when not finite."
+    )
+    upper: Optional[float] = Field(
+        default=None, description="Upper edge of the clean band (centre + k * scale); null when not finite."
+    )
+
+
+class DetectorSeriesResponse(BaseModel):
+    """The residual of the bound channels with its clean band, recomputed from stored readings."""
+
+    episode_id: str = Field(description="Id of the anomaly_episodes row asked for.")
+    available: bool = Field(description="True when a residual series could be drawn.")
+    reason: Optional[SeriesUnavailableReason] = Field(
+        default=None, description="Why no series is available; null when available."
+    )
+    detector_id: Optional[str] = Field(
+        default=None, description="Id of the site detector that found the episode."
+    )
+    channels: list[str] = Field(
+        default_factory=list,
+        description="Channel keys the residual is computed from, in their stored order.",
+    )
+    residual_description: Optional[str] = Field(
+        default=None, description="Plain-text formula of the registered detector's residual."
+    )
+    k: Optional[float] = Field(
+        default=None, description="Band multiple of the params the band is drawn with."
+    )
+    onset_ts: Optional[str] = Field(
+        default=None, description="Onset of the site detector episode, ISO-8601 UTC."
+    )
+    detected_ts: Optional[str] = Field(
+        default=None, description="When the site detector declared the episode, ISO-8601 UTC."
+    )
+    end_ts: Optional[str] = Field(
+        default=None,
+        description="End of the site detector episode, else of the alert row, ISO-8601 UTC.",
+    )
+    is_ongoing: Optional[bool] = Field(
+        default=None, description="True while the site detector episode has not ended."
+    )
+    window_start: Optional[str] = Field(
+        default=None, description="Start of the served window (inclusive), ISO-8601 UTC."
+    )
+    window_end: Optional[str] = Field(
+        default=None, description="End of the served window (inclusive), ISO-8601 UTC."
+    )
+    window_clamped: bool = Field(
+        default=False,
+        description="True when the window was cut to the span limit, centred on the middle of the episode.",
+    )
+    downsampled: bool = Field(
+        default=False,
+        description="True when only every n-th reading is returned (the last one always kept).",
+    )
+    band_source: Literal["current_calibration"] = Field(
+        default="current_calibration",
+        description=(
+            "Where the band comes from: the params stored now for this detector and binding. "
+            "After a recalibration it can differ from the band in force at detection time."
+        ),
+    )
+    calibrated_to: Optional[str] = Field(
+        default=None, description="End of the calibration span of the stored params, ISO-8601 UTC."
+    )
+    points: list[DetectorSeriesPoint] = Field(
+        default_factory=list, description="Residual and band per reading, in time order."
+    )
