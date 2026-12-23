@@ -101,7 +101,7 @@ jobs:
         env:
           SUITE_LABEL: pytest unit + integration
           # Collected without tests/research on 2cb20a96: 6392.
-          MIN_TESTS: "2500"
+          MIN_TESTS: "6000"
         run: |
           # Assert a floor on collection so a silent import/collection failure
           # cannot pass for a green suite — the same class of false green this
