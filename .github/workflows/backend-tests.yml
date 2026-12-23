@@ -99,7 +99,11 @@ jobs:
         env:
           SUITE_LABEL: pytest unit + integration
           # Collected without tests/research on 2cb20a96: 6392.
-          MIN_TESTS: "6000"
+          # Lowered from 6000 to 5870 on 2026-12-23: PR 384 (ADR-104) deliberately deleted
+          # 126 tests of unused modules; measured junitxml total 5923 (5923 - 50, rounded down).
+          # The floor is a guard against silent collection failure, not a target.
+          # Every later PR that deletes tests must lower the floor by the measured amount.
+          MIN_TESTS: "5870"
         run: |
           # Assert a floor on collection so a silent import/collection failure
           # cannot pass for a green suite — the same class of false green this
