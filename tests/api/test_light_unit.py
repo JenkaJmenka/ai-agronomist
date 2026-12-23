@@ -4,7 +4,7 @@ These tests verify:
   1. The native clear-sky July fixture produces ZERO light alerts.
   2. W/m² and lux columns carrying the same illumination normalise to the same value.
   3. A genuinely anomalous light value still alerts (regression guard).
-  4. The alert-text unit suffix and dashboard label both match the canonical unit.
+  4. The alert-text unit suffix and config unit both match the canonical unit.
   5. A light column with no unit marker is handled by the documented default and
      that defaulting is recorded.
 
@@ -25,7 +25,6 @@ from src.config import (
     SENSOR_UNITS,
 )
 from src.api.services.anomaly_group_service import _SIMPLE_REASONING_UNITS
-from src.dashboard.components.charts import SENSOR_LABELS
 from src.vendors.csv_adapter import (
     CSVAdapter,
     LightInputUnit,
@@ -241,7 +240,7 @@ def test_fixture_max_within_operational_band_but_anomalous_5x_still_oob() -> Non
 
 
 # ---------------------------------------------------------------------------
-# Test 4 — alert text suffix and dashboard label match the canonical unit
+# Test 4 — alert text suffix and config unit match the canonical unit
 # ---------------------------------------------------------------------------
 
 
@@ -251,15 +250,6 @@ def test_reasoning_unit_suffix_matches_canonical_unit() -> None:
     actual_suffix = _SIMPLE_REASONING_UNITS.get("light", "")
     assert actual_suffix == expected_suffix, (
         f"Alert unit suffix is {actual_suffix!r}, expected {expected_suffix!r}"
-    )
-
-
-def test_sensor_labels_light_matches_canonical_unit() -> None:
-    """Dashboard SENSOR_LABELS['light'] must include the canonical unit string."""
-    label = SENSOR_LABELS.get("light", "")
-    assert LIGHT_CANONICAL_UNIT in label, (
-        f"SENSOR_LABELS['light'] = {label!r} does not contain canonical unit "
-        f"{LIGHT_CANONICAL_UNIT!r}"
     )
 
 

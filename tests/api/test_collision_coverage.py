@@ -14,7 +14,8 @@ This builds a synthetic CSV, drives it through ``run_cold_run_upload`` (the
 same production entry point ``tests/api/test_stuck_fault_upload.py`` uses),
 and checks both call sites that depend on the ranking at a real collision:
 trigger attribution (``build_trigger_data_by_timestamp``) and the display
-cap (``anomalies_page_data.trim_cold_run_rows``).
+cap ranking (``anomaly_ranking.anomaly_rank_key``, which every display cap
+sorts by).
 
 Construction, reproduced and verified directly (not assumed):
   - ``humidity`` is noisy (oscillating by 5, epsilon is 0.01) through row
@@ -52,11 +53,11 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from src.api.services.anomaly_ranking import anomaly_rank_key
 from src.api.services.cold_run_upload import (
     build_trigger_data_by_timestamp,
     run_cold_run_upload,
 )
-from src.dashboard.services.anomalies_page_data import trim_cold_run_rows
 from src.models.inference import AnomalyDetector
 from src.vendors.csv_adapter import CSVAdapter
 
@@ -187,7 +188,7 @@ class TestDisplayCapKeepsTheStuckFault:
         self, collision_response
     ) -> None:
         dict_rows = [h.model_dump() for h in collision_response.high_anomalies]
-        capped = trim_cold_run_rows(dict_rows, limit=1)
+        capped = sorted(dict_rows, key=anomaly_rank_key, reverse=True)[:1]
         assert len(capped) == 1
         assert capped[0]["detector"] == "stuck_fault"
         assert capped[0]["column"] == "humidity"

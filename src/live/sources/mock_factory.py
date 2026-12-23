@@ -19,7 +19,11 @@ if TYPE_CHECKING:
 
 
 def _clamp_and_sanitize(channels: Dict[str, float]) -> Dict[str, float]:
-    """Clamp to ``CHANNEL_BOUNDS`` and drop non-finite values."""
+    """Clamp to ``CHANNEL_BOUNDS`` and drop non-finite values.
+
+    Mock sources only: keeps the simulator inside its own physical range.
+    Real connectors (Priva, Hoogendoorn) never clamp; see ``CHANNEL_BOUNDS``.
+    """
     out: Dict[str, float] = {}
     for key, val in channels.items():
         if not math.isfinite(val):
