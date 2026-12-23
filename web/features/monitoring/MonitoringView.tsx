@@ -14,11 +14,13 @@ import {
   type SensorRow,
 } from "@/features/monitoring/api/readings";
 import { ChannelToggles } from "@/features/monitoring/components/ChannelToggles";
+import { EpisodeJumpNote } from "@/features/monitoring/components/EpisodeJumpNote";
 import { LiveAnomalyStrip } from "@/features/monitoring/components/LiveAnomalyStrip";
 import { ReadingsTable } from "@/features/monitoring/components/ReadingsTable";
 import { SensorTiles } from "@/features/monitoring/components/SensorTiles";
 import { SensorTimeSeriesChart } from "@/features/monitoring/components/SensorTimeSeriesChart";
 import { useChannelVisibility } from "@/features/monitoring/hooks/useChannelVisibility";
+import { useEpisodeJump } from "@/features/monitoring/hooks/useEpisodeJump";
 import { useLiveReadings } from "@/features/monitoring/hooks/useLiveReadings";
 import { useReadings } from "@/features/monitoring/hooks/useReadings";
 import { useSetpoints } from "@/features/monitoring/hooks/useSetpoints";
@@ -135,6 +137,7 @@ function MonitoringBody({
   } = useReadings();
 
   const { tenant, gh } = useScope();
+  const episodeJump = useEpisodeJump();
   const [live] = useQueryState("live", parseAsBoolean.withDefault(false));
   const [channelParam] = useQueryState("channel", parseAsString);
   const [threshold] = useQueryState("threshold", parseAsFloat.withDefault(DEFAULT_SCORE_THRESHOLD));
@@ -358,6 +361,13 @@ function MonitoringBody({
           )}
 
           <Card title="Time series">
+            {episodeJump.band !== null && episodeJump.from !== null && episodeJump.to !== null ? (
+              <EpisodeJumpNote
+                from={episodeJump.from}
+                to={episodeJump.to}
+                onClear={episodeJump.clear}
+              />
+            ) : null}
             <SensorTimeSeriesChart
               rows={deferredChartRows}
               channels={channels}
@@ -369,6 +379,7 @@ function MonitoringBody({
               anomalyFocusVisible={anomalyFocusVisible}
               affectedByTimestamp={affectedByTimestamp}
               scopeKey={scopeKey}
+              episodeBand={episodeJump.band}
             />
           </Card>
           <Card

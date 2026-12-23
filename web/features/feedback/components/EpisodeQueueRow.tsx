@@ -86,7 +86,11 @@ export function EpisodeQueueRow({
             <MonitoringJumpLink
               timestamp={item.detected_at}
               channels={jumpChannels}
-              episode={{ start_ts: item.detected_at, end_ts: item.end_ts ?? item.detected_at }}
+              episode={{
+                start_ts: item.detected_at,
+                end_ts: item.end_ts ?? item.detected_at,
+                record_id: item.id,
+              }}
             />
           </span>
           <button

@@ -90,6 +90,15 @@ describe("chartTokens", () => {
     expect(anomalyBand).toMatch(/^rgba\(192, 38, 45, 0?\.\d+\)$/);
   });
 
+  it("mixes the episode band down from the warning severity token", () => {
+    setTokens({ "--sev-warning": "#123456" });
+
+    const { sevWarning, episodeBand, episodeBandEdge } = chartTokens();
+    expect(sevWarning).toBe("#123456");
+    expect(episodeBandEdge).toBe("#123456");
+    expect(episodeBand).toMatch(/^rgba\(18, 52, 86, 0?\.\d+\)$/);
+  });
+
   it("falls back to a concrete colour for every token when no stylesheet applies", () => {
     // SSR and jsdom: getComputedStyle returns "" for every custom property, and
     // "" reaches uPlot as its own default of solid black. The fallback *values*
