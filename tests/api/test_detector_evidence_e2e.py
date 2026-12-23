@@ -1,25 +1,36 @@
-"""detector-evidence and detector-series on alerts the production path wrote (ADR-099 D3, D4, D5).
+"""detector-evidence and detector-series on alerts the production path wrote (ADR-099 D3-D5, ADR-100).
 
-No hand-made alert row and no test double: one greenhouse gets raw readings
-and a channel inventory, then ``run_site_detectors`` with its default
-detectors (``registered_detectors()``) calibrates on the stored clean weeks,
-detects over the faulty week and ``write_alert_rows`` writes and links the
-``anomaly_episodes`` rows. The two GET routes are then asked about those rows.
+No hand-made alert row and no test double: two greenhouses of one tenant get
+raw readings and a channel inventory, then ``run_site_detectors`` with its
+default detectors (``registered_detectors()``) calibrates each site on its
+stored clean weeks, detects over the faulty week and ``write_alert_rows``
+writes and links the ``anomaly_episodes`` rows. The two GET routes are then
+asked about those rows.
 
-Readings (5-minute cadence, simulated by ``tests/models/test_site_detection_pair_checks.py``):
+Readings (5-minute cadence, simulated by ``tests/models/test_site_detection_pair_checks.py``),
+on both sites: clean weeks 0 .. N_CLEAN-1 from ``_week`` and the held-out week
+``_week(HELD_OUT[1])``.
 
-- clean weeks 0 .. N_CLEAN-1 from ``_week`` (air, canopy and RH channels);
-- the held-out week of ``_faulty_canopy``: canopy + 3.0 over day 3, 08:00-20:00
-  (the air vs canopy fault), and RH held at one value over day 5,
-  06:00-18:00 (a frozen probe for ``stuck_tolerant``).
+- PAIR SITE (air, canopy and RH channels): in the held-out week the canopy
+  drifts away from the air along a linear ramp, ``numpy.linspace(0.0, 3.0, n)``
+  added over ``_fault_window`` (day 3, 08:00-19:55). A ramp passes through every
+  distance from the clean band, so the episode holds samples between the band
+  and twice its half-width, and a doubled band changes the share beyond k
+  (ADR-100 D2). The inventory binds AIR / CANOPY to ``pair_air_canopy``; there
+  is no humidity-deficit channel and no second probe of one quantity, so
+  ``pair_psychrometric`` and ``pair_redundant`` are inactive.
+- STUCK SITE (air and RH channels only, no canopy in the inventory or the
+  readings): in the held-out week RH is held at one value over day 5,
+  06:00-17:55 (a frozen probe for ``stuck_tolerant``). Without the noisy
+  simulated canopy channel the kind's clean-week budget, summed over its
+  bindings at the site, is that of air and RH (ADR-100 D1).
 
-The inventory binds AIR / CANOPY to ``pair_air_canopy`` (alerting switch on)
-and every indoor channel to ``stuck_tolerant`` (alerting switch on); no
-humidity-deficit channel, no second probe of one quantity, so
-``pair_psychrometric`` and ``pair_redundant`` are inactive.
+The ``stuck_tolerant`` state of the pair site is not asserted: it is a
+property of the simulated canopy noise, not of the feature.
 
-The site is seeded once per module into a SQLite file; every request reads it
-through its own engine without a pool, so no connection crosses event loops.
+Both sites are seeded once per module into one SQLite file; every request
+reads it through its own engine without a pool, so no connection crosses
+event loops.
 """
 
 from __future__ import annotations
@@ -27,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import math
+import time
 from typing import Any, Iterator
 
 import numpy as np
@@ -51,22 +63,32 @@ from tests.models.test_site_detection_pair_checks import (
     N_CLEAN,
     RH,
     _fault_window,
-    _faulty_canopy,
     _week,
 )
 
 UTC = dt.timezone.utc
 TENANT = "tenant_dev_e2e"
-GH = "gh_dev_e2e"
+PAIR_GH = "gh_dev_e2e_pair"
+STUCK_GH = "gh_dev_e2e_stuck"
 API_KEY = "secret-dev-e2e"
 HEADERS = {"X-API-Key": API_KEY}
-SCOPE = {"tenant_id": TENANT, "greenhouse_id": GH}
 PAIR_KIND = "pair_air_canopy"
 STUCK_KIND = "stuck_tolerant"
 READING_EPISODE_ID = "reading-episode-same-upload"
-# Mutable pieces of the response the evidence JSON is compared with.
+PAIR_CHANNELS = (AIR, CANOPY, RH)
+STUCK_CHANNELS = (AIR, RH)
+CHANNEL_SPEC = {
+    AIR: ("air_temperature", "degC"),
+    CANOPY: ("canopy_temperature", "degC"),
+    RH: ("relative_humidity", "%"),
+}
+# Scalar pieces of the pair block the evidence JSON is compared with.
 PAIR_KEYS = ("residual_mean", "share_beyond_k", "k", "window_minutes")
+COMMON_KEYS = ("duration_hours", "sample_count")
+STUCK_FACT_KEYS = ("frozen_level", "spread", "tolerance", "min_hours")
 TOL = 1e-6
+SYMMETRY_TOL = 1e-9
+RAMP_TOP = 3.0
 
 
 # --------------------------------------------------------------------------- #
@@ -74,44 +96,50 @@ TOL = 1e-6
 # --------------------------------------------------------------------------- #
 
 
-def _faulty_week() -> tuple[pd.DataFrame, tuple[pd.Timestamp, pd.Timestamp], tuple[pd.Timestamp, pd.Timestamp]]:
-    """The held-out frame with the canopy fault, plus RH frozen on day 5; and the two fault spans."""
-    held_out = [_week(w) for w in HELD_OUT]
-    frame = _faulty_canopy(held_out)
-    canopy_span = _fault_window(held_out[1])
+def _pair_week() -> tuple[pd.DataFrame, tuple[pd.Timestamp, pd.Timestamp]]:
+    """The held-out week with the canopy ramp 0 -> +3.0 over ``_fault_window`` (ADR-100 D2)."""
+    frame = _week(HELD_OUT[1]).copy()
+    span = _fault_window(frame)
+    n = len(frame.loc[span[0] : span[1]])
+    frame.loc[span[0] : span[1], CANOPY] += np.linspace(0.0, RAMP_TOP, n)
+    return frame, span
+
+
+def _stuck_week() -> tuple[pd.DataFrame, tuple[pd.Timestamp, pd.Timestamp]]:
+    """The held-out week with RH held at its value at the start of day 5, 06:00, for 12 hours."""
+    frame = _week(HELD_OUT[1]).copy()
     freeze = _fault_window(frame, day=5, start_hour=6, hours=12)
-    frame = frame.copy()
     frame.loc[freeze[0] : freeze[1], RH] = float(frame.loc[freeze[0], RH])
-    return frame, canopy_span, freeze
+    return frame, freeze
 
 
-def _rows(frame: pd.DataFrame) -> list[RawReading]:
+def _rows(frame: pd.DataFrame, gh: str, keys: tuple[str, ...]) -> list[RawReading]:
+    values = {k: frame[k].to_numpy() for k in keys}
     return [
         RawReading(
             tenant_id=TENANT,
-            greenhouse_id=GH,
+            greenhouse_id=gh,
             timestamp=ts.to_pydatetime(),
             source="csv",
-            data={AIR: float(a), CANOPY: float(c), RH: float(h)},
+            data={k: float(values[k][i]) for k in keys},
         )
-        for ts, a, c, h in zip(frame.index, frame[AIR], frame[CANOPY], frame[RH], strict=True)
+        for i, ts in enumerate(frame.index)
     ]
 
 
-def _inventory() -> list[SiteChannel]:
-    spec = ((AIR, "air_temperature", "degC"), (CANOPY, "canopy_temperature", "degC"), (RH, "relative_humidity", "%"))
+def _inventory(gh: str, keys: tuple[str, ...]) -> list[SiteChannel]:
     return [
         SiteChannel(
             tenant_id=TENANT,
-            greenhouse_id=GH,
+            greenhouse_id=gh,
             channel_key=key,
             role="indoor_sensor",
-            quantity=quantity,
-            unit=unit,
+            quantity=CHANNEL_SPEC[key][0],
+            unit=CHANNEL_SPEC[key][1],
             location=LOC,
             status="measured",
         )
-        for key, quantity, unit in spec
+        for key in keys
     ]
 
 
@@ -124,54 +152,75 @@ def _utc(ts: Any) -> dt.datetime | None:
 
 
 # --------------------------------------------------------------------------- #
-# the module's seeded site
+# the module's two seeded sites
 # --------------------------------------------------------------------------- #
 
 
-async def _seed_and_run(url: str) -> dict[str, Any]:
-    engine = create_async_engine(url, poolclass=NullPool)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
-    faulty, canopy_span, freeze = _faulty_week()
+async def _seed_site(
+    factory: async_sessionmaker,
+    gh: str,
+    keys: tuple[str, ...],
+    faulty: pd.DataFrame,
+    span: tuple[pd.Timestamp, pd.Timestamp],
+) -> dict[str, Any]:
+    """Store readings and inventory of one greenhouse, run the site detectors once, read what they wrote."""
     async with factory() as db:
         for w in range(N_CLEAN):
-            db.add_all(_rows(_week(w)))
-        db.add_all(_rows(faulty))
-        db.add_all(_inventory())
+            db.add_all(_rows(_week(w), gh, keys))
+        db.add_all(_rows(faulty, gh, keys))
+        db.add_all(_inventory(gh, keys))
         await db.commit()
 
         inserted: list[str] = []
-        span_start = faulty.index[0].to_pydatetime()
-        span_end = faulty.index[-1].to_pydatetime()
         await run_site_detectors(
             db,
             tenant_id=TENANT,
-            greenhouse_id=GH,
-            span_start=span_start,
-            span_end=span_end,
+            greenhouse_id=gh,
+            span_start=faulty.index[0].to_pydatetime(),
+            span_end=faulty.index[-1].to_pydatetime(),
             trigger="upload",
             raise_on_error=True,
             alert_episode_ids=inserted,
         )
         await db.commit()
 
-        states = [
-            (r.detector_id, r.binding_key, r.state, r.state_reason)
-            for r in (await db.execute(select(SiteDetector).order_by(SiteDetector.detector_id, SiteDetector.binding_key))).scalars()
-        ]
+        detectors = list(
+            (
+                await db.execute(
+                    select(SiteDetector)
+                    .where(SiteDetector.tenant_id == TENANT, SiteDetector.greenhouse_id == gh)
+                    .order_by(SiteDetector.detector_id, SiteDetector.binding_key)
+                )
+            ).scalars()
+        )
+        states = [(r.detector_id, r.binding_key, r.state, r.state_reason) for r in detectors]
+        week_counts = {
+            (r.detector_id, r.binding_key): (r.budget or {}).get("week_counts")
+            for r in detectors
+            if isinstance(r.budget, dict)
+        }
         linked = list(
             (
                 await db.execute(
                     select(SiteDetectorEpisode)
-                    .where(SiteDetectorEpisode.anomaly_episode_id.is_not(None))
+                    .where(
+                        SiteDetectorEpisode.tenant_id == TENANT,
+                        SiteDetectorEpisode.greenhouse_id == gh,
+                        SiteDetectorEpisode.anomaly_episode_id.is_not(None),
+                    )
                     .order_by(SiteDetectorEpisode.onset_ts, SiteDetectorEpisode.id)
                 )
             ).scalars()
         )
         records = {
             r.id: r
-            for r in (await db.execute(select(AnomalyEpisodeRecord))).scalars()
+            for r in (
+                await db.execute(
+                    select(AnomalyEpisodeRecord).where(
+                        AnomalyEpisodeRecord.tenant_id == TENANT, AnomalyEpisodeRecord.greenhouse_id == gh
+                    )
+                )
+            ).scalars()
         }
         alerts = [
             {
@@ -188,16 +237,38 @@ async def _seed_and_run(url: str) -> dict[str, Any]:
             }
             for ep in linked
         ]
+    return {
+        "gh": gh,
+        "scope": {"tenant_id": TENANT, "greenhouse_id": gh},
+        "inserted": inserted,
+        "states": states,
+        "week_counts": week_counts,
+        "alerts": alerts,
+        "span": tuple(_utc(t) for t in span),
+    }
 
-        # A reading-level episode of the same upload (the upload pipeline's own
-        # row, not a site detector's): no site_detector_episodes row links it.
-        # Added after the run so it neither blocks a clean week nor touches the alerts.
-        reading_onset = canopy_span[0].to_pydatetime()
+
+async def _seed_and_run(url: str) -> dict[str, Any]:
+    engine = create_async_engine(url, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+    pair_frame, ramp = _pair_week()
+    pair = await _seed_site(factory, PAIR_GH, PAIR_CHANNELS, pair_frame, ramp)
+    stuck_frame, freeze = _stuck_week()
+    stuck = await _seed_site(factory, STUCK_GH, STUCK_CHANNELS, stuck_frame, freeze)
+
+    # A reading-level episode of the pair site's upload (the upload pipeline's
+    # own row, not a site detector's): no site_detector_episodes row links it.
+    # Added after the runs so it neither blocks a clean week nor touches the alerts.
+    async with factory() as db:
+        reading_onset = ramp[0].to_pydatetime()
         db.add(
             AnomalyEpisodeRecord(
                 id=READING_EPISODE_ID,
                 tenant_id=TENANT,
-                greenhouse_id=GH,
+                greenhouse_id=PAIR_GH,
                 channel=AIR,
                 detector="stuck_fault",
                 fault_type="stuck_fault",
@@ -212,19 +283,15 @@ async def _seed_and_run(url: str) -> dict[str, Any]:
         )
         await db.commit()
     await engine.dispose()
-    return {
-        "inserted": inserted,
-        "states": states,
-        "alerts": alerts,
-        "canopy_span": tuple(_utc(t) for t in canopy_span),
-        "freeze": tuple(_utc(t) for t in freeze),
-    }
+    return {"pair": pair, "stuck": stuck}
 
 
 @pytest.fixture(scope="module")
 def site(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    url = f"sqlite+aiosqlite:///{tmp_path_factory.mktemp('dev_e2e') / 'site.db'}"
+    url = f"sqlite+aiosqlite:///{tmp_path_factory.mktemp('dev_e2e') / 'sites.db'}"
+    t0 = time.perf_counter()
     facts = asyncio.run(_seed_and_run(url))
+    facts["seed_seconds"] = time.perf_counter() - t0
     facts["url"] = url
     return facts
 
@@ -256,28 +323,33 @@ def _overlaps(alert: dict[str, Any], span: tuple[dt.datetime, dt.datetime]) -> b
     return alert["onset"] <= span[1] and alert["end"] >= span[0]
 
 
-def _alert(site: dict[str, Any], kind: str, span_key: str) -> dict[str, Any]:
-    """The first linked alert of ``kind`` over the injected fault; it must be a row this run inserted."""
-    mine = [a for a in site["alerts"] if a["detector_id"] == kind and _overlaps(a, site[span_key])]
-    assert mine, (kind, site["states"], [(a["detector_id"], a["onset"], a["end"]) for a in site["alerts"]])
+def _alert(one: dict[str, Any], kind: str) -> dict[str, Any]:
+    """The first linked alert of ``kind`` over the site's injected fault; a row this run inserted."""
+    mine = [a for a in one["alerts"] if a["detector_id"] == kind and _overlaps(a, one["span"])]
+    assert mine, (
+        kind,
+        one["states"],
+        one["week_counts"],
+        [(a["detector_id"], a["onset"], a["end"]) for a in one["alerts"]],
+    )
     alert = mine[0]
     assert alert["mode"] == "alert"
     assert alert["record_detector"] == kind
-    assert alert["record_id"] in site["inserted"]
+    assert alert["record_id"] in one["inserted"]
     return alert
 
 
-def _evidence(client: TestClient, record_id: str) -> dict[str, Any]:
-    r = client.get(f"/api/anomalies/episodes/{record_id}/detector-evidence", params=SCOPE, headers=HEADERS)
+def _evidence(client: TestClient, one: dict[str, Any], record_id: str) -> dict[str, Any]:
+    r = client.get(f"/api/anomalies/episodes/{record_id}/detector-evidence", params=one["scope"], headers=HEADERS)
     assert r.status_code == 200, r.text
     body = r.json()
     DetectorEvidenceResponse.model_validate(body)
     return body
 
 
-def _series(client: TestClient, record_id: str, **window: str) -> dict[str, Any]:
+def _series(client: TestClient, one: dict[str, Any], record_id: str, **window: str) -> dict[str, Any]:
     r = client.get(
-        f"/api/anomalies/episodes/{record_id}/detector-series", params={**SCOPE, **window}, headers=HEADERS
+        f"/api/anomalies/episodes/{record_id}/detector-series", params={**one["scope"], **window}, headers=HEADERS
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -293,17 +365,36 @@ def _is_number(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def _episode_series(client: TestClient, one: dict[str, Any], alert: dict[str, Any]) -> dict[str, Any]:
+    """detector-series with start = onset and end = the episode end; checked to lie in that window."""
+    onset, end = alert["onset"], alert["end"]
+    body = _series(client, one, alert["record_id"], start=onset.isoformat(), end=end.isoformat())
+    assert body["available"] is True
+    assert body["downsampled"] is False
+    assert body["points"]
+    for p in body["points"]:
+        assert onset <= _ts(p["ts"]) <= end, p["ts"]
+    return body
+
+
+def _full(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    full = [p for p in points if p["residual"] is not None and p["lower"] is not None and p["upper"] is not None]
+    assert full
+    return full
+
+
 # --------------------------------------------------------------------------- #
 # tests
 # --------------------------------------------------------------------------- #
 
 
 def test_real_pair_alert_evidence_equals_the_stored_evidence(site, client) -> None:
-    alert = _alert(site, PAIR_KIND, "canopy_span")
+    one = site["pair"]
+    alert = _alert(one, PAIR_KIND)
     stored = alert["evidence"]
     assert stored["verdict"] == "pair"
 
-    body = _evidence(client, alert["record_id"])
+    body = _evidence(client, one, alert["record_id"])
     assert body["available"] is True
     assert body["detector_id"] == PAIR_KIND
     assert body["mode"] == "alert"
@@ -322,34 +413,60 @@ def test_real_pair_alert_evidence_equals_the_stored_evidence(site, client) -> No
 
 
 def test_real_pair_alert_series_agrees_with_the_evidence(site, client) -> None:
-    alert = _alert(site, PAIR_KIND, "canopy_span")
-    pair = _evidence(client, alert["record_id"])["pair"]
-    onset, end = alert["onset"], alert["end"]
+    one = site["pair"]
+    alert = _alert(one, PAIR_KIND)
+    pair = _evidence(client, one, alert["record_id"])["pair"]
+    full = _full(_episode_series(client, one, alert)["points"])
 
-    body = _series(client, alert["record_id"], start=onset.isoformat(), end=end.isoformat())
-    assert body["available"] is True
-    assert body["downsampled"] is False
-    points = body["points"]
-    assert points
-    for p in points:
-        assert onset <= _ts(p["ts"]) <= end, p["ts"]
-
-    full = [p for p in points if p["residual"] is not None and p["lower"] is not None and p["upper"] is not None]
-    assert full
-    residuals = np.array([p["residual"] for p in full])
-    beyond = np.array([p["residual"] <= p["lower"] or p["residual"] >= p["upper"] for p in full])
-    mean = float(residuals.mean())
+    residual = np.array([p["residual"] for p in full])
+    lower = np.array([p["lower"] for p in full])
+    upper = np.array([p["upper"] for p in full])
+    centre = np.array([p["centre"] for p in full])
+    beyond = (residual <= lower) | (residual >= upper)
+    mean = float(residual.mean())
     share = float(beyond.mean())
     assert abs(mean - pair["residual_mean"]) <= TOL, (mean, pair["residual_mean"])
     assert abs(share - pair["share_beyond_k"]) <= TOL, (share, pair["share_beyond_k"])
 
+    # Not blind (ADR-100 D2): some point is on or beyond the served band yet
+    # strictly inside the band of twice its half-width, so a band served at
+    # twice its width changes the share above.
+    half = (upper - lower) / 2.0
+    inside_double = (residual > centre - 2.0 * half) & (residual < centre + 2.0 * half)
+    between = beyond & inside_double
+    assert between.any(), (int(beyond.sum()), int(inside_double.sum()), len(full))
+
+
+def test_real_pair_alert_series_band_is_the_evidence_band(site, client) -> None:
+    one = site["pair"]
+    alert = _alert(one, PAIR_KIND)
+    pair = _evidence(client, one, alert["record_id"])["pair"]
+    body = _episode_series(client, one, alert)
+    full = _full(body["points"])
+
+    assert _is_number(body["k"]) and body["k"] > 0
+    assert body["k"] == pair["k"], (body["k"], pair["k"])
+    lower = np.array([p["lower"] for p in full])
+    upper = np.array([p["upper"] for p in full])
+    centre = np.array([p["centre"] for p in full])
+    assert not np.isnan(centre).any()
+
+    centre_mean = float(centre.mean())
+    scale = float(((upper - lower) / 2.0).mean()) / body["k"]
+    assert abs(centre_mean - pair["clean_band_median"]) <= TOL, (centre_mean, pair["clean_band_median"])
+    assert abs(scale - pair["clean_band_scale"]) <= TOL, (scale, pair["clean_band_scale"])
+    asym = np.abs((upper - centre) - (centre - lower))
+    assert float(asym.max()) <= SYMMETRY_TOL, float(asym.max())
+
 
 def test_real_pair_alert_default_series_window_contains_the_episode(site, client) -> None:
-    alert = _alert(site, PAIR_KIND, "canopy_span")
+    one = site["pair"]
+    alert = _alert(one, PAIR_KIND)
     onset, end = alert["onset"], alert["end"]
-    asked = _series(client, alert["record_id"], start=onset.isoformat(), end=end.isoformat())
+    asked = _series(client, one, alert["record_id"], start=onset.isoformat(), end=end.isoformat())
+    assert asked["points"]
 
-    body = _series(client, alert["record_id"])
+    body = _series(client, one, alert["record_id"])
     assert body["available"] is True
     assert _ts(body["window_start"]) <= onset
     assert _ts(body["window_end"]) >= end
@@ -361,38 +478,52 @@ def test_real_pair_alert_default_series_window_contains_the_episode(site, client
 
 
 def test_real_stuck_tolerant_alert_gives_facts_and_no_difference_view(site, client) -> None:
-    alert = _alert(site, STUCK_KIND, "freeze")
+    one = site["stuck"]
+    alert = _alert(one, STUCK_KIND)
+    assert alert["mode"] == "alert"
     assert alert["channels"] == [RH]
+    stored = alert["evidence"]
 
-    body = _evidence(client, alert["record_id"])
+    body = _evidence(client, one, alert["record_id"])
     assert body["available"] is True
     assert body["detector_id"] == STUCK_KIND
-    assert body["pair"] is None
-    facts = body["facts"]
-    assert _is_number(facts.get("frozen_level")), facts
-    assert _is_number(facts.get("tolerance")), facts
-    assert facts["frozen_level"] == alert["evidence"]["frozen_level"]
-    assert facts["tolerance"] == alert["evidence"]["tolerance"]
     assert body["has_difference_view"] is False
+    assert body["pair"] is None
 
-    series = _series(client, alert["record_id"])
+    expected = {
+        key: value
+        for key, value in stored.items()
+        if key not in COMMON_KEYS and not isinstance(value, (dict, list))
+    }
+    facts = body["facts"]
+    assert facts == expected, (facts, stored)
+    for key in STUCK_FACT_KEYS:
+        assert _is_number(facts.get(key)), (key, facts)
+    assert "clean_spread_quantiles" not in facts
+    for key in COMMON_KEYS:
+        assert key not in facts
+        assert _is_number(stored[key]), (key, stored)
+        assert body[key] == stored[key], key
+
+    series = _series(client, one, alert["record_id"])
     assert series["available"] is False
     assert series["reason"] == "no_difference_view"
     assert series["points"] == []
 
 
 def test_reading_episode_of_the_same_upload_has_no_detector_evidence(site, client) -> None:
-    assert READING_EPISODE_ID not in {a["record_id"] for a in site["alerts"]}
+    one = site["pair"]
+    assert READING_EPISODE_ID not in {a["record_id"] for a in one["alerts"]}
     # The same scope does hold linked alerts, so the routes do find site rows here.
-    assert site["alerts"]
+    assert one["alerts"]
 
-    body = _evidence(client, READING_EPISODE_ID)
+    body = _evidence(client, one, READING_EPISODE_ID)
     assert body["episode_id"] == READING_EPISODE_ID
     assert body["available"] is False
     assert body["reason"] == "no_site_detector_episode"
     assert body["pair"] is None
 
-    series = _series(client, READING_EPISODE_ID)
+    series = _series(client, one, READING_EPISODE_ID)
     assert series["available"] is False
     assert series["reason"] == "no_site_detector_episode"
     assert series["points"] == []
