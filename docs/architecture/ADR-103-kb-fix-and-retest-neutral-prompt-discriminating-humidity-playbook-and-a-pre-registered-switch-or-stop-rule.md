@@ -273,11 +273,31 @@ Each chunk of the rewritten file gets `accept`, `revise` or `reject`, with a rea
 - whether it states the S3 limit;
 - **whether its wording pushes the model towards `cannot_tell`** (the KB-13 failure).
 
-**`KBR-6` starts only when every chunk is `accept`.** Any `revise` or `reject` stops the plan before money is spent.
-The architect then adds one fix task (backend) and one re-review. If the second review still has a non-accept, the
-plan stops before any paid call: the knowledge could not be written in this round. The orchestrator reports the review
-with a recommendation, and Eugene decides the next step (§1). No further fix task, review or run follows without his
-typed word.
+**Amended 2026-12-23, after the first review** (Eugene's decision: improve the KB, do not stop). The first review
+(`KBR-4`) gave accept 2, revise 2, reject 0: `#second-humidity-probe-moves` and `#normal-saturation-rest` are
+`revise`. Instead of stopping, the plan has **exactly one revision round**:
+
+1. **`KBR-3a`** (backend-engineer, depends on `KBR-4`). It applies, in
+   `kb/alert_playbooks/stuck-tolerant-relative-humidity.md`, exactly the changes that the first review's "what to
+   change" cell requires for the two `revise` chunks, and nothing else. The two `accept` chunks, the front matter, all
+   headings and all slugs stay byte for byte. The rules of `KBR-3` (§5.2) apply: own words, no figure from a labelled
+   set or a Grovsen run, no S3 limit, no abstain wording, no outside source code. The optional remarks of the review
+   are not applied. `kb/SOURCES.md` changes only if a source code stops or starts being used.
+2. **`KBR-4a`** (agronomist, depends on `KBR-3a`). It re-reviews **all four chunks** with the checks of `KBR-4`, in a
+   new report `docs/agronomy/kb-stuck-humidity-chunk-review-2.md`, and says for each `revise` chunk of the first
+   review whether its required change was applied.
+
+**`KBR-6` depends on `KBR-4a` and starts only when every chunk of the second review (`KBR-4a`) is `accept`.** The first
+review no longer gates `KBR-6`.
+
+If the second review still has a `revise` or a `reject`, the plan **does not run the paid retest**. This does not stop
+the KB work by itself: the orchestrator reports the second review to Eugene with a recommendation (for example a
+further round, a narrower file, or a stop), and Eugene decides the next step in words he types (§1). No further fix
+task, review or run follows without his typed word.
+
+Trade-off: one more backend task and one more AI review (no paid call, about two agent runs) before the retest,
+against testing chunks that the reviewer flagged for an abstain push and a site finding, which would repeat the
+KB-13 failure. Only one round is planned so that the loop cannot run on without Eugene.
 
 This is an AI review. It is never a reviewer's signature on the review page (`kb/README.md` rule 6).
 
@@ -510,10 +530,15 @@ The orchestrator agrees these with the other thread before `KBR-2` or `KBR-3` is
 | `KBR-3` | backend-engineer | `KBR-1`, `KBR-2` | Rewrite the humidity playbook (at most 4 chunks), `AGRO-KB1` source row (§5.2) | none |
 | `KBR-4` | agronomist | `KBR-3` | Review of the rewritten chunks: accept, revise or reject (§5.3) | none |
 | `KBR-5` | qa-engineer | `KBR-2` | `tests/research/kb_retest/`: prompts, note text, two-arm interleaved runner, scorer with the §8 rule, offline tests | none |
-| `KBR-6` | qa-engineer's files; **run by the orchestrator on Eugene's Mac after his typed go** | `KBR-3`, `KBR-4`, `KBR-5` | The free steps, the go, the 344-call run, the score, commit five result files | **Anthropic, 344 calls, ceiling USD 20** |
+| `KBR-3a` | backend-engineer | `KBR-4` | Revision round (amended 2026-12-23, §5.3): apply exactly the required changes of the `KBR-4` review to `#second-humidity-probe-moves` and `#normal-saturation-rest`, nothing else. Files: `kb/alert_playbooks/stuck-tolerant-relative-humidity.md`, `kb/SOURCES.md` only if needed | none |
+| `KBR-4a` | agronomist | `KBR-3a` | Second review of all four chunks (§5.3), report `docs/agronomy/kb-stuck-humidity-chunk-review-2.md` (new) | none |
+| `KBR-6` | qa-engineer's files; **run by the orchestrator on Eugene's Mac after his typed go** | `KBR-3`, `KBR-4a`, `KBR-5` | **Only when every chunk of the second review (`KBR-4a`) is `accept`** (§5.3). The free steps, the go, the 344-call run, the score, commit five result files | **Anthropic, 344 calls, ceiling USD 20** |
 | `KBR-7` | backend-engineer | `KBR-6` | **Only on `reading: SWITCH` and Eugene's typed yes.** The KB prompt and reviewed chunks in the product AI review, behind the off flag (§10). After a `STOP`: not dispatched, stays `todo` (§1) | none |
 
-`KBR-2` and `KBR-1` can run in parallel. `KBR-5` can run in parallel with `KBR-1`, `KBR-3` and `KBR-4`.
+`KBR-2` and `KBR-1` can run in parallel. `KBR-5` can run in parallel with `KBR-1`, `KBR-3`, `KBR-4`, `KBR-3a` and
+`KBR-4a`. `KBR-3a` waits for `KBR-4` to pass and merge (it reads the first review on `origin/main`). If the second
+review has a `revise` or `reject`, `KBR-6` and `KBR-7` are not dispatched and stay `todo`; Eugene decides the next
+step (§5.3).
 
 ## 13. Open points and process points
 
