@@ -12,6 +12,7 @@ const DETECTOR_NAMES: Readonly<Record<string, string>> = {
   pair_air_canopy: "Air vs canopy temperature check",
   pair_psychrometric: "Humidity consistency check",
   pair_redundant: "Redundant sensor check",
+  activity_in_empty_house: "Activity in a greenhouse marked empty",
 };
 
 /**
@@ -26,6 +27,8 @@ const DETECTOR_REASONS: Readonly<Record<string, string>> = {
   pair_psychrometric:
     "The measured humidity deficit did not match the value computed from air temperature and relative humidity.",
   pair_redundant: "Two sensors that measure the same quantity at the same location disagreed.",
+  activity_in_empty_house:
+    "Something ran in the greenhouse during a period you marked as empty: heating, a vent or screen, light, or air warming with no outside reason. The facts are listed; the cause is not known.",
 };
 
 export const NEUTRAL_DETECTOR_REASON = "A per-site sensor check flagged this span.";
