@@ -1,6 +1,11 @@
 # AI Agronomist — Frontend Migration & Redesign Master Plan
 
 **Streamlit → Next.js (App Router)**
+
+> Historical: the migration is complete and the Streamlit dashboard
+> (`src/dashboard/`) has been deleted (2026-12-23). References below to it
+> staying alive or to rollback onto it no longer apply.
+
 Author: Architect · Date: 2026-07-10 · Status: **EXECUTED — P0–P5 shipped, cutover pending**
 Execution branch: `fe/nextjs-migration` (updated 2026-07-11; see §0 for delivery state)
 

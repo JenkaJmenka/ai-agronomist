@@ -4,16 +4,14 @@ Production symptom: an upload job finished `completed` with anomalies detected,
 but `persist_data` was true and 0 rows ever landed in sensor_readings/
 raw_readings, and nothing surfaced the failure to the operator.
 
-Two fixes are under test here (both already landed, not modified by this file):
+The fix under test here (already landed, not modified by this file):
 
-1. `src.workers.upload_consumer.handle_upload_finalize` — when persistence was
-   requested, portions actually had data (`stat_carry.total_rows > 0`), but
-   both `sensor_rows_total` and `raw_rows_total` come back 0, the job must be
-   set to `partially_failed` with a non-null, descriptive `error` instead of
-   silently reporting `completed`.
-2. `src.dashboard.components.inference_results.render_upload_status_bar` —
-   surfaces a `status_col.error(...)` banner when a saved upload result has
-   `data_persisted=True` but both row counters are 0.
+`src.workers.upload_consumer.handle_upload_finalize` — when persistence was
+requested, portions actually had data (`stat_carry.total_rows > 0`), but
+both `sensor_rows_total` and `raw_rows_total` come back 0, the job must be
+set to `partially_failed` with a non-null, descriptive `error` instead of
+silently reporting `completed`. (The second fix, a banner in the former
+Streamlit dashboard, was removed with the dashboard.)
 
 This module intentionally mirrors the harness in
 `tests/workers/test_upload_consumer.py` (producer -> portion handler ->

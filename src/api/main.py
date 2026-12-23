@@ -2,7 +2,7 @@
 Main FastAPI application entry point for the AI Agronomist platform.
 
 This module instantiates the FastAPI app, configures CORS middleware for localhost
-Streamlit access, registers global error handlers, setups dependency injection for db sessions,
+web (Next.js) dev access, registers global error handlers, setups dependency injection for db sessions,
 configures lifecycle startup/shutdown hooks (database table creation and engine disposal), and
 wires up custom Request ID middleware for end-to-end logging traceability.
 """
@@ -302,14 +302,12 @@ app = FastAPI(
     openapi_url="/openapi.json" if _DOCS_ENABLED else None,
 )
 
-# CORS configurations allowing Streamlit dashboard and local React/Vue dev tools
+# CORS configurations allowing the local web (Next.js) dev server
 origins = [
     "http://localhost",
-    "http://localhost:3000",   # Default React developer port
-    "http://localhost:8501",   # Default Streamlit dashboard port
+    "http://localhost:3000",   # Default Next.js developer port
     "http://127.0.0.1",
     "http://127.0.0.1:3000",
-    "http://127.0.0.1:8501",
 ]
 
 app.add_middleware(

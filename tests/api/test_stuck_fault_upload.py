@@ -589,34 +589,21 @@ def test_report_measured_latency():
 
 
 # ---------------------------------------------------------------------------
-# Routing pin — stuck rows never reach the statistical display path
+# Routing pin — stuck rows never reach the statistical summary
 # ---------------------------------------------------------------------------
 
-class TestStuckRowsNeverReachStatJumpRows:
-    """Stuck hits must never be fed to ``stat_rows_to_jump_rows``.
+class TestStuckRowsNeverReachStatisticalSummary:
+    """Stuck hits must never appear in ``statistical_summary.anomalies``.
 
-    That function applies the statistical ``min(1.0, z / 5.0)`` score formula
-    to whatever it is handed. A stuck row has no z-score, so if the two paths
-    ever merged, its real ``score=1.0`` would be replaced by the ``0.0``
-    None-safe fallback and an urgent freeze would silently sink to the bottom
-    of the display cap.
+    Consumers score statistical rows with ``min(1.0, z / 5.0)``. A stuck row
+    has no z-score, so if the stuck and statistical paths ever merged, its
+    real ``score=1.0`` would be replaced by a ``0.0`` None-safe fallback and
+    an urgent freeze would silently sink to the bottom of a display cap.
 
-    Three independent mechanisms keep them apart today, and this class pins
-    the composition of all three against fixture A's real pipeline output
-    rather than just the outcome, so a future merge of the paths fails loudly:
-
-    1. ``stat_rows_to_jump_rows`` is only ever called with the statistical
-       list (``inference_results.py`` ``render_cold_run_anomaly_tables``).
-    2. ``_statistical_anomalies_from_results`` prefers
-       ``statistical_summary.anomalies``, whose rows are
-       ``StatisticalAnomalyDetail`` dicts with no ``detector`` key at all.
-    3. Its ``high_anomalies`` fallback admits only rows whose detector is
-       statistical (plain or compound) *and* which have a truthy ``column``.
-
-    This lives here, next to the harness that produces a real fixture A
-    response, rather than in ``tests/dashboard/`` — the pure-mechanism pins
-    for items 2 and 3 above are in
-    ``tests/dashboard/test_stuck_row_routing.py``.
+    The upload response keeps them apart: ``statistical_summary.anomalies``
+    holds ``StatisticalAnomalyDetail`` rows only, while stuck hits live in
+    ``high_anomalies``. This class pins that split against fixture A's real
+    pipeline output, so a future merge of the paths fails loudly.
     """
 
     @pytest.fixture(autouse=True)
@@ -646,48 +633,33 @@ class TestStuckRowsNeverReachStatJumpRows:
             f"high_anomalies, got {len(stuck)}"
         )
 
-    def test_statistical_list_admits_no_stuck_rows(self):
-        """The list handed to ``stat_rows_to_jump_rows`` holds no stuck rows."""
-        from src.dashboard.components.inference_results import (
-            scoped_upload_anomalies,
-        )
+    def _statistical_rows(self) -> list[dict]:
+        summary = self.results.get("statistical_summary") or {}
+        return list(summary.get("anomalies") or [])
 
-        stat_rows, high_rows, used_fallback = scoped_upload_anomalies(
-            self.results, None, None
-        )
-        assert not used_fallback
+    def test_statistical_list_admits_no_stuck_rows(self):
+        """``statistical_summary.anomalies`` holds no stuck rows."""
+        stat_rows = self._statistical_rows()
         assert stat_rows, "Statistical list is empty — pin would be vacuous"
         assert [r for r in stat_rows if self._is_stuck(r)] == []
-        # The stuck rows do survive the *merged* list's cap, so their absence
-        # from stat_rows is routing, not the display cap dropping them.
-        assert len([r for r in high_rows if self._is_stuck(r)]) == (
-            EXPECTED_HUMIDITY_ALERT_COUNT
-        )
+        # The stuck rows are still in high_anomalies, so their absence from
+        # the statistical list is routing, not the rows being dropped.
+        assert len(
+            [r for r in self.results["high_anomalies"] if self._is_stuck(r)]
+        ) == EXPECTED_HUMIDITY_ALERT_COUNT
 
-    def test_every_row_reaching_jump_rows_has_a_usable_z_score(self):
+    def test_every_statistical_row_has_a_usable_z_score(self):
         """The precondition of the ``min(1.0, z / 5.0)`` score formula holds.
 
-        Asserting on the resulting score is not enough to catch a path
-        merge: a real stuck row already carries ``score=1.0``, and
-        ``stat_rows_to_jump_rows`` uses ``setdefault``, so the leaked row
-        would keep its score and the 0.0 fallback would never show.
-        Verified by simulation — a merge that leaks stuck rows here is
-        caught by ``test_statistical_list_admits_no_stuck_rows`` and by this
-        test's ``z_score is not None``, but not by a score assertion.
+        Asserting on a resulting score is not enough to catch a path merge:
+        a real stuck row already carries ``score=1.0``. A stuck row that
+        leaked into the statistical list shows up here as a missing z-score.
         """
-        from src.dashboard.components.inference_results import (
-            scoped_upload_anomalies,
-            stat_rows_to_jump_rows,
-        )
-
-        stat_rows, _, _ = scoped_upload_anomalies(self.results, None, None)
-        jump_rows = stat_rows_to_jump_rows(stat_rows)
-        assert len(jump_rows) == len(stat_rows)
-        assert jump_rows, "Jump rows are empty — pin would be vacuous"
-        unusable = [r for r in jump_rows if not isinstance(r.get("z_score"), float)]
+        stat_rows = self._statistical_rows()
+        assert stat_rows, "Statistical list is empty — pin would be vacuous"
+        unusable = [r for r in stat_rows if not isinstance(r.get("z_score"), float)]
         assert unusable == [], (
-            "A row reached stat_rows_to_jump_rows with no numeric z_score, so "
-            "the statistical score formula cannot apply to it — most likely a "
+            "A statistical_summary row has no numeric z_score, so the "
+            "statistical score formula cannot apply to it — most likely a "
             f"stuck row leaked into the statistical path: {unusable[:3]}"
         )
-        assert [r for r in jump_rows if r["score"] == 0.0] == []

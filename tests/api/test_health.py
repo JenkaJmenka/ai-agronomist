@@ -129,14 +129,14 @@ def test_db_health_endpoint_generic_exception(client: TestClient) -> None:
 
 def test_health_cors_headers_handling(client: TestClient) -> None:
     """
-    GIVEN a third-party application calling the endpoint from an allowed localhost origin (e.g., Streamlit on 8501)
+    GIVEN a third-party application calling the endpoint from an allowed localhost origin (e.g., the web dev server on 3000)
     WHEN a GET request is made to '/health' with Origin headers
     THEN the response should return Access-Control-Allow-Origin headers matching the request.
     """
-    headers = {"Origin": "http://localhost:8501"}
+    headers = {"Origin": "http://localhost:3000"}
     response = client.get("/health", headers=headers)
     assert response.status_code == status.HTTP_200_OK
-    assert response.headers.get("Access-Control-Allow-Origin") == "http://localhost:8501"
+    assert response.headers.get("Access-Control-Allow-Origin") == "http://localhost:3000"
 
 
 def test_health_custom_request_id_propagation(client: TestClient) -> None:
