@@ -1,6 +1,10 @@
 # ADR-107: Greenhouse regime periods ("empty", "no_crop") — one stored fact, one read point, three readers
 
 - Status: **Proposed, 2026-12-23.** Tasks `RP-1` .. `RP-6` in `.agents/tasks.json` (one stack, one PR).
+  Amended the same day by ADR-109 (PR 387 review, tasks `RP-9` and `RP-8`): D7 (the kind declares its regimes;
+  continuation is bounded and keeps the duration right) and D9 (passes of one greenhouse are serialised, so the
+  sentence "a pass that overlaps … only repeats work" holds for the upsert and no longer needs to hold for
+  reconcile between two passes).
 - Date: 2026-12-23
 - Deciders: Eugene (goal of 2026-12-23; the open points of §9); architect (the rest)
 - Related: ADR-048 (site context: `day_window`, `season_map`), ADR-030 (site-detector layer, lifecycle, budget),
@@ -225,6 +229,10 @@ lifecycle rules.
 | 4 | Marked periods still feed seasonal baselines, drift watch and LSTM training (D5) | Check each when the ADR-101 prune reaches it |
 | 5 | The F1 prompt text gains one detector id with no `PROMPT_VERSION` change (D8) | Leave; bump with the next F1 prompt edit |
 | 6 | A change deletes derived episodes and what operators attached to them (D9) | Accept; the form warns |
+| 7 | The `opening` rule compares consecutive finite samples with no time bound, so a position change across a data gap of days counts as a step (PR 387 review N8; added 2026-12-23) | Accept for the first version; bound it by time when the typed defaults are measured (item 3) |
+| 8 | A timer run can still race a regime change; a failed pass is only logged (ADR-109 section 3 items 2 and 3) | See ADR-109 |
+| 9 | A stored activity row can stay ongoing after its condition ended (ADR-109 D7, section 3 item 4) | See ADR-109 |
+| 10 | The overlap check is not enforced by the database (PR 387 review N7; ADR-109 D9) | Accept |
 
 ## 10. Not verified (no shell)
 
