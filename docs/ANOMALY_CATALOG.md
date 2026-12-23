@@ -1042,7 +1042,10 @@ fallback uses the same `1.5×IQR` fence as every other Tukey check in this
 catalog. Severity comes back as `critical` / `warning` / `normal` directly
 from the detector.
 
-**API:** `GET /api/gas/summary` and `GET /api/gas/readings`.
+**Where it runs:** the upload cold-run path scores gas columns with the same
+baseline shapes (`ColdRunDetector`, `src/models/cold_run_detector.py`). The
+`GET /api/gas/summary` and `GET /api/gas/readings` routes that called
+`GasAnomalyDetector` directly were removed in 2026-12: nothing called them.
 
 **What to do.** Ethylene is the one to watch — it causes flower abortion and
 premature ripening at low ppb, and it usually indicates incomplete combustion in
@@ -1053,14 +1056,17 @@ a CO₂-enrichment burner. NOₓ from the same source is the corroborating signa
 # Part 6 — OT network anomalies
 
 Categories 10–15 of the framework. These monitor the operational-technology
-network the SCADA system runs on — the transport, not the crop. They are
-**API-only**: there is no dedicated UI page.
+network the SCADA system runs on — the transport, not the crop.
 
-All six are exposed under `/api/network/*`.
+**Not reachable from the product.** The six `/api/network/*` routes that
+exposed them were removed in 2026-12: no web page, worker or live source called
+them, and no OT telemetry is ingested. The detector code stays in
+`src/models/network/`; the route names below are kept only as a record of the
+removed interface.
 
 ## 10. RTT and jitter
 
-`POST /api/network/rtt-jitter`
+Removed route: `POST /api/network/rtt-jitter`
 
 Gateway latency and jitter: `J_t = |R_t − R_{t−1}|`. Flags when
 `R_t > RTT_MULTIPLIER · RTT_BASELINE_MS` or `J_t > JITTER_THRESHOLD_MS`.
@@ -1073,7 +1079,7 @@ loop. Rising jitter usually precedes a dropout.
 
 ## 11. Inter-packet interval variation (IAT CV)
 
-`POST /api/network/iat`
+Removed route: `POST /api/network/iat`
 
 Coefficient of variation of packet spacing over a window:
 `CV = σ_IAT / μ_IAT`. Flags when `CV > IAT_CV_THRESHOLD`, plus an absolute
@@ -1087,7 +1093,7 @@ congestion, a struggling device, or something injecting traffic.
 
 ## 12. TCP handshake timing
 
-`POST /api/network/tcp-handshake`
+Removed route: `POST /api/network/tcp-handshake`
 
 `T_handshake = T_SYNACK − T_SYN`; flags when it exceeds
 `TCP_BASELINE_MS × TCP_DELAY_FACTOR`.
@@ -1099,7 +1105,7 @@ they have different causes.
 
 ## 13. DHCP fingerprint violation
 
-`POST /api/network/dhcp-fingerprint`
+Removed route: `POST /api/network/dhcp-fingerprint`
 
 SHA-256 hash over concatenated configuration parameters (MAC, BSSID, gateway,
 DNS…). Flags when `H_t ≠ H_baseline`.
@@ -1111,7 +1117,7 @@ incident until proven to be planned maintenance.
 
 ## 14. Service response duration
 
-`POST /api/network/service-response`
+Removed route: `POST /api/network/service-response`
 
 Dynamic quantile filtering of microservice latencies: flags when `D_t` exceeds
 the rolling percentile threshold.
@@ -1121,7 +1127,7 @@ Defaults: `SERVICE_RESPONSE_WINDOW` 1000, `SERVICE_RESPONSE_PERCENTILE` 99.5,
 
 ## 15. Multi-dimensional behaviour (Isolation Forest)
 
-`POST /api/network/threat/fit` then `POST /api/network/threat/score`
+Removed route: `POST /api/network/threat/fit` then `POST /api/network/threat/score`
 
 Isolation Forest over **19 network features** (RTT, jitter, IAT CV, RSSI, BSSID
 counts, DNS latency, …). Produces a threat score scaled 0–100; flags when

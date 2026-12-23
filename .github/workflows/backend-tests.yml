@@ -4,6 +4,16 @@ name: backend-tests
 # postgres-tests runs migrations plus the postgres-marked tests. Nothing ran
 # the ~2860 backend tests on a push or a pull request, which is how the
 # 2026-09-11 upload incident reached production green.
+#
+# Two pytest jobs share one test tree (tests/ minus tests/load):
+# - `pytest (unit + integration)` runs everything except tests/research. It is
+#   the merge gate and the required branch-protection check: do not rename it.
+# - `pytest (research)` runs only tests/research (offline research spikes,
+#   ADR-029). It is not a required check, so a detector or config refactor is
+#   not blocked by research spikes that import production internals. It runs
+#   on the same triggers, path filter, env and xdist settings, so its failures
+#   stay visible on every PR and push.
+# The two jobs partition the tree exactly: no test runs twice, none is dropped.
 
 on:
   push:
@@ -70,6 +80,7 @@ jobs:
           # python -m pytest, not bare pytest: it puts the repo root on
           # sys.path so `import src...` resolves.
           # --ignore=tests/load: locust scenarios are driven by the locust CLI.
+          # --ignore=tests/research: runs in the `pytest (research)` job below.
           # -p no:randomly keeps ordering deterministic.
           # -n auto --dist loadfile: xdist parallel workers; loadfile keeps
           # tests from the same module on the same worker (SQLite file-locking
@@ -78,6 +89,7 @@ jobs:
           # replacing the old second --collect-only pass (~8 s saved per run).
           python -m pytest tests/ \
             --ignore=tests/load \
+            --ignore=tests/research \
             -q \
             --timeout=300 \
             -p no:randomly \
@@ -86,6 +98,10 @@ jobs:
             --junitxml=junit.xml
 
       - name: Fail if the suite collected far fewer tests than expected
+        env:
+          SUITE_LABEL: pytest unit + integration
+          # Collected without tests/research on 2cb20a96: 6392.
+          MIN_TESTS: "6000"
         run: |
           # Assert a floor on collection so a silent import/collection failure
           # cannot pass for a green suite — the same class of false green this
@@ -118,13 +134,111 @@ jobs:
           suites = root.findall("testsuite") if root.tag == "testsuites" else [root]
           total = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
           passed = total["tests"] - total["failures"] - total["errors"] - total["skipped"]
-          print("### Test baseline (pytest unit + integration)")
+          print(f"### Test baseline ({os.environ['SUITE_LABEL']})")
           print(f"`{passed} passed, {total['skipped']} skipped or xfailed, {total['failures']} failed, {total['errors']} errors` "
                 f"on `{os.environ.get('GITHUB_SHA', '')[:9]}` ({os.environ.get('GITHUB_REF_NAME', '')})")
           print("junit counts xfail as skipped; the pytest log line above splits them.")
           EOF
-          if [ "${count:-0}" -lt 2500 ]; then
-            echo "Expected at least 2500 tests, got ${count:-0}"
+          if [ "${count:-0}" -lt "$MIN_TESTS" ]; then
+            echo "Expected at least $MIN_TESTS tests, got ${count:-0}"
+            echo "This may indicate a silent import or collection failure."
+            exit 1
+          fi
+
+  pytest-research:
+    name: pytest (research)
+    # Not a required check (see header). Same needs/if as the gate job so a
+    # failed `changes` job still runs research instead of skipping it.
+    needs: changes
+    # Run unless the changes job explicitly output 'false'.
+    # If changes failed (output is empty) we treat it as backend=true so the
+    # gate fails closed rather than open: a skipped job satisfies required
+    # status checks, allowing a broken commit through.
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python and restore venv cache
+        uses: ./.github/actions/python-deps
+        with:
+          # pytest-xdist is not in requirements.txt — install it here so the
+          # shared venv cache key (requirements*.txt hash) stays stable.
+          extra-packages: pytest-xdist
+
+      - name: Run test suite
+        env:
+          # conftest.py pins DATABASE_URL to a local SQLite file; set here too
+          # so a runner with a stray value cannot redirect the suite.
+          DATABASE_URL: sqlite+aiosqlite:///./test_global.db
+          # Run the seeded accuracy gate (marker accuracy_seeded) in CI.
+          ACCURACY_SEEDED: "1"
+        run: |
+          # python -m pytest, not bare pytest: it puts the repo root on
+          # sys.path so `import src...` resolves.
+          # tests/research only: the rest of tests/ runs in the gate job above.
+          # tests/conftest.py still applies (pytest loads conftests up to the
+          # rootdir), so fixtures and the per-worker SQLite file are the same.
+          # -p no:randomly keeps ordering deterministic.
+          # -n auto --dist loadfile: xdist parallel workers; loadfile keeps
+          # tests from the same module on the same worker (SQLite file-locking
+          # compatible — conftest.py gives each worker its own SQLite file).
+          # --junitxml: provides total-count data for the floor check below,
+          # replacing the old second --collect-only pass (~8 s saved per run).
+          python -m pytest tests/research \
+            -q \
+            --timeout=300 \
+            -p no:randomly \
+            -n auto \
+            --dist loadfile \
+            --junitxml=junit.xml
+
+      - name: Fail if the suite collected far fewer tests than expected
+        env:
+          SUITE_LABEL: pytest research
+          # tests/research collected 961 on 2cb20a96.
+          MIN_TESTS: "800"
+        run: |
+          # Assert a floor on collection so a silent import/collection failure
+          # cannot pass for a green suite — the same class of false green this
+          # workflow exists to end. Parse from the junitxml produced above
+          # (replaces the second --collect-only pass that cost ~8 s per run).
+          # Bump the floor as the suite grows.
+          count=$(python3 - << 'EOF'
+          import xml.etree.ElementTree as ET, sys
+          try:
+              tree = ET.parse("junit.xml")
+              root = tree.getroot()
+              # pytest may emit <testsuites><testsuite> or a bare <testsuite>
+              suite = root.find("testsuite") if root.tag == "testsuites" else root
+              if suite is None:
+                  suite = root
+              print(suite.get("tests", "0"))
+          except Exception as e:
+              print(f"0", file=sys.stderr)
+              print(f"Cannot parse junit.xml: {e}", file=sys.stderr)
+              print("0")
+          EOF
+          )
+          echo "Total tests from junitxml: ${count:-0}"
+          # The baseline lives here now, not in a hand-edited CLAUDE.md line
+          # (#86 and #106 landed without updating it). Read the latest main
+          # run's summary for the current figure.
+          python3 - << 'EOF' >> "$GITHUB_STEP_SUMMARY" || true
+          import os, xml.etree.ElementTree as ET
+          root = ET.parse("junit.xml").getroot()
+          suites = root.findall("testsuite") if root.tag == "testsuites" else [root]
+          total = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
+          passed = total["tests"] - total["failures"] - total["errors"] - total["skipped"]
+          print(f"### Test baseline ({os.environ['SUITE_LABEL']})")
+          print(f"`{passed} passed, {total['skipped']} skipped or xfailed, {total['failures']} failed, {total['errors']} errors` "
+                f"on `{os.environ.get('GITHUB_SHA', '')[:9]}` ({os.environ.get('GITHUB_REF_NAME', '')})")
+          print("junit counts xfail as skipped; the pytest log line above splits them.")
+          EOF
+          if [ "${count:-0}" -lt "$MIN_TESTS" ]; then
+            echo "Expected at least $MIN_TESTS tests, got ${count:-0}"
             echo "This may indicate a silent import or collection failure."
             exit 1
           fi

@@ -77,15 +77,18 @@ class _FakeRedisModule:
 
 
 class _FailingScoringModule:
-    """Makes ``from src.live.scoring import LiveScorer`` raise ImportError.
+    """Stands in for ``src.live.scoring``: ``LiveScorer(...)`` builds no scorer.
 
     Scoring sits downstream of everything under test and would drag a
-    ``torch.load`` of the tenant checkpoint into every boot.
-    ``build_scopes_from_config`` already degrades to an unscored pipeline.
+    ``torch.load`` of the tenant checkpoint into every boot. A scope built
+    with ``scorer=None`` runs the pipeline unscored. (The builder no longer
+    catches ImportError, so the stand-in must import cleanly.)
     """
 
     def __getattr__(self, name: str) -> Any:
-        raise ImportError(f"{name} disabled for boot-acceptance tests")
+        if name == "LiveScorer":
+            return lambda **_kwargs: None
+        raise AttributeError(name)
 
 
 class LiveBootHarness:

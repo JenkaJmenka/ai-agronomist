@@ -44,23 +44,19 @@ from src.api.routes import (
     ai_review,
     anomalies,
     backfill,
-    bootstrap,
     channel_mapping,
     drift_watch,
     feedback,
     feedback_integrated,
-    gas_anomalies,
     health,
     incidents,
     inference,
     inference_integrated,
     jobs,
     kb_review,
-    learning,
     live,
     models,
     monitoring,
-    network_anomalies,
     operational_config,
     readings,
     review_queue,
@@ -443,24 +439,20 @@ async def default_unhandled_exception_handler(request: Request, exc: Exception) 
 # =============================================================================
 
 app.include_router(health.router)
-app.include_router(bootstrap.router)
 app.include_router(upload.router, prefix="/api")
 app.include_router(inference.router, prefix="/api")
 app.include_router(inference_integrated.router)
 app.include_router(models.router)
 app.include_router(incidents.router)
-app.include_router(learning.router)
 app.include_router(feedback.router)
 app.include_router(feedback_integrated.router)
 app.include_router(review_queue.router)
 app.include_router(ai_review.router)
 app.include_router(kb_review.router)
 app.include_router(monitoring.router)
-app.include_router(gas_anomalies.router)
 app.include_router(jobs.router)
 app.include_router(live.router)
 app.include_router(readings.router)
-app.include_router(network_anomalies.router)
 app.include_router(anomalies.router)
 app.include_router(operational_config.router)
 app.include_router(seasonal_baselines.router)

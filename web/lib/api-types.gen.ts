@@ -54,42 +54,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/bootstrap/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Run Bootstrap
-         * @description Run the two-pass cold-start bootstrap pipeline on a raw SCADA CSV.
-         *
-         *     The uploaded CSV is written to a temporary file, processed through
-         *     Pass 1 (physics + IsolationForest cleaning) and Pass 2 (LSTM-VAE
-         *     training + full inference), and the merged per-row result is returned.
-         *
-         *     Args:
-         *         file: Raw SCADA CSV upload.
-         *         tenant_id: Tenant identifier used for multi-tenant output isolation.
-         *
-         *     Returns:
-         *         BootstrapRunResponse with ingestion counts and per-row results.
-         *
-         *     Raises:
-         *         HTTPException 422: CSV could not be read (FileNotFoundError).
-         *         HTTPException 400: Fewer than 100 clean rows after Pass 1.
-         *         HTTPException 500: Unexpected pipeline or training failure.
-         */
-        post: operations["run_bootstrap_api_v1_bootstrap_run_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/upload": {
         parameters: {
             query?: never;
@@ -630,214 +594,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/learning/observe": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Observe Sequences
-         * @description Feed a batch of sequences to the tenant's online learner.
-         */
-        post: operations["observe_sequences_api_learning_observe_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/learning/jobs/observe": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Observe Sequences Async
-         * @description Queue observations for portion-wise online learning on the worker.
-         *
-         *     Once observations flow through the queue, the worker owns learner state
-         *     (single writer); the sync /observe endpoint remains for small interactive
-         *     batches and tests. Poll /api/jobs/{job_id} for progress.
-         */
-        post: operations["observe_sequences_async_api_learning_jobs_observe_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/learning/predict": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Predict Sequence
-         * @description Score one sequence with the tenant's adapted model (or the base model).
-         */
-        post: operations["predict_sequence_api_learning_predict_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/learning/statistics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Statistics
-         * @description Live learner statistics merged with the persisted learning summary.
-         */
-        get: operations["get_statistics_api_learning_statistics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/learning/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get History
-         * @description Learning events for a tenant, newest first, optionally filtered.
-         */
-        get: operations["get_history_api_learning_history_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/learning/drift": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Drift
-         * @description Latest persisted drift check plus live detector state for a tenant.
-         */
-        get: operations["get_drift_api_learning_drift_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/learning/models/{tenant_id}/active-version": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Active Model Version
-         * @description Return the currently deployed model version for a tenant.
-         *
-         *     Returns 404 when no ModelDeployment with is_current=True exists for the tenant.
-         */
-        get: operations["get_active_model_version_api_learning_models__tenant_id__active_version_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/learning/models": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Clear Models
-         * @description Clears all trained models for a tenant, resetting them to the base model.
-         */
-        delete: operations["clear_models_api_learning_models_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/feedback/mark": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Mark Feedback
-         * @description Operator marks an incident as true anomaly or false positive.
-         *
-         *     Automatically triggers learning if retraining criteria are met.
-         */
-        post: operations["mark_feedback_api_feedback_mark_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/feedback/statistics/{tenant_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Feedback Statistics
-         * @description Return feedback statistics and learning progress for a tenant.
-         */
-        get: operations["feedback_statistics_api_feedback_statistics__tenant_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/feedback/learning-progress/{tenant_id}": {
         parameters: {
             query?: never;
@@ -852,29 +608,6 @@ export interface paths {
         get: operations["learning_progress_api_feedback_learning_progress__tenant_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/feedback/record-outcome": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Record Outcome
-         * @description Record whether an operator's past feedback was accurate.
-         *
-         *     Updates the operator's EMA reliability score in the per-customer
-         *     orchestrator.
-         */
-        post: operations["record_outcome_api_feedback_record_outcome_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1041,52 +774,6 @@ export interface paths {
          * @description Return aggregate anomaly detection metrics.
          */
         get: operations["get_metrics_api_monitoring_metrics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/gas/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Gas Summary
-         * @description Return per-column gas anomaly baselines and time-series for the window.
-         *
-         *     The baseline is fitted from all readings in the window, then each reading
-         *     is scored against it.  Synthetic readings are excluded.
-         */
-        get: operations["gas_summary_api_gas_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/gas/readings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Gas Readings
-         * @description Return raw gas sensor time-series without anomaly scoring.
-         *
-         *     Useful for charting tools that want unprocessed data.  Synthetic
-         *     readings are excluded.
-         */
-        get: operations["gas_readings_api_gas_readings_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1546,159 +1233,6 @@ export interface paths {
         get: operations["get_incidents_api_readings_incidents_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/network/rtt-jitter": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check Rtt Jitter
-         * @description Check a single RTT measurement for latency and jitter anomalies.
-         *
-         *     The per-tenant detector remembers the previous RTT, so jitter works
-         *     across consecutive requests; ``previous_rtt_ms`` overrides it.
-         */
-        post: operations["check_rtt_jitter_api_network_rtt_jitter_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/network/iat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check Iat
-         * @description Check an inter-packet interval series for CV / spacing anomalies.
-         *
-         *     Stateless and tenant-agnostic — see module docstring.
-         */
-        post: operations["check_iat_api_network_iat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/network/tcp-handshake": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check Tcp Handshake
-         * @description Check a TCP handshake latency.
-         *
-         *     Stateless and tenant-agnostic — see module docstring.
-         */
-        post: operations["check_tcp_handshake_api_network_tcp_handshake_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/network/dhcp-fingerprint": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check Dhcp Fingerprint
-         * @description Validate DHCP configuration fingerprint against baseline.
-         *
-         *     Stateless and tenant-agnostic — see module docstring.
-         */
-        post: operations["check_dhcp_fingerprint_api_network_dhcp_fingerprint_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/network/service-response": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check Service Response
-         * @description Check a service response duration against the dynamic P99 threshold.
-         *
-         *     Every observed duration feeds the per-tenant rolling window (after
-         *     detection, so a sample never softens its own check); the threshold is
-         *     P99 of that window with the static baseline as a floor.
-         */
-        post: operations["check_service_response_api_network_service_response_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/network/threat/fit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Fit Threat Detector
-         * @description Fit the per-tenant Isolation Forest on normal-traffic vectors.
-         */
-        post: operations["fit_threat_detector_api_network_threat_fit_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/network/threat/score": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Score Threat
-         * @description Score a feature vector against the tenant's fitted Isolation Forest.
-         */
-        post: operations["score_threat_api_network_threat_score_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2440,22 +1974,6 @@ export interface components {
             model_id: string;
         };
         /**
-         * ActiveModelVersionResponse
-         * @description Active model deployment for a tenant.
-         */
-        ActiveModelVersionResponse: {
-            /**
-             * Model Id
-             * @description Identifier of the active model version
-             */
-            model_id: string;
-            /**
-             * Checkpoint Path
-             * @description Path to the model checkpoint file
-             */
-            checkpoint_path: string;
-        };
-        /**
          * AiReviewResponse
          * @description The AI review of one alert card, as shown to the operator.
          *
@@ -2697,13 +2215,6 @@ export interface components {
              */
             drift_info_items?: components["schemas"]["DriftInfoItem"][];
         };
-        /** AnomalyFlagResponse */
-        AnomalyFlagResponse: {
-            /** Is Anomaly */
-            is_anomaly: boolean;
-            /** Detail */
-            detail?: string | null;
-        };
         /**
          * BackfillScoresRequest
          * @description Parameters for a score backfill run.
@@ -2860,13 +2371,6 @@ export interface components {
             /** Window End */
             window_end?: string | null;
         };
-        /** Body_run_bootstrap_api_v1_bootstrap_run_post */
-        Body_run_bootstrap_api_v1_bootstrap_run_post: {
-            /** File */
-            file: string;
-            /** Tenant Id */
-            tenant_id: string;
-        };
         /** Body_run_inference_from_csv_api_inference_upload_post */
         Body_run_inference_from_csv_api_inference_upload_post: {
             /** Tenant Id */
@@ -2927,73 +2431,6 @@ export interface components {
              * @default default
              */
             greenhouse_id: string;
-        };
-        /**
-         * BootstrapPass1Warning
-         * @description One Pass-1 warning, mirroring ``src.models.pass1_warning.Pass1Warning``.
-         *
-         *     ``code`` is a member of the closed set in that module
-         *     (``PASS1_WARNING_CODES``); ``message`` is tenant-safe prose with no
-         *     internal env var or config names in it (see that module's docstring).
-         *
-         *     ``from_attributes=True`` lets this model validate directly from a
-         *     ``Pass1Warning`` dataclass instance, not only from a dict — so a
-         *     consumer that forgets ``.as_dict()`` degrades to an accepted input
-         *     rather than a 500.
-         */
-        BootstrapPass1Warning: {
-            /** Code */
-            code: string;
-            /** Message */
-            message: string;
-        };
-        /**
-         * BootstrapRowResult
-         * @description Per-row classification result from the two-pass bootstrap pipeline.
-         */
-        BootstrapRowResult: {
-            /** Timestamp */
-            timestamp: string;
-            /** Is Anomaly */
-            is_anomaly: boolean;
-            /** Reconstruction Loss */
-            reconstruction_loss: number;
-            /** Pass1 Filtered */
-            pass1_filtered: boolean;
-            /** Root Cause Tags */
-            root_cause_tags: string[];
-            /** Contributing Sensors */
-            contributing_sensors: string[];
-            /** Physics Validation Status */
-            physics_validation_status: string;
-        };
-        /**
-         * BootstrapRunResponse
-         * @description Top-level response from POST /api/v1/bootstrap/run.
-         *
-         *     ``pass1_warnings`` (BACKLOG-14 Phase 2) surfaces Pass 1's operator-facing
-         *     discard/MAD warnings to the caller — a tenant who just uploaded a year of
-         *     data deserves to be told part of it was thrown away, not just have it
-         *     logged server-side. Empty on a clean run; non-empty does not mean the
-         *     pipeline failed (a "warn" discard status still returns 200 — only "fail"
-         *     raises).
-         *
-         *     The field is a list of structured objects, not strings: Pass 1 now
-         *     returns ``tuple[Pass1Warning, ...]`` (a `(code, message)` pair each, see
-         *     ``src/models/pass1_warning.py``), and this schema mirrors that shape
-         *     rather than collapsing it to prose the caller can't branch on.
-         */
-        BootstrapRunResponse: {
-            /** Rows Ingested */
-            rows_ingested: number;
-            /** Pass1 Clean Rows */
-            pass1_clean_rows: number;
-            /** Pass1 Anomaly Rows */
-            pass1_anomaly_rows: number;
-            /** Results */
-            results: components["schemas"]["BootstrapRowResult"][];
-            /** Pass1 Warnings */
-            pass1_warnings?: components["schemas"]["BootstrapPass1Warning"][];
         };
         /**
          * ChannelDeclarationRequest
@@ -3313,19 +2750,6 @@ export interface components {
              * @description POT tracker threshold before this window's update, if finite.
              */
             lstm_pot_threshold?: number | null;
-        };
-        /** DHCPCheckRequest */
-        DHCPCheckRequest: {
-            /**
-             * Params
-             * @description Ordered config strings (MAC, GW, DNS, ...)
-             */
-            params: string[];
-            /**
-             * Baseline Hash
-             * @description Enrolled baseline SHA-256
-             */
-            baseline_hash: string;
         };
         /** DayWindow */
         DayWindow: {
@@ -3693,62 +3117,6 @@ export interface components {
             s_neg?: number | null;
             /** Alarm Dir */
             alarm_dir?: ("+" | "-") | null;
-        };
-        /**
-         * DriftStateResponse
-         * @description Latest persisted drift check plus live detector state for a tenant.
-         */
-        DriftStateResponse: {
-            /**
-             * Tenant Id
-             * @description Owning tenant identifier
-             */
-            tenant_id: string;
-            /** @description Most recent persisted drift_check event */
-            latest_check?: components["schemas"]["LearningHistoryEntry"] | null;
-            /**
-             * Detector
-             * @description Live DriftDetector state, when a learner exists
-             */
-            detector?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /**
-         * DriftStatus
-         * @description Drift evaluation produced by the DriftDetector for one loss stream.
-         */
-        DriftStatus: {
-            /**
-             * Drift Detected
-             * @description Whether the recent loss window indicates drift
-             */
-            drift_detected: boolean;
-            /**
-             * Drift Score
-             * @description Normalized recent-vs-historical loss increase
-             */
-            drift_score: number;
-            /**
-             * Recent Avg
-             * @description Mean loss over the recent window
-             */
-            recent_avg?: number | null;
-            /**
-             * Historical Avg
-             * @description Mean loss over the historical baseline
-             */
-            historical_avg?: number | null;
-            /**
-             * Action
-             * @description 'retrain_model' or 'continue_learning'
-             */
-            action?: string | null;
-            /**
-             * Warning
-             * @description Set while the detector lacks enough history
-             */
-            warning?: string | null;
         };
         /**
          * DriftWatchAlertStateResponse
@@ -4180,149 +3548,6 @@ export interface components {
              */
             learning_triggered: boolean;
         };
-        /**
-         * FeedbackMarkRequest
-         * @description Request body for POST /api/feedback/mark.
-         */
-        FeedbackMarkRequest: {
-            /**
-             * Incident Id
-             * @description Identifier of the incident being annotated
-             */
-            incident_id: string;
-            /**
-             * Is True Anomaly
-             * @description Operator verdict: true anomaly or false positive
-             */
-            is_true_anomaly: boolean;
-            /**
-             * Operator Id
-             * @description Identifier of the annotating operator
-             */
-            operator_id: string;
-            /**
-             * Customer Id
-             * @description Identifier of the customer / tenant
-             */
-            customer_id: string;
-            /**
-             * Pattern Type Observed
-             * @description Pattern type the operator identified
-             */
-            pattern_type_observed?: string | null;
-            /**
-             * Actual Root Cause
-             * @description Root cause the operator believes is correct
-             */
-            actual_root_cause?: string | null;
-            /**
-             * Operator Confidence
-             * @description Operator self-assessed confidence [0, 1]
-             * @default 0.8
-             */
-            operator_confidence: number;
-            /**
-             * Severity
-             * @description Severity on a 1-10 scale (optional)
-             */
-            severity?: number | null;
-            /**
-             * Notes
-             * @description Free-text notes
-             */
-            notes?: string | null;
-        };
-        /**
-         * FeedbackMarkResponse
-         * @description Response body for POST /api/feedback/mark.
-         */
-        FeedbackMarkResponse: {
-            /**
-             * Status
-             * @description Processing status
-             */
-            status: string;
-            /**
-             * Incident Id
-             * @description Annotated incident ID
-             */
-            incident_id: string;
-            /**
-             * Learning Triggered
-             * @description Whether retraining was triggered
-             */
-            learning_triggered: boolean;
-            /**
-             * Feedback Count
-             * @description Total feedback collected
-             */
-            feedback_count: number;
-            /**
-             * High Quality Count
-             * @description High-quality feedback count
-             */
-            high_quality_count: number;
-            /**
-             * Retraining
-             * @description Retraining result, if triggered
-             */
-            retraining?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** GasColumnSummary */
-        GasColumnSummary: {
-            /** Column */
-            column: string;
-            /** Mean */
-            mean: number;
-            /** Std */
-            std: number;
-            /** Anomaly Count */
-            anomaly_count: number;
-            /** Current Value */
-            current_value?: number | null;
-            /** Readings */
-            readings: components["schemas"]["GasReadingEntry"][];
-        };
-        /** GasRawEntry */
-        GasRawEntry: {
-            /** Timestamp */
-            timestamp: string;
-            /** Data */
-            data: {
-                [key: string]: number | null;
-            };
-        };
-        /** GasReadingEntry */
-        GasReadingEntry: {
-            /** Timestamp */
-            timestamp: string;
-            /** Value */
-            value?: number | null;
-            /** Is Anomaly */
-            is_anomaly: boolean;
-            /** Z Score */
-            z_score: number;
-            /** Severity */
-            severity: string;
-            /** Method */
-            method: string;
-        };
-        /** GasReadingsResponse */
-        GasReadingsResponse: {
-            /** Readings */
-            readings: components["schemas"]["GasRawEntry"][];
-            /** Total */
-            total: number;
-        };
-        /** GasSummaryResponse */
-        GasSummaryResponse: {
-            /** Gas Columns */
-            gas_columns: components["schemas"]["GasColumnSummary"][];
-            /** Window Hours */
-            window_hours: number;
-        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -4350,21 +3575,6 @@ export interface components {
              * @description Timestamp coordinate associated with the anomalous incident
              */
             timestamp: string;
-        };
-        /** IATCheckRequest */
-        IATCheckRequest: {
-            /**
-             * Iat Series
-             * @description Inter-packet arrival intervals in seconds
-             */
-            iat_series: number[];
-        };
-        /** IATCheckResponse */
-        IATCheckResponse: {
-            /** Is Anomaly */
-            is_anomaly: boolean;
-            /** Flags */
-            flags: boolean[];
         };
         /**
          * IncidentCreateRequest
@@ -4910,100 +4120,6 @@ export interface components {
             total: number;
         };
         /**
-         * LearnerStatisticsResponse
-         * @description Live learner statistics merged with the persisted learning summary.
-         */
-        LearnerStatisticsResponse: {
-            /**
-             * Tenant Id
-             * @description Owning tenant identifier
-             */
-            tenant_id: string;
-            /**
-             * Learner
-             * @description In-memory learner statistics, or {'status': 'no_learner'}
-             */
-            learner: {
-                [key: string]: unknown;
-            };
-            /** @description Aggregated summary from the learning-log store */
-            summary: components["schemas"]["LearningSummaryResponse"];
-        };
-        /**
-         * LearningHistoryEntry
-         * @description One persisted learning event (LearningLog row).
-         */
-        LearningHistoryEntry: {
-            /**
-             * Id
-             * @description Unique learning-event UUID
-             */
-            id: string;
-            /**
-             * Tenant Id
-             * @description Owning tenant identifier
-             */
-            tenant_id: string;
-            /**
-             * Greenhouse Id
-             * @description Greenhouse/zone identifier
-             */
-            greenhouse_id: string;
-            /**
-             * Event Type
-             * @description Learning event kind
-             */
-            event_type: string;
-            /**
-             * Created At
-             * Format: date-time
-             * @description When the event occurred
-             */
-            created_at: string;
-            /**
-             * Sequences Observed
-             * @description Sequences observed in this event
-             */
-            sequences_observed: number;
-            /**
-             * Updates Performed
-             * @description Update steps performed in this event
-             */
-            updates_performed: number;
-            /**
-             * Loss Before
-             * @description Loss before the update step
-             */
-            loss_before?: number | null;
-            /**
-             * Loss After
-             * @description Loss after the update step
-             */
-            loss_after?: number | null;
-            /**
-             * Drift Score
-             * @description Computed drift score, for drift_check events
-             */
-            drift_score?: number | null;
-            /**
-             * Drift Detected
-             * @description Whether the drift check flagged drift
-             */
-            drift_detected?: boolean | null;
-            /**
-             * Details
-             * @description Free-form structured event payload
-             */
-            details?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Model Checkpoint Path
-             * @description Checkpoint path, for checkpoint_saved events
-             */
-            model_checkpoint_path?: string | null;
-        };
-        /**
          * LearningProgressResponse
          * @description Response body for GET /api/feedback/learning-progress/{tenant_id}.
          */
@@ -5055,34 +4171,6 @@ export interface components {
             needed_for_retrain: number;
             /** Retrainings Completed */
             retrainings_completed: number;
-        };
-        /**
-         * LearningSummaryResponse
-         * @description Aggregated learning-log summary for a tenant.
-         */
-        LearningSummaryResponse: {
-            /**
-             * Events By Type
-             * @description Logged event counts per event_type
-             */
-            events_by_type?: {
-                [key: string]: number;
-            };
-            /**
-             * Total Events
-             * @description Total logged events
-             */
-            total_events: number;
-            /**
-             * Total Updates Performed
-             * @description Sum of update steps across all events
-             */
-            total_updates_performed: number;
-            /**
-             * Last Event At
-             * @description Timestamp of the most recent event
-             */
-            last_event_at?: string | null;
         };
         /**
          * LiveFreshness
@@ -5242,51 +4330,6 @@ export interface components {
             };
         };
         /**
-         * ObserveRequest
-         * @description Request to feed a batch of sensor sequences to a tenant's learner.
-         */
-        ObserveRequest: {
-            /**
-             * Tenant Id
-             * @description Identifier of the multi-tenant customer entity
-             */
-            tenant_id: string;
-            /**
-             * Greenhouse Id
-             * @description Identifier of the greenhouse or sensor zone
-             * @default default
-             */
-            greenhouse_id: string;
-            /**
-             * Sequences
-             * @description Batch of sensor sequences, each [SEQ_LEN, INPUT_DIM]
-             */
-            sequences: number[][][];
-        };
-        /**
-         * ObserveResponse
-         * @description Outcome of observing a batch of sequences.
-         */
-        ObserveResponse: {
-            /**
-             * Losses
-             * @description Per-sequence VAE loss (anomaly signal)
-             */
-            losses: number[];
-            /**
-             * Sequences Observed
-             * @description Number of sequences processed in this batch
-             */
-            sequences_observed: number;
-            /**
-             * Updates Performed
-             * @description Online SGD updates triggered by this batch
-             */
-            updates_performed: number;
-            /** @description Latest drift evaluation after this batch */
-            drift?: components["schemas"]["DriftStatus"] | null;
-        };
-        /**
          * OperationalConfigRequest
          * @description Full operational config document (PUT body).
          */
@@ -5379,59 +4422,6 @@ export interface components {
             calibration?: string | null;
         };
         /**
-         * PredictRequest
-         * @description Request to score a single sequence with a tenant's adapted model.
-         */
-        PredictRequest: {
-            /**
-             * Tenant Id
-             * @description Identifier of the multi-tenant customer entity
-             */
-            tenant_id: string;
-            /**
-             * Sequence
-             * @description One sensor sequence of shape [SEQ_LEN, INPUT_DIM]
-             */
-            sequence: number[][];
-        };
-        /**
-         * PredictResponse
-         * @description Prediction from a tenant's online-adapted (or base) model.
-         */
-        PredictResponse: {
-            /**
-             * Anomaly Score
-             * @description Reconstruction MSE of the sequence
-             */
-            anomaly_score: number;
-            /**
-             * Embedding
-             * @description Latent-space embedding (encoder mu), length = LATENT_DIM
-             */
-            embedding: number[];
-            /**
-             * Uncertainty
-             * @description Mean latent std (exp(0.5*logvar))
-             */
-            uncertainty: number;
-            /**
-             * Trend
-             * @description 'increasing'/'stable' once enough losses are seen
-             */
-            trend?: string | null;
-            /**
-             * Updates Performed
-             * @description Total online updates applied to this tenant's model
-             * @default 0
-             */
-            updates_performed: number;
-            /**
-             * Learner Active
-             * @description False when the frozen base model produced the prediction
-             */
-            learner_active: boolean;
-        };
-        /**
          * ProposalDecisionRequest
          * @description Body of PUT …/channel-mapping/proposals/{proposal_id}.
          *
@@ -5456,80 +4446,6 @@ export interface components {
             unit?: string | null;
             /** Location */
             location?: string | null;
-        };
-        /** RTTCheckRequest */
-        RTTCheckRequest: {
-            /**
-             * Rtt Ms
-             * @description Current round-trip time in ms
-             */
-            rtt_ms: number;
-            /**
-             * Previous Rtt Ms
-             * @description Previous RTT for jitter
-             */
-            previous_rtt_ms?: number | null;
-            /**
-             * Tenant Id
-             * @description Tenant whose RTT stream this is
-             * @default default
-             */
-            tenant_id: string;
-        };
-        /** RTTCheckResponse */
-        RTTCheckResponse: {
-            /** Is Anomaly */
-            is_anomaly: boolean;
-            /** Rtt Violation */
-            rtt_violation: boolean;
-            /** Jitter Violation */
-            jitter_violation: boolean;
-            /** Rtt Ms */
-            rtt_ms: number;
-            /** Jitter Ms */
-            jitter_ms: number | null;
-        };
-        /**
-         * RecordOutcomeRequest
-         * @description Request body for POST /api/feedback/record-outcome.
-         */
-        RecordOutcomeRequest: {
-            /**
-             * Operator Id
-             * @description Operator whose past feedback is being evaluated
-             */
-            operator_id: string;
-            /**
-             * Feedback Was Correct
-             * @description Whether the operator's feedback matched ground truth
-             */
-            feedback_was_correct: boolean;
-            /**
-             * Customer Id
-             * @description Customer context for the operator
-             */
-            customer_id: string;
-        };
-        /**
-         * RecordOutcomeResponse
-         * @description Response body for POST /api/feedback/record-outcome.
-         */
-        RecordOutcomeResponse: {
-            /**
-             * Status
-             * @description Processing status
-             */
-            status: string;
-            /**
-             * Operator Id
-             * @description Updated operator ID
-             */
-            operator_id: string;
-            /**
-             * New Reliability
-             * @description Updated reliability score
-             */
-            new_reliability: number;
         };
         /**
          * RecurringIssue
@@ -5730,25 +4646,6 @@ export interface components {
              * @description Maximum value seen in the dataset slice
              */
             max: number;
-        };
-        /** ServiceCheckRequest */
-        ServiceCheckRequest: {
-            /**
-             * Duration Ms
-             * @description Response time in ms
-             */
-            duration_ms: number;
-            /**
-             * Baseline Threshold Ms
-             * @description Override threshold
-             */
-            baseline_threshold_ms?: number | null;
-            /**
-             * Tenant Id
-             * @description Tenant whose latency stream this is
-             * @default default
-             */
-            tenant_id: string;
         };
         /**
          * SetpointBand
@@ -6037,6 +4934,37 @@ export interface components {
             total_scored: number;
         };
         /**
+         * StatisticsResponse
+         * @description Tenant-scoped incident statistics.
+         */
+        StatisticsResponse: {
+            /**
+             * Total Incidents
+             * @description Total stored incidents
+             */
+            total_incidents: number;
+            /**
+             * Resolved Incidents
+             * @description Resolved incidents
+             */
+            resolved_incidents: number;
+            /**
+             * Resolved Rate
+             * @description Resolved fraction (0-1)
+             */
+            resolved_rate: number;
+            /**
+             * Avg Time To Resolve Minutes
+             * @description Mean minutes from detection to resolution
+             */
+            avg_time_to_resolve_minutes?: number | null;
+            /**
+             * Top Root Causes
+             * @description Most frequent root causes
+             */
+            top_root_causes?: components["schemas"]["RootCauseCount"][];
+        };
+        /**
          * SuggestionsResponse
          * @description Suggested root cause and fixes derived from incident history.
          */
@@ -6068,52 +4996,6 @@ export interface components {
              * @description Set when no usable history was found
              */
             warning?: string | null;
-        };
-        /** TCPCheckRequest */
-        TCPCheckRequest: {
-            /**
-             * Handshake Ms
-             * @description SYN-to-SYN-ACK duration in ms
-             */
-            handshake_ms: number;
-        };
-        /** ThreatFitRequest */
-        ThreatFitRequest: {
-            /**
-             * Tenant Id
-             * @default default
-             */
-            tenant_id: string;
-            /**
-             * Vectors
-             * @description Normal-traffic feature vectors (n x 19)
-             */
-            vectors: number[][];
-        };
-        /** ThreatFitResponse */
-        ThreatFitResponse: {
-            /** Fitted Samples */
-            fitted_samples: number;
-        };
-        /** ThreatScoreRequest */
-        ThreatScoreRequest: {
-            /**
-             * Tenant Id
-             * @default default
-             */
-            tenant_id: string;
-            /**
-             * Vector
-             * @description Current feature vector (19 features)
-             */
-            vector: number[];
-        };
-        /** ThreatScoreResponse */
-        ThreatScoreResponse: {
-            /** Threat Score */
-            threat_score: number;
-            /** Is Anomaly */
-            is_anomaly: boolean;
         };
         /**
          * UploadHighAnomalyDetail
@@ -6306,80 +5188,6 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
-        /**
-         * StatisticsResponse
-         * @description Response body for GET /api/feedback/statistics/{tenant_id}.
-         */
-        src__api__schemas__feedback__StatisticsResponse: {
-            /**
-             * Customer Id
-             * @description Customer identifier
-             */
-            customer_id: string;
-            /**
-             * Total Feedback
-             * @description Total feedback entries
-             */
-            total_feedback: number;
-            /**
-             * High Quality Feedback
-             * @description High-quality feedback entries
-             */
-            high_quality_feedback: number;
-            /**
-             * Operator Count
-             * @description Distinct operators who gave feedback
-             */
-            operator_count: number;
-            /**
-             * Retrainings Completed
-             * @description Number of completed retraining cycles
-             */
-            retrainings_completed: number;
-            /**
-             * Last Retrain
-             * @description ISO timestamp of last retrain
-             */
-            last_retrain?: string | null;
-            /**
-             * Operator Reliability
-             * @description Per-operator reliability scores
-             */
-            operator_reliability?: {
-                [key: string]: number;
-            };
-        };
-        /**
-         * StatisticsResponse
-         * @description Tenant-scoped incident statistics.
-         */
-        src__api__schemas__incidents__StatisticsResponse: {
-            /**
-             * Total Incidents
-             * @description Total stored incidents
-             */
-            total_incidents: number;
-            /**
-             * Resolved Incidents
-             * @description Resolved incidents
-             */
-            resolved_incidents: number;
-            /**
-             * Resolved Rate
-             * @description Resolved fraction (0-1)
-             */
-            resolved_rate: number;
-            /**
-             * Avg Time To Resolve Minutes
-             * @description Mean minutes from detection to resolution
-             */
-            avg_time_to_resolve_minutes?: number | null;
-            /**
-             * Top Root Causes
-             * @description Most frequent root causes
-             */
-            top_root_causes?: components["schemas"]["RootCauseCount"][];
-        };
     };
     responses: never;
     parameters: never;
@@ -6429,42 +5237,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
-                };
-            };
-        };
-    };
-    run_bootstrap_api_v1_bootstrap_run_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_run_bootstrap_api_v1_bootstrap_run_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BootstrapRunResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7297,7 +6069,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["src__api__schemas__incidents__StatisticsResponse"];
+                    "application/json": components["schemas"]["StatisticsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7494,358 +6266,6 @@ export interface operations {
             };
         };
     };
-    observe_sequences_api_learning_observe_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ObserveRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ObserveResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    observe_sequences_async_api_learning_jobs_observe_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ObserveRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    predict_sequence_api_learning_predict_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PredictRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PredictResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_statistics_api_learning_statistics_get: {
-        parameters: {
-            query: {
-                tenant_id: string;
-            };
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LearnerStatisticsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_history_api_learning_history_get: {
-        parameters: {
-            query: {
-                tenant_id: string;
-                greenhouse_id?: string | null;
-                event_type?: string | null;
-                limit?: number;
-            };
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LearningHistoryEntry"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_drift_api_learning_drift_get: {
-        parameters: {
-            query: {
-                tenant_id: string;
-                greenhouse_id?: string | null;
-            };
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DriftStateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_active_model_version_api_learning_models__tenant_id__active_version_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path: {
-                tenant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ActiveModelVersionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clear_models_api_learning_models_delete: {
-        parameters: {
-            query: {
-                tenant_id: string;
-            };
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    mark_feedback_api_feedback_mark_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeedbackMarkRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeedbackMarkResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    feedback_statistics_api_feedback_statistics__tenant_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path: {
-                tenant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["src__api__schemas__feedback__StatisticsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     learning_progress_api_feedback_learning_progress__tenant_id__get: {
         parameters: {
             query?: never;
@@ -7867,42 +6287,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LearningProgressResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    record_outcome_api_feedback_record_outcome_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordOutcomeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordOutcomeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8232,80 +6616,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    gas_summary_api_gas_summary_get: {
-        parameters: {
-            query: {
-                tenant_id: string;
-                greenhouse_id: string;
-                /** @description Lookback window in hours */
-                hours?: number;
-            };
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GasSummaryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    gas_readings_api_gas_readings_get: {
-        parameters: {
-            query: {
-                tenant_id: string;
-                greenhouse_id: string;
-                /** @description Lookback window in hours */
-                hours?: number;
-            };
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GasReadingsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8983,258 +7293,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    check_rtt_jitter_api_network_rtt_jitter_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RTTCheckRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RTTCheckResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    check_iat_api_network_iat_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IATCheckRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IATCheckResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    check_tcp_handshake_api_network_tcp_handshake_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TCPCheckRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AnomalyFlagResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    check_dhcp_fingerprint_api_network_dhcp_fingerprint_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DHCPCheckRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AnomalyFlagResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    check_service_response_api_network_service_response_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ServiceCheckRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AnomalyFlagResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    fit_threat_detector_api_network_threat_fit_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ThreatFitRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ThreatFitResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    score_threat_api_network_threat_score_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-                "X-Tenant-Id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ThreatScoreRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ThreatScoreResponse"];
                 };
             };
             /** @description Validation Error */
