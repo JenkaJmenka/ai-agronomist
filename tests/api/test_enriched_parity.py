@@ -1,8 +1,11 @@
-"""Parity tests: fast enrichment path vs. pandas path for /api/anomalies/enriched.
+"""Parity tests: fast enrichment path vs. reference output for /api/anomalies/enriched.
 
 Proves that switching from enrich_anomaly_rows (pandas + O(N) linear incident scan)
 to _enrich_samples_fast (binary-search, no pandas) in get_enriched_anomalies()
 does NOT change any field that the API contract or the frontend schema depends on.
+REFERENCE_ROWS is the output of the retired pandas path (enrich_anomaly_rows in
+src/api/services/anomaly_insights.py), recorded on this fixture at commit
+2cb20a96 before that module was deleted as dead code.
 
 Fields verified:
   timestamp       — ISO string, same row selected
@@ -32,7 +35,6 @@ from src.api.services.anomaly_group_service import (
     _build_sorted_incidents,
     _enrich_samples_fast,
 )
-from src.api.services.anomaly_insights import enrich_anomaly_rows
 from src.api.services.readings_service import fetch_incidents, fetch_top_flagged_rows_by_score
 from src.db.models import Base, Incident, SensorReading
 
@@ -143,25 +145,20 @@ async def parity_db():
 # ─── helpers ──────────────────────────────────────────────────────────────────
 
 
-async def _run_old_path(db: AsyncSession) -> list[dict[str, Any]]:
-    """Old path: fetch top rows, load ALL incidents, use pandas enrich_anomaly_rows."""
-    ranked = await fetch_top_flagged_rows_by_score(
-        db,
-        tenant_id=TENANT,
-        greenhouse_id=GREENHOUSE,
-        start=WINDOW_START,
-        end=WINDOW_END,
-        threshold=THRESHOLD,
-        limit=50,
-    )
-    incidents = await fetch_incidents(
-        db,
-        tenant_id=TENANT,
-        greenhouse_id=GREENHOUSE,
-        start=WINDOW_START,
-        end=WINDOW_END,
-    )
-    return enrich_anomaly_rows(ranked, incidents)
+# Output of the retired pandas path on this fixture, in its row order (score
+# descending; SQLite returns naive timestamps). See the module docstring.
+REFERENCE_ROWS: list[dict[str, Any]] = [
+    {"timestamp": "2026-09-01T10:00:00", "anomaly_score": 0.95, "fault_type": "spike_fault",
+     "root_cause": "Fan failure", "incident_matched": True, "affected_sensors": ["temperature"]},
+    {"timestamp": "2026-09-03T14:00:00", "anomaly_score": 0.9, "fault_type": "stuck_fault",
+     "root_cause": "Actuator jam", "incident_matched": True, "affected_sensors": ["light"]},
+    {"timestamp": "2026-09-02T06:00:00", "anomaly_score": 0.85, "fault_type": "calibration_drift",
+     "root_cause": "Sensor drift", "incident_matched": True, "affected_sensors": ["humidity", "co2"]},
+    {"timestamp": "2026-09-03T05:00:00", "anomaly_score": 0.7, "fault_type": "spike_fault",
+     "root_cause": None, "incident_matched": False, "affected_sensors": ["co2"]},
+    {"timestamp": "2026-09-01T02:00:00", "anomaly_score": 0.6, "fault_type": "spike_fault",
+     "root_cause": None, "incident_matched": False, "affected_sensors": ["temperature"]},
+]
 
 
 async def _run_new_path(db: AsyncSession) -> list[dict[str, Any]]:
@@ -190,18 +187,18 @@ async def _run_new_path(db: AsyncSession) -> list[dict[str, Any]]:
 
 
 class TestEnrichedPathParity:
-    """Fast path produces identical API-contract fields as the old pandas path."""
+    """Fast path produces the API-contract fields the retired pandas path produced."""
 
     @pytest.mark.asyncio
     async def test_same_row_count(self, parity_db):
-        old = await _run_old_path(parity_db)
+        old = REFERENCE_ROWS
         new = await _run_new_path(parity_db)
         assert len(new) == len(old)
         assert len(new) == len(ANOMALY_ROWS)
 
     @pytest.mark.asyncio
     async def test_same_timestamps_same_order(self, parity_db):
-        old = await _run_old_path(parity_db)
+        old = REFERENCE_ROWS
         new = await _run_new_path(parity_db)
         old_ts = [r["timestamp"] for r in old]
         new_ts = [r["timestamp"] for r in new]
@@ -209,7 +206,7 @@ class TestEnrichedPathParity:
 
     @pytest.mark.asyncio
     async def test_same_anomaly_scores(self, parity_db):
-        old = await _run_old_path(parity_db)
+        old = REFERENCE_ROWS
         new = await _run_new_path(parity_db)
         for o, n in zip(old, new):
             assert n["anomaly_score"] == pytest.approx(o["anomaly_score"])
@@ -217,7 +214,7 @@ class TestEnrichedPathParity:
     @pytest.mark.asyncio
     async def test_same_fault_type_on_matched_rows(self, parity_db):
         """Incident-matched rows must carry the same fault_type from both paths."""
-        old = await _run_old_path(parity_db)
+        old = REFERENCE_ROWS
         new = await _run_new_path(parity_db)
         old_by_ts = {r["timestamp"]: r for r in old}
         for row in new:
@@ -229,7 +226,7 @@ class TestEnrichedPathParity:
 
     @pytest.mark.asyncio
     async def test_same_root_cause_on_matched_rows(self, parity_db):
-        old = await _run_old_path(parity_db)
+        old = REFERENCE_ROWS
         new = await _run_new_path(parity_db)
         old_by_ts = {r["timestamp"]: r for r in old}
         for row in new:
@@ -242,12 +239,12 @@ class TestEnrichedPathParity:
 
     @pytest.mark.asyncio
     async def test_same_incident_id_match_or_none(self, parity_db):
-        old = await _run_old_path(parity_db)
+        old = REFERENCE_ROWS
         new = await _run_new_path(parity_db)
         old_by_ts = {r["timestamp"]: r for r in old}
         for row in new:
             ts = row["timestamp"]
-            old_matched = old_by_ts[ts].get("incident_id") is not None
+            old_matched = old_by_ts[ts]["incident_matched"]
             new_matched = row.get("incident_id") is not None
             assert old_matched == new_matched, (
                 f"incident_id match disagreement at {ts}: "
@@ -257,13 +254,13 @@ class TestEnrichedPathParity:
     @pytest.mark.asyncio
     async def test_same_affected_sensors_on_incident_matched_rows(self, parity_db):
         """Incident-matched rows must carry the same affected_sensors list."""
-        old = await _run_old_path(parity_db)
+        old = REFERENCE_ROWS
         new = await _run_new_path(parity_db)
         old_by_ts = {r["timestamp"]: r for r in old}
         for row in new:
             ts = row["timestamp"]
             old_row = old_by_ts[ts]
-            if old_row.get("incident_id") is not None:
+            if old_row["incident_matched"]:
                 # Both paths must agree on the sensor list from the incident.
                 assert sorted(row["affected_sensors"]) == sorted(
                     old_row.get("affected_sensors") or []

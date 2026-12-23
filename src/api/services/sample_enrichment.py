@@ -38,10 +38,7 @@ def iso_or_none(value: Any) -> str | None:
 def _sensor_values_from_dict(
     row: dict[str, Any], sensors: list[str]
 ) -> dict[str, float]:
-    """Extract numeric sensor readings for the given sensor list.
-
-    Mirrors anomaly_insights._sensor_values exactly.
-    """
+    """Extract numeric sensor readings for the given sensor list."""
     keys: list[str] = sensors if sensors else list(_SENSOR_VALUE_KEYS)
     out: dict[str, float] = {}
     for key in keys:
@@ -56,10 +53,7 @@ def _sensor_values_from_dict(
 
 
 def _build_sample(row: dict[str, Any]) -> dict[str, Any]:
-    """Build the sample sub-object from an enriched row dict.
-
-    Mirrors anomaly_insights._sample_from_row exactly.
-    """
+    """Build the sample sub-object from an enriched row dict."""
     sensors = [str(s) for s in (row.get("affected_sensors") or []) if s]
     score = row.get("anomaly_score")
     return {
@@ -94,7 +88,7 @@ def _row_dict_from_minimal(
     trigger_value: float | None = None,
     stored_fault_type: str | None = None,
 ) -> dict[str, Any]:
-    """Build a row dict suitable for enrich_anomaly_rows from column values."""
+    """Build a row dict suitable for _enrich_sample_fast from column values."""
     return {
         "timestamp": iso_or_none(timestamp),
         "anomaly_score": anomaly_score,
@@ -286,11 +280,11 @@ def _enrich_sample_fast(
 ) -> dict[str, Any]:
     """Lightweight single-row enrichment that avoids pandas DataFrame overhead.
 
-    Semantically equivalent to enrich_anomaly_rows for the fields consumed by
-    _build_sample() — affected_sensors, reasoning, fault_type, incident_id,
-    root_cause.  Both the fast path and enrich_anomaly_rows were exercised by
-    the parity tests (tests/api/test_anomaly_groups_parity.py) and produce
-    identical affected_sensors and sample_ids.
+    Semantically equivalent to the retired pandas path (enrich_anomaly_rows)
+    for the fields consumed by _build_sample() — affected_sensors, reasoning,
+    fault_type, incident_id, root_cause.  The parity tests
+    (tests/api/test_anomaly_groups_parity.py, test_enriched_parity.py) pin the
+    fast path to that path's recorded output.
 
     Note: the reasoning string uses a simplified generation path that differs
     from enrich_row/_build_reasoning in phrasing but not in meaning.  Reasoning
@@ -313,7 +307,7 @@ def _enrich_samples_fast(
     Avoids creating a pandas DataFrame from the sample rows, which adds
     ~5ms of overhead per row via enrich_dataframe / iterrows().  For
     365 x 5 = 1825 sample rows (full-year by=date grouping) this saves
-    ~9 seconds vs. calling enrich_anomaly_rows.
+    ~9 seconds vs. the retired enrich_anomaly_rows path.
     """
     enriched: list[dict[str, Any]] = []
     for row in sample_row_dicts:

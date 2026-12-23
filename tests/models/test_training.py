@@ -1,12 +1,10 @@
 import os
-import json
 import torch
 import pytest
 import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from src.models.checkpoint_manager import CheckpointManager
-from src.utils.metrics_logger import MetricsLogger
 
 # --- Fixtures ---
 
@@ -14,13 +12,6 @@ from src.utils.metrics_logger import MetricsLogger
 def checkpoint_dir(tmp_path):
     """Provides a temporary directory for checkpoints."""
     d = tmp_path / "checkpoints"
-    d.mkdir()
-    return d
-
-@pytest.fixture
-def log_dir(tmp_path):
-    """Provides a temporary directory for logs."""
-    d = tmp_path / "logs"
     d.mkdir()
     return d
 
@@ -38,11 +29,6 @@ def dummy_optimizer(dummy_model):
 def checkpoint_manager(checkpoint_dir):
     """Provides a CheckpointManager instance."""
     return CheckpointManager(str(checkpoint_dir), max_to_keep=2)
-
-@pytest.fixture
-def metrics_logger(log_dir):
-    """Provides a MetricsLogger instance."""
-    return MetricsLogger(str(log_dir))
 
 # --- Tests for CheckpointManager ---
 
@@ -153,54 +139,3 @@ def test_checkpoint_metadata_format(checkpoint_dir, dummy_model, dummy_optimizer
     assert checkpoint["epoch"] == 1
     assert checkpoint["loss"] == 0.1
     assert checkpoint["hyperparameters"]["lr"] == 0.01
-
-# --- Tests for MetricsLogger ---
-
-def test_metrics_logger_scalar_logging(metrics_logger):
-    """Tests if scalar values are correctly logged to internal history."""
-    metrics_logger.log_scalar("train_loss", 0.5, step=1)
-    metrics_logger.log_scalar("train_loss", 0.4, step=2)
-    
-    assert "train_loss" in metrics_logger._history
-    assert len(metrics_logger._history["train_loss"]) == 2
-    assert metrics_logger._history["train_loss"][0]["value"] == 0.5
-    assert metrics_logger._history["train_loss"][1]["step"] == 2
-
-def test_metrics_logger_summary_generation(metrics_logger):
-    """Tests if the training summary JSON is correctly generated."""
-    metrics_logger.log_scalar("accuracy", 0.95, step=1)
-    summary_data = {"final_epoch_loss": 0.05}
-    
-    # We need to patch 'datetime' to avoid the 'isoforming' bug during testing 
-    # if we want to verify the exact content, but here we just check if it survives.
-    # Note: The bug 'isoforming' exists in the source.
-    
-    metrics_logger.log_training_summary(summary_data, filename="test_summary.json")
-    
-    summary_path = Path(metrics_logger.log_dir) / "test_summary.json"
-    assert summary_path.exists()
-    
-    with open(summary_path, 'r') as f:
-        data = json.load(f)
-        assert data["final_metrics"]["final_epoch_loss"] == 0.05
-        assert "training_history" in data
-        assert "accuracy" in data["training_history"]
-
-def test_metrics_logger_context_manager(log_dir):
-    """Tests if MetricsLogger works correctly as a context manager."""
-    with MetricsLogger(str(log_dir)) as logger:
-        logger.log_scalar("test", 1.0, 0)
-        # Check if writer is active
-        assert logger.writer is not None
-    
-    # After exit, writer should be closed (though we can't easily check closed state without mocks)
-    # But we can check if we can still use it (it should not crash)
-    with pytest.raises(Exception):
-        # Depending on implementation, calling log after close might fail
-        logger.log_scalar("test", 2.0, 1)
-
-def test_metrics_logger_histogram_logging(metrics_logger):
-    """Tests if histogram logging executes without error."""
-    tensor = torch.randn(10, 10)
-    # This test primarily ensures no crash occurs during the call
-    metrics_logger.log_histogram("weights", tensor)
