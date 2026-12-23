@@ -20,6 +20,11 @@ its signature (everything detection needs is frozen into ``params``). Every
 other kind is called exactly as before. ``Bound.context_channels`` lists
 channels a detector reads without being bound to them; ``Episode.shadow_only``
 marks an episode the runner must never write as an alert (ADR-048 D4).
+
+Regime periods (ADR-102 D2, D3). The ``regime_periods`` field of ``SiteContext`` holds the
+user's marked periods (``RegimePeriod``, kind in ``REGIME_KINDS``) as plain
+values. Only ``site_context`` reads them (``regime_at`` and its three forms);
+no other module touches the field.
 """
 
 from __future__ import annotations
@@ -102,19 +107,43 @@ class Episode:
     shadow_only: bool = False
 
 
+# Kinds of a marked regime period (ADR-102 D4): the house is empty, or it has
+# no crop. A vocabulary, not a tuned value.
+REGIME_KINDS: Tuple[str, ...] = ("empty", "no_crop")
+
+
+@dataclass(frozen=True)
+class RegimePeriod:
+    """One marked period of a greenhouse (ADR-102 D2).
+
+    ``start`` is a UTC timestamp (inclusive), ``end`` a UTC timestamp
+    (exclusive) or None for an open period. ``kind`` is one of
+    ``REGIME_KINDS``. Read only through ``site_context.regime_at`` and its
+    forms (ADR-102 D3).
+    """
+
+    period_id: str
+    kind: str
+    start: Any
+    end: Any = None
+
+
 @dataclass(frozen=True)
 class SiteContext:
     """The scope's stored operational config parts and the site's bindings (ADR-048 D1).
 
     Each config part is None when it is absent or malformed in the stored
     document; code defaults are never filled in. Built by
-    ``site_context.build_site_context``.
+    ``site_context.build_site_context``. ``regime_periods`` are the valid
+    marked periods sorted by start (ADR-102 D3); read them only through
+    ``site_context.regime_at`` and its forms.
     """
 
     day_window: Optional[Mapping[str, int]] = None
     season_map: Optional[Mapping[str, str]] = None
     setpoints: Optional[Mapping[str, Any]] = None
     bindings: Tuple[ChannelBinding, ...] = ()
+    regime_periods: Tuple[RegimePeriod, ...] = ()
 
 
 @runtime_checkable

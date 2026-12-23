@@ -38,7 +38,13 @@ def _b(key: str, role: str = "indoor_sensor", quantity: str = "air_temperature",
 
 def test_registry_lists_registered_kinds():
     dets = registered_detectors()
-    assert [d.detector_id for d in dets] == ["stuck_tolerant", "pair_psychrometric", "pair_air_canopy", "pair_redundant"]
+    assert [d.detector_id for d in dets] == [
+        "stuck_tolerant",
+        "pair_psychrometric",
+        "pair_air_canopy",
+        "pair_redundant",
+        "activity_in_empty_house",
+    ]
     assert all(isinstance(d, SiteDetector) for d in dets)
 
 
