@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import datetime
 import re
+from pathlib import Path
 from typing import Optional
 
 import pytest
 from pydantic import ValidationError
 
 from src.api.services.kb.embedder import HashTestEmbedder
+from src.api.services.kb.ingest import ingest_directory, load_directory
 from src.api.services.kb.retrieve import (
+    DEFAULT_MAX_PLAYBOOK,
     QUERY_TEMPLATE,
     UNKNOWN_VALUE,
     KbQuery,
@@ -364,3 +367,32 @@ async def test_switches_reach_every_step_independently(db_session):
     assert await found(include_unchecked_licence=True) == controls | unchecked_licence
     assert await found(include_unreviewed=True) == controls | unreviewed
     assert len(unchecked_licence) == len(unreviewed) == 4
+
+
+# ADR-102 section 6: on the real kb/, the humidity query keeps the humidity playbook.
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+KB_DIR = REPO_ROOT / "kb"
+
+
+async def test_real_kb_humidity_query_returns_only_the_humidity_playbook(db_session):
+    await ingest_directory(db_session, KB_DIR, embedder=HashTestEmbedder())
+    expected = {
+        chunk.chunk_id
+        for loaded in load_directory(KB_DIR, per_site=False)
+        for chunk in loaded.chunks
+        if chunk.collection == "alert_playbooks"
+        and chunk.detector == "stuck_tolerant"
+        and chunk.sensor_type == "relative_humidity"
+    }
+    assert expected, "kb/ has no stuck_tolerant relative_humidity playbook"
+    assert len(expected) <= DEFAULT_MAX_PLAYBOOK
+
+    result = await retrieve(
+        db_session, tenant_id=T_A, greenhouse_id=None,
+        query=KbQuery(detector="stuck_tolerant", sensor_type="relative_humidity"),
+        embedder=HashTestEmbedder(), include_unreviewed=True,
+    )
+    playbook_ids = ids(result, "alert_playbooks")
+    assert set(playbook_ids) == expected
+    assert len(playbook_ids) == len(expected)

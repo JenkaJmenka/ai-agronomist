@@ -56,6 +56,7 @@ def make_chunk(
     *,
     greenhouse_id: Optional[str] = None,
     detector: Optional[str] = None,
+    sensor_type: Optional[str] = None,
     collection: str = COLLECTION,
 ) -> KbChunk:
     if tenant_id is None:
@@ -67,7 +68,7 @@ def make_chunk(
     return KbChunk(
         scope_key=scope_key,
         chunk_id=chunk_id, tenant_id=tenant_id, greenhouse_id=greenhouse_id, collection=collection,
-        detector=detector, title=chunk_id, body=f"body {chunk_id}", source="test fixture", licence="own",
+        detector=detector, sensor_type=sensor_type, title=chunk_id, body=f"body {chunk_id}", source="test fixture", licence="own",
         licence_status="checked", text_origin="own", language="en", version=1,
         review_status="reviewed", reviewed_by="reviewer", review_date=datetime.date(2026, 12, 1),
         stale_review=False, content_hash="0" * 64, text_hash="0" * 64,
@@ -246,3 +247,33 @@ async def test_pgvector_detector_rows_first_by_key(postgres_session: AsyncSessio
         filters=KbFilters(detector="flatline"), limit=4,
     )
     assert [row.chunk_id for row in rows] == ["z_flatline", *generic[:3]]
+
+
+async def test_pgvector_sensor_type_rows_first_by_key(postgres_session: AsyncSession):
+    # ADR-102 section 6 on PostgreSQL: rows of the query's sensor_type come before
+    # the detector's generic rows, though their chunk_ids sort later.
+    assert is_postgres_session(postgres_session)
+    generic = [f"playbooks/stuck#{slug}" for slug in ("a", "b", "c")]
+    humidity = [f"playbooks/stuck-humidity#{slug}" for slug in ("a", "b")]
+    assert max(generic) < min(humidity)
+    postgres_session.add_all([
+        *(make_chunk(chunk_id, vector_at(0.0), detector="stuck_tolerant") for chunk_id in generic),
+        *(
+            make_chunk(
+                chunk_id, vector_at(0.0), detector="stuck_tolerant", sensor_type="relative_humidity"
+            )
+            for chunk_id in humidity
+        ),
+    ])
+    await postgres_session.commit()
+
+    async def by_key(limit: int) -> list[str]:
+        rows = await fetch_kb_chunks_by_key(
+            postgres_session, tenant_id="tenant_a", greenhouse_id=None, collection=COLLECTION,
+            filters=KbFilters(detector="stuck_tolerant", sensor_type="relative_humidity"),
+            limit=limit,
+        )
+        return [row.chunk_id for row in rows]
+
+    assert await by_key(2) == humidity
+    assert await by_key(5) == [*humidity, *generic]
