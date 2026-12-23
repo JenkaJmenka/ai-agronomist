@@ -9,6 +9,7 @@ Coverage
 - since-cursor sent in request and advances without duplicate yields.
 - Partial payloads (metric missing value) are skipped; connector survives.
 - Unknown/unmapped raw fields are silently dropped.
+- Out-of-range finite values pass through unchanged; NaN / inf are dropped.
 - Malformed timestamp causes metric to be skipped; no exception raised.
 - channel-map filtering: only channels in SourceConfig.channels are emitted.
 - Pagination: ``next`` link is followed; all pages are aggregated.
@@ -210,8 +211,8 @@ async def test_since_cursor_in_request(monkeypatch: pytest.MonkeyPatch):
     assert captured_params[0] == since_dt.isoformat()
 
 
-async def test_channel_mapping_and_clamping(monkeypatch: pytest.MonkeyPatch):
-    """Raw Priva fields are correctly mapped to canonical names and clamped."""
+async def test_channel_mapping(monkeypatch: pytest.MonkeyPatch):
+    """Raw Priva fields are correctly mapped to canonical names."""
     monkeypatch.setenv("PRIVA_TEST_SECRET", "s3cr3t")
 
     metric = _metric(
@@ -238,23 +239,65 @@ async def test_channel_mapping_and_clamping(monkeypatch: pytest.MonkeyPatch):
     assert ch["light"] == pytest.approx(500.0)
 
 
-async def test_out_of_bounds_values_are_clamped(monkeypatch: pytest.MonkeyPatch):
-    """Values outside CHANNEL_BOUNDS are clamped, not dropped."""
+async def test_out_of_range_values_pass_through_unchanged(monkeypatch: pytest.MonkeyPatch):
+    """Values beyond any plausibility range reach the detector unchanged.
+
+    The live path must not clamp: a CO2 of 1400 ppm (enrichment) or a 60 C
+    sensor fault is judged by the out-of-bounds detector (``OOB_LIMITS``),
+    so the connector hands it over exactly as measured.
+    """
     monkeypatch.setenv("PRIVA_TEST_SECRET", "s3cr3t")
 
-    metric = _metric(ambient_temp=-5.0, rel_humidity=110.0)  # below 0 / above 100
+    metric = _metric(
+        ambient_temp=60.0, rel_humidity=110.0, co2_level=1400.0, radiation_lux=2500.0,
+    )
+    low = _metric(ts="2024-01-01T00:00:02Z", ambient_temp=-5.0, co2_level=9000.0)
 
     with respx.mock:
         respx.post(TOKEN_URL).mock(return_value=_token_response())
-        respx.get(HISTORY_URL).mock(return_value=_metrics_response([metric]))
+        respx.get(HISTORY_URL).mock(return_value=_metrics_response([metric, low]))
 
-        connector = PrivaConnector(_make_config(channels=["temperature", "humidity"]))
+        connector = PrivaConnector(_make_config())
         await connector.connect()
         readings = await connector.fetch_since(None)
         await connector.close()
 
-    assert readings[0].channels["temperature"] == pytest.approx(0.0)
-    assert readings[0].channels["humidity"] == pytest.approx(100.0)
+    assert len(readings) == 2
+    assert readings[0].channels == {
+        "temperature": 60.0, "humidity": 110.0, "co2": 1400.0, "light": 2500.0,
+    }
+    assert readings[1].channels == {"temperature": -5.0, "co2": 9000.0}
+
+
+async def test_non_finite_values_dropped(monkeypatch: pytest.MonkeyPatch):
+    """NaN / Infinity values are dropped; finite siblings in the metric stay."""
+    monkeypatch.setenv("PRIVA_TEST_SECRET", "s3cr3t")
+
+    # httpx's json= kwarg refuses NaN (strict encoder), but sloppy vendor
+    # APIs can emit it and json.loads accepts it — so build the body raw.
+    raw_body = (
+        '{"metrics": ['
+        '{"time": "2024-01-01T00:00:01Z", "ambient_temp": NaN, "co2_level": 1400.0},'
+        '{"time": "2024-01-01T00:00:02Z", "ambient_temp": Infinity,'
+        ' "rel_humidity": -Infinity}'
+        '], "next": null}'
+    )
+    response = httpx.Response(
+        200, content=raw_body, headers={"content-type": "application/json"},
+    )
+
+    with respx.mock:
+        respx.post(TOKEN_URL).mock(return_value=_token_response())
+        respx.get(HISTORY_URL).mock(return_value=response)
+
+        connector = PrivaConnector(_make_config())
+        await connector.connect()
+        readings = await connector.fetch_since(None)
+        await connector.close()
+
+    # Second metric has no finite channel left, so it yields no reading.
+    assert len(readings) == 1
+    assert readings[0].channels == {"co2": 1400.0}
 
 
 async def test_missing_timestamp_skips_metric(monkeypatch: pytest.MonkeyPatch):
