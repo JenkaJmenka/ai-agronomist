@@ -1819,6 +1819,65 @@ class SiteDetectorMute(Base):
         )
 
 
+# The kinds a greenhouse regime period can have (ADR-102 D1, D4).
+GREENHOUSE_REGIME_KINDS = ("empty", "no_crop")
+
+
+class GreenhouseRegimePeriod(Base):
+    """Dates one greenhouse is marked 'empty' or 'no_crop' (ADR-102 D1, D2).
+
+    A period covers whole UTC days from ``start_date`` to ``end_date``, both
+    inclusive; a NULL ``end_date`` is an open period with no end. Periods of
+    one greenhouse must not overlap: the API refuses an overlap
+    (``src/api/services/regime_periods.py``); the database does not.
+
+    Migration: 048_greenhouse_regime_periods.py
+    """
+
+    __tablename__ = "greenhouse_regime_periods"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    start_date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.datetime.now(datetime.timezone.utc),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.datetime.now(datetime.timezone.utc),
+        server_default=func.now(),
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('empty', 'no_crop')", name="ck_greenhouse_regime_periods_kind"
+        ),
+        CheckConstraint(
+            "end_date IS NULL OR end_date >= start_date",
+            name="ck_greenhouse_regime_periods_dates",
+        ),
+        Index(
+            "ix_greenhouse_regime_periods_scope", "tenant_id", "greenhouse_id", "start_date"
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<GreenhouseRegimePeriod(id={self.id!r}, tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r}, kind={self.kind!r},"
+            f" start_date={self.start_date!r}, end_date={self.end_date!r})>"
+        )
+
+
 class SiteDetectorEpisode(Base):
     """One episode a site detector found on one binding of one greenhouse.
 
