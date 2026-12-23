@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   activateModel,
+  type ClearModelsResult,
+  deleteAllModelVersions,
   deleteModelVersion,
   fetchModelVersions,
   type ModelVersion,
@@ -18,11 +20,15 @@ export interface ModelVersionsState {
   readonly error: Error | null;
   readonly activate: (modelId: string) => void;
   readonly remove: (modelId: string) => void;
+  /** Delete every version of the tenant at once (DELETE .../versions). */
+  readonly removeAll: () => void;
+  /** Versions the last bulk delete removed; null until one succeeded. */
+  readonly clearedCount: number | null;
   readonly isMutating: boolean;
   readonly mutationError: Error | null;
 }
 
-/** Model registry list + activate/delete mutations, scoped by tenant. */
+/** Model registry list + activate/delete/delete-all mutations, scoped by tenant. */
 export function useModelVersions(tenant: string): ModelVersionsState {
   const queryClient = useQueryClient();
   const queryKey = ["model-versions", tenant];
@@ -51,6 +57,11 @@ export function useModelVersions(tenant: string): ModelVersionsState {
     onSettled: invalidate,
   });
 
+  const clearAllMutation = useMutation<ClearModelsResult, Error, void>({
+    mutationFn: () => deleteAllModelVersions(tenant),
+    onSettled: invalidate,
+  });
+
   const versions = query.data ?? [];
   return {
     versions,
@@ -60,7 +71,10 @@ export function useModelVersions(tenant: string): ModelVersionsState {
     error: query.error,
     activate: (modelId) => activateMutation.mutate(modelId),
     remove: (modelId) => deleteMutation.mutate(modelId),
-    isMutating: activateMutation.isPending || deleteMutation.isPending,
-    mutationError: activateMutation.error ?? deleteMutation.error,
+    removeAll: () => clearAllMutation.mutate(),
+    clearedCount: clearAllMutation.data?.deleted_versions ?? null,
+    isMutating:
+      activateMutation.isPending || deleteMutation.isPending || clearAllMutation.isPending,
+    mutationError: activateMutation.error ?? deleteMutation.error ?? clearAllMutation.error,
   };
 }

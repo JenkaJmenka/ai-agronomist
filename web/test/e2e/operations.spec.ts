@@ -137,3 +137,22 @@ test("model registry lists versions and activates an inactive one", async ({ pag
   await page.getByTestId("activate-model-b").click();
   await expect.poll(() => activateRequests, { message: "activate call reaches the BFF" }).toBe(1);
 });
+
+test("delete all models fires only after the second confirm click", async ({ page }) => {
+  let bulkDeletes = 0;
+  // Exact versions route only (not /versions/{id}); later routes win over beforeEach.
+  await page.route("**/api/bff/models/*/versions", (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    bulkDeletes += 1;
+    return route.fulfill({ json: { status: "success", deleted_versions: 2, message: "ok" } });
+  });
+
+  await page.goto("/operations");
+  await page.getByTestId("clear-models-trigger").click();
+  await expect(page.getByText(/delete all 2 model versions for tenant/)).toBeVisible();
+  expect(bulkDeletes).toBe(0);
+
+  await page.getByTestId("clear-models-confirm").click();
+  await expect(page.getByTestId("clear-models-result")).toHaveText(/Deleted 2 model versions/);
+  expect(bulkDeletes).toBe(1);
+});
