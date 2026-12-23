@@ -9302,8 +9302,8 @@
       "notes": "Effort: M. Plan of 2026-12-23, ADR-102 D10, D11. Owner: frontend-engineer (web/). STACKED ON agent/RP-5: dispatch after RP-5's verifier PASS. After this task's PASS, agent/RP-6 is the head of the stack RP-1..RP-6 and goes out as ONE PR, so the feature is usable when merged (ADR-102 section 3); never merge a stack branch into its base before its PASS (lessons.md, T3). Code review (dispatch.sh code-reviewer --target agent/RP-6) follows the PASS. web/AGENTS.md says gen:api:refresh does not resolve a venv from a worktree: use the two commands of the spec. DECISIONS THE WORKER DOES NOT REOPEN: the section is on the existing Greenhouse Profile page, not a new page (D11); the shared SidePanel, no new panel (D11); whole days, no time of day (D2); the two kinds and what they mean (D4); the warning texts, because a save deletes derived episodes (D9). SDE-7 (todo, another stack) also edits DetectorEpisodeCard.tsx: whichever merges second rebases; the edits are in different places of the file. NOT VERIFIED by the architect (no shell): git state; which page file mounts ConfigurationView and whether it has an error boundary; how the coverage page keeps the open panel in the URL (STEP 0); whether smoke.spec.ts needs the extra mock; the vitest command form. No test count other than the named tests is briefed.",
       "assignee": "frontend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "failed",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 1
     }
   ]
