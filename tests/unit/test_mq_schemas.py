@@ -4,7 +4,6 @@ import pytest
 
 from src.mq.publisher import GZIP_THRESHOLD_BYTES, decode_message_body, encode_message_body
 from src.mq.schemas import (
-    OnlineTrainingPortionMessage,
     RetrainJobMessage,
     UploadFinalizeMessage,
     UploadPortionMessage,
@@ -37,17 +36,6 @@ class TestSchemaRoundTrips:
     def test_finalize_round_trip(self):
         msg = UploadFinalizeMessage(job_id="job-9")
         assert UploadFinalizeMessage.model_validate_json(msg.model_dump_json()) == msg
-
-    def test_online_training_round_trip(self):
-        msg = OnlineTrainingPortionMessage(
-            job_id="job-2",
-            tenant_id="tenant_1",
-            portion_idx=1,
-            portion_count=4,
-            sequences=[[[0.1] * 4] * 20],
-        )
-        restored = OnlineTrainingPortionMessage.model_validate_json(msg.model_dump_json())
-        assert restored == msg
 
     def test_retrain_round_trip_defaults(self):
         msg = RetrainJobMessage(job_id="job-3", tenant_id="tenant_1")

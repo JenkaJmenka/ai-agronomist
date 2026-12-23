@@ -19,7 +19,6 @@ from src.mq.topology import (
     LLM_AI_REVIEW_QUEUE,
     LLM_EXPLAIN_QUEUE,
     LLM_MAP_QUEUE,
-    TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
     UPLOAD_PORTIONS_QUEUE,
@@ -31,7 +30,6 @@ from src.mq.topology import (
 _CONSUMERS = {
     UPLOAD_PORTIONS_QUEUE: ("src.workers.upload_consumer", "handle_upload_portion", None),
     UPLOAD_FINALIZE_QUEUE: ("src.workers.upload_consumer", "handle_upload_finalize", None),
-    TRAINING_ONLINE_QUEUE: ("src.workers.training_consumer", "handle_online_portion", None),
     TRAINING_RETRAIN_QUEUE: ("src.workers.retrain_consumer", "handle_retrain_job", None),
     UPLOAD_PREPARE_QUEUE: (
         "src.workers.upload_prepare_consumer",

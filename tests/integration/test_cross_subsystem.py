@@ -19,9 +19,10 @@ def test_observe_online_learner_calls_manager_observe():
 
     mock_manager = MagicMock()
 
-    # The helper imports _get_manager from src.api.routes.learning at call time.
+    # The helper imports get_online_learning_manager from
+    # src.api.services.online_learning_manager at call time.
     with patch(
-        "src.api.routes.learning._get_manager", return_value=mock_manager
+        "src.api.services.online_learning_manager.get_online_learning_manager", return_value=mock_manager
     ):
         seq = np.zeros((20, 4), dtype=np.float32)
         _observe_online_learner(
@@ -46,7 +47,7 @@ def test_observe_online_learner_guard_in_pipeline_source():
 
 
 def test_observe_online_learner_exception_propagates():
-    """If _get_manager raises, _observe_online_learner propagates the error.
+    """If get_online_learning_manager raises, _observe_online_learner propagates the error.
 
     The caller (pipeline.run) wraps the call in try/except so the pipeline
     itself is non-fatal, but the helper should not silently swallow errors.
@@ -54,7 +55,7 @@ def test_observe_online_learner_exception_propagates():
     from src.api.services.comprehensive_pipeline import _observe_online_learner
 
     with patch(
-        "src.api.routes.learning._get_manager",
+        "src.api.services.online_learning_manager.get_online_learning_manager",
         side_effect=RuntimeError("manager unavailable"),
     ):
         with pytest.raises(RuntimeError, match="manager unavailable"):
@@ -103,7 +104,7 @@ def test_feedback_helper_uses_incident_sequence():
     incident.id = "inc-001"
 
     with patch(
-        "src.api.routes.learning._get_manager", return_value=mock_manager
+        "src.api.services.online_learning_manager.get_online_learning_manager", return_value=mock_manager
     ):
         _observe_online_learner_from_feedback(
             customer_id="tenant_fb",
@@ -133,7 +134,7 @@ def test_feedback_helper_falls_back_to_embedding():
     incident.id = "inc-002"
 
     with patch(
-        "src.api.routes.learning._get_manager", return_value=mock_manager
+        "src.api.services.online_learning_manager.get_online_learning_manager", return_value=mock_manager
     ):
         _observe_online_learner_from_feedback(
             customer_id="tenant_fb",
@@ -162,7 +163,7 @@ def test_feedback_helper_skips_when_no_data(caplog):
     incident.id = "inc-003"
 
     with patch(
-        "src.api.routes.learning._get_manager", return_value=mock_manager
+        "src.api.services.online_learning_manager.get_online_learning_manager", return_value=mock_manager
     ):
         with caplog.at_level(logging.DEBUG):
             _observe_online_learner_from_feedback(

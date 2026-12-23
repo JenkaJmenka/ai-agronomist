@@ -3,36 +3,29 @@
 - GET /api/live/status passes the new ``disabled`` detector state through.
 - POST /api/feedback/mark-anomaly records the verdict but does not feed the
   online learner.
-- POST /api/learning/observe, /jobs/observe and /predict answer 409 before any
-  manager, model or queue access.
-- The online-training worker fails the job with the shared detail and loads
-  no base model.
+
+The ``/api/learning/*`` routes and the online-training worker this module also
+covered were removed (no caller).
 """
 
 from __future__ import annotations
 
 from typing import AsyncGenerator, List
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import src.config
-import src.db.jobs as jobs_module
-import src.mq.publisher as publisher_module
 from src.api.main import app
-from src.api.routes import learning as learning_module
-from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL
+from src.api.services import online_learning_manager as manager_module
 from src.api.services.orchestrator_registry import clear_orchestrator_cache
 from src.config import LATENT_DIM, SEQ_LEN
 from src.db.incident_memory import IncidentMemory
-from src.db.jobs import create_job, get_job
-from src.db.models import Base, Job
+from src.db.models import Base
 from src.db.session import get_db
-from src.mq.schemas import OnlineTrainingPortionMessage
 
 TENANT = "lv3_tenant"
 GH = "gh_1"
@@ -137,7 +130,7 @@ async def test_disabled_feedback_skips_the_online_learner(
     client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spy = MagicMock(return_value=MagicMock(name="manager"))
-    monkeypatch.setattr(learning_module, "_get_manager", spy)
+    monkeypatch.setattr(manager_module, "get_online_learning_manager", spy)
 
     monkeypatch.setattr(src.config, "LSTM_VAE_ENABLED", False)
     incident_off = await _store_incident(db_session)
@@ -153,82 +146,3 @@ async def test_disabled_feedback_skips_the_online_learner(
     resp_on = await _mark(client, incident_on)
     assert resp_on.status_code == 200, resp_on.text
     spy.assert_called_once()
-
-
-# ---------------------------------------------------------------------------
-# Learning routes
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_disabled_learning_routes_answer_409(
-    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(src.config, "LSTM_VAE_ENABLED", False)
-    get_manager = MagicMock()
-    load_base = MagicMock()
-    publish = AsyncMock()
-    create = AsyncMock()
-    monkeypatch.setattr(learning_module, "_get_manager", get_manager)
-    monkeypatch.setattr(learning_module, "_load_base_model", load_base)
-    monkeypatch.setattr(publisher_module, "publish_json", publish)
-    monkeypatch.setattr(jobs_module, "create_job", create)
-
-    observe_body = {"tenant_id": TENANT, "greenhouse_id": GH, "sequences": [_sequence()]}
-    calls = [
-        ("/api/learning/observe", observe_body),
-        ("/api/learning/jobs/observe", observe_body),
-        ("/api/learning/predict", {"tenant_id": TENANT, "sequence": _sequence()}),
-    ]
-    for path, body in calls:
-        resp = await client.post(path, json=body)
-        assert resp.status_code == 409, (path, resp.status_code, resp.text)
-        # src/api/main.py's HTTPException handler carries the detail as "message".
-        assert resp.json()["message"] == LSTM_DISABLED_DETAIL, path
-
-    get_manager.assert_not_called()
-    load_base.assert_not_called()
-    publish.assert_not_called()
-    create.assert_not_called()
-    jobs = await db_session.execute(select(func.count(Job.id)))
-    assert jobs.scalar() == 0
-
-
-# ---------------------------------------------------------------------------
-# Worker
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_disabled_training_consumer_loads_no_model(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import src.workers.training_consumer as tc
-
-    monkeypatch.setattr(src.config, "LSTM_VAE_ENABLED", False)
-    load_base = MagicMock()
-    get_manager = MagicMock()
-    monkeypatch.setattr(tc, "_load_base_model", load_base)
-    monkeypatch.setattr(tc, "_get_manager", get_manager)
-    monkeypatch.setattr(tc, "_manager", None)
-
-    job = await create_job(
-        db_session, tenant_id=TENANT, job_type="training_online", total_portions=1,
-    )
-    msg = OnlineTrainingPortionMessage(
-        job_id=job.id,
-        tenant_id=TENANT,
-        greenhouse_id=GH,
-        portion_idx=0,
-        portion_count=1,
-        sequences=[_sequence()],
-    )
-
-    await tc.handle_online_portion(msg, db_session)
-
-    fetched = await get_job(db_session, job.id)
-    assert fetched.status == "failed"
-    assert fetched.error == LSTM_DISABLED_DETAIL
-    assert fetched.finished_at is not None
-    load_base.assert_not_called()
-    get_manager.assert_not_called()

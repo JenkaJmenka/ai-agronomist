@@ -20,7 +20,7 @@ semantic incident memory, and operator-driven active learning.
 | **Crop setpoint breaches** | 8 | Temperature / humidity / VPD / CO₂, each high and low, day and night |
 | **SCADA climate faults** | 6 | Under-heating, over-heating, dehumidification failure, saturation risk, thermal divergence, polling dropout |
 | **Gas anomalies** | 6 channels | Ethylene, NO, NO₂, NOₓ, CO, gas CO₂ |
-| **OT network anomalies** | 6 | RTT/jitter, IAT CV, TCP handshake, DHCP fingerprint, service latency, Isolation Forest threat score |
+| **OT network anomalies** | 6 | RTT/jitter, IAT CV, TCP handshake, DHCP fingerprint, service latency, Isolation Forest threat score (detector code only: no data source or API route calls it) |
 
 Plus multivariate implausibility (Mahalanobis), a learned LSTM-VAE detector, and
 seven pattern classifications (drift, spike, dependency, lag, saturation, cyclic,
@@ -124,7 +124,7 @@ Full walkthrough: **[User Guide § First-run checklist](docs/USER_GUIDE.md#18-fi
 | Path | Contents |
 |------|----------|
 | `src/models/` | Detectors, LSTM-VAE, pattern/root-cause/recommendation stack, active learning |
-| `src/models/network/` | OT network detectors (RTT, IAT, TCP, DHCP, service, Isolation Forest) |
+| `src/models/network/` | OT network detectors (RTT, IAT, TCP, DHCP, service, Isolation Forest); not wired to any route |
 | `src/api/routes/` | FastAPI route groups |
 | `src/api/services/` | Comprehensive pipeline, upload orchestration, cold-start training |
 | `src/live/` | Live SSE streaming, sources (mock, Priva, Hoogendoorn, fertigation) |
@@ -206,11 +206,8 @@ Detailed walkthroughs: **[User Guide § Page by page](docs/USER_GUIDE.md#6-home)
 | `/api/live/*` | Live source status, resume, SSE event stream |
 | `/api/models/*` | Per-tenant model registry, train, activate, rollback |
 | `/api/config/*` | Operational config (crop, setpoints, seasons, CO₂ flag) |
-| `/api/feedback/*` | Operator verdicts, learning progress, statistics |
+| `/api/feedback/*` | Operator verdicts (`mark-anomaly`, `episode-verdict`), review queue, learning progress |
 | `/api/incidents/*` | Incident memory, similarity search, fix suggestions |
-| `/api/learning/*` | Online learning, drift |
-| `/api/gas/*` | Gas summary and readings |
-| `/api/network/*` | OT network detectors |
 | `/api/baselines/*` | Seasonal baselines |
 | `/api/monitoring/metrics` | Pipeline observability |
 

@@ -35,7 +35,6 @@ from src.mq.topology import (
     LLM_AI_REVIEW_QUEUE,
     LLM_EXPLAIN_QUEUE,
     LLM_MAP_QUEUE,
-    TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
     UPLOAD_PORTIONS_QUEUE,
@@ -48,7 +47,6 @@ from src.mq.schemas import (
     LlmAiReviewMessage,
     LlmExplainMessage,
     LlmMapMessage,
-    OnlineTrainingPortionMessage,
     RetrainJobMessage,
     UploadFinalizeMessage,
     UploadPortionMessage,
@@ -66,7 +64,6 @@ from src.workers.llm_ai_review_consumer import _terminal_llm_ai_review, handle_l
 from src.workers.llm_explain_consumer import _terminal_llm_explain, handle_llm_explain
 from src.workers.llm_map_consumer import _terminal_llm_map, handle_llm_map
 from src.workers.retrain_consumer import handle_retrain_job
-from src.workers.training_consumer import handle_online_portion
 from src.workers.upload_consumer import (
     handle_upload_finalize,
     handle_upload_portion,
@@ -134,12 +131,6 @@ def build_bindings() -> list[QueueBinding]:
             queue_name=UPLOAD_FINALIZE_QUEUE,
             schema=UploadFinalizeMessage,
             handler=handle_upload_finalize,
-            on_terminal_failure=_terminal_job_failure,
-        ),
-        QueueBinding(
-            queue_name=TRAINING_ONLINE_QUEUE,
-            schema=OnlineTrainingPortionMessage,
-            handler=handle_online_portion,
             on_terminal_failure=_terminal_job_failure,
         ),
         QueueBinding(

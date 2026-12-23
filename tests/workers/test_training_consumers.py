@@ -1,20 +1,18 @@
-"""Tests for WS8: artifact store, keyset pagination, online + retrain consumers."""
+"""Tests for WS8: artifact store, keyset pagination, retrain consumer."""
 
 import datetime
 import os
-import tempfile
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import numpy as np
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.db.jobs import create_job, get_job
-from src.db.models import Base, JobPortion, LearningLog, SensorReading
+from src.db.models import Base, SensorReading
 from src.models.artifact_store import put_checkpoint, resolve_checkpoint
-from src.mq.schemas import OnlineTrainingPortionMessage, RetrainJobMessage
+from src.mq.schemas import RetrainJobMessage
 
 TENANT = "tenant_training"
 BASE_TS = datetime.datetime(2026, 6, 1, tzinfo=datetime.timezone.utc)
@@ -100,73 +98,6 @@ class TestIterCustomerData:
 
         portions = [p async for p in iter_customer_data(session, "ghost", portion_rows=10)]
         assert portions == []
-
-
-def _online_message(job_id: str, idx: int, count: int, n_seqs: int = 3):
-    rng = np.random.default_rng(idx)
-    return OnlineTrainingPortionMessage(
-        job_id=job_id,
-        tenant_id=TENANT,
-        greenhouse_id="default",
-        portion_idx=idx,
-        portion_count=count,
-        sequences=rng.random((n_seqs, 20, 4)).tolist(),
-    )
-
-
-class TestOnlineConsumer:
-    @pytest_asyncio.fixture
-    async def job(self, session):
-        return await create_job(
-            session, tenant_id=TENANT, job_type="training_online", total_portions=2
-        )
-
-    @pytest.fixture(autouse=True)
-    def patched_manager(self):
-        import src.workers.training_consumer as tc
-
-        manager = MagicMock()
-        learner = MagicMock()
-        learner.update_count = 0
-        manager.learners = {}
-
-        def observe(tenant_id, seq):
-            manager.learners[tenant_id] = learner
-            learner.update_count += 1
-            return 0.25
-
-        manager.observe.side_effect = observe
-        with patch.object(tc, "_manager", manager), patch.object(
-            tc, "_save_learner_state", AsyncMock(return_value="db://model_artifacts/online_learners/t")
-        ):
-            yield manager
-
-    async def test_online_portions_complete_job(self, session, job):
-        from src.workers.training_consumer import handle_online_portion
-
-        await handle_online_portion(_online_message(job.id, 0, 2), session)
-        await handle_online_portion(_online_message(job.id, 1, 2), session)
-
-        fetched = await get_job(session, job.id)
-        assert fetched.status == "completed"
-        assert fetched.result["learner_state"].startswith("db://")
-
-        logs = await session.execute(
-            select(func.count(LearningLog.id)).where(LearningLog.tenant_id == TENANT)
-        )
-        assert logs.scalar() >= 2  # one observe_batch event per portion
-
-    async def test_online_redelivery_is_ignored(self, session, job, patched_manager):
-        from src.workers.training_consumer import handle_online_portion
-
-        msg = _online_message(job.id, 0, 2)
-        await handle_online_portion(msg, session)
-        calls = patched_manager.observe.call_count
-        await handle_online_portion(msg, session)
-        assert patched_manager.observe.call_count == calls
-
-        fetched = await get_job(session, job.id)
-        assert fetched.completed_portions == 1
 
 
 class TestRetrainConsumer:

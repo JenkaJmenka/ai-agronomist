@@ -8,10 +8,10 @@ frozen_hours_at_detection under an hours label and never "Z-score: ...",
 for both the current shape (new field) and the legacy shape (duration
 stored in z_score, discriminated by detector == "stuck_fault").
 
-``anomaly_points`` is fed from ``3_Gas_Monitoring.py``'s ``_anomaly_points``,
-which is always ``[]`` today (its only append site is a bare ``pass``), so
-this calls ``plot_gas_sensor_stack`` directly rather than through the page --
-the only way to exercise this line at all.
+``anomaly_points`` was fed from ``3_Gas_Monitoring.py``'s ``_anomaly_points``,
+which was always ``[]`` (its only append site was a bare ``pass``); that page
+was removed with ``/api/gas/*`` (no caller), so this calls
+``plot_gas_sensor_stack`` directly -- the only way to exercise this line.
 """
 
 from __future__ import annotations
