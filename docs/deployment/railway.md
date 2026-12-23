@@ -1,6 +1,6 @@
 # Railway deployment & performance tuning
 
-Railway does **not** read `render.yaml` or `docker-compose.yml`. Configuration
+Railway does **not** read `docker-compose.yml`. Configuration
 lives in **`.railway/railway.ts`** (Railway Infrastructure as Code, whole-project
 mode). Applying a change is a gated flow — plan first, never apply unless the
 plan reports `0 to destroy` — covered below. This doc is the checklist for the

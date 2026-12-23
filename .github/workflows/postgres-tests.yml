@@ -228,10 +228,20 @@ jobs:
           # -v for test details, -rs to emit skip-reason lines in the summary
           # (used by the skip-check below), --junitxml for machine-readable
           # skip count as a fallback.
-          # Collect by marker across the whole tree, not a hardcoded file list:
-          # a new tests/db/test_*_postgres.py is picked up automatically.
-          set -o pipefail
-          pytest -m postgres -v -rs --junitxml=/tmp/pg-results.xml tests/ \
+          # Collect only the files that use the postgres marker, found by grep
+          # at run time, not a hardcoded list: a new test_*.py with
+          # pytest.mark.postgres anywhere under tests/ is picked up
+          # automatically. Collecting the whole tree imported ~670 files
+          # (7353 tests) to select the same 38; -m postgres still filters
+          # inside the files.
+          set -euo pipefail
+          mapfile -t files < <(grep -rlE --include='test_*.py' 'mark\.postgres' tests | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::no test_*.py under tests/ uses pytest.mark.postgres; the grep in this step or the marker name changed. Fix the grep pattern here."
+            exit 1
+          fi
+          printf 'postgres test file: %s\n' "${files[@]}"
+          pytest -m postgres -v -rs --junitxml=/tmp/pg-results.xml "${files[@]}" \
             2>&1 | tee /tmp/pg-tests.log
 
       - name: Fail if any PostgreSQL-only test was skipped
