@@ -184,7 +184,7 @@ async def fetch_kb_chunks_by_key(
     """Chunks of one collection by filter, no vector, one row per chunk_id.
 
     Order: detector rows first, then rows of the query's sensor_type, then
-    chunk_id; or newest first (ADR-102 section 6). The filter admits only a
+    chunk_id; or newest first (ADR-103 section 6). The filter admits only a
     NULL sensor_type or the query's, so a non-NULL one is the query's quantity.
     Raises ``ValueError`` when ``limit`` is below 1.
     """
