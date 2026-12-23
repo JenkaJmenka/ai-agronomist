@@ -2,8 +2,9 @@ name: backend-tests
 
 # The Python suite had no CI workflow at all: web-ci covers only web/, and
 # postgres-tests runs migrations plus the postgres-marked tests. Nothing ran
-# the ~2860 backend tests on a push or a pull request, which is how the
-# 2026-09-11 upload incident reached production green.
+# the backend tests on a push or a pull request, which is how the 2026-09-11
+# upload incident reached production green. Current size: see the floor check
+# at the end of the pytest job and the latest main run's job summary.
 
 on:
   push:
@@ -123,8 +124,15 @@ jobs:
                 f"on `{os.environ.get('GITHUB_SHA', '')[:9]}` ({os.environ.get('GITHUB_REF_NAME', '')})")
           print("junit counts xfail as skipped; the pytest log line above splits them.")
           EOF
-          if [ "${count:-0}" -lt 2500 ]; then
-            echo "Expected at least 2500 tests, got ${count:-0}"
+          # Floor 6000, set 2026-12-23 from main 2cb20a96: 7353 collected
+          # (7264 passed, 54 skipped, 35 xfailed). Kept below 6392, the count
+          # without tests/research (961), so moving research out of this job
+          # does not trip it. Raise it again once that lands.
+          floor=6000
+          if [ "${count:-0}" -lt "$floor" ]; then
+            echo "Expected at least $floor tests, got ${count:-0}"
             echo "This may indicate a silent import or collection failure."
+            echo "Fix the collection error in the pytest log above. If tests were"
+            echo "removed on purpose, lower the floor in this step in the same PR."
             exit 1
           fi

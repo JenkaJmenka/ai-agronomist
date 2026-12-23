@@ -257,7 +257,6 @@ See `.env.example`.
 - **Docker:** [docker-compose.yml](docker-compose.yml)
 - **Railway:** [RAILWAY_HOSTING.md](RAILWAY_HOSTING.md) — service topology, first
   deploy, cutover, rollback
-- **Render:** [render.yaml](render.yaml)
 
 ### Migrations
 
