@@ -1,0 +1,1265 @@
+{
+ "exploration_note": "EXPLORATION, not a gate reading (ADR-096 section 1; ADR-072 section 9.1 'One read, still'); dev and test parts are both read.",
+ "provisional_note": "AI review, not a human label and not ground truth. Provisional labels from an AI review (ADR-096 section 6); never merged with the rule labels of REAL-1 or with human labels.",
+ "labels_note": "The labels are REAL-1's rules, not ground truth.",
+ "outcomes": {
+  "with_repeats": {
+   "test": {
+    "true": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 3,
+     "cannot_tell": 1,
+     "unknown": 0,
+     "missing": 0
+    },
+    "false": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 53,
+     "cannot_tell": 13,
+     "unknown": 2,
+     "missing": 0
+    },
+    "unclear": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 2,
+     "cannot_tell": 4,
+     "unknown": 0,
+     "missing": 0
+    }
+   },
+   "dev": {
+    "true": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 1,
+     "cannot_tell": 3,
+     "unknown": 0,
+     "missing": 0
+    },
+    "false": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 46,
+     "cannot_tell": 22,
+     "unknown": 0,
+     "missing": 0
+    },
+    "unclear": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 2,
+     "cannot_tell": 3,
+     "unknown": 0,
+     "missing": 0
+    }
+   }
+  },
+  "no_repeats": {
+   "test": {
+    "true": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 2,
+     "cannot_tell": 2,
+     "unknown": 0,
+     "missing": 0
+    },
+    "false": {
+     "plausible_fault": 2,
+     "likely_false_alarm": 45,
+     "cannot_tell": 21,
+     "unknown": 0,
+     "missing": 0
+    },
+    "unclear": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 1,
+     "cannot_tell": 5,
+     "unknown": 0,
+     "missing": 0
+    }
+   },
+   "dev": {
+    "true": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 2,
+     "cannot_tell": 2,
+     "unknown": 0,
+     "missing": 0
+    },
+    "false": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 38,
+     "cannot_tell": 29,
+     "unknown": 1,
+     "missing": 0
+    },
+    "unclear": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 2,
+     "cannot_tell": 3,
+     "unknown": 0,
+     "missing": 0
+    }
+   }
+  }
+ },
+ "false_recognised": {
+  "with_repeats": {
+   "test": {
+    "k": 53,
+    "n": 68,
+    "wilson_lower": 0.6674326113237378,
+    "wilson_upper": 0.8615098766453274,
+    "missing": 0
+   },
+   "dev": {
+    "k": 46,
+    "n": 68,
+    "wilson_lower": 0.558444980047276,
+    "wilson_upper": 0.7756239597226599,
+    "missing": 0
+   }
+  },
+  "no_repeats": {
+   "test": {
+    "k": 45,
+    "n": 68,
+    "wilson_lower": 0.5433723929130503,
+    "wilson_upper": 0.7628574685427243,
+    "missing": 0
+   },
+   "dev": {
+    "k": 38,
+    "n": 68,
+    "wilson_lower": 0.44081865214071925,
+    "wilson_upper": 0.670537661115926,
+    "missing": 0
+   }
+  }
+ },
+ "true_lost": {
+  "with_repeats": {
+   "test": [
+    "humidity|2026-11-20T10:20:00+00:00",
+    "humidity|2026-12-28T06:40:00+00:00",
+    "humidity|2026-12-31T20:45:00+00:00"
+   ],
+   "dev": [
+    "humidity|2026-04-26T23:25:00+00:00"
+   ]
+  },
+  "no_repeats": {
+   "test": [
+    "humidity|2026-11-17T12:10:00+00:00",
+    "humidity|2026-12-28T06:40:00+00:00"
+   ],
+   "dev": [
+    "humidity|2026-02-06T14:55:00+00:00",
+    "humidity|2026-04-26T23:25:00+00:00"
+   ]
+  }
+ },
+ "unknown": {
+  "run_1": {
+   "with_repeats": {
+    "test": {
+     "ungrounded_output:schema": 2
+    },
+    "dev": {}
+   },
+   "no_repeats": {
+    "test": {},
+    "dev": {
+     "ungrounded_output:schema": 1
+    }
+   }
+  },
+  "all_records": {
+   "ungrounded_output:schema": 4
+  }
+ },
+ "agreement": {
+  "test": {
+   "equal": 55,
+   "compared": 78,
+   "table": {
+    "plausible_fault": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 0,
+     "cannot_tell": 0,
+     "unknown": 0
+    },
+    "likely_false_alarm": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 43,
+     "cannot_tell": 15,
+     "unknown": 0
+    },
+    "cannot_tell": {
+     "plausible_fault": 1,
+     "likely_false_alarm": 5,
+     "cannot_tell": 12,
+     "unknown": 0
+    },
+    "unknown": {
+     "plausible_fault": 1,
+     "likely_false_alarm": 0,
+     "cannot_tell": 1,
+     "unknown": 0
+    }
+   },
+   "per_label": {
+    "true": {
+     "equal": 1,
+     "compared": 4
+    },
+    "false": {
+     "equal": 49,
+     "compared": 68
+    },
+    "unclear": {
+     "equal": 5,
+     "compared": 6
+    }
+   },
+   "per_episode": [
+    {
+     "episode_id": "humidity|2026-05-10T05:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-05-12T01:20:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-05-12T04:15:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-05-16T04:30:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-05-18T00:25:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-05-19T01:05:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-05-19T22:40:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-05-21T04:20:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-06-02T02:20:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-06-17T05:25:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-06-29T02:55:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-06-30T00:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-07-12T01:30:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-07-23T04:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-07-24T02:45:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-08-02T02:15:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-08-03T02:25:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-08-06T01:45:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-08-12T01:15:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-09-06T02:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-09-30T00:55:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-10-13T23:00:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-10-15T01:05:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-10-18T15:45:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-10-20T20:15:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-10-21T06:45:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-10-21T20:20:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-10-25T08:05:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-10-26T00:40:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-10-26T04:45:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-10-28T22:30:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-10-30T01:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-01T00:40:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-01T03:15:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-02T00:05:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-02T23:10:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-03T02:05:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-06T06:25:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-06T21:15:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-08T00:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-08T06:20:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-09T01:00:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-10T06:30:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-11T06:40:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-12T18:00:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-13T05:25:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-14T02:20:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-14T17:30:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-14T23:00:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-15T03:00:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-15T05:15:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-15T23:15:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-16T17:15:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-16T20:40:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-17T01:20:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-17T04:20:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-17T12:10:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-17T22:35:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-18T02:30:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-18T22:00:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-20T10:20:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-20T23:25:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-21T03:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-21T20:50:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-22T18:05:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-22T20:50:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-23T01:55:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-23T05:15:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-11-23T15:30:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-23T22:10:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-12-25T20:55:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-12-25T23:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-12-26T21:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-12-26T23:55:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-12-28T06:40:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-12-28T22:35:00+00:00",
+     "part": "test",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-12-30T09:35:00+00:00",
+     "part": "test",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-12-31T20:45:00+00:00",
+     "part": "test",
+     "equal": false
+    }
+   ]
+  },
+  "dev": {
+   "equal": 64,
+   "compared": 77,
+   "table": {
+    "plausible_fault": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 0,
+     "cannot_tell": 0,
+     "unknown": 0
+    },
+    "likely_false_alarm": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 39,
+     "cannot_tell": 9,
+     "unknown": 1
+    },
+    "cannot_tell": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 3,
+     "cannot_tell": 25,
+     "unknown": 0
+    },
+    "unknown": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 0,
+     "cannot_tell": 0,
+     "unknown": 0
+    }
+   },
+   "per_label": {
+    "true": {
+     "equal": 3,
+     "compared": 4
+    },
+    "false": {
+     "equal": 56,
+     "compared": 68
+    },
+    "unclear": {
+     "equal": 5,
+     "compared": 5
+    }
+   },
+   "per_episode": [
+    {
+     "episode_id": "humidity|2026-01-01T04:30:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-01T20:30:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-03T00:00:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-03T09:15:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-04T06:20:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-06T10:55:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-08T04:45:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-01-08T06:20:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-09T06:10:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-13T12:40:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-13T21:35:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-14T07:35:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-15T06:50:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-15T08:25:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-16T07:30:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-01-16T08:40:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-17T10:55:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-18T22:00:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-18T23:40:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-19T07:25:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-01-22T06:45:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-01-22T12:05:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-22T21:35:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-24T09:15:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-01-24T22:25:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-25T07:05:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-25T08:50:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-26T07:15:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-27T22:05:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-01-31T06:20:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-01T21:45:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-04T07:50:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-05T04:55:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-05T06:40:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-05T10:15:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-02-06T08:05:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-06T14:55:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-02-07T08:45:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-08T14:00:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-02-09T04:55:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-09T12:30:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-02-10T08:05:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-02-11T20:35:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-12T23:45:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-15T08:45:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-16T05:15:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-17T06:00:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-17T19:45:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-18T04:35:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-02-22T21:15:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-23T03:05:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-26T23:05:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-28T04:30:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-02-28T06:50:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-03-01T21:35:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-03-02T02:20:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-03-02T06:55:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-03-03T22:25:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-03-11T05:50:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-03-21T21:50:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-03-24T05:35:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-03-26T05:05:00+00:00",
+     "part": "dev",
+     "equal": false
+    },
+    {
+     "episode_id": "humidity|2026-03-28T22:25:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-03-29T23:30:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-04-02T06:00:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-04-06T08:20:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-04-07T06:50:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-04-09T05:45:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-04-17T04:05:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-04-18T03:00:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-04-26T23:25:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-05-07T18:10:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-08-06T05:30:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-09-12T00:00:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-19T04:10:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-11-28T18:45:00+00:00",
+     "part": "dev",
+     "equal": true
+    },
+    {
+     "episode_id": "humidity|2026-12-02T09:15:00+00:00",
+     "part": "dev",
+     "equal": true
+    }
+   ]
+  }
+ },
+ "stability": {
+  "with_repeats": {
+   "equal": 14,
+   "compared": 17
+  },
+  "no_repeats": {
+   "equal": 13,
+   "compared": 17
+  }
+ },
+ "repeats_cited": {
+  "with_repeats": {
+   "test": {
+    "k": 44,
+    "n": 76
+   },
+   "dev": {
+    "k": 52,
+    "n": 77
+   }
+  }
+ },
+ "fact_table": {
+  "s3_same_level_limit": 2,
+  "buckets": [
+   "null",
+   "0",
+   "1",
+   ">=2"
+  ],
+  "label_by_bucket": {
+   "test": {
+    "true": {
+     "null": 0,
+     "0": 4,
+     "1": 0,
+     ">=2": 0
+    },
+    "false": {
+     "null": 0,
+     "0": 0,
+     "1": 5,
+     ">=2": 63
+    },
+    "unclear": {
+     "null": 0,
+     "0": 5,
+     "1": 1,
+     ">=2": 0
+    }
+   },
+   "dev": {
+    "true": {
+     "null": 0,
+     "0": 3,
+     "1": 1,
+     ">=2": 0
+    },
+    "false": {
+     "null": 0,
+     "0": 1,
+     "1": 0,
+     ">=2": 67
+    },
+    "unclear": {
+     "null": 0,
+     "0": 5,
+     "1": 0,
+     ">=2": 0
+    }
+   }
+  },
+  "outcome_by_bucket": {
+   "with_repeats": {
+    "test": {
+     "plausible_fault": {
+      "null": 0,
+      "0": 0,
+      "1": 0,
+      ">=2": 0
+     },
+     "likely_false_alarm": {
+      "null": 0,
+      "0": 5,
+      "1": 4,
+      ">=2": 49
+     },
+     "cannot_tell": {
+      "null": 0,
+      "0": 4,
+      "1": 2,
+      ">=2": 12
+     },
+     "unknown": {
+      "null": 0,
+      "0": 0,
+      "1": 0,
+      ">=2": 2
+     }
+    },
+    "dev": {
+     "plausible_fault": {
+      "null": 0,
+      "0": 0,
+      "1": 0,
+      ">=2": 0
+     },
+     "likely_false_alarm": {
+      "null": 0,
+      "0": 3,
+      "1": 0,
+      ">=2": 46
+     },
+     "cannot_tell": {
+      "null": 0,
+      "0": 6,
+      "1": 1,
+      ">=2": 21
+     },
+     "unknown": {
+      "null": 0,
+      "0": 0,
+      "1": 0,
+      ">=2": 0
+     }
+    }
+   },
+   "no_repeats": {
+    "test": {
+     "plausible_fault": {
+      "null": 0,
+      "0": 0,
+      "1": 0,
+      ">=2": 2
+     },
+     "likely_false_alarm": {
+      "null": 0,
+      "0": 3,
+      "1": 5,
+      ">=2": 40
+     },
+     "cannot_tell": {
+      "null": 0,
+      "0": 6,
+      "1": 1,
+      ">=2": 21
+     },
+     "unknown": {
+      "null": 0,
+      "0": 0,
+      "1": 0,
+      ">=2": 0
+     }
+    },
+    "dev": {
+     "plausible_fault": {
+      "null": 0,
+      "0": 0,
+      "1": 0,
+      ">=2": 0
+     },
+     "likely_false_alarm": {
+      "null": 0,
+      "0": 4,
+      "1": 0,
+      ">=2": 38
+     },
+     "cannot_tell": {
+      "null": 0,
+      "0": 5,
+      "1": 1,
+      ">=2": 28
+     },
+     "unknown": {
+      "null": 0,
+      "0": 0,
+      "1": 0,
+      ">=2": 1
+     }
+    }
+   }
+  }
+ },
+ "cost": {
+  "calls": 344,
+  "input_tokens": 1402938,
+  "output_tokens": 243284,
+  "usd": 10.477432,
+  "price_input": 4.0,
+  "price_output": 20.0,
+  "by_arm": {
+   "with_repeats": {
+    "input": 724309,
+    "output": 119951,
+    "spend_usd": 5.296256
+   },
+   "no_repeats": {
+    "input": 678629,
+    "output": 123333,
+    "spend_usd": 5.181176
+   }
+  },
+  "records_without_counts": 0,
+  "failed_calls": 0,
+  "note": "spend_usd covers recorded answers only; a failed call may still be billed by the provider; the provider's bill is the authority."
+ },
+ "completeness": {
+  "with_repeats": {
+   "planned": 172,
+   "recorded": 172,
+   "stop": null
+  },
+  "no_repeats": {
+   "planned": 172,
+   "recorded": 172,
+   "stop": null
+  }
+ }
+}

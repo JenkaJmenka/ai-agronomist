@@ -1,0 +1,3459 @@
+{
+ "note": "AI review, not a human label and not ground truth. Provisional labels from an AI review (ADR-096 section 6); never merged with the rule labels of REAL-1 or with human labels.",
+ "exploration_note": "EXPLORATION, not a gate reading (ADR-096 section 1; ADR-072 section 9.1 'One read, still'); dev and test parts are both read.",
+ "source": {
+  "model": "claude-opus-5-5",
+  "prompt_version": "ai-review-2026-12-16.1",
+  "commit": "9abe58740b9e03a024db89a7c30f1988cfb9a90c",
+  "episodes_sha256": "a5ae44397cc8461fe476ee004548cd163669dccf3c7c4525c851159d423d94c3",
+  "cards_sha256": "5fc4b2d9378eaff119672417926b4ad1528b7e1e1b2256bb6dcbb5d87a5fd7ba",
+  "price_input": 4.0,
+  "price_output": 20.0
+ },
+ "arms": {
+  "with_repeats": "the card as cards.py built it, with its repeats item (ADR-094)",
+  "no_repeats": "the same card with the repeats item left out (ADR-096 section 4.1)"
+ },
+ "agent_provisional": [
+  {
+   "episode_id": "humidity|2026-05-10T05:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-12T01:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-12T04:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-16T04:30:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-18T00:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-18T00:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-19T01:05:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-19T22:40:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-21T04:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-02T02:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-02T02:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-17T05:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-29T02:55:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-30T00:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-07-12T01:30:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-07-23T04:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-07-24T02:45:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-07-24T02:45:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-02T02:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-02T02:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-03T02:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-06T01:45:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-12T01:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-09-06T02:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-09-30T00:55:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-13T23:00:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-15T01:05:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-18T15:45:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-20T20:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-21T06:45:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-21T20:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-25T08:05:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-26T00:40:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-26T04:45:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-28T22:30:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-30T01:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-01T00:40:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-01T03:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "unknown",
+   "verdict": null,
+   "confidence": null,
+   "unknown_reason": "ungrounded_output:schema"
+  },
+  {
+   "episode_id": "humidity|2026-11-02T00:05:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-02T00:05:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-02T23:10:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-02T23:10:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-03T02:05:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-06T06:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-06T21:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-08T00:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-08T06:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-08T06:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-09T01:00:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-10T06:30:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-10T06:30:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-11T06:40:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-12T18:00:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-13T05:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-13T05:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-14T02:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "unknown",
+   "verdict": null,
+   "confidence": null,
+   "unknown_reason": "ungrounded_output:schema"
+  },
+  {
+   "episode_id": "humidity|2026-11-14T17:30:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-14T23:00:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-14T23:00:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-15T03:00:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-15T05:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-15T23:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-16T17:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-16T20:40:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-16T20:40:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-17T01:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-17T04:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-17T12:10:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-17T22:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-18T02:30:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-18T22:00:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-20T10:20:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-20T23:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-20T23:25:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-21T03:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-21T20:50:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-22T18:05:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-22T18:05:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-22T20:50:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T01:55:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T01:55:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T05:15:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T15:30:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T22:10:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-25T20:55:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-25T20:55:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-25T23:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-26T21:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-26T23:55:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-28T06:40:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-28T06:40:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-28T22:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-28T22:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-30T09:35:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-31T20:45:00+00:00",
+   "split": "test",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-01T04:30:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-01T20:30:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-03T00:00:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-03T09:15:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-04T06:20:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-06T10:55:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-08T04:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-08T06:20:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-09T06:10:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-13T12:40:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-13T21:35:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-14T07:35:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-15T06:50:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-15T08:25:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-16T07:30:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-16T08:40:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-17T10:55:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-18T22:00:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-18T23:40:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-19T07:25:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-22T06:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-22T12:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-22T21:35:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-24T09:15:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-24T22:25:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-25T07:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-25T08:50:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-26T07:15:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-27T22:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-31T06:20:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-01T21:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-04T07:50:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-05T04:55:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-05T06:40:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-05T10:15:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-06T08:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-06T14:55:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-07T08:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-08T14:00:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-09T04:55:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-09T12:30:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-10T08:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-11T20:35:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-12T23:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-15T08:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-16T05:15:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-17T06:00:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-17T19:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-18T04:35:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-22T21:15:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-23T03:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-26T23:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-28T04:30:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-28T06:50:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-01T21:35:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-02T02:20:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-02T06:55:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-03T22:25:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-11T05:50:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-21T21:50:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-24T05:35:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-26T05:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-28T22:25:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-29T23:30:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-02T06:00:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-06T08:20:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-07T06:50:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-09T05:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-17T04:05:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-18T03:00:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-26T23:25:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-07T18:10:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-06T05:30:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-09-12T00:00:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-19T04:10:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-28T18:45:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-02T09:15:00+00:00",
+   "split": "dev",
+   "arm": "with_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-10T05:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-12T01:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-12T04:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-16T04:30:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-18T00:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-18T00:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-19T01:05:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-19T22:40:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-21T04:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-02T02:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-02T02:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-17T05:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "plausible_fault",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-29T02:55:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-06-30T00:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-07-12T01:30:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-07-23T04:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-07-24T02:45:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-07-24T02:45:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-02T02:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-02T02:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-03T02:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-06T01:45:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-12T01:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-09-06T02:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-09-30T00:55:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-13T23:00:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-15T01:05:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-18T15:45:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-20T20:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-21T06:45:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-21T20:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-25T08:05:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-26T00:40:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-26T04:45:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-28T22:30:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-10-30T01:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-01T00:40:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-01T03:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-02T00:05:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-02T00:05:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-02T23:10:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-02T23:10:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-03T02:05:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-06T06:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-06T21:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-08T00:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-08T06:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-08T06:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-09T01:00:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-10T06:30:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-10T06:30:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-11T06:40:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-12T18:00:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-13T05:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-13T05:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-14T02:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "plausible_fault",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-14T17:30:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-14T23:00:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-14T23:00:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-15T03:00:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-15T05:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-15T23:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-16T17:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-16T20:40:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-16T20:40:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-17T01:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-17T04:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-17T12:10:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-17T22:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-18T02:30:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-18T22:00:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-20T10:20:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-20T23:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-20T23:25:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-21T03:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-21T20:50:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-22T18:05:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-22T18:05:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "unknown",
+   "verdict": null,
+   "confidence": null,
+   "unknown_reason": "ungrounded_output:schema"
+  },
+  {
+   "episode_id": "humidity|2026-11-22T20:50:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T01:55:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T01:55:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T05:15:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T15:30:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-23T22:10:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-25T20:55:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-25T20:55:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-25T23:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-26T21:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-26T23:55:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-28T06:40:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-28T06:40:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-28T22:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-28T22:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 2,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-30T09:35:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-31T20:45:00+00:00",
+   "split": "test",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-01T04:30:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-01T20:30:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-03T00:00:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-03T09:15:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-04T06:20:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-06T10:55:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-08T04:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "unknown",
+   "verdict": null,
+   "confidence": null,
+   "unknown_reason": "ungrounded_output:schema"
+  },
+  {
+   "episode_id": "humidity|2026-01-08T06:20:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-09T06:10:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-13T12:40:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-13T21:35:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-14T07:35:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-15T06:50:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-15T08:25:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-16T07:30:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-16T08:40:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-17T10:55:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-18T22:00:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-18T23:40:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-19T07:25:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-22T06:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-22T12:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-22T21:35:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-24T09:15:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-24T22:25:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-25T07:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-25T08:50:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-26T07:15:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-27T22:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-01-31T06:20:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-01T21:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-04T07:50:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-05T04:55:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-05T06:40:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-05T10:15:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-06T08:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-06T14:55:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-07T08:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-08T14:00:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-09T04:55:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-09T12:30:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-10T08:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-11T20:35:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-12T23:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-15T08:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-16T05:15:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-17T06:00:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-17T19:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-18T04:35:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-22T21:15:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-23T03:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-26T23:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-28T04:30:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-02-28T06:50:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-01T21:35:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-02T02:20:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-02T06:55:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-03T22:25:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-11T05:50:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-21T21:50:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-24T05:35:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-26T05:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-28T22:25:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-03-29T23:30:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-02T06:00:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-06T08:20:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-07T06:50:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-09T05:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-17T04:05:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-18T03:00:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-04-26T23:25:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-05-07T18:10:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-08-06T05:30:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-09-12T00:00:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-19T04:10:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "likely_false_alarm",
+   "confidence": "medium",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-11-28T18:45:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  },
+  {
+   "episode_id": "humidity|2026-12-02T09:15:00+00:00",
+   "split": "dev",
+   "arm": "no_repeats",
+   "run": 1,
+   "status": "reviewed",
+   "verdict": "cannot_tell",
+   "confidence": "low",
+   "unknown_reason": null
+  }
+ ]
+}
