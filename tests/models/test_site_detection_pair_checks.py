@@ -410,3 +410,162 @@ def test_binding_ignores_channel_names():
     assert AirCanopyPairCheck().plan(named_only) == [
         Inactive("pair_air_canopy", "missing: indoor_sensor/canopy_temperature")
     ]
+
+
+# --- display-only residual view (ADR-099 D4) -----------------------------------------------
+
+
+def _view_params(centre_of_hour, scale_of_hour, *, k=2.5, window=60.0, share=0.4):
+    """Hand-built usable params with a per-hour centre and scale."""
+    return {
+        "usable": True,
+        "k": float(k),
+        "window_minutes": float(window),
+        "share": float(share),
+        "hour_scale": {
+            "centre": {str(h): float(centre_of_hour(h)) for h in range(24)},
+            "scale": {str(h): float(scale_of_hour(h)) for h in range(24)},
+        },
+    }
+
+
+def _pair_frame(keys, *, start="2026-03-02 00:10", periods=2 * 24 * 12, tz="UTC", seed=7):
+    rng = np.random.default_rng(seed)
+    idx = pd.date_range(pd.Timestamp(start, tz=tz), periods=periods, freq=STEP)
+    a = 20.0 + rng.normal(0.0, 1.0, periods)
+    b = a + 1.0 + rng.normal(0.0, 0.5, periods)
+    return pd.DataFrame({keys[0]: a, keys[1]: b}, index=idx)
+
+
+def test_residual_view_agrees_with_the_episode_evidence(air_canopy, held_out):
+    det, bound, params = air_canopy
+    frame = _faulty_canopy(held_out)
+    eps = det.detect(bound, frame, params)
+    assert eps
+    for e in eps:
+        view = det.residual_view(bound, frame, params, at=e.onset)
+        assert view is not None
+        f = view.frame
+        end = f.index[-1] if e.ongoing else e.end
+        z = ((f["residual"] - f["centre"]) / f["scale"]).to_numpy()
+        sel = (f.index >= e.onset) & (f.index <= end) & np.isfinite(z)
+        assert sel.sum() == e.evidence["sample_count"]
+        assert f["residual"].to_numpy()[sel].mean() == pytest.approx(e.evidence["residual_mean"], abs=1e-9)
+        assert f["centre"].to_numpy()[sel].mean() == pytest.approx(e.evidence["clean_band"]["median"], abs=1e-9)
+        assert f["scale"].to_numpy()[sel].mean() == pytest.approx(e.evidence["clean_band"]["scale"], abs=1e-9)
+        share = float(np.mean(np.abs(z[sel]) >= view.k))
+        assert share == pytest.approx(e.evidence["share_beyond_k"], abs=1e-9)
+        assert view.k == e.evidence["k"]
+        assert view.window_minutes == e.evidence["window_minutes"]
+
+
+def test_residual_view_band_is_centre_plus_and_minus_k_times_scale():
+    det = AirCanopyPairCheck()
+    bound = _only_bound(det, SITE)
+    params = _view_params(lambda h: 0.3 * h - 2.0, lambda h: 0.2 + 0.05 * h, k=2.75, share=0.35)
+    # Local-time index: the band must follow the UTC hour, not the local one.
+    frame = _pair_frame((AIR, CANOPY), tz="Europe/Amsterdam")
+    view = det.residual_view(bound, frame, params, at=frame.index[0])
+    assert view is not None
+    f = view.frame
+    assert len(f) == len(frame)
+    assert list(f.columns) == ["residual", "centre", "scale", "lower", "upper"]
+    assert str(f.index.tz) == "UTC"
+    assert view.k == 2.75 and view.window_minutes == 60.0 and view.share == 0.35
+    utc_hours = frame.index.tz_convert("UTC").hour
+    expected_centre = np.array([0.3 * h - 2.0 for h in utc_hours])
+    expected_scale = np.array([0.2 + 0.05 * h for h in utc_hours])
+    np.testing.assert_allclose(f["centre"].to_numpy(), expected_centre, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(f["scale"].to_numpy(), expected_scale, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(f["lower"].to_numpy(), expected_centre - 2.75 * expected_scale, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(f["upper"].to_numpy(), expected_centre + 2.75 * expected_scale, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(
+        f["residual"].to_numpy(), (frame[CANOPY] - frame[AIR]).to_numpy(), rtol=0, atol=1e-12
+    )
+
+
+def test_residual_view_is_none_for_unusable_params_and_for_an_empty_frame():
+    det = AirCanopyPairCheck()
+    bound = _only_bound(det, SITE)
+    params = _view_params(lambda h: 0.0, lambda h: 1.0)
+    frame = _pair_frame((AIR, CANOPY))
+    at = frame.index[0]
+    assert det.residual_view(bound, frame, params, at=at) is not None
+    unusable = {"usable": False, "reason": "calibrating: 1 of 4 clean weeks"}
+    assert det.residual_view(bound, frame, unusable, at=at) is None
+    assert det.residual_view(bound, frame, {**params, "usable": False}, at=at) is None
+    assert det.residual_view(bound, frame.iloc[:0], params, at=at) is None
+    for other in (PsychrometricPairCheck(), RedundantPairCheck()):
+        assert other.residual_view(bound, frame, unusable, at=at) is None
+
+
+def test_air_canopy_view_takes_the_params_of_the_onset_season():
+    det = AirCanopyPairCheck()
+    bound = _only_bound(det, SITE)
+    season_map = {str(m): ("cold" if m <= 4 else "warm" if m <= 8 else "mid") for m in range(1, 13)}
+    cold = _view_params(lambda h: 1.0, lambda h: 0.5)
+    warm = _view_params(lambda h: 5.0, lambda h: 2.0)
+    pooled = _view_params(lambda h: -3.0, lambda h: 1.25)
+
+    def seasonal(pooled_usable):
+        return {
+            **pooled,
+            "usable": True,
+            "pooled_usable": pooled_usable,
+            "seasonal": {
+                "season_map": season_map,
+                "seasons": {"cold": cold, "warm": warm, "mid": {"usable": False, "reason": "calibrating: 0 of 4"}},
+            },
+        }
+
+    frame = _pair_frame((AIR, CANOPY))
+
+    def centre_scale(params, at):
+        view = det.residual_view(bound, frame, params, at=at)
+        if view is None:
+            return None
+        return float(view.frame["centre"].iloc[0]), float(view.frame["scale"].iloc[0])
+
+    params = seasonal(True)
+    assert centre_scale(params, pd.Timestamp("2026-02-10 12:00")) == (1.0, 0.5)  # naive is UTC
+    assert centre_scale(params, pd.Timestamp("2026-06-10 12:00", tz="UTC")) == (5.0, 2.0)
+    # The season is that of the UTC month: 1 May 01:00 at +02:00 is 30 April in UTC.
+    assert centre_scale(params, pd.Timestamp("2026-05-01 01:00", tz="Etc/GMT-2")) == (1.0, 0.5)
+    # No usable own params: the pooled ones when pooled_usable, else no view.
+    assert centre_scale(params, pd.Timestamp("2026-10-01 12:00", tz="UTC")) == (-3.0, 1.25)
+    assert centre_scale(seasonal(False), pd.Timestamp("2026-10-01 12:00", tz="UTC")) is None
+    assert centre_scale(seasonal(False), pd.Timestamp("2026-06-10 12:00", tz="UTC")) == (5.0, 2.0)
+    # Without seasonal the base rule applies.
+    assert centre_scale(pooled, pd.Timestamp("2026-10-01 12:00", tz="UTC")) == (-3.0, 1.25)
+
+
+def test_redundant_view_works_on_made_up_channel_keys():
+    det = RedundantPairCheck()
+    bound = _only_bound(det, [_b("zz2", "air_temperature"), _b("zz1", "air_temperature")])
+    assert bound.channels == ("zz1", "zz2")
+    frame = _pair_frame(("zz1", "zz2"), seed=11)
+    view = det.residual_view(bound, frame, _view_params(lambda h: 0.1, lambda h: 0.4), at=frame.index[0])
+    assert view is not None
+    expected = (frame["zz1"] - frame["zz2"]).to_numpy()
+    assert np.abs(expected).max() > 0.0
+    np.testing.assert_allclose(view.frame["residual"].to_numpy(), expected, rtol=0, atol=1e-12)
+
+
+def test_every_pair_check_has_a_residual_formula_without_a_channel_key():
+    made_up = [
+        _b("qx7a", "air_temperature"),
+        _b("qx7b", "air_temperature"),
+        _b("qx7c", "canopy_temperature"),
+        _b("qx7d", "relative_humidity"),
+        _b("qx7e", "humidity_deficit"),
+    ]
+    with_view = [d for d in registered_detectors() if hasattr(d, "residual_view")]
+    assert {d.detector_id for d in with_view} == {"pair_psychrometric", "pair_air_canopy", "pair_redundant"}
+    for det in with_view:
+        formula = det.residual_formula
+        assert isinstance(formula, str) and formula.strip(), det.detector_id
+        bounds = [p for p in det.plan(made_up) if isinstance(p, Bound)]
+        assert bounds, det.detector_id
+        for bound in bounds:
+            for key in bound.channels:
+                assert key not in formula, (det.detector_id, key, formula)
