@@ -7621,6 +7621,228 @@
         }
       }
     },
+    "/api/anomalies/episodes/{episode_id}/detector-evidence": {
+      "get": {
+        "tags": [
+          "Anomalies"
+        ],
+        "summary": "Get Episode Detector Evidence",
+        "description": "The site detector evidence of one persisted episode (ADR-099 D3).\n\nDeliberately not cached. Two statements: the ``anomaly_episodes`` row and\nthe linked ``site_detector_episodes`` row. 404 only when the tenant and\ngreenhouse have no such ``anomaly_episodes`` row; without a linked site\nrow the answer is 200 with ``available`` false.",
+        "operationId": "get_episode_detector_evidence_api_anomalies_episodes__episode_id__detector_evidence_get",
+        "parameters": [
+          {
+            "name": "episode_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Episode Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "default",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorEvidenceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/anomalies/episodes/{episode_id}/detector-series": {
+      "get": {
+        "tags": [
+          "Anomalies"
+        ],
+        "summary": "Get Episode Detector Series",
+        "description": "The residual of the linked episode's bound channels with its clean band (ADR-099 D5).\n\nDeliberately not cached; read only. ``start`` and ``end`` come together\n(422 otherwise, and when ``end`` is not after ``start``); without them the\nwindow is the episode span padded on both sides. 404 only when the tenant\nand greenhouse have no such ``anomaly_episodes`` row; a series that cannot\nbe drawn is 200 with ``available`` false and a ``reason``.",
+        "operationId": "get_episode_detector_series_api_anomalies_episodes__episode_id__detector_series_get",
+        "parameters": [
+          {
+            "name": "episode_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Episode Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "default",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorSeriesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/anomalies/enriched": {
       "get": {
         "tags": [
@@ -12125,6 +12347,466 @@
         "type": "object",
         "title": "DayWindow"
       },
+      "DetectorEvidenceResponse": {
+        "properties": {
+          "episode_id": {
+            "type": "string",
+            "title": "Episode Id",
+            "description": "Id of the anomaly_episodes row asked for."
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "True when a site detector episode links to this row."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "no_site_detector_episode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why no evidence is available; null when available."
+          },
+          "detector_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detector Id",
+            "description": "Id of the site detector that found the episode."
+          },
+          "binding_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Key",
+            "description": "Binding of the site detector the episode was found on."
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode",
+            "description": "Mode of the site detector episode ('shadow' or 'alert')."
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels",
+            "description": "Channel keys the site detector episode covers."
+          },
+          "onset_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onset Ts",
+            "description": "Onset of the site detector episode, ISO-8601 UTC."
+          },
+          "detected_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Ts",
+            "description": "When the site detector declared the episode, ISO-8601 UTC."
+          },
+          "end_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ts",
+            "description": "End of the site detector episode, else of the alert row, ISO-8601 UTC."
+          },
+          "is_ongoing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Ongoing",
+            "description": "True while the site detector episode has not ended."
+          },
+          "duration_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Hours",
+            "description": "Duration in hours the detector stored in its evidence."
+          },
+          "sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Count",
+            "description": "Number of finite samples the detector stored in its evidence."
+          },
+          "pair": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PairEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Residual-against-band block, set when the evidence has that shape."
+          },
+          "facts": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Facts",
+            "description": "Every other top-level scalar entry of the evidence; nested values are left out."
+          },
+          "residual_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Description",
+            "description": "Plain-text formula of the registered detector's residual."
+          },
+          "has_difference_view": {
+            "type": "boolean",
+            "title": "Has Difference View",
+            "description": "True when a pair block exists and the registered detector can draw its residual.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "episode_id",
+          "available"
+        ],
+        "title": "DetectorEvidenceResponse",
+        "description": "The site detector evidence of one persisted episode."
+      },
+      "DetectorSeriesPoint": {
+        "properties": {
+          "ts": {
+            "type": "string",
+            "title": "Ts",
+            "description": "Timestamp of the reading, ISO-8601 UTC."
+          },
+          "residual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual",
+            "description": "Residual the detector computes at this timestamp; null when not finite."
+          },
+          "centre": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Centre",
+            "description": "Centre of the clean band for this timestamp's UTC hour; null when not finite."
+          },
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower",
+            "description": "Lower edge of the clean band (centre - k * scale); null when not finite."
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper",
+            "description": "Upper edge of the clean band (centre + k * scale); null when not finite."
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts"
+        ],
+        "title": "DetectorSeriesPoint",
+        "description": "One timestamp of the residual with its clean band."
+      },
+      "DetectorSeriesResponse": {
+        "properties": {
+          "episode_id": {
+            "type": "string",
+            "title": "Episode Id",
+            "description": "Id of the anomaly_episodes row asked for."
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "True when a residual series could be drawn."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_site_detector_episode",
+                  "no_difference_view",
+                  "no_params",
+                  "no_readings"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why no series is available; null when available."
+          },
+          "detector_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detector Id",
+            "description": "Id of the site detector that found the episode."
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels",
+            "description": "Channel keys the residual is computed from, in their stored order."
+          },
+          "residual_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Description",
+            "description": "Plain-text formula of the registered detector's residual."
+          },
+          "k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K",
+            "description": "Band multiple of the params the band is drawn with."
+          },
+          "onset_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onset Ts",
+            "description": "Onset of the site detector episode, ISO-8601 UTC."
+          },
+          "detected_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Ts",
+            "description": "When the site detector declared the episode, ISO-8601 UTC."
+          },
+          "end_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ts",
+            "description": "End of the site detector episode, else of the alert row, ISO-8601 UTC."
+          },
+          "is_ongoing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Ongoing",
+            "description": "True while the site detector episode has not ended."
+          },
+          "window_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Start",
+            "description": "Start of the served window (inclusive), ISO-8601 UTC."
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window End",
+            "description": "End of the served window (inclusive), ISO-8601 UTC."
+          },
+          "window_clamped": {
+            "type": "boolean",
+            "title": "Window Clamped",
+            "description": "True when the window was cut to the span limit, centred on the middle of the episode.",
+            "default": false
+          },
+          "downsampled": {
+            "type": "boolean",
+            "title": "Downsampled",
+            "description": "True when only every n-th reading is returned (the last one always kept).",
+            "default": false
+          },
+          "band_source": {
+            "type": "string",
+            "const": "current_calibration",
+            "title": "Band Source",
+            "description": "Where the band comes from: the params stored now for this detector and binding. After a recalibration it can differ from the band in force at detection time.",
+            "default": "current_calibration"
+          },
+          "calibrated_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibrated To",
+            "description": "End of the calibration span of the stored params, ISO-8601 UTC."
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/DetectorSeriesPoint"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "Residual and band per reading, in time order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "episode_id",
+          "available"
+        ],
+        "title": "DetectorSeriesResponse",
+        "description": "The residual of the bound channels with its clean band, recomputed from stored readings."
+      },
       "DriftInfoItem": {
         "properties": {
           "kind": {
@@ -16000,6 +16682,121 @@
         ],
         "title": "OperationalConfigResponse",
         "description": "GET response: merged config + per-key provenance annotation."
+      },
+      "PairEvidence": {
+        "properties": {
+          "residual_mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Mean",
+            "description": "Mean residual over the finite samples of the episode."
+          },
+          "clean_band_median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Band Median",
+            "description": "Mean centre of the clean per-hour band over the episode."
+          },
+          "clean_band_scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Band Scale",
+            "description": "Mean scale of the clean per-hour band over the episode."
+          },
+          "share_beyond_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Beyond K",
+            "description": "Share (0..1) of the episode's samples at or beyond k scales."
+          },
+          "k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K",
+            "description": "Band multiple the residual had to exceed."
+          },
+          "window_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Minutes",
+            "description": "Length in minutes of the persistence window."
+          },
+          "regime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime",
+            "description": "Regime the band was drawn for, when the detector stored one."
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season",
+            "description": "Season the band was drawn for, when the detector stored one."
+          },
+          "calibration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration",
+            "description": "Calibration the band came from, when the detector stored one."
+          }
+        },
+        "type": "object",
+        "title": "PairEvidence",
+        "description": "Evidence of a residual check against a clean per-hour band."
       },
       "PredictRequest": {
         "properties": {
