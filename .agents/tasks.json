@@ -9176,8 +9176,8 @@
       "notes": "Effort: M. Plan of 2026-12-23, ADR-102 D1, D2, D10, D12. Owner: backend-engineer (alembic/, src/db/, src/api/; its own tests are listed in files_scope). STACKED ON agent/RP-1 only to keep one PR for the feature; this task uses nothing of RP-1. Dispatch after RP-1's verifier PASS; never merge a stack branch into its base before its PASS (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: a table, not operational_config (D1); whole UTC days, both dates inclusive in the API, no overlap per greenhouse (D2); no author, no note on a period (ADR-102 section 4); no row is inserted for any tenant (D12). If the alembic head is not 047, the file name in files_scope is wrong: stop and report the head so the architect corrects the scope. NOT VERIFIED by the architect (no shell): the alembic head on origin/main; the fixture names of the mute API tests; whether tenant_data_wipe has a test that pins the list of wiped tables. No test count other than the named cases is briefed.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
