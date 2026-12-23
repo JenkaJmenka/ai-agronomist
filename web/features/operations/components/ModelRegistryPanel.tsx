@@ -10,7 +10,15 @@ interface ModelRegistryPanelProps {
   readonly tenant: string;
 }
 
-/** Tenant model versions with activate / delete (delete is two-step). */
+function versionsLabel(count: number): string {
+  return `${count} model version${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * Tenant model versions with activate / delete, plus a bulk "delete all
+ * models" (ported from the Streamlit Operator Feedback page). Every delete
+ * is two-step.
+ */
 export function ModelRegistryPanel({ tenant }: ModelRegistryPanelProps) {
   const {
     versions,
@@ -20,6 +28,8 @@ export function ModelRegistryPanel({ tenant }: ModelRegistryPanelProps) {
     error,
     activate,
     remove,
+    removeAll,
+    clearedCount,
     isMutating,
     mutationError,
   } = useModelVersions(tenant);
@@ -34,11 +44,21 @@ export function ModelRegistryPanel({ tenant }: ModelRegistryPanelProps) {
       </p>
     );
   }
+  const clearedNotice =
+    clearedCount === null ? null : (
+      <p role="status" data-testid="clear-models-result" className="text-sm text-sev-normal">
+        Deleted {versionsLabel(clearedCount)} for {tenant}.
+      </p>
+    );
+
   if (versions.length === 0) {
     return (
-      <p className="text-sm text-text-muted">
-        No trained models for this tenant — the next cold-run upload will create one.
-      </p>
+      <div className="space-y-3">
+        {clearedNotice}
+        <p className="text-sm text-text-muted">
+          No trained models for this tenant — the next cold-run upload will create one.
+        </p>
+      </div>
     );
   }
 
@@ -95,6 +115,27 @@ export function ModelRegistryPanel({ tenant }: ModelRegistryPanelProps) {
           </li>
         ))}
       </ul>
+
+      <div className="space-y-3 border-t border-border pt-4">
+        <p className="text-sm text-sev-warning">
+          Deletes every trained model version of this tenant at once, including the active one.
+        </p>
+        <TwoStepConfirm
+          triggerLabel="Delete all models"
+          confirmLabel="Yes, delete all models"
+          warning={
+            <>
+              Permanently delete all {versionsLabel(versions.length)} for tenant{" "}
+              <span className="font-mono">{tenant}</span>? A new model is trained only from a later
+              upload. This cannot be undone.
+            </>
+          }
+          onConfirm={removeAll}
+          isBusy={isMutating}
+          testId="clear-models"
+        />
+        {clearedNotice}
+      </div>
 
       {mutationError ? (
         <p role="alert" className="text-sm text-sev-critical">
