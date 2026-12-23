@@ -28,14 +28,11 @@ Sensor CSV / API → Upload → sensor_readings
 |---------|-------------|--------|
 | FastAPI | `http://localhost:8000` | `GET /health` |
 | web (operator UI, Next.js) | `http://localhost:3000` | `GET /api/health` |
-| Streamlit dashboard — **legacy, local-dev only** | `http://localhost:8501` | Page load |
 | PostgreSQL | `DATABASE_URL` | `GET /health/db` |
 
-> `web` replaced the Streamlit dashboard as the production operator UI; the
-> Streamlit service no longer deploys to Railway (see
-> `docs/deployment/railway.md` and `docs/USER_GUIDE.md` §2). Streamlit still
-> starts locally via `docker compose up -d` or the command below if you need
-> it for comparison, but it is not part of the deployed stack.
+> `web` replaced the Streamlit dashboard as the operator UI (see
+> `docs/deployment/railway.md` and `docs/USER_GUIDE.md` §2); the Streamlit
+> dashboard has since been removed from the repository.
 
 ### Key API routes
 
@@ -61,9 +58,6 @@ venv/bin/python -m uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
 
 # Production operator UI (web, Next.js) — run from web/:
 # API_URL=http://localhost:8000 corepack pnpm dev
-
-# Legacy dashboard, local-dev only — not deployed in production:
-venv/bin/python -m streamlit run src/dashboard/app.py
 ```
 
 ### Run comprehensive inference (curl)
@@ -122,11 +116,10 @@ venv/bin/python scripts/train_lstm_vae.py
 ### Operator Feedback queue empty but Anomalies page shows data
 
 **Cause:** Sensor readings ≠ incidents.  
-**Fix:** run comprehensive inference per anomaly. The legacy Streamlit
-dashboard had a bulk **Register all for review** button
-(`src/dashboard/views/99_Operator_Feedback.py`); `web`'s Operator Feedback
-page (`web/features/feedback/`) reviews incidents individually via a queue —
-superseded: no verified bulk equivalent in `web` as of this writing.
+**Fix:** run comprehensive inference per anomaly. `web`'s Operator Feedback
+page (`web/features/feedback/`) reviews incidents individually via a queue;
+the removed Streamlit dashboard's bulk **Register all for review** button has
+no equivalent in `web`.
 
 ### Database migration failure
 

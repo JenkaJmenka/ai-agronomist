@@ -264,17 +264,10 @@ for a data correction with no schema change behind it.
   the web frontend (`grep -rn` across `web/` for `.source` usage, matching
   `eventsource`/`datasource` excluded): no consumer reads this field. It is
   dead weight in the payload, not a functional break.
-- **Streamlit dashboard** — `src/common/sensor_columns.py`'s (moved from `src/dashboard/components/`)
-  `_METADATA_COLUMNS` set already excludes `"source"` from sensor-column
-  classification, so a stale header value is never charted as if it were
-  sensor data. The dashboard's one visible "Source" column
-  (`src/dashboard/views/1_Active_Monitoring/2_Climate_Data.py:252`) reads
-  `anomaly_events.py`'s own literals (`"persisted_score"`, `"reading"`,
-  `"incident"`), not `RawReading.source` — confirmed, not re-derived, per
-  this task's brief. `src/dashboard/components/charts.py:query_raw_readings`,
-  the one dashboard function that does fetch raw rows with their `source`
-  field, has no callers anywhere in `src/dashboard/` today — dead code, not a
-  rendering path.
+- **`src/common/sensor_columns.py`** — its `_METADATA_COLUMNS` set already
+  excludes `"source"` from sensor-column classification, so a stale header
+  value is never treated as sensor data. (The Streamlit dashboard this item
+  originally also checked has since been removed.)
 
 Net: the backfill's only real-world consequence, run or not, is whether the
 `wipe_live_demo_data` `RawReading` filter can accidentally sweep up an old
