@@ -1,7 +1,8 @@
 # ADR-106: The regime-period ADRs are renumbered (102 to 107, 103 to 108) by one text-only task, `RP-7`
 
 - Status: proposed (2026-12-23); amended the same day (section 6): the target numbers were 104 and 105 and are
-  now **107 and 108**; the dispatch guard on `RP-7` is removed.
+  now **107 and 108**; the dispatch guard on `RP-7` is removed. Amended again the same day (section 7):
+  `.agents/wip/RP-1.md` is out of `RP-7`.
 - Deciders: Eugene (goal of 2026-12-23: the numbers, one task, its owner, its file list; standing rule of
   2026-12-23, "choose the recommended option", applied to the amendment); architect (the rest)
 - Tasks: `RP-7` in `.agents/tasks.json`. `RP-1` to `RP-6`: only the ADR numbers in `spec` and `notes` change.
@@ -37,7 +38,8 @@ so this checkout has two files `ADR-102-*` and two files `ADR-103-*`.
 
 What cites the regime-period ADRs by the old numbers (Grep, 2026-12-23): 36 files outside `docs/architecture/`
 (14 under `src/`, 12 test files and 1 test helper, 7 under `web/` of which 2 are generated, 1 migration,
-`.agents/wip/RP-1.md`), the two ADR files themselves, and `spec` and `notes` of `RP-1` to `RP-6`. In those 36 files
+`.agents/wip/RP-1.md`), the two ADR files themselves, and `spec` and `notes` of `RP-1` to `RP-6`. (Of the 36,
+`.agents/wip/RP-1.md` is an untracked, gitignored note and is not renumbered: section 7.) In those 36 files
 every `ADR-102` and every `ADR-103` means a regime-period ADR; each hit was read. All but one are comments or
 docstrings; the one exception is a string value in a test,
 `RECORDED_OUTSIDE_GATES = {"activity_in_empty_house": "ADR-102 D8"}` (`tests/models/test_site_detection_switch.py:28`),
@@ -70,8 +72,8 @@ There is no guard on `RP-7` any more.
 ### D2. One task, one worker (backend-engineer), across five ownership rows (Eugene's goal)
 
 The files belong to ml-engineer (`src/models/`, `src/config.py`), backend-engineer (`src/api/`, `src/db/`,
-`alembic/`), qa-engineer (`tests/`), frontend-engineer (`web/`), the architect (`docs/architecture/`) and the
-orchestrator (`.agents/wip/`). The architect's rule is one owner per task; the goal sets one task for all of them.
+`alembic/`), qa-engineer (`tests/`), frontend-engineer (`web/`) and the architect (`docs/architecture/`). (The
+first plan also listed the orchestrator's `.agents/wip/`; section 7 removes it.) The architect's rule is one owner per task; the goal sets one task for all of them.
 This is an exception made by the goal, recorded here, and not a precedent.
 
 | Option | For | Against |
@@ -85,7 +87,8 @@ every hand-edited file by comparing it with `sed` applied to the base version. T
 
 ### D3. Base of the task: `claude/project-thread-bzz2i1`, not `agent/RP-6` and not `origin/main`
 
-The two ADR files and `.agents/wip/RP-1.md` were committed on the thread branch only (`.git/logs/HEAD:5-6`; the
+The two ADR files were committed on the thread branch only (`.git/logs/HEAD:5-6`; the first plan said the same
+of `.agents/wip/RP-1.md`, which was wrong: section 7; the
 `RP-6` worktree holds `ADR-100` as its highest ADR file). `agent/RP-6` is merged into the thread branch
 (`.git/logs/HEAD:15`), which is what `dispatch.sh:143` asks of a dependency. The orchestrator commits this plan on
 the thread branch before dispatch and does not merge `agent/RP-7` into it before the verifier PASS (`lessons.md`).
@@ -94,7 +97,7 @@ the thread branch before dispatch and does not merge `agent/RP-7` into it before
 
 | Where | Change | Who |
 |---|---|---|
-| The 34 hand-written files of `RP-7`'s `files_scope` | every `ADR-102` to `ADR-107`, every `ADR-103` to `ADR-108`; nothing else | `RP-7` |
+| The 33 hand-written files of `RP-7`'s `files_scope` (34 before section 7) | every `ADR-102` to `ADR-107`, every `ADR-103` to `ADR-108`; nothing else | `RP-7` |
 | `web/openapi.json`, `web/lib/api-types.gen.ts` | regenerated after the route docstrings change, never hand-edited (the three descriptions of the POST, PUT and DELETE regime-period operations cite D9) | `RP-7` |
 | The two ADR files | `git mv` to `ADR-107-…` and `ADR-108-…` (same slugs); the same substitution inside; the title; the "Number" bullet replaced by the text of D5 | `RP-7` |
 | `.agents/tasks.json`, `RP-1` to `RP-6` | the ADR numbers and the two file paths in `spec` and `notes`; the `goal` text names the regime-period plan under its new numbers. Status, passes, attempts, acceptance and scope unchanged | architect (first plan: 104 and 105; amendment: 107 and 108) |
@@ -167,3 +170,39 @@ The re-check that 107 and 108 are free, and what it rests on:
   at `90d8dc5`.
 - Not checked: commits that reached `main` after that fetch, and other branches. STEP 0 (b) of `RP-7` stops the
   worker if a file with either number is in its worktree.
+
+## 7. Amendment 2 of 2026-12-23: `.agents/wip/RP-1.md` is out of `RP-7`
+
+Goal (orchestrator, 2026-12-23): amend `RP-7` only; drop `.agents/wip/RP-1.md` from `files_scope`, from the
+34-file list and from acceptance 2 and 3; change nothing else (Eugene's standing rule: choose the recommended
+option).
+
+What happened: the first `RP-7` worker stopped at STEP 0 (a) and changed nothing (`tasks/done/worker-RP-7.json`).
+The file is not in its worktree and cannot be: `.gitignore:140` ignores `.agents/wip/`, and the worker measured
+that no commit on any branch holds the file. The only copy is an untracked note in the main checkout. D3 of the
+first plan said the file was committed on the thread branch; that was the architect's error (the file was seen
+with Glob in the main checkout, and its tracking state was not checked).
+
+### D6. The WIP note is not renumbered
+
+| Option | For | Against |
+|---|---|---|
+| **A. Drop it from the task (chosen; the goal)** | The note is per machine and never reaches `main`, so it cannot make a number ambiguous there; STEP 0 and acceptance 2 can pass; no `.gitignore` exception | The untracked copy in the main checkout keeps the old numbers |
+| B. Force-add it on the thread branch, then renumber it | Every text of the thread carries the new numbers | Puts a worker's scratch note into `main` against the ignore rule; the orchestrator's row, for a file no reader needs after `RP-1` passed |
+
+The old numbers in that note are history, as on the `agent/RP-*` branches (D4); this ADR is the key.
+
+What changed:
+
+- `RP-7`: `spec` (STEP 0 (a) names the two ADR files only; the list of item (1) holds 33 files), `acceptance` 2
+  ("33 files") and 3 (the path is gone from the `git grep`), `files_scope` (the entry is gone) and `notes` (the
+  owner list and the base sentence no longer name the file; "36 files" is "35 files"; one paragraph for this
+  amendment). Title, owner, model, base, dependency, every other check and `status`, `passes`, `attempts` are
+  unchanged.
+- This ADR: the header, one sentence each in section 1, D2 and D3, the count in D4, and this section.
+
+The 33 files and the worker's own count agree: the worker's STEP 0 (c) found hits in 35 scoped files, 33
+hand-written and 2 generated (`tasks/done/worker-RP-7.json`); its checks (b) and (c) passed.
+
+Not verified (no shell): any command. `RP-7` stands at `status: failed`, `attempts: 0`; the architect did not
+change it (the goal says nothing else changes), so the orchestrator decides whether dispatch needs it reset.
