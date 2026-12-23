@@ -1,11 +1,13 @@
-"""Parity tests: SQL path vs. Python path for /api/anomalies/groups.
+"""Parity tests: SQL path vs. the reference output for /api/anomalies/groups.
 
 Task requirement: "a fast wrong answer is worse than a slow right one."
 
-Each test inserts a multi-day, multi-type, multi-sensor fixture, runs both
-the old Python path (fetch_flagged_window → enrich_anomaly_rows →
-group_anomaly_rows) and the new SQL path (fetch_anomaly_groups), and asserts
-that their outputs are IDENTICAL in every observable field.
+Each test inserts a multi-day, multi-type, multi-sensor fixture, runs the SQL
+path (fetch_anomaly_groups), and asserts that its output is IDENTICAL in every
+observable field to REFERENCE_GROUPS. REFERENCE_GROUPS is the output of the
+retired Python path (fetch_flagged_window -> enrich_anomaly_rows ->
+group_anomaly_rows in src/api/services/anomaly_insights.py), recorded on this
+fixture at commit 2cb20a96 before that module was deleted as dead code.
 
 Fixture design
 --------------
@@ -26,8 +28,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.api.services.anomaly_group_service import fetch_anomaly_groups
-from src.api.services.anomaly_insights import enrich_anomaly_rows, group_anomaly_rows
-from src.api.services.readings_service import fetch_flagged_window, fetch_incidents
+from src.api.services.readings_service import fetch_incidents
 from src.config import ANOMALY_GROUP_SAMPLE_IDS
 from src.db.models import Base, Incident, SensorReading
 
@@ -168,20 +169,66 @@ _QUERY = {
 }
 
 
-async def _old_path_groups(
-    db: AsyncSession, group_by: str
-) -> list[dict[str, Any]]:
-    """Reference implementation: full-row fetch → enrich all → group."""
-    flagged = await fetch_flagged_window(db, **_QUERY)
-    incidents = await fetch_incidents(
-        db,
-        tenant_id=TENANT,
-        greenhouse_id=GREENHOUSE,
-        start=_START,
-        end=_END,
-    )
-    enriched = enrich_anomaly_rows(flagged, incidents)
-    return group_anomaly_rows(enriched, group_by, sample_limit=ANOMALY_GROUP_SAMPLE_IDS)
+# Output of the retired Python path on this fixture, in _groups_to_map form
+# (SQLite returns naive timestamps). See the module docstring.
+REFERENCE_GROUPS: dict[str, dict[str, dict[str, Any]]] = {
+    "date": {
+        "2026-09-01": {
+            "count": 2, "top_score": 0.95,
+            "sample_ids": ["2026-09-01T10:00:00", "2026-09-01T02:00:00"],
+            "sample_sensors": [["temperature"], ["temperature"]],
+        },
+        "2026-09-02": {
+            "count": 1, "top_score": 0.85,
+            "sample_ids": ["2026-09-02T06:00:00"],
+            "sample_sensors": [["co2", "humidity"]],
+        },
+        "2026-09-03": {
+            "count": 2, "top_score": 0.9,
+            "sample_ids": ["2026-09-03T14:00:00", "2026-09-03T05:00:00"],
+            "sample_sensors": [["light"], ["co2"]],
+        },
+    },
+    "type": {
+        "calibration_drift": {
+            "count": 1, "top_score": 0.85,
+            "sample_ids": ["2026-09-02T06:00:00"],
+            "sample_sensors": [["co2", "humidity"]],
+        },
+        "spike_fault": {
+            "count": 3, "top_score": 0.95,
+            "sample_ids": ["2026-09-03T05:00:00", "2026-09-01T10:00:00", "2026-09-01T02:00:00"],
+            "sample_sensors": [["co2"], ["temperature"], ["temperature"]],
+        },
+        "stuck_fault": {
+            "count": 1, "top_score": 0.9,
+            "sample_ids": ["2026-09-03T14:00:00"],
+            "sample_sensors": [["light"]],
+        },
+    },
+    "sensor": {
+        "co2": {
+            "count": 2, "top_score": 0.85,
+            "sample_ids": ["2026-09-03T05:00:00", "2026-09-02T06:00:00"],
+            "sample_sensors": [["co2"], ["co2", "humidity"]],
+        },
+        "humidity": {
+            "count": 1, "top_score": 0.85,
+            "sample_ids": ["2026-09-02T06:00:00"],
+            "sample_sensors": [["co2", "humidity"]],
+        },
+        "light": {
+            "count": 1, "top_score": 0.9,
+            "sample_ids": ["2026-09-03T14:00:00"],
+            "sample_sensors": [["light"]],
+        },
+        "temperature": {
+            "count": 2, "top_score": 0.95,
+            "sample_ids": ["2026-09-01T10:00:00", "2026-09-01T02:00:00"],
+            "sample_sensors": [["temperature"], ["temperature"]],
+        },
+    },
+}
 
 
 async def _new_path_groups(
@@ -235,27 +282,30 @@ def _groups_to_map(groups: list[dict[str, Any]]) -> dict[str, Any]:
 @pytest.mark.asyncio
 class TestGroupByDateParity:
     async def test_group_keys_identical(self, parity_db):
-        old = await _old_path_groups(parity_db, "date")
+        old = REFERENCE_GROUPS["date"]
         new = await _new_path_groups(parity_db, "date")
-        assert {g["key"] for g in old} == {g["key"] for g in new}
+        assert set(old) == {g["key"] for g in new}
 
     async def test_counts_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "date"))
+        old = REFERENCE_GROUPS["date"]
         new = _groups_to_map(await _new_path_groups(parity_db, "date"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["count"] == new[key]["count"], f"count mismatch for day {key}"
 
     async def test_top_scores_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "date"))
+        old = REFERENCE_GROUPS["date"]
         new = _groups_to_map(await _new_path_groups(parity_db, "date"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["top_score"] == new[key]["top_score"], (
                 f"top_score mismatch for day {key}"
             )
 
     async def test_sample_ids_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "date"))
+        old = REFERENCE_GROUPS["date"]
         new = _groups_to_map(await _new_path_groups(parity_db, "date"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["sample_ids"] == new[key]["sample_ids"], (
                 f"sample_ids mismatch for day {key}"
@@ -280,29 +330,32 @@ class TestGroupByDateParity:
 @pytest.mark.asyncio
 class TestGroupByTypeParity:
     async def test_group_keys_identical(self, parity_db):
-        old = await _old_path_groups(parity_db, "type")
+        old = REFERENCE_GROUPS["type"]
         new = await _new_path_groups(parity_db, "type")
-        assert {g["key"] for g in old} == {g["key"] for g in new}
+        assert set(old) == {g["key"] for g in new}
 
     async def test_counts_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "type"))
+        old = REFERENCE_GROUPS["type"]
         new = _groups_to_map(await _new_path_groups(parity_db, "type"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["count"] == new[key]["count"], (
                 f"count mismatch for fault_type={key!r}"
             )
 
     async def test_top_scores_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "type"))
+        old = REFERENCE_GROUPS["type"]
         new = _groups_to_map(await _new_path_groups(parity_db, "type"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["top_score"] == new[key]["top_score"], (
                 f"top_score mismatch for fault_type={key!r}"
             )
 
     async def test_sample_ids_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "type"))
+        old = REFERENCE_GROUPS["type"]
         new = _groups_to_map(await _new_path_groups(parity_db, "type"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["sample_ids"] == new[key]["sample_ids"], (
                 f"sample_ids mismatch for fault_type={key!r}"
@@ -325,29 +378,32 @@ class TestGroupByTypeParity:
 @pytest.mark.asyncio
 class TestGroupBySensorParity:
     async def test_group_keys_identical(self, parity_db):
-        old = await _old_path_groups(parity_db, "sensor")
+        old = REFERENCE_GROUPS["sensor"]
         new = await _new_path_groups(parity_db, "sensor")
-        assert {g["key"] for g in old} == {g["key"] for g in new}
+        assert set(old) == {g["key"] for g in new}
 
     async def test_counts_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "sensor"))
+        old = REFERENCE_GROUPS["sensor"]
         new = _groups_to_map(await _new_path_groups(parity_db, "sensor"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["count"] == new[key]["count"], (
                 f"count mismatch for sensor={key!r}"
             )
 
     async def test_top_scores_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "sensor"))
+        old = REFERENCE_GROUPS["sensor"]
         new = _groups_to_map(await _new_path_groups(parity_db, "sensor"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["top_score"] == new[key]["top_score"], (
                 f"top_score mismatch for sensor={key!r}"
             )
 
     async def test_sample_ids_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "sensor"))
+        old = REFERENCE_GROUPS["sensor"]
         new = _groups_to_map(await _new_path_groups(parity_db, "sensor"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["sample_ids"] == new[key]["sample_ids"], (
                 f"sample_ids mismatch for sensor={key!r}"
@@ -374,8 +430,9 @@ class TestGroupBySensorParity:
         )
 
     async def test_sample_affected_sensors_identical(self, parity_db):
-        old = _groups_to_map(await _old_path_groups(parity_db, "sensor"))
+        old = REFERENCE_GROUPS["sensor"]
         new = _groups_to_map(await _new_path_groups(parity_db, "sensor"))
+        assert set(new) == set(old)
         for key in old:
             assert old[key]["sample_sensors"] == new[key]["sample_sensors"], (
                 f"sample affected_sensors mismatch for sensor={key!r}"

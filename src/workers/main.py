@@ -53,6 +53,24 @@ from src.mq.schemas import (
     UploadPrepareMessage,
 )
 
+# Consumer modules are imported at module load, never behind try/except
+# ImportError: a broken import must stop the worker at boot, not leave a
+# queue with no consumer and its jobs pending forever.
+# The gateway module does not load the anthropic SDK (lazy provider build).
+from src.api.services.llm.gateway import DEFAULT_BACKOFF_BASE_S
+from src.api.services.llm.settings import LlmSettings
+from src.db.jobs import set_job_result
+from src.workers.llm_ai_review_consumer import _terminal_llm_ai_review, handle_llm_ai_review
+from src.workers.llm_explain_consumer import _terminal_llm_explain, handle_llm_explain
+from src.workers.llm_map_consumer import _terminal_llm_map, handle_llm_map
+from src.workers.retrain_consumer import handle_retrain_job
+from src.workers.upload_consumer import (
+    handle_upload_finalize,
+    handle_upload_portion,
+    record_portion_failure,
+)
+from src.workers.upload_prepare_consumer import _terminal_upload_prepare, handle_upload_prepare
+
 logger = logging.getLogger("worker.main")
 
 Handler = Callable[..., Awaitable[None]]
@@ -72,16 +90,12 @@ class QueueBinding:
 
 
 async def _terminal_upload_portion(db, msg: UploadPortionMessage, error: str, attempt: int) -> None:
-    from src.workers.upload_consumer import record_portion_failure
-
     await record_portion_failure(
         db, job_id=msg.job_id, portion_idx=msg.portion_idx, error=error, attempt=attempt
     )
 
 
 async def _terminal_job_failure(db, msg, error: str, attempt: int) -> None:
-    from src.db.jobs import set_job_result
-
     await set_job_result(db, msg.job_id, status="failed", error=error)
 
 
@@ -99,10 +113,6 @@ def _llm_explain_handler_timeout() -> float:
     writes. Never below MQ_HANDLER_TIMEOUT_SECONDS. Raises ValueError when an
     LLM_* setting is malformed (LlmSettings.from_env is strict).
     """
-    # The gateway module does not load the anthropic SDK (lazy provider build).
-    from src.api.services.llm.gateway import DEFAULT_BACKOFF_BASE_S
-    from src.api.services.llm.settings import LlmSettings
-
     s = LlmSettings.from_env()
     retries = max(s.max_retries, 0)
     worst = s.timeout_seconds * (retries + 1) + DEFAULT_BACKOFF_BASE_S * (2**retries - 1)
@@ -110,8 +120,6 @@ def _llm_explain_handler_timeout() -> float:
 
 
 def build_bindings() -> list[QueueBinding]:
-    from src.workers.upload_consumer import handle_upload_finalize, handle_upload_portion
-
     bindings = [
         QueueBinding(
             queue_name=UPLOAD_PORTIONS_QUEUE,
@@ -125,104 +133,34 @@ def build_bindings() -> list[QueueBinding]:
             handler=handle_upload_finalize,
             on_terminal_failure=_terminal_job_failure,
         ),
+        QueueBinding(
+            queue_name=TRAINING_RETRAIN_QUEUE,
+            schema=RetrainJobMessage,
+            handler=handle_retrain_job,
+            on_terminal_failure=_terminal_job_failure,
+            # Retraining is long-running; never hold extra messages hostage.
+            prefetch=1,
+            handler_timeout=MQ_RETRAIN_HANDLER_TIMEOUT_SECONDS,
+        ),
+        QueueBinding(
+            queue_name=UPLOAD_PREPARE_QUEUE,
+            schema=UploadPrepareMessage,
+            handler=handle_upload_prepare,
+            # Set the job failed + delete the blob once retries are exhausted.
+            on_terminal_failure=_terminal_upload_prepare,
+            # Cold-start train + portion production is long and CPU-heavy;
+            # like retrain, never hold other prepare messages hostage.
+            prefetch=1,
+            handler_timeout=MQ_PREPARE_HANDLER_TIMEOUT_SECONDS,
+        ),
     ]
     try:
-        from src.workers.retrain_consumer import handle_retrain_job
-
-        bindings.append(
-            QueueBinding(
-                queue_name=TRAINING_RETRAIN_QUEUE,
-                schema=RetrainJobMessage,
-                handler=handle_retrain_job,
-                on_terminal_failure=_terminal_job_failure,
-                # Retraining is long-running; never hold extra messages hostage.
-                prefetch=1,
-                handler_timeout=MQ_RETRAIN_HANDLER_TIMEOUT_SECONDS,
-            )
-        )
-    except ImportError:
-        logger.warning("retrain_consumer not available — %s not consumed", TRAINING_RETRAIN_QUEUE)
-    try:
-        from src.workers.upload_prepare_consumer import (
-            _terminal_upload_prepare,
-            handle_upload_prepare,
-        )
-
-        bindings.append(
-            QueueBinding(
-                queue_name=UPLOAD_PREPARE_QUEUE,
-                schema=UploadPrepareMessage,
-                handler=handle_upload_prepare,
-                # Set the job failed + delete the blob once retries are exhausted.
-                on_terminal_failure=_terminal_upload_prepare,
-                # Cold-start train + portion production is long and CPU-heavy;
-                # like retrain, never hold other prepare messages hostage.
-                prefetch=1,
-                handler_timeout=MQ_PREPARE_HANDLER_TIMEOUT_SECONDS,
-            )
-        )
-    except ImportError:
-        logger.warning(
-            "upload_prepare_consumer not available — %s not consumed", UPLOAD_PREPARE_QUEUE
-        )
-    try:
-        from src.workers.llm_explain_consumer import _terminal_llm_explain, handle_llm_explain
-
-        # Computed before the append: a bad LLM_* setting raises here, so no
-        # binding is added (ADR-031 §7).
         llm_timeout = _llm_explain_handler_timeout()
-        bindings.append(
-            QueueBinding(
-                queue_name=LLM_EXPLAIN_QUEUE,
-                schema=LlmExplainMessage,
-                handler=handle_llm_explain,
-                on_terminal_failure=_terminal_llm_explain,
-                handler_timeout=llm_timeout,
-            )
-        )
-        # F2 (ADR-041 §5.1): its own queue, the same gateway worst case, so the
-        # same computed deadline.
-        try:
-            from src.workers.llm_map_consumer import _terminal_llm_map, handle_llm_map
-
-            bindings.append(
-                QueueBinding(
-                    queue_name=LLM_MAP_QUEUE,
-                    schema=LlmMapMessage,
-                    handler=handle_llm_map,
-                    on_terminal_failure=_terminal_llm_map,
-                    handler_timeout=llm_timeout,
-                )
-            )
-        except ImportError:
-            logger.warning("llm_map_consumer not available — %s not consumed", LLM_MAP_QUEUE)
-        # AI review verdict (ADR-085 section 5.2): its own queue, one gateway call per
-        # message, so the same computed deadline.
-        try:
-            from src.workers.llm_ai_review_consumer import (
-                _terminal_llm_ai_review,
-                handle_llm_ai_review,
-            )
-
-            bindings.append(
-                QueueBinding(
-                    queue_name=LLM_AI_REVIEW_QUEUE,
-                    schema=LlmAiReviewMessage,
-                    handler=handle_llm_ai_review,
-                    on_terminal_failure=_terminal_llm_ai_review,
-                    handler_timeout=llm_timeout,
-                )
-            )
-        except ImportError:
-            logger.warning(
-                "llm_ai_review_consumer not available — %s not consumed", LLM_AI_REVIEW_QUEUE
-            )
-    except ImportError:
-        logger.warning("llm_explain_consumer not available — %s not consumed", LLM_EXPLAIN_QUEUE)
-    except Exception:
+    except ValueError:
         # One bad LLM_* setting must not stop upload/training consumers. No
         # fallback to defaults: a handler that raises on every message would
-        # send each one to the DLQ (ADR-031 §7).
+        # send each one to the DLQ (ADR-031 §7). Only a settings error is
+        # caught here; an import error has already stopped the worker.
         logger.error(
             "LLM settings are invalid — %s, %s and %s not consumed; the other queues start",
             LLM_EXPLAIN_QUEUE,
@@ -230,6 +168,33 @@ def build_bindings() -> list[QueueBinding]:
             LLM_AI_REVIEW_QUEUE,
             exc_info=True,
         )
+        return bindings
+    # llm.explain, F2 llm.map (ADR-041 §5.1) and the AI review verdict
+    # (ADR-085 section 5.2) each have their own queue and the same gateway
+    # worst case, so the same computed deadline.
+    bindings += [
+        QueueBinding(
+            queue_name=LLM_EXPLAIN_QUEUE,
+            schema=LlmExplainMessage,
+            handler=handle_llm_explain,
+            on_terminal_failure=_terminal_llm_explain,
+            handler_timeout=llm_timeout,
+        ),
+        QueueBinding(
+            queue_name=LLM_MAP_QUEUE,
+            schema=LlmMapMessage,
+            handler=handle_llm_map,
+            on_terminal_failure=_terminal_llm_map,
+            handler_timeout=llm_timeout,
+        ),
+        QueueBinding(
+            queue_name=LLM_AI_REVIEW_QUEUE,
+            schema=LlmAiReviewMessage,
+            handler=handle_llm_ai_review,
+            on_terminal_failure=_terminal_llm_ai_review,
+            handler_timeout=llm_timeout,
+        ),
+    ]
     return bindings
 
 

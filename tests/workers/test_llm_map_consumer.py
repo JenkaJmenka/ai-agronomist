@@ -339,17 +339,19 @@ async def test_gateway_llm_disabled_releases_slot(db):
     assert await calls_today(db, tenant_id=TENANT) == 1
 
 
-def test_map_consumer_import_error_keeps_llm_explain(monkeypatch, caplog):
-    from src.mq.topology import LLM_EXPLAIN_QUEUE, LLM_MAP_QUEUE
-    from src.workers.main import build_bindings
+def test_map_consumer_import_error_stops_the_worker(monkeypatch):
+    """A broken llm_map_consumer import fails the worker at boot.
 
+    It used to be caught and logged, which left llm.map with no consumer and
+    its runs pending forever while the worker looked healthy.
+    """
+    import importlib
+
+    monkeypatch.delitem(sys.modules, "src.workers.main", raising=False)
     # None in sys.modules makes the import raise ImportError.
     monkeypatch.setitem(sys.modules, "src.workers.llm_map_consumer", None)
-    with caplog.at_level(logging.WARNING, logger="worker.main"):
-        names = [b.queue_name for b in build_bindings()]
-    assert LLM_EXPLAIN_QUEUE in names
-    assert LLM_MAP_QUEUE not in names
-    assert any(LLM_MAP_QUEUE in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
+    with pytest.raises(ImportError):
+        importlib.import_module("src.workers.main")
 
 
 async def test_outcome_log_has_no_answer_text(db, caplog):

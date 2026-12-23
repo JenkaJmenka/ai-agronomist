@@ -7,7 +7,7 @@ cd /app
 source docker/thread-env.sh
 
 export API_URL="${API_URL:-http://localhost:8000}"
-# Render may pass hostname only via fromService
+# A host may pass a bare hostname (no scheme); default it to https
 if [[ "${API_URL}" != http* ]]; then
   export API_URL="https://${API_URL}"
 fi

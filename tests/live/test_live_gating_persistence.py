@@ -149,19 +149,22 @@ def _live_config(monkeypatch: pytest.MonkeyPatch, session_factory) -> None:
 
 @pytest.fixture(autouse=True)
 def _passthrough_scorer(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Break the lazy ``LiveScorer`` import so the runtime scores nothing.
+    """Stub ``src.live.scoring`` so the runtime scores nothing.
 
     Scoring sits downstream of the gate under test and would drag in the
     global session factory plus a ``torch.load`` on the tenant's checkpoint,
     making these tests slow and nondeterministic for no added coverage.
-    ``build_scopes_from_config`` already handles the ImportError by running
-    the pipeline unscored.
+    A scope built with ``scorer=None`` runs the pipeline unscored.
     """
     sys.modules.pop("src.live.scoring", None)
 
     class _FailImport:
+        # ``LiveScorer(...)`` returns None: the scope runs unscored. The
+        # builder no longer catches ImportError, so this must import.
         def __getattr__(self, name: str) -> Any:
-            raise ImportError("LiveScorer disabled for gating tests")
+            if name == "LiveScorer":
+                return lambda **_kwargs: None
+            raise AttributeError(name)
 
     sys.modules["src.live.scoring"] = _FailImport()  # type: ignore[assignment]
     yield
