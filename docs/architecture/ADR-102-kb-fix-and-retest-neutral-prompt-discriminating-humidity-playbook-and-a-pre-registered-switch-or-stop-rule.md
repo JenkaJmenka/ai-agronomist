@@ -1,4 +1,4 @@
-# ADR-102: KB fix and retest (BACKLOG-39, RAG part): a neutral prompt, a humidity playbook that can discriminate, specific-first retrieval, and a switch-or-stop rule fixed before one paid run (tasks `KBR-1` to `KBR-7`)
+# ADR-103: KB fix and retest (BACKLOG-39, RAG part): a neutral prompt, a humidity playbook that can discriminate, specific-first retrieval, and a switch-or-stop rule fixed before one paid run (tasks `KBR-1` to `KBR-7`)
 
 - Status: **Proposed, 2026-12-23. This is a plan only.** Eugene's goal (he typed it on 2026-12-23 at 16:42): 'RAG
   залишаємо і допрацьовуємо', which means "keep the KB and improve it". He also does not want work that stays
@@ -24,12 +24,12 @@
 - Keeps: ADR-072 §9.1 "One read, still". This run is on an exploration set (§7.2). ADR-096 D1/D2 (the card tool, the
   product's answer form). ADR-095 N1 to N6 (runner hygiene). ADR-066 §4.3 and §16 (only a person signs a chunk.
   Chunks with an unchecked licence never reach a customer).
-- **Number.** On 2026-12-23 I ran Glob over `docs/architecture/ADR-*` and Grep for `ADR-1\d\d` over the checkout.
-  The highest number is 100. No file or text names 101 to 199. The goal brief says ADR-101 exists on another branch,
-  so this file takes **102**. I have no shell, so I could not list `origin/main` or the other branches. Before the
-  commit, the orchestrator runs `git fetch origin && git ls-tree -r --name-only origin/main docs/architecture/ | grep
-  -E 'ADR-10[2-9]'` and `git branch -r --contains` checks as usual. The command must print nothing. If it prints a
-  path, this file takes the next free number, and the task texts move with it.
+- **Number: 103 (renumbered from 102 on 2026-12-23, §14).** This plan first took 102. The control-set ADR
+  (`ADR-102-control-set-for-anomaly-detection-one-score-from-readings-to-episodes.md`) merged first with the same
+  number and keeps it. ADR-104 is reserved for another thread. So this file is **ADR-103**, with the same slug. Every
+  reference to "ADR-102" in the history of this plan before 2026-12-23 that means the KB fix and retest now means
+  ADR-103. A reference to ADR-102 in the control-set tasks (`CS-*`) or under `tests/research/control_set/` means the
+  control-set ADR and is unchanged. §14 lists what moved.
 
 ## 0. What was read, what was not
 
@@ -527,10 +527,45 @@ The orchestrator agrees these with the other thread before `KBR-2` or `KBR-3` is
    3. Then `dispatch.sh verifier <id>`.
 
    If the orchestrator does not accept this flow, stop and tell Eugene. A dispatch.sh change belongs to devops-lead.
-3. **Number check** of the header, before the commit.
+3. **Number check** of the header, before the commit. Done: the number is 103 (§14).
 4. **Other thread:** agree §11 before `KBR-2` or `KBR-3` starts.
 5. If `KBR-1` finds no usable statement: stop before any paid call, report with a recommendation, Eugene decides
    (§5.4).
 6. **After any stop** (a `STOP` reading, §5.3 or §5.4): the orchestrator reports the measured result with a
    recommendation. Nothing is built, dispatched or run until Eugene types the next step. No flag changes without his
    word.
+
+## 14. Amendment, 2026-12-23: renumbered from ADR-102 to ADR-103
+
+Eugene's goal of 2026-12-23: the number ADR-102 also names the control-set ADR, which merged first and keeps it.
+ADR-104 is reserved for another thread. This ADR becomes **ADR-103**. Nothing else in this plan changes: no decision,
+no constant, no rule of §8, no `files_scope` path, no dependency of `KBR-3` to `KBR-7`, and no status.
+
+### 14.1 What moves
+
+| Place | Change | Who |
+|---|---|---|
+| This file | Renamed (same slug) from `ADR-102-kb-fix-and-retest-…` to `ADR-103-kb-fix-and-retest-…`; title and the number note of the header | architect (this commit) |
+| `.agents/tasks.json`, `KBR-1` to `KBR-7` | Every "ADR-102" that means this ADR becomes "ADR-103" (title, spec, acceptance, notes). In `KBR-5` also the two planned test names `test_neutral_prompt_is_adr_102_text` and `test_kb_prompt_differs_from_neutral_only_where_adr_102_says` become `..._adr_103_...` (that package is not built yet). Statuses unchanged (`KBR-1`, `KBR-2` done and passed) | architect (this commit) |
+| `docs/agronomy/kb-stuck-humidity-knowledge.md` (line 2, two places) | "ADR-102" → "ADR-103" | `KBR-1r`, agronomist |
+| `src/db/kb_search.py:187`, `tests/api/kb/test_retrieve.py:372`, `tests/db/test_kb_search.py:305`, `:404`, `tests/integration/test_pgvector_kb_search.py:253` (comments and docstrings, all "ADR-102 section 6" of this ADR) | "ADR-102" → "ADR-103", no logic change | `KBR-2r`, backend-engineer |
+
+### 14.2 What stays ADR-102
+
+Every reference to the control-set ADR: the goal sentence of `.agents/tasks.json` on the control set, the tasks `CS-1`
+to `CS-9`, the control-set ADR file itself, and `tests/research/control_set/` (`cases.json`, `charts.py`,
+`episodes.py`, `generated.py`, `schema.py`, `score.py` and their tests). They are not touched.
+
+### 14.3 Trade-off
+
+Two small follow-up tasks are added instead of editing other owners' files here, because the architect writes only to
+`docs/architecture/` and `.agents/tasks.json`. Until they merge, five comments and one report line name ADR-102 for
+this plan. Nobody reads a decision from those lines (the rule and the constants live in this file and in the task
+texts), so the gap is cosmetic. `KBR-1r` and `KBR-2r` depend on nothing, and no other task depends on them: `KBR-3`
+to `KBR-7` do not edit those files. (`KBR-3` and `KBR-4` read the agronomist report; a stale ADR number in its
+second line changes nothing that they check.)
+
+| Task | Owner (assignee) | Depends on | What | Paid |
+|---|---|---|---|---|
+| `KBR-1r` | agronomist | — | "ADR-102" → "ADR-103" in `docs/agronomy/kb-stuck-humidity-knowledge.md` only | none |
+| `KBR-2r` | backend-engineer | — | "ADR-102" → "ADR-103" in the comments and docstrings of the four `KBR-2` files, no logic change | none |
