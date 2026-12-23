@@ -1,6 +1,6 @@
 ---
 collection: alert_playbooks
-source: ADR-065 §1; ADR-061 §1; ADR-061 §3 (D1); ADR-061 §11.1; ADR-061 §11.3; ADR-048 D5; ADR-064 §12
+source: AGRO-KB1 S4; AGRO-KB1 S6; AGRO-KB1 S8; ADR-048 D5; ADR-061 §3 (D1)
 licence: own
 licence_status: checked
 text_origin: own
@@ -16,31 +16,35 @@ review_date:
 reviewed_sha256:
 ---
 
-## Flat humidity inside the range at a level that keeps returning {#flat-humidity-at-a-repeated-level}
+## Flat relative humidity while the air temperature moves points to the probe {#rh-flat-while-air-temperature-moves}
 
-At the one site studied (arm full of Grovsen's recheck), in the run made after the rule of ADR-061 D1, stuck_tolerant raised 155 episodes on relative humidity: 8 rated true, 136 false and 11 unclear. All 136 false episodes rested inside the channel's range, none at 100 %, and every one sat at a level that 2 or more other episodes also rested at. Each of the 8 true episodes shared its level with at most one other episode. 114 of the false episodes fell in the winter half of the default season map (October to April).
+Card fields read: the air temperature window, found by matching `channel_windows[].channel` to `inventory.items[].channel_key` with `inventory.items[].quantity` of air temperature; its `episode.min`, `episode.max` and `episode.slope_per_hour`, set against its `baseline.min` and `baseline.max`; and the same values of the episode's own humidity window.
 
-The detector had learned its normal rest levels from 8 clean weeks between August and early November and does not read the season.
+When the air in the house holds the same amount of water vapour, warming it lowers its relative humidity and cooling it raises it, by a few percent for each degree. A humidity that stays flat while the air temperature clearly moves would need the water content of the air to change in exact step with the temperature. Vents, heating, screens and misting act in steps and with delay, so a humidity that the climate holds through a temperature change swings around its target rather than lying flat. So, when the air temperature window spans clearly more than it does in its baseline and the humidity window stays flat, the card leans to `fault`.
 
-The ratings are rule-made, not a person's verdict: "false" means as flat as the same hours on other days, or resting at a level the channel rests at in other episodes. A new rule about repeated levels agrees with them by construction.
+This does not hold near the top of the range, where condensation keeps the humidity high while the air cools (see the chunk on a rest near the top through sunrise). It says nothing when the air temperature is flat as well, and a combined temperature and humidity box that stops makes both flat together.
 
-Basis: ADR-065 §1 (table and points 1 and 4; none at 100 % because ADR-061 D1 removed those); ADR-061 §11.1 (run A, D1 alone: 136 false humidity episodes).
+Basis: AGRO-KB1 S4 (statement, physical reason and counter-example).
 
-## Relative humidity has no minimum duration {#no-minimum-duration-for-humidity}
+## A rest near the top of the range that goes on through warming and sunrise points to a wet probe {#top-of-range-rest-through-sunrise}
 
-stuck_tolerant applies no minimum duration to relative humidity. At the one site the 8 true humidity episodes lasted 2.0 to 3.92 h. A 4 h minimum lost all 8 of them, and no lower minimum fitted: 2.5 h would lose 5 of the 8 and 3 h would lose 7 of the 8. On that file humidity was detected 2.0 h after onset, its calibrated window.
+Card fields read: the episode's own humidity window (`channel_windows[].episode.max`, `episode.min`, `episode.mean`); the air temperature window's `episode.slope_per_hour`; a radiation or outdoor channel in `weather[]` (`weather[].episode.max`, `weather[].episode.slope_per_hour`); and `episode.duration_minutes`.
 
-The 136 false humidity episodes of the run made after the rule of ADR-061 D1 (run A, D1 alone) therefore remain open work: neither the rule for a rest at 100 % nor a minimum duration reaches them.
+Since ADR-061 D1 the detector clears a rest at saturation itself, so a rest near the top that reaches the card sits just below saturation. When the air warms after sunrise, its relative humidity drops unless water is added just as fast, and the climate computer usually starts drying the air as well. Saturated air therefore lifts in the first hours of light. A sensing element with water on it stays at the top until it has dried. So, when the own humidity window rests near the top of the range and, in that window, the air temperature rises and a radiation channel in `weather[]` rises strongly, the card leans to `fault` (a wet probe).
 
-Basis: ADR-061 §1 (duration and detection after onset); ADR-061 §11.1 (what was measured; run A is D1 alone); ADR-061 §11.3 (open work).
+A dull, wet winter day with little sun, or deliberate fogging to a high level, can keep a closed house near saturation all day. A rest that only outlasts dawn by a short while is normal (see the chunk on a normal rest at saturation). When `weather[]` has no radiation or outdoor channel, this check cannot be made and points neither way.
 
-## The neighbouring channels did not separate a stuck humidity probe from a held humidity {#neighbour-channels-did-not-separate}
+Basis: AGRO-KB1 S8 (statement, physical reason and counter-example); ADR-061 §3 (D1: a rest at saturation is cleared by the detector).
 
-At the one site, nothing in the other channels separated true from false flat humidity. The air temperature was not flat in almost all episodes, true and false alike. The data had no humidity setpoint channel: its only setpoint was the heating setpoint. Grovsen's relation graph could test none of the 155 episodes, because its only non-identity link into humidity uses the vent, and the vent did not move in 96.7 % of the test windows.
+## A second, independent humidity probe of the same air that moves points to this probe {#second-humidity-probe-moves}
 
-Grovsen's relation design names the reason this is hard: when the humidity control holds humidity flat while the temperature moves, a test of the temperature-to-humidity link reads the episode as broken, exactly like a stuck probe.
+Card fields read: `inventory.items[].quantity`, `inventory.items[].location`, `inventory.items[].role` and `inventory.items[].status` of the other channels; and `channel_windows[].episode.min`, `episode.max` and `episode.slope_per_hour` of a second relative humidity channel, against the same values of the episode's own window.
 
-Basis: ADR-065 §1 (points 2 and 3); ADR-064 §12 (the humidity noise may not be reachable this way).
+Two working probes in one compartment sense the same air. If the card lists a second measured humidity channel with the same `location` and its window moves while the own window is flat, the two disagree, and lying flat is the common way a humidity probe fails. In that case the card leans to `fault` for the flat probe.
+
+Before using it, check that the second channel is a probe of its own and not a value worked out from this probe, such as a humidity deficit or a dew point: such a value stays flat with it and seems to confirm a real rest. A second probe in another compartment, beside a vent or a mist line, can move while this air is calm. The card does not say how a channel is computed, and many sites have one humidity probe only; then this check cannot be made.
+
+Basis: AGRO-KB1 S6 (statement, physical reason and counter-example).
 
 ## How a normal rest at saturation looks in the data {#normal-saturation-rest}
 
