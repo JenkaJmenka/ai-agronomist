@@ -3,7 +3,7 @@
 Covers: build_from_config scope parsing (multi-scope, malformed skipped);
 LIVE_SOURCES_JSON parsing (valid, unknown vendor, malformed JSON);
 supervised restart after injected connector crash (backoff); clean stop;
-score-less passthrough when scorer import fails.
+score-less passthrough when a scope has no scorer.
 """
 
 from __future__ import annotations
@@ -78,12 +78,16 @@ def _reset_scope_gate() -> None:
 
 @pytest.fixture(autouse=True)
 def _block_live_scorer(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Block LiveScorer import to test passthrough path."""
+    """Stub ``src.live.scoring`` so scopes build with no scorer (passthrough)."""
     sys.modules.pop("src.live.scoring", None)
 
     class _FailImport:
+        # ``LiveScorer(...)`` returns None: the scope runs unscored. The
+        # builder no longer catches ImportError, so this must import.
         def __getattr__(self, name: str):
-            raise ImportError("LiveScorer not available in test")
+            if name == "LiveScorer":
+                return lambda **_kwargs: None
+            raise AttributeError(name)
 
     sys.modules["src.live.scoring"] = _FailImport()  # type: ignore
     yield
@@ -453,7 +457,7 @@ class TestScorerPassthrough:
     async def test_passthrough_when_scorer_unavailable(
         self, hub: LiveHub, fake_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Readings are published even when LiveScorer import fails."""
+        """Readings are published when the scope has no scorer."""
         monkeypatch.setattr("src.live.runtime.LIVE_AUTOSTART_ENABLED", True)
         runtime = LiveRuntime.build_from_config(hub)
         assert runtime._scopes[0].scorer is None
@@ -808,7 +812,7 @@ class TestScorerEmitIntervalWiring:
     ) -> None:
         """Build a LIVE_SOURCES_JSON scope with fast+slow sources and verify
         the scorer's _emit_interval == min(poll_intervals), not the default."""
-        # Un-block LiveScorer import for this test.
+        # Drop the stub so this test builds the real LiveScorer.
         sys.modules.pop("src.live.scoring", None)
         monkeypatch.setattr("src.live.runtime_builder.MOCK_SCADA_ENABLED", False)
         source_defs = [

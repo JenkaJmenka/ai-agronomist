@@ -5,9 +5,10 @@ per-scope contexts (connectors + merger + scorer).  This module is the
 growth axis for new vendors and env knobs — the runtime itself only owns
 task lifecycle.
 
-The scorer (``src.live.scoring.LiveScorer``) is imported **lazily**:
-if the module is absent (parallel agent not yet delivered), a passthrough
-is used and a warning is logged — the rest of the pipeline still runs.
+The scorer (``src.live.scoring.LiveScorer``) is imported inside the scope
+build, never behind ``try/except ImportError``: a broken scoring
+import makes ``build_scopes_from_config`` raise at boot instead of running
+every scope silently unscored.
 """
 
 from __future__ import annotations
@@ -153,22 +154,18 @@ def _build_scope(
         emit_interval = MOCK_SCADA_INTERVAL_SECONDS
         grace_seconds = LIVE_MERGE_GRACE_SECONDS
 
-    scorer: Any = None
-    try:
-        from src.live.scoring import LiveScorer  # lazy — may not exist yet
-        scorer = LiveScorer(
-            tenant_id=tenant_id,
-            greenhouse_id=greenhouse_id,
-            hub=hub,
-            threshold=LIVE_ANOMALY_THRESHOLD,
-            emit_interval=emit_interval,
-        )
-    except ImportError:
-        logger.warning(
-            "LiveScorer not available for %s/%s — running without anomaly scoring.",
-            tenant_id,
-            greenhouse_id,
-        )
+    # Resolved per build (tests substitute ``src.live.scoring`` in sys.modules)
+    # but un-guarded: an import error must fail the build, not degrade to an
+    # unscored pipeline.
+    from src.live.scoring import LiveScorer
+
+    scorer: Any = LiveScorer(
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        hub=hub,
+        threshold=LIVE_ANOMALY_THRESHOLD,
+        emit_interval=emit_interval,
+    )
 
     async def on_reading(event: LiveReadingEvent) -> None:
         # After Clear all data the scope stays muted until Go Live resumes it.
