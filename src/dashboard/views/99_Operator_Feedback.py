@@ -62,10 +62,7 @@ with st.expander("🤖 Clear Trained Models"):
         try:
             from src.dashboard.services.http_utils import api_delete
 
-            r = api_delete(
-                f"{client.base_url}/api/learning/models",
-                params={"tenant_id": tenant},
-            )
+            r = api_delete(f"{client.base_url}/api/models/{tenant}/versions")
             d = r.json()
             st.success(
                 f"Cleared {d.get('deleted_versions', 0)} model(s)."
@@ -263,11 +260,10 @@ else:
             render_diagnosis_card(incident)
         with col_right:
             try:
-                stats = client.statistics(tenant)
                 prog = client.learning_progress(tenant)
             except Exception:
-                stats, prog = {}, {}
-            render_learning_progress(progress=prog, statistics=stats)
+                prog = {}
+            render_learning_progress(progress=prog)
 
         st.subheader("Label incident")
         with st.form("label_form"):

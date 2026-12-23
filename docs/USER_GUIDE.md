@@ -1268,19 +1268,17 @@ feedback becomes excellent at last week's fault and blind to everything else.
 
 ## Online learning
 
-Continuous incremental adaptation, separate from full retraining:
+Continuous incremental adaptation, separate from full retraining.
 
-```bash
-curl -X POST http://localhost:8000/api/learning/observe \
-  -H "Content-Type: application/json" \
-  -d '{"tenant_id":"tenant_1","greenhouse_id":"gh_A","sequences":[[...]]}'
-```
+The `/api/learning/*` routes (`observe`, `jobs/observe`, `predict`,
+`statistics`, `history`, `drift`, model reset) were removed in 2026-12: no page
+called them. Online learning is not available in this deployment: it needs a
+shared base model, and models resolve per tenant (BACKLOG-12). To reset a
+tenant's trained models use `DELETE /api/models/{tenant_id}/versions`; to read
+the active model use `GET /api/models/{tenant_id}`.
 
 `ONLINE_LEARNING_RATE` 1e-4, `ONLINE_UPDATE_INTERVAL` 50, `ONLINE_BATCH_SIZE` 32,
-gradient clipping at 1.0.
-
-Drift is tracked at `DRIFT_WINDOW_SIZE` 100 with `DRIFT_THRESHOLD` 0.3; check it
-with `GET /api/learning/drift`.
+gradient clipping at 1.0 remain the learner's settings in `src/config.py`.
 
 ---
 

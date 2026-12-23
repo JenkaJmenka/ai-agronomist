@@ -1,4 +1,5 @@
 import type { AnomalyEpisode } from "@/features/anomalies/api/episodes";
+import { DetectorEvidence } from "@/features/anomalies/components/DetectorEvidence";
 import { MonitoringJumpLink } from "@/features/anomalies/components/MonitoringJumpLink";
 import {
   formatChannel,
@@ -74,6 +75,7 @@ export function DetectorEpisodeCard({ episode }: { readonly episode: AnomalyEpis
         <p>{reason}</p>
         {likelyCause ? <p>Likely cause: {likelyCause}</p> : null}
       </div>
+      <DetectorEvidence recordId={episode.record_id ?? episode.episode_id} />
       <p className="text-xs text-text-muted">
         This kind of check flags a span as a whole: it has no per-reading score and no sample list.
       </p>

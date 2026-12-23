@@ -14,7 +14,7 @@ import {
   type SensorRow,
 } from "@/features/monitoring/api/readings";
 import { ChannelToggles } from "@/features/monitoring/components/ChannelToggles";
-import { EpisodeJumpNote } from "@/features/monitoring/components/EpisodeJumpNote";
+import { EpisodeJumpCard } from "@/features/monitoring/components/EpisodeJumpCard";
 import { LiveAnomalyStrip } from "@/features/monitoring/components/LiveAnomalyStrip";
 import { ReadingsTable } from "@/features/monitoring/components/ReadingsTable";
 import { SensorTiles } from "@/features/monitoring/components/SensorTiles";
@@ -361,13 +361,6 @@ function MonitoringBody({
           )}
 
           <Card title="Time series">
-            {episodeJump.band !== null && episodeJump.from !== null && episodeJump.to !== null ? (
-              <EpisodeJumpNote
-                from={episodeJump.from}
-                to={episodeJump.to}
-                onClear={episodeJump.clear}
-              />
-            ) : null}
             <SensorTimeSeriesChart
               rows={deferredChartRows}
               channels={channels}
@@ -382,6 +375,17 @@ function MonitoringBody({
               episodeBand={episodeJump.band}
             />
           </Card>
+          {episodeJump.band !== null && episodeJump.from !== null && episodeJump.to !== null ? (
+            <EpisodeJumpCard
+              episodeId={episodeJump.episodeId}
+              from={episodeJump.from}
+              to={episodeJump.to}
+              windowFrom={from}
+              windowTo={to}
+              band={episodeJump.band}
+              onClear={episodeJump.clear}
+            />
+          ) : null}
           <Card
             title={`Readings (${deferredTableRows.length.toLocaleString()} rows, newest first)`}
           >

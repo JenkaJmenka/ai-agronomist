@@ -316,12 +316,16 @@ class TestVpdRuntimeIntegration:
 
     @pytest.fixture(autouse=True)
     def _block_live_scorer(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Block LiveScorer import to test passthrough path."""
+        """Stub ``src.live.scoring`` so scopes build with no scorer (passthrough)."""
         sys.modules.pop("src.live.scoring", None)
 
         class _FailImport:
+            # ``LiveScorer(...)`` returns None: the scope runs unscored. The
+            # builder no longer catches ImportError, so this must import.
             def __getattr__(self, name: str):
-                raise ImportError("LiveScorer not available in test")
+                if name == "LiveScorer":
+                    return lambda **_kwargs: None
+                raise AttributeError(name)
 
         sys.modules["src.live.scoring"] = _FailImport()  # type: ignore
         yield

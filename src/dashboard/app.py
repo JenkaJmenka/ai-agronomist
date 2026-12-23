@@ -20,11 +20,6 @@ active_monitoring = [
         title="Climate Data",
         icon="🌡️",
     ),
-    st.Page(
-        "views/1_Active_Monitoring/3_Gas_Monitoring.py",
-        title="Gas Monitoring",
-        icon="🧪",
-    ),
 ]
 
 detection_pages = [

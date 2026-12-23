@@ -138,9 +138,12 @@ The backup is for damage this plan does not foresee. The level-3 rollback does n
 (R1 to R6) holds. Write down the merge commit as `NEW_SHA`.
 
 **3.2 Watch CI on `main`.** GitHub → Actions, filter branch `main`, commit `NEW_SHA`. These workflows run on a push to
-`main`: `backend-tests`, `PostgreSQL Integration Tests`, `web-ci`, `openapi-drift`, `agent-orchestration`
-(`.github/workflows/*.yml`, `on.push.branches`). Expected: all green. If one fails: the deploy should not start
-(step 2.6). Uploads stay paused. Tell Eugene; the fix is level 2 (section 5).
+`main`: `backend-tests`, `research-tests`, `PostgreSQL Integration Tests`, `web-ci`, `openapi-drift`,
+`agent-orchestration` (`.github/workflows/*.yml`, `on.push.branches`). Expected: all green. If one fails: the deploy
+should not start (step 2.6). Uploads stay paused. Tell Eugene; the fix is level 2 (section 5).
+`research-tests` (job `pytest (research)`, offline research spikes in `tests/research`) is not the merge gate; it
+has its own workflow so a research failure does not turn `backend-tests` red. If only `research-tests` is red, still
+tell Eugene before going on.
 
 **3.3 Watch the three Railway builds.** Dashboard: each service → Deployments → the new deployment on `NEW_SHA`. `verified 2026-12-10 (docs/runbooks/deploy.md:150, Deployments list)`.
 

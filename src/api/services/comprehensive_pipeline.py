@@ -518,15 +518,17 @@ def _observe_online_learner(
 ) -> None:
     """Feed a detected anomaly sequence to the per-tenant online learner.
 
-    Uses the same singleton manager as src.api.routes.learning so all callers
-    share one set of per-tenant model weights.  The anomaly_score is retained
+    Uses the singleton manager in src.api.services.online_learning_manager so
+    all callers share one set of per-tenant model weights.  The anomaly_score is retained
     as a parameter for observability (logged below) and future extension.
     The current OnlineLearner.observe() API accepts only the raw sequence.
     """
     # Import here to avoid a circular import at module load time.
-    from src.api.routes.learning import _get_manager  # noqa: PLC0415
+    from src.api.services.online_learning_manager import (  # noqa: PLC0415
+        get_online_learning_manager,
+    )
 
-    manager = _get_manager()
+    manager = get_online_learning_manager()
     manager.observe(customer_id, sequence)
     logger.debug(
         "Online learner observed anomaly sequence for tenant %s (score=%.4f)",
