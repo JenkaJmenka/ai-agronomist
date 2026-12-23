@@ -226,9 +226,6 @@ class DashboardApiClient:
     def learning_progress(self, customer_id: str) -> Dict[str, Any]:
         return self._get(f"/api/feedback/learning-progress/{customer_id}")
 
-    def statistics(self, customer_id: str) -> Dict[str, Any]:
-        return self._get(f"/api/feedback/statistics/{customer_id}")
-
     def list_open_incidents(
         self, tenant_id: str, greenhouse_id: Optional[str] = None
     ) -> List[Dict[str, Any]]:
@@ -252,7 +249,7 @@ class DashboardApiClient:
     def get_active_model_version(self, tenant_id: str) -> str:
         """Return active model_id for tenant, or 'baseline' if none deployed."""
         try:
-            r = self._get(f"/api/learning/models/{tenant_id}/active-version")
+            r = self._get(f"/api/models/{tenant_id}")
             return r.get("model_id", "baseline")
         except Exception:
             return "baseline"

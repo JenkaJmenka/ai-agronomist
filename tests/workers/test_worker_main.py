@@ -14,7 +14,6 @@ from src.mq.topology import (
     LLM_AI_REVIEW_QUEUE,
     LLM_EXPLAIN_QUEUE,
     LLM_MAP_QUEUE,
-    TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
     UPLOAD_PORTIONS_QUEUE,
@@ -75,7 +74,6 @@ class TestBuildBindings:
         assert names == [
             UPLOAD_PORTIONS_QUEUE,
             UPLOAD_FINALIZE_QUEUE,
-            TRAINING_ONLINE_QUEUE,
             TRAINING_RETRAIN_QUEUE,
             UPLOAD_PREPARE_QUEUE,
             LLM_EXPLAIN_QUEUE,
@@ -136,7 +134,6 @@ class TestBuildBindings:
         assert [b.queue_name for b in bindings] == [
             UPLOAD_PORTIONS_QUEUE,
             UPLOAD_FINALIZE_QUEUE,
-            TRAINING_ONLINE_QUEUE,
             TRAINING_RETRAIN_QUEUE,
             UPLOAD_PREPARE_QUEUE,
         ]

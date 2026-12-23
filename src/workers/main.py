@@ -35,7 +35,6 @@ from src.mq.topology import (
     LLM_AI_REVIEW_QUEUE,
     LLM_EXPLAIN_QUEUE,
     LLM_MAP_QUEUE,
-    TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
     UPLOAD_PORTIONS_QUEUE,
@@ -48,7 +47,6 @@ from src.mq.schemas import (
     LlmAiReviewMessage,
     LlmExplainMessage,
     LlmMapMessage,
-    OnlineTrainingPortionMessage,
     RetrainJobMessage,
     UploadFinalizeMessage,
     UploadPortionMessage,
@@ -128,19 +126,6 @@ def build_bindings() -> list[QueueBinding]:
             on_terminal_failure=_terminal_job_failure,
         ),
     ]
-    try:
-        from src.workers.training_consumer import handle_online_portion
-
-        bindings.append(
-            QueueBinding(
-                queue_name=TRAINING_ONLINE_QUEUE,
-                schema=OnlineTrainingPortionMessage,
-                handler=handle_online_portion,
-                on_terminal_failure=_terminal_job_failure,
-            )
-        )
-    except ImportError:
-        logger.warning("training_consumer not available — %s not consumed", TRAINING_ONLINE_QUEUE)
     try:
         from src.workers.retrain_consumer import handle_retrain_job
 
