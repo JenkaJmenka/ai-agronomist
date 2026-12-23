@@ -1,10 +1,15 @@
-# ADR-101: Control set for anomaly detection — about 20 fixed situations, one score, measured from readings to episodes
+# ADR-102: Control set for anomaly detection — about 20 fixed situations, one score, measured from readings to episodes
 
-- Status: Proposed (plan only; Eugene accepted step 2 of the plan, "measure first, refactor later", 2026-12-23)
+- Status: Proposed (plan only; Eugene accepted step 2 of the plan, "measure first, refactor later", 2026-12-23).
+  **Amended 2026-12-23** by Eugene's second goal of that day: renumbered from ADR-101, real case R14, "cause open",
+  target type names. The amendment record is §9; the text below is the amended plan.
 - Date: 2026-12-23
 - Deciders: Eugene (goal, labels); architect (design, tasks)
 - Tasks: `CS-1` .. `CS-8` in `.agents/tasks.json`, all qa-engineer, all under `tests/research/control_set/`
 - Touches no file under `src/`, `web/`, `alembic/`, no production flag, no paid call.
+- Number: this ADR was written as ADR-101. The number 101 now belongs to
+  `ADR-101-anomaly-taxonomy-and-detection-architecture` (another thread). Every "ADR-101" in this file means that
+  taxonomy ADR.
 
 ## 0. What was read, and what was not
 
@@ -22,11 +27,16 @@ Read on 2026-12-23 in the main checkout (the architect has no shell: no git comm
   `tests/research/injection/{faults,weeks,corpus}.py`, `tests/research/product/conftest.py`.
 - Results: `tests/research/results/real_data_recheck_deficit_min_duration.json` (meta, the temperature
   `stuck_tolerant` episodes of arm `full`, lines 52805-53134), `tests/research/relation/tables/tenant_1_s_roles.json`.
+- For the amendment: `/mnt/project-files/analysis/detection-refactor/ADR-101-anomaly-taxonomy-and-detection-architecture.md`
+  §2, §3.1 to §3.3 (the file is not in `docs/architecture/` of the working tree on this date);
+  `tenant_1_s_roles.json:11`, `:13`, `:18` (`measured_pipe_1_temp`, `calculated_heating_temp` with role `setpoint`,
+  `outdoor_temp`).
 
 Not verified, and said again where it matters:
 
-1. The thread "Redefine anomaly types and simplify detection" is not a file the architect can read. Type names
-   below are the names in the code; D8 keeps one place to rename them.
+1. Target type names (D8) come from §3.1 of the ADR-101 copy named above, which lists nine types. The tenth name of
+   Eugene's goal, `stuck_at_physical_limit`, is not in that copy; it is taken from the goal as given (open
+   question 7).
 2. Whether `matplotlib` is installed in the project venv, in CI, or in `~/Projects/grovsen-sn-venv`. It is in no
    requirements file (`requirements.txt`, `requirements-dev.txt` read).
 3. Any run time. The only measured figure is 46.7-52.0 s per upload arm of the tenant year on the Mac
@@ -36,6 +46,8 @@ Not verified, and said again where it matters:
    D4 and D7 are written so that an unknown label is counted and named, never dropped.
 5. "Today" figures of the goal (18, 55, 47 pieces) were read on the production page. The control set measures a
    scratch run of the current code on the file (D3), which can differ (limit L2).
+6. R14 is Eugene's statement in the goal (the setpoint channel holds one value from 12 Nov to 24 Dec while the air
+   is far below it). The architect saw no reading and no chart of it; the dates are days, not times.
 
 ## 1. Context
 
@@ -70,14 +82,20 @@ where a case comes from is a key of the file's `sources` table, not free text. T
 file is read (`corpus.py:6-8`); the file is 2025 data shifted into 2026.
 
 `label_status` is `proposed` or `confirmed_by_eugene`. A case is confirmed only with `confirmed_by: "eugene"` and
-a `confirmed_at` date; `proposed` has both null. The validator rejects every other combination. **All 21 cases
+a `confirmed_at` date; `proposed` has both null. The validator rejects every other combination. **All 22 cases
 start `proposed`, the generated ones too**: the fault is known by construction, but whether "one or more episodes
 within one hour" is the right expectation is Eugene's call. No agent sets `confirmed_by_eugene` without a message
 of Eugene that names the case ids; that edit is a later task, not planned here.
 
 `set_version` is 1. A change of any `expected` block, or a case added or removed, raises it. Confirming a label
 without changing `expected` does not. Every score prints `set_version` and the sha256 of `cases.json`: two scores
-are comparable only when both match.
+are comparable only when both match. (The amendment of §9 keeps version 1: no file and no score existed yet.)
+
+**`note` and "cause open" (amendment).** `note` is free text without a digit. Eugene does not know what the
+greenhouse did from 12 Nov to 25 Dec (empty, cold, or controls frozen). The cases of that time, R01, R02 and R14,
+therefore carry the words `cause open` in `note` and expect **one long episode per condition, not many pieces**,
+whatever the cause turns out to be. The validator enforces the link: a case whose note contains `cause open` must
+have `expected.episodes` `"1"`. No expectation of these cases names a cause, and none may be narrowed to one.
 
 JSON, not CSV: `expected` and `chart_panels` are nested, and the validator gives the "columns" (who, when) the
 same strictness a table would. Rejected: CSV with packed cells — hand edits break silently.
@@ -131,7 +149,9 @@ Every row of the three tables becomes one dict (§4.3): `channels`, `start`, `en
   shows the matched count per source, so it is visible. Open question 1.
 - The "setpoint excursion" rows of the Anomalies page are computed in the browser from readings
   (`web/features/anomalies/AnomaliesView.tsx:106-108`, `SetpointExcursionsSection.tsx:19`). They are in no table
-  and are **not** episodes here. This is why the cold weeks (R02) have "no episode" today.
+  and are **not** episodes here. No detector on the upload path compares the air with its setpoint today
+  (`under_heating` and `over_heating` are on for live and off for upload, ADR-101 §3.1 row 8). This is why R14
+  reads "missed" today.
 
 Matching and pass rule (`score.py`, pure):
 
@@ -142,8 +162,20 @@ Matching and pass rule (`score.py`, pure):
   start lies within `tolerance_start_hours` of the period start and whose end lies within `tolerance_end_hours` of
   the period end.
 - `"1"` is added to the goal's "0 or 1+" because "one episode, today 18 pieces" cannot be expressed otherwise.
-- A case that cannot be judged (a channel of it is not in the file, its period is outside the file span, a
-  generated fault was not injected or was weakened by clipping) is `error`. It counts as not passed and is named.
+- **Silent channels (amendment).** `expected.silent_channels` lists channels that must carry no episode of their
+  own in the window. A **silent hit** is an episode of ANY type that overlaps the window, shares a channel with
+  `silent_channels` and shares **no** channel with `expected.channels`. One silent hit fails the case (reason
+  `silent_channel_episode`). An episode that lists an expected channel and a silent channel together is not a
+  silent hit: it is the episode on the expected channel and is judged by the rules above (a future
+  `setpoint_not_reached` episode may list the air and its setpoint). Reasons are checked in the order `count`,
+  `start_out_of_tolerance`, `end_out_of_tolerance`, `silent_channel_episode`; the first that applies is reported.
+  Why a new field and not a second case: R14 is one statement ("one episode on the air, none on the setpoint") and
+  one point of the score; two cases would let half of it pass.
+- **"Missed"** is a case that expects `1` or `1+` and has `matched: 0` (result `fail`, reason `count`). No new
+  result word: the per-case line shows the count.
+- A case that cannot be judged (an expected or silent channel of it is not in the file, its period is outside the
+  file span, a generated fault was not injected or was weakened by clipping) is `error`. It counts as not passed
+  and is named.
 
 **The one score** is `passed / all cases`. Beside it: the same for `confirmed_by_eugene` cases only, and per type
 name. The output (stdout and `control_set_score.json`) holds case ids, counts, type and source names, the
@@ -209,7 +241,8 @@ Cost: (1 + 5) arms x 2 uploads. At the one measured figure (not verified item 3)
 repository (refused inside it). Each chart: the case's `chart_panels` (one panel per inner list, channels of a
 panel share ONE y axis — findings Part 1 item 1: two y axes hid the plant-air offset), a window of the period plus
 a margin at both ends, the proposed expected period shaded, today's episodes as thin bars under the panels when
-the episode file is given, white background, plain labels (case id, title, channel keys, UTC).
+the episode file is given, white background, plain labels (case id, title, channel keys, UTC). The subtitle also
+names the silent channels of the case ("no episode expected on ...").
 
 Split in two so the logic is tested without a plotting library: `chart_plan` (pure: window, panels, spans, labels,
 file name) and `render_png` (matplotlib, imported inside the function, `Agg` backend). matplotlib is in no
@@ -218,19 +251,46 @@ step (devops-lead) for a tool one person uses on one machine; not done. Cost: th
 matplotlib is missing, so the first proof of a real PNG is the Mac run (CS-8). `run_all` checks the import before
 any upload and prints the one `pip install` line if it fails.
 
-### D8. Type names in one place
+### D8. Type names in one place, with the target name beside today's name
 
 `types.json` (§4.2): `sources` maps an episode source (a detector label of today's code) to a type key; `types`
-gives each type key a `name`. Cases and `count_types` use type keys; scores are grouped and printed by `name`.
-Renaming a type to the thread's word is one edit of `name`; giving two keys the same `name` merges them in the
-per-type score. A source that is not in `sources` has the type `unmapped`: counted under `*`, listed by name in
-the output.
+gives each type key a `name` and a `target`. Cases and `count_types` use type keys; scores are grouped and printed
+by `name`. Renaming a type is one edit of `name`; giving two keys the same `name` merges them in the per-type
+score. A source that is not in `sources` has the type `unmapped`: counted under `*`, listed by name in the output.
 
-Type keys are today's code names: detector ids (`stuck_fault`, `stuck_tolerant`, `pair_air_canopy`,
-`pair_psychrometric`, `pair_redundant`, `statistical`, `noise`), `drift` (source `drift_watch`),
-`setpoint_excursion` (the web section's name; no source writes it today), the fault families of `faults.py:9-23`
-for generated cases (`spike`, `temperature_stuck`, `humidity_stuck`, `level_shift`, `humidity_offset`,
-`decouple_temp_up`, `decouple_light_down`; `noise` is shared with the detector), and `normal`.
+Type keys are today's code names and stay the keys: detector ids (`stuck_fault`, `stuck_tolerant`,
+`pair_air_canopy`, `pair_psychrometric`, `pair_redundant`, `statistical`, `noise`), `drift` (source
+`drift_watch`), `setpoint_excursion` (the web section's name; no source writes it today), the fault families of
+`faults.py:9-23` for generated cases (`spike`, `temperature_stuck`, `humidity_stuck`, `level_shift`,
+`humidity_offset`, `decouple_temp_up`, `decouple_light_down`; `noise` is shared with the detector), and `normal`.
+One key is added by the amendment: `setpoint_not_reached` (the type of R14; no source writes it today).
+
+**`target` (amendment)** is the type id of the target taxonomy (ADR-101 §3.1) that will own this key's
+situations after the refactoring, or `null` when the taxonomy has none. Allowed values, as Eugene's goal lists
+them: `gap`, `out_of_range`, `spike`, `level_shift`, `noise`, `stuck`, `pair_divergence`, `setpoint_not_reached`,
+`drift`, `stuck_at_physical_limit`. The validator rejects any other text.
+
+| Type key (today's name) | `target` | Why |
+|---|---|---|
+| `stuck_fault`, `stuck_tolerant`, `temperature_stuck`, `humidity_stuck` | `stuck` | ADR-101 §3.1 row 6: three detectors today, one type |
+| `pair_air_canopy`, `pair_psychrometric`, `pair_redundant` | `pair_divergence` | row 7 (b), (c), (a) |
+| `noise` | `noise` | row 5 |
+| `spike` | `spike` | row 3 |
+| `level_shift` | `level_shift` | row 4 |
+| `drift` | `drift` | row 9 |
+| `setpoint_excursion`, `setpoint_not_reached` | `setpoint_not_reached` | row 8 |
+| `statistical` | `null` | ADR-101 §3.3: "unusual for this hour" has no type and no sign |
+| `humidity_offset` | `null` | §3.3: not detected with one humidity probe |
+| `decouple_temp_up`, `decouple_light_down` | `null` | §3.3: lost relation is not detected |
+| `normal` | `null` | not an anomaly |
+
+`gap`, `out_of_range` and `stuck_at_physical_limit` are allowed values that no key uses today (open question 7).
+`target` is a label only: the score still groups by `name`, so today's numbers stay readable in today's words.
+Grouping by `target` later is one line in `score.py` and no new `set_version`. Trade-off of a second field instead
+of renaming: two names per type to keep in step, but the keys the code writes today stay matchable and the target
+word is fixed in one reviewed place before any detector is renamed. Rejected: rename the keys to the target names
+now — today's sources (`stuck_fault`, `stuck_tolerant`) would collapse into one key and leave-one-out per source
+would lose its per-type line.
 
 ### D9. One command on the Mac
 
@@ -257,21 +317,31 @@ Committing the first counts-only result (`tests/research/results/control_set_sco
 
 CI has no tenant file. The tests of CS-1..CS-7 run on committed fixtures and synthetic frames through the same
 upload path (`tests/fixtures/native_dec_stuck_fault.csv`, `tests/research/product/conftest.py` `product_frame`).
-The 21 real expectations are judged only on the Mac. No acceptance criterion holds a score.
+The 22 expectations are judged only on the Mac. No acceptance criterion holds a score.
 
 ## 3. Limits of the measure
 
 - L1. LSTM stand-in: a constant score; since ADR-014 B9 the LSTM cannot raise an alert.
 - L2. Empty site, one upload, SQLite, the sync path. Production holds earlier uploads, timer runs and binding
   states that already moved, so production counts can differ from the scratch run.
-- L3. Twenty-one cases are a ratchet, not an accuracy estimate. One case is 4.8 points.
+- L3. Twenty-two cases are a ratchet, not an accuracy estimate. One case is 4.5 points.
 - L4. Proposed labels are the architect's reading of the two source files, which are themselves an AI reading
-  ("NOT a human label"). Until Eugene confirms, the score says "agrees with the proposal".
+  ("NOT a human label"), and for R14 of Eugene's words in the goal. Until Eugene confirms, the score says "agrees
+  with the proposal".
 - L5. Leave-one-out by filter is not causal (D6).
-- L6. Cases overlap in time on purpose in one place: R01 and R07 (and R05) lie inside R02's weeks. They count
-  different channels or types, so no pair of cases contradicts each other. Rule, tested by CS-1: two cases of the
-  same kind that share an expected channel and can count a common type must not have overlapping windows when one
-  expects `0` or `1` and the other `1` or `1+`. Real and generated cases are scored on different uploads (D3).
+- L6. Cases overlap in time on purpose: R01, R05 and R07 lie inside the weeks of R02 and R14 and count other
+  channels or types; R02 and R14 are the same condition on the same channel. The rule, tested by CS-1
+  (`conflicts()`): take two cases of the same kind whose windows overlap. Real and generated cases are scored on
+  different uploads (D3) and are never compared.
+  - (a) They share an expected channel and can count a common type (`*` is common with every type). They conflict
+    when one expects `0` and the other `1` or `1+`; when one expects `1` and the other `1+`; and when both expect
+    `1`, **unless one episode can pass both**: the start ranges `[period.start - tolerance_start, period.start +
+    tolerance_start]` of the two cases intersect and the end ranges intersect.
+  - (b) A silent channel of one is an expected channel of the other, and the other expects `1` or `1+`: conflict.
+  - R02 and R14 pass (a) by construction: the same expected period, start ranges equal, R02's end range inside
+    R14's. One `setpoint_not_reached` episode on `temperature` over the period passes both.
+- L7. A target-behaviour case (R14) cannot pass until a detector of its type exists on the upload path. It lowers
+  today's score by one case on purpose; it is the ratchet for that detector, not a fault of the measure.
 
 ## 4. Shapes (the contract)
 
@@ -284,33 +354,44 @@ The 21 real expectations are judged only on the Mac. No acceptance criterion hol
   "generated_seed": 0,
   "sources": {"F": "analysis/browser-check-2026-12-23/findings.md", "T": "analysis/detector-types-generated-vs-real-2026-12-23.md",
               "RR": "tests/research/results/real_data_recheck_deficit_min_duration.json",
-              "W": "tests/research/injection/weeks.py", "INJ": "tests/research/injection/faults.py"},
+              "W": "tests/research/injection/weeks.py", "INJ": "tests/research/injection/faults.py",
+              "E": "Eugene, goal of the amendment (ADR-102 section 9)"},
   "cases": [
     {
-      "id": "R01", "kind": "real", "type": "stuck_fault", "title": "Humidity saturated for a month",
-      "channels": ["humidity"],
-      "period": {"start": "2026-11-24T17:45:00+00:00", "end": "2026-12-25T07:15:00+00:00"},
-      "expected": {"episodes": "1", "channels": ["humidity"], "count_types": ["*"],
-                   "period": {"start": "2026-11-24T17:45:00+00:00", "end": "2026-12-25T07:15:00+00:00"},
-                   "tolerance_start_hours": 6, "tolerance_end_hours": 1},
+      "id": "R14", "kind": "real", "type": "setpoint_not_reached",
+      "title": "Heating setpoint flat while the air stays far below it",
+      "channels": ["temperature", "calculated_heating_temp"],
+      "period": {"start": "2026-11-12T00:00:00+00:00", "end": "2026-12-25T00:00:00+00:00"},
+      "expected": {"episodes": "1", "channels": ["temperature"], "silent_channels": ["calculated_heating_temp"],
+                   "count_types": ["setpoint_not_reached"],
+                   "period": {"start": "2026-11-12T00:00:00+00:00", "end": "2026-12-25T00:00:00+00:00"},
+                   "tolerance_start_hours": 48, "tolerance_end_hours": 48},
       "label_status": "proposed", "confirmed_by": null, "confirmed_at": null,
-      "source_ref": "F", "note": "",
-      "chart_panels": [["humidity"], ["measured_hd"], ["temperature", "outdoor_temp"]],
+      "source_ref": "E",
+      "note": "cause open; target behaviour: no detector on the upload path compares the air with its setpoint today, so the first score reads this case as missed",
+      "chart_panels": [["temperature", "calculated_heating_temp", "outdoor_temp"], ["measured_pipe_1_temp"]],
       "generated": null
     }
   ]
 }
 ```
 
-A generated case has `"generated": {"family": "...", "variant": "...", "week": 25, "day": 3}` and
-`"chart_panels": null`. No other key is allowed anywhere.
+`expected.silent_channels` is present in every case and is `[]` where nothing is said. A generated case has
+`"generated": {"family": "...", "variant": "...", "week": 25, "day": 3}` and `"chart_panels": null`. No other key
+is allowed anywhere. (The digits inside a source text of `sources` are allowed; the no-digit rule is for `title`
+and `note`.)
 
 ### 4.2 `types.json`
 
 ```json
-{"types": {"stuck_fault": {"name": "stuck_fault"}, "normal": {"name": "normal"}},
+{"types": {"stuck_fault": {"name": "stuck_fault", "target": "stuck"},
+           "statistical": {"name": "statistical", "target": null},
+           "setpoint_not_reached": {"name": "setpoint_not_reached", "target": "setpoint_not_reached"},
+           "normal": {"name": "normal", "target": null}},
  "sources": {"stuck_fault": "stuck_fault", "drift_watch": "drift"}}
 ```
+
+Every entry of `types` has exactly the keys `name` and `target` (the table of D8).
 
 ### 4.3 Normalised episode
 
@@ -324,48 +405,69 @@ A generated case has `"generated": {"family": "...", "variant": "...", "week": 2
 ### 4.4 Score
 
 ```json
-{"set_version": 1, "cases_sha256": "...", "total": {"passed": 0, "cases": 21},
+{"set_version": 1, "cases_sha256": "...", "total": {"passed": 0, "cases": 22},
  "confirmed": {"passed": 0, "cases": 0},
  "by_type": [{"name": "statistical", "passed": 0, "cases": 4}],
  "cases": [{"id": "R01", "result": "fail", "reason": "count", "expected": "1", "matched": 18,
-            "matched_by_source": {"stuck_fault": 18}}],
+            "matched_by_source": {"stuck_fault": 18}, "silent_matched": 0, "silent_by_source": {}}],
  "unmapped_sources": [], "meta": {}}
 ```
 
 `result` is `pass`, `fail` or `error`; `reason` is `count`, `start_out_of_tolerance`, `end_out_of_tolerance`,
-`channel_missing`, `period_outside_file`, `not_injected` or null. The numbers above are an example of the form,
-not a measurement.
+`silent_channel_episode`, `channel_missing`, `period_outside_file`, `not_injected` or null. `silent_matched` and
+`silent_by_source` count the silent hits of D4 (0 and `{}` for a case without silent channels). The numbers above
+are an example of the form, not a measurement.
 
 ## 5. The cases (all `proposed`)
 
-Real, 13. Times UTC. "ct" = `count_types`; tolerance in hours start/end.
+Real, 14. Times UTC. "ct" = `count_types`; tolerance in hours start/end; "silent" = `expected.silent_channels`
+(empty where not shown).
 
-| id | type | title | expected channels | expected period | episodes | ct | tol | ref |
-|---|---|---|---|---|---|---|---|---|
-| R01 | stuck_fault | Humidity saturated for a month | humidity | 2026-11-24 17:45 -> 2026-12-25 07:15 | 1 | * | 6/1 | F |
-| R02 | setpoint_excursion | Cold weeks, air far below the heating setpoint | temperature | 2026-11-12 18:10 -> 2026-12-17 00:00 | 1 | * | 24/24 | F |
-| R03 | pair_air_canopy | Steady plant to air offset at night | temperature, measured_plant_temp | 2026-12-26 16:00 -> 2026-12-30 09:00 | 0 | pair_air_canopy | 0/0 | F |
-| R04 | statistical | Humidity step down in one sample | humidity, measured_hd | 2026-12-25 09:05 -> 2026-12-25 09:35 | 1 | * | 0.5/1 | F |
-| R05 | statistical | Heating pipes switching on and off | measured_pipe_1_temp, measured_pipe_2_temp | 2026-12-03 00:00 -> 2026-12-10 00:00 | 0 | statistical | 0/0 | F |
-| R06 | statistical | Deficit rises with the midday sun | measured_hd | 2026-10-19 00:00 -> 2026-10-26 00:00 | 0 | statistical | 0/0 | F |
-| R07 | statistical | Small deficit changes near saturation | measured_hd | 2026-12-04 00:00 -> 2026-12-12 00:00 | 0 | statistical | 0/0 | F |
-| R08 | stuck_tolerant | Air temperature flat at night, first | temperature | 2026-10-02 02:05 -> 2026-10-02 05:20 | 1+ | stuck_fault, stuck_tolerant | 2/2 | RR |
-| R09 | stuck_tolerant | Air temperature flat at night, second | temperature | 2026-10-10 01:00 -> 2026-10-10 03:55 | 1+ | stuck_fault, stuck_tolerant | 2/2 | RR |
-| R10 | stuck_tolerant | Air temperature flat in the evening | temperature | 2026-11-06 21:10 -> 2026-11-06 23:20 | 1+ | stuck_fault, stuck_tolerant | 2/2 | RR |
-| R11 | normal | Normal winter week | the six measured channels | 2026-02-05 00:00 -> 2026-02-12 00:00 | 0 | * | 0/0 | W |
-| R12 | normal | Normal spring week | the six measured channels | 2026-05-07 00:00 -> 2026-05-14 00:00 | 0 | * | 0/0 | W |
-| R13 | normal | Normal summer week | the six measured channels | 2026-07-16 00:00 -> 2026-07-23 00:00 | 0 | * | 0/0 | W |
+| id | type | title | expected channels | expected period | episodes | ct | tol | ref | note |
+|---|---|---|---|---|---|---|---|---|---|
+| R01 | stuck_fault | Humidity saturated for a month | humidity | 2026-11-24 17:45 -> 2026-12-25 07:15 | 1 | * | 6/1 | F | `cause open` |
+| R02 | setpoint_excursion | Cold weeks, air far below the heating setpoint | temperature | 2026-11-12 00:00 -> 2026-12-25 00:00 | 1 | * | 48/24 | F | `cause open` |
+| R03 | pair_air_canopy | Steady plant to air offset at night | temperature, measured_plant_temp | 2026-12-26 16:00 -> 2026-12-30 09:00 | 0 | pair_air_canopy | 0/0 | F | |
+| R04 | statistical | Humidity step down in one sample | humidity, measured_hd | 2026-12-25 09:05 -> 2026-12-25 09:35 | 1 | * | 0.5/1 | F | |
+| R05 | statistical | Heating pipes switching on and off | measured_pipe_1_temp, measured_pipe_2_temp | 2026-12-03 00:00 -> 2026-12-10 00:00 | 0 | statistical | 0/0 | F | |
+| R06 | statistical | Deficit rises with the midday sun | measured_hd | 2026-10-19 00:00 -> 2026-10-26 00:00 | 0 | statistical | 0/0 | F | |
+| R07 | statistical | Small deficit changes near saturation | measured_hd | 2026-12-04 00:00 -> 2026-12-12 00:00 | 0 | statistical | 0/0 | F | |
+| R08 | stuck_tolerant | Air temperature flat at night, first | temperature | 2026-10-02 02:05 -> 2026-10-02 05:20 | 1+ | stuck_fault, stuck_tolerant | 2/2 | RR | |
+| R09 | stuck_tolerant | Air temperature flat at night, second | temperature | 2026-10-10 01:00 -> 2026-10-10 03:55 | 1+ | stuck_fault, stuck_tolerant | 2/2 | RR | |
+| R10 | stuck_tolerant | Air temperature flat in the evening | temperature | 2026-11-06 21:10 -> 2026-11-06 23:20 | 1+ | stuck_fault, stuck_tolerant | 2/2 | RR | |
+| R11 | normal | Normal winter week | the six measured channels | 2026-02-05 00:00 -> 2026-02-12 00:00 | 0 | * | 0/0 | W | |
+| R12 | normal | Normal spring week | the six measured channels | 2026-05-07 00:00 -> 2026-05-14 00:00 | 0 | * | 0/0 | W | |
+| R13 | normal | Normal summer week | the six measured channels | 2026-07-16 00:00 -> 2026-07-23 00:00 | 0 | * | 0/0 | W | |
+| R14 | setpoint_not_reached | Heating setpoint flat while the air stays far below it | temperature; silent: calculated_heating_temp | 2026-11-12 00:00 -> 2026-12-25 00:00 | 1 | setpoint_not_reached | 48/48 | E | `cause open; target behaviour: no detector on the upload path compares the air with its setpoint today, so the first score reads this case as missed` |
 
 "The six measured channels": `temperature`, `humidity`, `measured_plant_temp`, `measured_hd`,
 `measured_pipe_1_temp`, `measured_pipe_2_temp` (`tenant_1_s_roles.json:7-12`).
 
+The case's own `channels` and `period` (the situation, as distinct from `expected`) equal the expected channels and
+period of the table, with two exceptions: **R02** keeps the situation as the findings give it, `period`
+2026-11-12 18:10 -> 2026-12-17 00:00; **R14** has `channels` `temperature` and `calculated_heating_temp`.
+
 Why these, and what to look at on the charts:
 
 - R01: findings Part 1 item 2 and Part 2 "Missed". The start has a `noise` episode about 3.5 h earlier (Part 3):
-  inside the 6 h start tolerance, so it counts as a second piece. Deliberate; Eugene may narrow it.
-- R02: start from the one right `statistical` episode (12 Nov 18:10, Part 3); the end is a date only (16 Dec),
-  hence midnight and 24 h. Nightly pair episodes list `temperature` and count here: one cold episode, not nightly
-  pieces, is the proposal.
+  inside the 6 h start tolerance, so it counts as a second piece. Deliberate; Eugene may narrow it. Unchanged by
+  the amendment: one episode for the humidity at saturation from 24 Nov 17:45 to 25 Dec 07:15, whatever its cause.
+- R02 and R14 are **the same condition** (the air far below the heating setpoint), stated twice on purpose:
+  - **R02 says "one piece"**: exactly one episode of any type on `temperature` for the cold period. Nightly pair
+    episodes and flat-line pieces list `temperature` and count here, so today it fails on the count.
+  - **R14 says "of the right type, and only on the air"**: exactly one `setpoint_not_reached` episode on
+    `temperature`, and no separate episode on `calculated_heating_temp`. The owning target type is
+    `setpoint_not_reached` on the **air** channel (ADR-101 §3.1 row 8). A flat setpoint is its normal state
+    (ADR-101 §3.2: setpoints are not scored by `stuck`), so any episode on the setpoint channel alone fails the
+    case. **Target-behaviour case**: no detector on the upload path does this today (D4), so the first score reads
+    it as missed (`matched: 0`); that is expected and is said in the case note.
+  - **Reconciled so that they cannot contradict.** R02 was written as 12 Nov 18:10 to 16 Dec, tolerance 24/24. R14
+    runs to 24 Dec by Eugene's words. One episode cannot end on both dates, so R02's **expected** period is now
+    R14's (12 Nov 00:00 to 25 Dec 00:00, day precision, hence 48 h at the start); R02's own `period` keeps the
+    findings' dates and both are on its chart. R02's end tolerance is 24 h, not 48: its window must end before
+    R03's begins (26 Dec 16:00), because R02 counts every type and R03 expects no `pair_air_canopy` episode on
+    `temperature`. R14 counts one type only and can take 48 h. Open question 6: the true end (16 or 24 Dec).
+  - Neither names a cause (D2 "cause open").
 - R03: the four nights checked on the chart (Part 1 item 1). Only `pair_air_canopy` is counted. The 68 h episode
   of 23-26 Dec may reach into the window; the chart will show whether 16:00 is the right start.
 - R04: Part 1 item 3. R01's window ends at 08:15 (end tolerance 1 h) and R04's starts at 08:35 (start tolerance
@@ -376,12 +478,17 @@ Why these, and what to look at on the charts:
   (`real_data_recheck_deficit_min_duration.json:52805-52940`, arm `full`). **Weak proposals**: the engineer's note
   in that file reads the October ones as "unclear rather than true" (a controller holding its setpoint). Not
   taken: 11 Oct (one day after R09) and the five of 21 Nov to 8 Dec, which lie inside R02's weeks and would
-  contradict its "exactly one episode on temperature".
+  contradict its "exactly one episode on temperature". R10's window ends on 7 Nov 01:20, before the window of R02
+  and R14 begins (10 Nov 00:00).
 - R11-R13: clean weeks 5, 18 and 28 of ADR-016 A.1 (`weeks.py:12-13`). "Clean" is that list's claim, not a human
   label. Week 28 holds one `noise` reading the findings call unnecessary (19 Jul).
 
-Generated, 8. `episodes: "1+"`, `count_types: ["*"]`, tolerance 1/1 (`faults.HIT_WINDOW_AFTER_END` is 60 min),
-`source_ref: "INJ"`, expected channel = the fault's channel, period = the event.
+Chart panels of R14: `[[temperature, calculated_heating_temp, outdoor_temp], [measured_pipe_1_temp]]` (Eugene's
+goal). The panels of the other cases are in the CS-1 spec.
+
+Generated, 8. `episodes: "1+"`, `count_types: ["*"]`, `silent_channels: []`, tolerance 1/1
+(`faults.HIT_WINDOW_AFTER_END` is 60 min), `source_ref: "INJ"`, `note: ""`, expected channel = the fault's channel,
+period = the event.
 
 | id | type = family | variant | channel | week | day | period (computed by hand from `weeks.py` and `faults.py:163-175`) |
 |---|---|---|---|---|---|---|
@@ -397,7 +504,8 @@ Generated, 8. `episodes: "1+"`, `count_types: ["*"]`, tolerance 1/1 (`faults.HIT
 The periods were computed by the architect without running code. **The schedule is the authority**: CS-1 writes
 the period `schedule_events` gives for (family, variant, week, day) and reports any difference from this table.
 G06 and G08 are families today's rules almost never catch (types file: 4 % and 0 of 24). They are in the set
-because a set of only-caught faults cannot show progress.
+because a set of only-caught faults cannot show progress. Their `target` is `null` (D8): the target taxonomy does
+not detect them either, so they are expected to stay missed unless ADR-101 §3.3 changes.
 
 ## 6. Alternatives rejected
 
@@ -408,6 +516,11 @@ because a set of only-caught faults cannot show progress.
 - **Read production through the API.** Read-only is allowed, but production state is not reproducible per commit
   and a change cannot be measured before it ships.
 - **A weighted score.** One case, one point: nothing to tune toward a number (`rules/common.md` 3).
+- **(Amendment) Merge R02 and R14 into one case.** Eugene asked to keep both. They also fail for different
+  reasons: R02 on pieces, R14 on the missing type, so the two lines show which half a change fixed.
+- **(Amendment) Express "none on the setpoint" as a fifteenth case expecting `0`.** One statement would become two
+  points, and an episode that lists the air and the setpoint together would fail it although it is the right
+  episode (D4).
 
 ## 7. Open questions for Eugene
 
@@ -420,6 +533,18 @@ because a set of only-caught faults cannot show progress.
    first run shows how far filter and switch disagree on the `site_detectors` arm.
 4. R08-R10 rest on a rule's "true" that the engineer doubted (§5). Drop, keep or replace after the charts.
 5. The scratch copy of the tenant file in the system temp directory (D3) follows REAL-1. Say if it is not wanted.
+6. (Amendment) The end of the cold condition: the findings say 16 Dec, the goal says 24 Dec. R02 and R14 both
+   expect the end at 25 Dec 00:00 (R02 within 24 h, R14 within 48 h); an episode that ends on 16 Dec fails both.
+   Recommendation: fix the end on the charts of R02 and R14, which show both dates. The start times are days, not
+   times, for the same reason.
+7. (Amendment) `stuck_at_physical_limit` is in the goal's list of target names but not in §3.1 of the ADR-101
+   copy the architect could read, and no type key uses it. R01 (humidity at saturation for a month) has the key
+   `stuck_fault`, so its target reads `stuck`. If R01 belongs to `stuck_at_physical_limit`, it needs its own type
+   key (an architect edit of the CS-1 spec, or of `types.json` and R01 after CS-1). Recommendation: decide with
+   the R01 chart; nothing in the score depends on `target` yet.
+8. (Amendment) `humidity_offset` and the two `decouple_*` families have `target` `null` because ADR-101 §3.3 says
+   they are not detected. Say if G06 to G08 should leave the set for that reason. Recommendation: keep them, they
+   cost nothing and show it if that changes.
 
 ## 8. Tasks
 
@@ -438,3 +563,18 @@ CS-1..CS-4 run in parallel; each creates the same zero-byte `tests/research/cont
 branches merge without a conflict. CS-5 lists CS-4 only so that the stack CS-5 -> CS-6 -> CS-7 (one PR) starts
 from a main that holds `charts.py`. All owner rows: `tests/` is qa-engineer's (`CLAUDE.md`, File ownership); no
 edit point outside it.
+
+## 9. Amendment of 2026-12-23 (Eugene's second goal; all tasks were still `todo`, attempts 0)
+
+No task was added or removed; no `files_scope`, `depends_on`, assignee or model changed.
+
+| # | Change | Where in this ADR | Tasks edited |
+|---|---|---|---|
+| 1 | Renumbered ADR-101 -> ADR-102 (file renamed, slug kept); every control-set reference follows | header | goal, CS-1..CS-8 (text only) |
+| 2 | Real case R14 (14 real, 22 cases); type key `setpoint_not_reached`; `expected.silent_channels` and the fail reason `silent_channel_episode`; R02 reconciled with R14; the conflict rule lets two "exactly one" cases share one episode | D2, D4, D8, L3, L6, L7, §4.1, §4.4, §5 | CS-1, CS-2, CS-4, CS-5, CS-8 |
+| 3 | "Cause open": R01, R02, R14 carry the note and expect one episode; the validator links the two | D2, §5 | CS-1 |
+| 4 | `target` beside `name` in `types.json` | D8, §4.2 | CS-1 |
+
+What the amendment costs: one more field in every `expected` block and two more keys in every score entry (CS-2);
+R02 now claims an end eight days later than the findings did (open question 6); today's score has one case that
+cannot pass yet (L7).
