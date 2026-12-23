@@ -298,8 +298,13 @@ def test_render_uses_no_second_y_axis(frame, span):
     pytest.importorskip("matplotlib")
     panels = [["temperature", "outdoor_temp"], ["humidity"], ["light", "measured_hd"]]
     case = make_case(panels=panels)
-    eps = [episode(["humidity"], "2026-06-30T01:00:00", "2026-06-30T03:00:00", ["stuck_fault"])]
+    eps = [
+        episode(["humidity"], "2026-06-30T01:00:00", "2026-06-30T03:00:00", ["stuck_fault"]),
+        episode(["humidity"], "2026-06-30T04:00:00", "2026-06-30T06:00:00",
+                ["stuck_tolerant", "flatline_window"], table="site_detector_episodes", mode="shadow"),
+    ]
     plan = charts.chart_plan(copy.deepcopy(case), file_start=span[0], file_end=span[1], episodes=eps)
+    assert len(plan["episode_bars"]) == 2
     fig = charts.build_figure(plan, frame)
     # One axes per panel plus the episode strip: a twinx axes would add one more.
     assert len(fig.axes) == len(panels) + 1
@@ -308,4 +313,21 @@ def test_render_uses_no_second_y_axis(frame, span):
         assert [line.get_label() for line in ax.get_lines() if not line.get_label().startswith("_")] == [
             c for c in panel if c != "measured_hd"
         ]
-    assert "measured_hd" in fig.axes[2].get_title() and "not in the file" in fig.axes[2].get_title()
+    title = fig.axes[2].get_title(loc="left")
+    assert "measured_hd" in title and "not in the file" in title
+    # Title and subtitle must not overlap (verifier FAIL attempt 1): render and
+    # compare their bounding boxes.
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    head = fig._suptitle.get_window_extent(renderer)
+    sub = next(t for t in fig.texts if t.get_text() == plan["subtitle"]).get_window_extent(renderer)
+    assert sub.y1 <= head.y0
+    # The episode bar label must lie inside the figure, not clipped at the left edge.
+    strip = fig.axes[-1]
+    labels = [t for t in strip.get_yticklabels() if t.get_text()]
+    assert labels, "the strip must label its bars"
+    for label in labels:
+        assert label.get_window_extent(renderer).x0 >= 0

@@ -260,11 +260,18 @@ def build_figure(plan: dict, frame: pd.DataFrame):
         strip.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
         strip.set_xlabel(plan["x_label"])
 
-        fig.suptitle(plan["title"], x=0.01, ha="left", fontsize=12, color=text_color)
-        fig.text(0.01, 1.0 - 0.45 / fig.get_figheight(), plan["subtitle"], fontsize=8, ha="left",
+        height = fig.get_figheight()
+        # Title and subtitle are both anchored by their top edge, the subtitle one
+        # title line lower, so they never overlap.
+        fig.suptitle(plan["title"], x=0.01, y=1.0 - 0.10 / height, ha="left", va="top",
+                     fontsize=12, color=text_color)
+        fig.text(0.01, 1.0 - 0.40 / height, plan["subtitle"], fontsize=8, ha="left", va="top",
                  color=text_color, wrap=True)
-        fig.subplots_adjust(left=0.06, right=0.99, top=1.0 - 0.75 / fig.get_figheight(),
-                            bottom=0.45 / fig.get_figheight())
+        # The left margin grows with the longest bar label so it is never clipped.
+        longest = max((len(label) for label in labels), default=0)
+        left = min(0.35, max(0.06, (longest * 5.5 + 24) / (fig.get_figwidth() * DPI)))
+        fig.subplots_adjust(left=left, right=0.99, top=1.0 - 0.85 / height,
+                            bottom=0.45 / height)
     return fig
 
 
