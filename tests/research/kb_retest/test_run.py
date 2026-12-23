@@ -601,3 +601,144 @@ def test_cards_or_raw_out_inside_the_repository_is_refused(tmp_path: Path, capsy
     assert run.main(args) == 2
     assert "--cards" in capsys.readouterr().err
     assert not inside.exists()
+
+
+# ---------------------------------------------------------------------------- runner rules reused from ai_review_eval
+
+
+TORN_WARNING = "warning: the last line of --verdicts has no newline; it is skipped and its call is made again"
+
+
+def test_stops_after_three_failed_calls_in_a_row(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=3)
+    provider = FakeProvider(lambda n, req: LlmHttpError(400, "SECRET-EXC-TEXT"))
+    assert _go(s, provider) == 3
+    err = capsys.readouterr().err
+    assert "stopped: 3 calls failed in a row" in err and "SECRET-EXC-TEXT" not in err
+    assert err.splitlines()[-1] == SPEND_NOTE
+    assert len(provider.requests) == 3 and _records(tmp_path) == []
+    assert _meta(tmp_path)["calls"]["failed"] == 3
+
+    # One failure, then answers: never three in a row, so the run reaches its end with exit 1.
+    t2 = tmp_path / "b"
+    t2.mkdir()
+    s2 = _setup(t2, n_test=2)
+    p2 = FakeProvider(lambda n, req: LlmHttpError(400) if n == 1 else _resp(_answer(n)))
+    assert _go(s2, p2) == 1
+    assert "run again with --resume" in capsys.readouterr().out
+    assert len(p2.requests) == 4 and len(_records(t2)) == 3
+
+
+@pytest.mark.parametrize(
+    ("error", "cause"),
+    [(LlmHttpError(401, "SECRET-EXC-TEXT"), "stopped: HTTP 401"), (RuntimeError("SECRET-EXC-TEXT"), "stopped: unexpected RuntimeError")],
+)
+def test_fatal_failures_stop_at_once(
+    error: BaseException, cause: str, tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s = _setup(tmp_path, n_test=3)
+    provider = FakeProvider(lambda n, req: _resp(_answer(n)) if n == 1 else error)
+    assert _go(s, provider) == 3
+    err = capsys.readouterr().err
+    assert cause in err and "SECRET-EXC-TEXT" not in err
+    assert len(provider.requests) == 2 and len(_records(tmp_path)) == 1
+    assert _meta(tmp_path)["stop"].startswith(cause)
+
+
+def test_egress_guard_runs_before_the_first_call(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=3)
+    # The LAST card of the plan carries the real tenant id as its channel.
+    last = max(s["episodes"], key=lambda e: e["onset"])
+    card = s["cards"][last["episode_id"]]
+    card["channel_windows"][0]["channel"] = TENANT
+    s["card"].write_text(json.dumps({"meta": {}, "cards": s["cards"]}), encoding="utf-8")
+    provider = FakeProvider()
+    code = _go(s, provider)
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("refused:") and "egress guard" in err
+    assert provider.requests == []
+    assert _records(tmp_path) == [] and not (tmp_path / "meta.json").exists()
+    assert TENANT not in err
+
+
+def test_non_empty_verdicts_need_resume_and_a_meta(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=1)
+    provider = FakeProvider()
+    assert _go(s, provider) == 0
+    capsys.readouterr()
+    assert _go(s, provider) == 2
+    assert "pass --resume" in capsys.readouterr().err
+    # A resume whose meta is gone, or is not JSON, is refused: the records' experiment is unknown.
+    meta_bytes = (tmp_path / "meta.json").read_bytes()
+    (tmp_path / "meta.json").unlink()
+    assert _go(s, provider, "--resume") == 2
+    assert "does not exist" in capsys.readouterr().err
+    (tmp_path / "meta.json").write_text("{not json", encoding="utf-8")
+    assert _go(s, provider, "--resume") == 2
+    assert "not a JSON object" in capsys.readouterr().err
+    (tmp_path / "meta.json").write_bytes(meta_bytes)
+    # A complete run resumes to nothing more.
+    assert _go(s, provider, "--resume") == 0
+    assert len(provider.requests) == 2
+
+
+@pytest.mark.parametrize("case", ["torn_half", "whole_without_newline"])
+def test_resume_skips_a_torn_last_line(case: str, tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=2)
+    provider = FakeProvider(lambda n, req: LlmHttpError(400) if n == 2 else _resp(_answer(n)))
+    assert _go(s, provider) == 1
+    capsys.readouterr()
+    plan = [c.key for c in run.plan_calls(json.loads(s["ep"].read_text(encoding="utf-8")))]
+    done = {(r["episode_id"], r["arm"], r["run"]) for r in _records(tmp_path)}
+    missing = next(k for k in plan if k not in done)
+    line = json.dumps({**_records(tmp_path)[0], "episode_id": missing[0], "arm": missing[1], "run": missing[2]})
+    torn = line[: len(line) // 2] if case == "torn_half" else line
+    with open(tmp_path / "verdicts.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(torn)
+    with open(tmp_path / "raw.jsonl", "a", encoding="utf-8") as fh:
+        fh.write('{"episode_id": "torn')
+    calls_before = len(provider.requests)
+    assert _go(s, provider, "--resume") == 0
+    err = capsys.readouterr().err
+    assert err.splitlines().count(TORN_WARNING) == 1 and err.splitlines()[-1] == SPEND_NOTE
+    assert len(provider.requests) == calls_before + 1
+    text = (tmp_path / "verdicts.jsonl").read_text(encoding="utf-8")
+    keys = [(r["episode_id"], r["arm"], r["run"]) for r in map(json.loads, text.splitlines())]
+    assert text.endswith("\n") and sorted(keys) == sorted(plan) and len(set(keys)) == 4
+    raw_lines = (tmp_path / "raw.jsonl").read_text(encoding="utf-8").splitlines()
+    assert raw_lines[-2] == '{"episode_id": "torn' and json.loads(raw_lines[-1])["episode_id"] == missing[0]
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["episodes_missing", "episodes_not_json", "cards_not_json", "cards_no_object", "card_invalid",
+     "kb_missing", "kb_not_json", "kb_no_text", "kb_bad_note", "kb_blank_text"],
+)
+def test_unreadable_inputs_are_refused(case: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=1)
+    eid = s["episodes"][0]["episode_id"]
+    if case == "episodes_missing":
+        s["ep"].unlink()
+    elif case == "episodes_not_json":
+        s["ep"].write_text("{not json", encoding="utf-8")
+    elif case == "cards_not_json":
+        s["card"].write_text("{not json", encoding="utf-8")
+    elif case == "cards_no_object":
+        s["card"].write_text(json.dumps({"cards": []}), encoding="utf-8")
+    elif case == "card_invalid":
+        s["card"].write_text(json.dumps({"cards": {eid: {**s["cards"][eid], "extra": 1}}}), encoding="utf-8")
+    elif case == "kb_missing":
+        s["kb"].unlink()
+    elif case == "kb_not_json":
+        s["kb"].write_text("{not json", encoding="utf-8")
+    elif case == "kb_no_text":
+        s["kb"].write_text(json.dumps({k: v for k, v in _kb_doc().items() if k != "text"}), encoding="utf-8")
+    elif case == "kb_bad_note":
+        s["kb"].write_text(json.dumps(_kb_doc(notes=[{"chunk_id": "x"}])), encoding="utf-8")
+    else:
+        s["kb"].write_text(json.dumps(_kb_doc("   ")), encoding="utf-8")
+    assert run.main(_args(s, "--dry-run")) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("refused:")
+    assert ("--kb-text" in err) if case.startswith("kb_") else ("--kb-text" not in err)
