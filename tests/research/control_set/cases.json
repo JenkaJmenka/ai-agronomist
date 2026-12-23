@@ -1,5 +1,5 @@
 {
-  "set_version": 1,
+  "set_version": 2,
   "timezone": "UTC",
   "generated_seed": 0,
   "sources": {
@@ -1002,8 +1002,8 @@
         "light"
       ],
       "period": {
-        "start": "2026-09-05T10:00:00+00:00",
-        "end": "2026-09-05T14:00:00+00:00"
+        "start": "2026-09-19T10:00:00+00:00",
+        "end": "2026-09-19T14:00:00+00:00"
       },
       "expected": {
         "episodes": "1+",
@@ -1015,8 +1015,8 @@
           "*"
         ],
         "period": {
-          "start": "2026-09-05T10:00:00+00:00",
-          "end": "2026-09-05T14:00:00+00:00"
+          "start": "2026-09-19T10:00:00+00:00",
+          "end": "2026-09-19T14:00:00+00:00"
         },
         "tolerance_start_hours": 1,
         "tolerance_end_hours": 1
@@ -1030,8 +1030,50 @@
       "generated": {
         "family": "decouple_light_down",
         "variant": "f_0.25",
-        "week": 35,
+        "week": 37,
         "day": 3
+      }
+    },
+    {
+      "id": "G09",
+      "kind": "generated",
+      "type": "humidity_stuck",
+      "title": "Humidity held flat with jitter at the late summer onset",
+      "channels": [
+        "humidity"
+      ],
+      "period": {
+        "start": "2026-09-07T02:00:00+00:00",
+        "end": "2026-09-08T02:00:00+00:00"
+      },
+      "expected": {
+        "episodes": "1+",
+        "channels": [
+          "humidity"
+        ],
+        "silent_channels": [],
+        "count_types": [
+          "stuck_fault",
+          "stuck_tolerant"
+        ],
+        "period": {
+          "start": "2026-09-07T02:00:00+00:00",
+          "end": "2026-09-08T02:00:00+00:00"
+        },
+        "tolerance_start_hours": 1,
+        "tolerance_end_hours": 1
+      },
+      "label_status": "proposed",
+      "confirmed_by": null,
+      "confirmed_at": null,
+      "source_ref": "INJ",
+      "note": "the onset at which the fault check of the humidity rest level rule lost its faults; only the stuck types count",
+      "chart_panels": null,
+      "generated": {
+        "family": "humidity_stuck",
+        "variant": "24h_sigma_0.1",
+        "week": 35,
+        "day": 5
       }
     }
   ]

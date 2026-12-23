@@ -14,12 +14,14 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from tests.research.control_set import generated as control_generated
 from tests.research.control_set import schema
 from tests.research.injection import faults
+from tests.research.injection.conftest import synthetic_frame
 from tests.research.injection.weeks import CLEAN_WEEKS_TEST, week_start
 
 ROLES_PATH = Path(__file__).resolve().parents[1] / "relation" / "tables" / "tenant_1_s_roles.json"
-PLANNED_IDS = [f"R{i:02d}" for i in range(1, 15)] + [f"G{i:02d}" for i in range(1, 9)]
+PLANNED_IDS = [f"R{i:02d}" for i in range(1, 15)] + [f"G{i:02d}" for i in range(1, 10)]
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +121,7 @@ def test_committed_cases_and_types_files_are_valid(committed, committed_types):
     # load_* validate; re-run explicitly so the test names what it checks
     schema.validate_types(committed_types)
     schema.validate_cases(committed, committed_types)
-    assert len(committed["cases"]) == 22
+    assert len(committed["cases"]) == 23
     assert len(committed_types["types"]) == 18
     assert schema.conflicts(committed["cases"]) == []
     assert len(schema.file_sha256(schema.CASES_PATH)) == 64
@@ -128,7 +130,7 @@ def test_committed_cases_and_types_files_are_valid(committed, committed_types):
 def test_set_has_the_planned_ids(committed):
     ids = [c["id"] for c in committed["cases"]]
     assert sorted(ids) == sorted(PLANNED_IDS)
-    assert len(ids) == len(set(ids)) == 22
+    assert len(ids) == len(set(ids)) == 23
     assert {c["id"] for c in committed["cases"] if c["kind"] == "real"} == set(PLANNED_IDS[:14])
     assert {c["id"] for c in committed["cases"] if c["kind"] == "generated"} == set(PLANNED_IDS[14:])
 
@@ -147,7 +149,7 @@ def test_real_case_channels_are_known_channel_keys(committed):
 
 def test_generated_case_periods_equal_the_harness_schedule(committed):
     generated = [c for c in committed["cases"] if c["kind"] == "generated"]
-    assert len(generated) == 8
+    assert len(generated) == 9
     for case in generated:
         g = case["generated"]
         day = (week_start(g["week"]) + pd.Timedelta(days=g["day"] - 1)).date()
@@ -165,9 +167,43 @@ def test_generated_case_periods_equal_the_harness_schedule(committed):
 
 def test_generated_cases_use_distinct_test_weeks(committed):
     weeks = [c["generated"]["week"] for c in committed["cases"] if c["kind"] == "generated"]
-    assert len(weeks) == 8
+    assert len(weeks) == 9
     assert len(set(weeks)) == len(weeks), weeks
     assert set(weeks) <= set(CLEAN_WEEKS_TEST), weeks
+
+
+def test_humidity_freeze_case_sits_on_the_onset_where_the_fault_check_lost_its_faults(committed):
+    # ADR-102 section 5 (G09) and 10: the fault check of the humidity rest-level rule
+    # (agent/HI-10R) lost its faults at week 35 day 5.
+    g09 = _case(committed, "G09")
+    assert g09["kind"] == "generated"
+    assert g09["generated"] == {"family": "humidity_stuck", "variant": "24h_sigma_0.1", "week": 35, "day": 5}
+    assert g09["channels"] == ["humidity"]
+    # literal oracle, independent of the schedule code
+    assert g09["period"] == {"start": "2026-09-07T02:00:00+00:00", "end": "2026-09-08T02:00:00+00:00"}
+    in_week_35 = [c["id"] for c in committed["cases"] if c["kind"] == "generated" and c["generated"]["week"] == 35]
+    assert in_week_35 == ["G09"]
+
+
+def test_humidity_freeze_case_counts_only_the_stuck_types(committed, committed_types):
+    count_types = _case(committed, "G09")["expected"]["count_types"]
+    assert count_types == ["stuck_fault", "stuck_tolerant"]
+    assert "*" not in count_types
+    types = committed_types["types"]
+    for key in count_types:
+        assert key in types, key
+        assert types[key]["target"] == "stuck", key
+    assert _case(committed, "G05")["expected"]["count_types"] == ["*"]
+
+
+def test_committed_generated_cases_pass_the_builder_in_one_frame(committed):
+    frame = synthetic_frame(weeks=(35, 37))
+    _, report = control_generated.build_generated(frame, committed["cases"], seed=committed["generated_seed"])
+    generated_ids = {c["id"] for c in committed["cases"] if c["kind"] == "generated"}
+    assert len(generated_ids) == 9
+    assert set(report) == generated_ids
+    assert report["G08"]["samples"] > 0, report["G08"]
+    assert report["G09"]["samples"] > 0, report["G09"]
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +377,7 @@ def test_non_object_documents_are_rejected():
 
 def test_title_and_note_hold_no_digit(doc, committed):
     texts = [(c["title"], c["note"]) for c in committed["cases"]]
-    assert len(texts) == 22 and all(title for title, _ in texts)
+    assert len(texts) == 23 and all(title for title, _ in texts)
     assert not [t for pair in texts for t in pair if any(ch.isdigit() for ch in t)]
 
     for field, value in [("title", "Humidity flat for 3 days"), ("note", "about 4 h"),
