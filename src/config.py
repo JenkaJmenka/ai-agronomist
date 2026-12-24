@@ -1771,19 +1771,6 @@ NOISE_CALIBRATED_RATIO_BY_SENSOR: Dict[str, float] = {
 # production uses a longer window and a tighter threshold (3x more sensitive).
 BIAS_DUAL_WINDOW: int = int(os.environ.get("BIAS_DUAL_WINDOW", "10"))
 BIAS_DUAL_THRESHOLD: float = float(os.environ.get("BIAS_DUAL_THRESHOLD", "0.5"))
-# Single-sensor EMA fallback.
-BIAS_EMA_SPAN: int = int(os.environ.get("BIAS_EMA_SPAN", "288"))
-BIAS_EMA_THRESHOLD: float = float(os.environ.get("BIAS_EMA_THRESHOLD", "2.0"))
-# Per-sensor absolute deviation limits for the EMA bias check. A single
-# absolute threshold cannot serve sensors whose scales differ by orders of
-# magnitude: 2 W/m² of light jitter is measurement noise, while a 2°C
-# temperature offset is a real calibration fault.
-BIAS_EMA_THRESHOLD_BY_SENSOR: Dict[str, float] = {
-    "temperature": 2.0,   # °C
-    "humidity": 5.0,      # %
-    "co2": 50.0,          # ppm
-    "light": 100.0,       # W/m²
-}
 
 # Spatial Correlation Breakdown — rolling Pearson pair detector.
 # spec ref: w=5, theta_corr=0.70 (docs/anomaly_framework_spec.md §7);

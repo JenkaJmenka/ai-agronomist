@@ -30,9 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import (
     ACTIVE_LEARNING_MIN_QUALITY_LABELS,
-    BIAS_EMA_SPAN,
-    BIAS_EMA_THRESHOLD,
-    BIAS_EMA_THRESHOLD_BY_SENSOR,
     CROP_SETPOINT_PROFILES,
     CUSUM_H_SIGMA,
     CUSUM_K_SIGMA,
@@ -56,7 +53,6 @@ from src.config import (
 from src.db.incident_memory import IncidentMemory
 from src.db.models import LearningState, SensorReading
 from src.models.anomaly_attributor import AnomalyAttributor
-from src.models.bias_detector import BiasOffsetDetector as BiasEMADetector
 from src.models.band_breach_detector import BAND_TYPE_TO_VOTE, BandBreachDetector  # noqa: F401
 from src.models.confidence_scorer import ConfidenceScorer
 from src.models.data_utils import SENSOR_RANGES
@@ -526,7 +522,6 @@ class _RuleStage:
     season_key: Optional[str] = None
     denormed: Optional[np.ndarray] = None
     band_channels: frozenset[str] = frozenset()
-    bias_ema_flag: bool = False
 
 
 _RuleStageGen = Generator[Awaitable[Any], Any, _RuleStage]
@@ -1100,32 +1095,6 @@ class ComprehensiveInferencePipeline:
             )
             rule_votes["spike_mad"] = list(_spike.votes["spike_mad"])
 
-        # 0d. Bias (EMA) check — detect sudden persistent offsets per sensor.
-        # Thresholds are per sensor: the physical scales differ by orders of
-        # magnitude, so a shared absolute limit over-flags lux/ppm channels.
-        # BIAS_EMA_SPAN is 288 samples (24 h at 5 min). A pipeline window
-        # shorter than that cannot host the EMA; any(flags) on it labelled
-        # ordinary steps as bias_offset. When the series is long enough,
-        # only the last timestep votes.
-        bias_ema_alarmed: list[str] = []
-        if _denormed_for_noise.shape[0] >= BIAS_EMA_SPAN:
-            for s_idx, s_name in enumerate(SENSOR_NAMES[: seq_array.shape[1]]):
-                bias_flags_ema = BiasEMADetector.detect_ema(
-                    _denormed_for_noise[:, s_idx],
-                    threshold=BIAS_EMA_THRESHOLD_BY_SENSOR.get(
-                        s_name, BIAS_EMA_THRESHOLD
-                    ),
-                )
-                if bias_flags_ema and bias_flags_ema[-1]:
-                    bias_ema_alarmed.append(s_name)
-        bias_ema_flag = len(bias_ema_alarmed) > 0
-        if bias_ema_flag:
-            logger.info(
-                "Bias (EMA) detected for tenant %s — sensors: %s",
-                customer_id,
-                bias_ema_alarmed,
-            )
-
         # 0e. Dual-sensor checks — bias cross-difference + correlation breakdown.
         _dual = dual_sensor_votes(
             _denormed_for_noise, _vote_context, _profile, _window_state
@@ -1180,7 +1149,6 @@ class ComprehensiveInferencePipeline:
             season_key=_season_key,
             denormed=_denormed_for_noise,
             band_channels=_band_channels,
-            bias_ema_flag=bias_ema_flag,
         )
 
     async def _run_with_components(
@@ -1251,7 +1219,6 @@ class ComprehensiveInferencePipeline:
         _season_key = _stage.season_key
         _denormed_for_noise = _stage.denormed
         _band_channels = _stage.band_channels
-        bias_ema_flag = _stage.bias_ema_flag
         _profile = self._profile
 
         if rules_only:
@@ -1396,10 +1363,6 @@ class ComprehensiveInferencePipeline:
             # or override fault_type until the detector is rebuilt.
             pass
 
-        # 5b. Bias EMA: overrides fault_type when EMA-based bias was detected.
-        if bias_ema_flag and is_anomaly and not physics_result.confirmed:
-            fault_type = "bias_offset"
-
         # 5c. Rule-detector votes confirm the anomaly. The highest-precedence
         # fired rule (RULE_PRECEDENCE, applied via order_rule_votes) takes
         # fault-type precedence unless physics already confirmed a fault.
@@ -1418,8 +1381,8 @@ class ComprehensiveInferencePipeline:
         # 5c-gate. Sensor-trust gate: a band value measured by a sensor that a
         # sensor-fault detector flagged is untrustworthy — discard the finding.
         # Runs here because rule_votes is now final (all sensor-fault detectors
-        # voted during the detection loop; steps 5a/5b set is_anomaly but do
-        # not add to rule_votes). Shared with the rules-only live tick.
+        # voted during the detection loop; step 5a does not add to
+        # rule_votes). Shared with the rules-only live tick.
         band_findings = self._trusted_band_findings(
             customer_id=customer_id,
             rule_votes=rule_votes,
