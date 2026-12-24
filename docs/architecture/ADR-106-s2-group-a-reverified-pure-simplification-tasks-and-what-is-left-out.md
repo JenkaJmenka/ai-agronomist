@@ -232,9 +232,57 @@ worker that finds one red on its base reports it and stops.
 
 ## 9. Gate record (CS-BASELINE-G)
 
-No record yet.
+Written by the architect on 2026-12-24 from the orchestrator's brief
+`analysis/detection-refactor/cs-baseline-g-brief-2026-12-24.md`. This section replaces the gate wording of D7,
+of D8 and of §7 row 3 where they say "Eugene has said" or "Eugene says so"; those sections are not edited.
 
-**Until this section holds a row with the word `met`, no task that depends on `CS-BASELINE-G` is dispatched.**
+### 9.1 What changed in the gate
+
+- The gate no longer needs a line of Eugene's words. It is met when the score files are on `origin/main`, are
+  of the current case set, and this section holds the row below.
+- The committed score file is the **working baseline** for before-and-after comparison. It is not a confirmed
+  baseline: every label of the control set is still a proposal.
+- **If Eugene corrects a label later:** the baseline is scored again against the new labels, and so is every
+  change merged since the baseline, each as a before-and-after pair (the ADR-102 D9 command). A change whose
+  pair then differs is reported to Eugene; it is not assumed harmless because it passed against the old labels.
+- Trade-off: the refactoring is not held up by a confirmation that has no date, and its before-and-after
+  comparisons still mean "no case changed". What is lost: "9 of 23" says nothing about whether the detectors
+  are right, only that they did not move; and a corrected label costs one more run per merged change.
+  The alternative, to wait for Eugene's confirmation of 23 labels, was the gate as first written.
+
+### 9.2 Record
+
+| Gate | Word | Date | Score file | Commit of the run | set_version | cases_sha256 | Decision |
+|---|---|---|---|---|---|---|---|
+| CS-BASELINE-G | met | 2026-12-24 | tests/research/results/control_set_score.json | f58d1fbb239e18775fae20edf736aceaf877513f | 2 | 7aa5f6fe7718 | Orchestrator, by Eugene's standing rule of 2026-12-23 ("on the decisions select the recommended one, focus on the outcome quality"), relayed by the coordinator on 2026-12-24; not a confirmation of the labels by Eugene |
+
+Score at the run: 9 of 23 cases pass; confirmed labels: 0 of 0.
+
+Check on origin/main: not done yet (the architect has no shell; the task `CS-BASELINE-G` does it).
+
+The control set measures the upload path only (D7): for the pipeline tasks and the live task this record is an
+ordering rule, and their proof is §4.
+
+### 9.3 Where each fact comes from
+
+| Fact | Source | Read by the architect? |
+|---|---|---|
+| `control_set_score.json` and `control_set_leave_one_out.json` are on `origin/main` (PR 394) | the brief | No. The checkout the architect works in does not hold them. Both were read in the worktree `.claude/worktrees/S2-MAHAL-MOD/tests/research/results/`; whether that copy equals `origin/main` is checked by the task |
+| Commit of the run, `tracked_changes_at_run` false, run started 2026-12-24T03:07:01Z, `set_version` 2, `cases_sha256`, 9 of 23, confirmed 0 of 0 | the score file, worktree copy (`meta`, `total`, `confirmed`) | Yes |
+| The leave-one-out file has the same `set_version` and `cases_sha256`, and "today" 9 of 23 | worktree copy | Yes |
+| `cases.json` has `set_version` 2 | worktree copy of `tests/research/control_set/cases.json` | Yes; its sha256 was not computed |
+| On the Mac, before and after each of the merged PRs 390, 391 and 392: 9 of 23, no case changed | the brief | No. No file of these runs was named or read |
+| The decision and its source (the standing rule, the relay) | the brief | No. Recorded as the brief gives it |
+
+### 9.4 What this record does not do
+
+- It does not set `passes`. `passes: true` is set only by `dispatch.sh` after a verifier PASS
+  (`.agents/README.md`), and `dispatch.sh` starts a dependent task only when the dependency has `passes: true`
+  and the branch `agent/CS-BASELINE-G` is merged into the base (`scripts/agents/dispatch.sh:131-148`). So the
+  orchestrator still dispatches the worker and the verifier of `CS-BASELINE-G` once; `--decision` is no longer
+  needed. The task checks this record against `origin/main` and replaces the line "Check on origin/main".
+- It does not change `depends_on` of any task. Read in `.agents/tasks.json` on 2026-12-24: only `S2-BIAS-PIPE`
+  lists `CS-BASELINE-G`; the tasks named in D8 as gated, other than that one, do not (ADR-107 §4, open point).
 
 Row form: `| CS-BASELINE-G | met or not met | date | score file | commit of the run | set_version | first 12
-characters of cases_sha256 | Eugene's words |`.
+characters of cases_sha256 | who decided and under which rule |`.
