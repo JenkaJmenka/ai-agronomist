@@ -261,7 +261,7 @@ of D8 and of §7 row 3 where they say "Eugene has said" or "Eugene says so"; tho
 
 Score at the run: 9 of 23 cases pass; confirmed labels: 0 of 0.
 
-Check on origin/main: not done yet (the architect has no shell; the task `CS-BASELINE-G` does it).
+Checked on origin/main 5f0c9331853818ab733154b3d09f3227732d6e98 on 2026-12-24: (a), (b) and (c) hold. src/ between the run and this commit: src/api/services/comprehensive_pipeline.py, src/config.py, src/db/learning_state_store.py, src/live/enrichment.py, src/live/scope_pipelines.py, src/live/scoring.py, src/models/drift_detector.py, src/models/mahalanobis_calibration.py, src/models/multivariate_mahalanobis_detector.py, src/models/scoring/__init__.py, src/models/scoring/precedence.py, src/models/scoring/stream_stages.py, src/models/scoring/window_stages.py, src/workers/upload_consumer.py.
 
 The control set measures the upload path only (D7): for the pipeline tasks and the live task this record is an
 ordering rule, and their proof is §4.
@@ -370,7 +370,54 @@ machine that runs the worker (the task allows `shasum -a 256` and says so in the
 
 ### 9.6 Raw output of the check on origin/main (written by the worker of `CS-BASELINE-G`)
 
-No output recorded yet (the task `CS-BASELINE-G` writes it; until then the gate is closed).
+Run by: qa-engineer (claude-opus-5-5), task CS-BASELINE-G, 2026-12-24, on 5f0c9331853818ab733154b3d09f3227732d6e98.
+
+```
+$ git rev-parse origin/main
+5f0c9331853818ab733154b3d09f3227732d6e98
+exit=0
+$ git cat-file -e 5f0c9331853818ab733154b3d09f3227732d6e98:tests/research/results/control_set_score.json
+exit=0
+$ git cat-file -e 5f0c9331853818ab733154b3d09f3227732d6e98:tests/research/results/control_set_leave_one_out.json
+exit=0
+$ git show 5f0c9331853818ab733154b3d09f3227732d6e98:tests/research/results/control_set_score.json | scripts/agents/venv-python.sh -c 'import json,sys; d=json.load(sys.stdin); print("meta.commit", d["meta"]["commit"]); print("meta.tracked_changes_at_run", d["meta"]["tracked_changes_at_run"]); print("set_version", d["set_version"]); print("cases_sha256", d["cases_sha256"]); print("total", d["total"]["passed"], "of", d["total"]["cases"]); print("confirmed", d["confirmed"]["passed"], "of", d["confirmed"]["cases"])'
+meta.commit f58d1fbb239e18775fae20edf736aceaf877513f
+meta.tracked_changes_at_run False
+set_version 2
+cases_sha256 7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd
+total 9 of 23
+confirmed 0 of 0
+exit=0
+$ git show 5f0c9331853818ab733154b3d09f3227732d6e98:tests/research/results/control_set_leave_one_out.json | scripts/agents/venv-python.sh -c 'import json,sys; d=json.load(sys.stdin); print("set_version", d["set_version"]); print("cases_sha256", d["cases_sha256"])'
+set_version 2
+cases_sha256 7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd
+exit=0
+$ git show 5f0c9331853818ab733154b3d09f3227732d6e98:tests/research/control_set/cases.json | scripts/agents/venv-python.sh -c 'import json,sys; d=json.load(sys.stdin); print("set_version", d["set_version"])'
+set_version 2
+exit=0
+$ git show 5f0c9331853818ab733154b3d09f3227732d6e98:tests/research/control_set/cases.json | sha256sum
+7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd  -
+exit=0
+$ git merge-base --is-ancestor f58d1fbb239e18775fae20edf736aceaf877513f 5f0c9331853818ab733154b3d09f3227732d6e98
+exit=0
+$ git diff f58d1fbb239e18775fae20edf736aceaf877513f 5f0c9331853818ab733154b3d09f3227732d6e98 --stat -- src/
+ src/api/services/comprehensive_pipeline.py      | 118 +----------
+ src/config.py                                   |  62 +-----
+ src/db/learning_state_store.py                  |  30 ---
+ src/live/enrichment.py                          |   2 +-
+ src/live/scope_pipelines.py                     |   2 +-
+ src/live/scoring.py                             | 173 ++++------------
+ src/models/drift_detector.py                    | 123 +-----------
+ src/models/mahalanobis_calibration.py           | 199 -------------------
+ src/models/multivariate_mahalanobis_detector.py | 228 ---------------------
+ src/models/scoring/__init__.py                  |   4 +-
+ src/models/scoring/precedence.py                |   4 +-
+ src/models/scoring/stream_stages.py             |  38 ++--
+ src/models/scoring/window_stages.py             | 250 ++----------------------
+ src/workers/upload_consumer.py                  |   1 -
+ 14 files changed, 76 insertions(+), 1158 deletions(-)
+exit=0
+```
 
 ## 10. Renumbering of 2026-12-24: this ADR was 106 and is 111; the STEP 0 fixes were 107 and are 112
 
