@@ -493,7 +493,7 @@ _VALIDATOR_ONLY_REASONS: tuple[str, ...] = (
 def test_only_the_limits_check_and_the_overlay_give_a_physics_reason(
     snapshot: dict[str, Any],
 ) -> None:
-    """T-PV-3 (ADR-101 D1, 8.4 C3/C4): the pipeline no longer calls PhysicsValidator.
+    """T-PV-3 (ADR-101 D1, 8.4 C3/C4): the pipeline no longer calls the physics validator.
 
     In the rules_only and api layers a physics reason comes only from
     check_physical_limits (the four limit cases, which still alert) or, in
