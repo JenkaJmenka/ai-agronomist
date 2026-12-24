@@ -392,3 +392,222 @@ def test_episode_file_is_refused_inside_the_repository(files, arm, monkeypatch):
     assert spy.calls == []
     # Control: outside the repository the shared arm wrote it.
     assert arm["episodes_path"].is_file()
+
+
+# ---------------------------------------------------------------------------
+# reading the humidity rest-level rule: stored config and rest-level table (ADR-102 D11 to D13; CS-10)
+# ---------------------------------------------------------------------------
+
+TABLE_MODULE = "src.models.site_detection.stuck_tolerant"
+SENTINEL_TABLE = ("cs10_sentinel_quantity",)
+FAKE_RULE = {"humidity_bindings": 1, "season_levels_present": True,
+             "seasons": {"summer": {"weeks": 9, "count": 3, "over_limit": False, "levels_count": 3},
+                         "winter": {"weeks": 14, "count": 41, "over_limit": True, "levels_count": 0}}}
+# The meta keys of today's arm (before CS-10); the options add exactly two.
+TODAY_META_KEYS = {"set_version", "cases_sha256", "types_sha256", "commit", "tracked_changes_at_run",
+                   "run_started_utc", "tenant", "uploads", "extra_env", "seconds_total", "limits"}
+_VOLATILE = {"seconds", "seconds_total", "run_started_utc"}
+
+
+def _stuck_module():
+    import importlib
+
+    return importlib.import_module(TABLE_MODULE)
+
+
+class _FakeUploads:
+    """Stands in for both uploads without uploading: records the kwargs and the table during each call."""
+
+    class Boom(Exception):
+        pass
+
+    def __init__(self, monkeypatch, files, *, fail_on: str | None = None):
+        self.calls: list[dict] = []
+        self.files = files
+        self.fail_on = fail_on
+        monkeypatch.setattr(ep_mod, "run_upload", lambda *a, **k: self._upload("real", k))
+        monkeypatch.setattr(ep_mod, "run_upload_frame", lambda *a, **k: self._upload("generated", k))
+
+    def _upload(self, name, kwargs):
+        stuck = _stuck_module()
+        self.calls.append({"upload": name, "kwargs": dict(kwargs),
+                           "table": getattr(stuck, run.REST_TABLE_ATTR, "absent")})
+        if self.fail_on == name:
+            raise self.Boom(f"{name} upload failed on purpose")
+        meta = {"file_start": "2026-01-01T00:00:00+00:00", "file_end": "2026-12-31T23:00:00+00:00",
+                "raw_rows": self.files["rows"], "site_detector_bindings": 0}
+        if kwargs.get("rest_rule"):
+            meta["rest_rule"] = json.loads(json.dumps(FAKE_RULE))
+        return {"episodes": [], "meta": meta}
+
+
+def _arm_kwargs(files):
+    return {"cases_path": files["cases"], "types_path": files["types"]}
+
+
+def _season_document():
+    from src.models.operational_config_store import default_operational_config
+
+    return {"season_map": default_operational_config()["season_map"]}
+
+
+def test_rest_level_table_empty_sets_and_restores_the_table(files, monkeypatch):
+    stuck = _stuck_module()
+    monkeypatch.setattr(stuck, run.REST_TABLE_ATTR, SENTINEL_TABLE, raising=False)
+
+    fake = _FakeUploads(monkeypatch, files)
+    result = run.run_arm(files["tenant"], stored_config="season_map_only", rest_level_table="empty",
+                         **_arm_kwargs(files))
+    assert [c["upload"] for c in fake.calls] == ["real", "generated"]
+    assert [c["table"] for c in fake.calls] == [(), ()]
+    assert getattr(stuck, run.REST_TABLE_ATTR) is SENTINEL_TABLE
+    assert [c["id"] for c in result["cases"]] == CASE_IDS
+
+    fake.calls.clear()
+    run.run_arm(files["tenant"], stored_config="season_map_only", rest_level_table="default", **_arm_kwargs(files))
+    assert [c["table"] for c in fake.calls] == [SENTINEL_TABLE, SENTINEL_TABLE]
+    assert getattr(stuck, run.REST_TABLE_ATTR) is SENTINEL_TABLE
+
+    # The upload raises: the table is restored all the same, for either upload.
+    for where in ("real", "generated"):
+        failing = _FakeUploads(monkeypatch, files, fail_on=where)
+        with pytest.raises(_FakeUploads.Boom):
+            run.run_arm(files["tenant"], stored_config="season_map_only", rest_level_table="empty",
+                        **_arm_kwargs(files))
+        assert failing.calls[-1]["upload"] == where and failing.calls[-1]["table"] == ()
+        assert getattr(stuck, run.REST_TABLE_ATTR) is SENTINEL_TABLE
+
+
+def test_both_uploads_get_the_season_document_and_rest_rule(files, monkeypatch):
+    fake = _FakeUploads(monkeypatch, files)
+    run.run_arm(files["tenant"], stored_config="season_map_only", **_arm_kwargs(files))
+    expected = _season_document()
+    assert expected["season_map"] and list(expected) == ["season_map"]
+    assert [c["kwargs"] for c in fake.calls] == [
+        {"extra_env": None, "stored_config": expected, "rest_rule": True},
+        {"extra_env": None, "stored_config": expected, "rest_rule": True},
+    ]
+    # Without the options the uploads are called as today: no new keyword at all.
+    fake.calls.clear()
+    run.run_arm(files["tenant"], **_arm_kwargs(files))
+    assert [c["kwargs"] for c in fake.calls] == [{"extra_env": None}, {"extra_env": None}]
+
+
+def test_rest_level_table_without_the_rule_is_blocked(files, monkeypatch, capsys, tmp_path):
+    monkeypatch.delattr(_stuck_module(), run.REST_TABLE_ATTR, raising=False)
+    spy = _UploadSpy(monkeypatch)
+    for table in ("empty", "default"):
+        with pytest.raises(run.Blocked, match="not the build"):
+            run.run_arm(files["tenant"], stored_config="season_map_only", rest_level_table=table,
+                        **_arm_kwargs(files))
+    assert spy.calls == []
+
+    monkeypatch.setenv(run.TENANT_ENV, str(files["tenant"]))
+    monkeypatch.delenv(run.FORCE_OFF_ENV, raising=False)
+    out_dir = tmp_path / "out"
+    code = run.main(["--out-dir", str(out_dir), "--cases", str(files["cases"]),
+                     "--stored-config", "season_map_only", "--rest-level-table", "empty"])
+    assert code == run.EXIT_BLOCKED == 3
+    assert capsys.readouterr().out.splitlines() == [
+        f"blocked: not the build: stuck_tolerant has no {run.REST_TABLE_ATTR}"]
+    assert spy.calls == []
+    assert not (out_dir / run.SCORE_FILE).exists()
+
+
+def test_table_option_needs_a_stored_config(files, monkeypatch, capsys, tmp_path):
+    spy = _UploadSpy(monkeypatch)
+    for table in ("empty", "default"):
+        with pytest.raises(ValueError, match="needs a stored config"):
+            run.run_arm(files["tenant"], rest_level_table=table, **_arm_kwargs(files))
+    with pytest.raises(ValueError):
+        run.run_arm(files["tenant"], stored_config="full", **_arm_kwargs(files))
+    with pytest.raises(ValueError):
+        run.run_arm(files["tenant"], stored_config="season_map_only", rest_level_table="half",
+                    **_arm_kwargs(files))
+    assert spy.calls == []
+
+    called: list = []
+    monkeypatch.setattr(run, "run_arm", lambda *a, **k: called.append(1))
+    monkeypatch.setenv(run.TENANT_ENV, str(files["tenant"]))
+    monkeypatch.delenv(run.FORCE_OFF_ENV, raising=False)
+    code = run.main(["--out-dir", str(tmp_path / "out"), "--rest-level-table", "empty"])
+    assert code == run.EXIT_BLOCKED
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1 and lines[0].startswith("blocked:") and "stored config" in lines[0]
+    assert called == []
+
+
+def test_meta_names_the_options(arm, files, monkeypatch, capsys, tmp_path):
+    meta = arm["score"]["meta"]
+    assert "stored_config" in meta and "rest_level_table" in meta
+    assert meta["stored_config"] is None and meta["rest_level_table"] is None
+    assert all("rest_rule" not in up for up in meta["uploads"].values())
+    assert not any(line.startswith("rest rule") for line in arm["stdout"])
+
+    monkeypatch.setattr(_stuck_module(), run.REST_TABLE_ATTR, SENTINEL_TABLE, raising=False)
+    _FakeUploads(monkeypatch, files)
+    result = run.run_arm(files["tenant"], stored_config="season_map_only", rest_level_table="empty",
+                         **_arm_kwargs(files))
+    score.assert_counts_only(result)
+    assert result["meta"]["stored_config"] == "season_map_only"
+    assert result["meta"]["rest_level_table"] == "empty"
+    assert result["meta"]["uploads"]["real"]["rest_rule"] == FAKE_RULE
+    assert result["meta"]["uploads"]["generated"]["rest_rule"] == FAKE_RULE
+
+    only_map = run.run_arm(files["tenant"], stored_config="season_map_only", **_arm_kwargs(files))
+    assert only_map["meta"]["stored_config"] == "season_map_only" and only_map["meta"]["rest_level_table"] is None
+
+    # The CLI: the options reach the arm, and one rest-rule line per upload is printed.
+    monkeypatch.setenv(run.TENANT_ENV, str(files["tenant"]))
+    monkeypatch.delenv(run.FORCE_OFF_ENV, raising=False)
+    out_dir = tmp_path / "out"
+    code = run.main(["--out-dir", str(out_dir), "--cases", str(files["cases"]),
+                     "--stored-config", "season_map_only", "--rest-level-table", "default"])
+    assert code == 0
+    lines = capsys.readouterr().out.splitlines()
+    rule_lines = [line for line in lines if line.startswith("rest rule")]
+    assert rule_lines == [
+        "rest rule (real): bindings 1, levels present, summer 3, winter 0",
+        "rest rule (generated): bindings 1, levels present, summer 3, winter 0",
+    ]
+    written = json.loads((out_dir / run.SCORE_FILE).read_text(encoding="utf-8"))
+    assert written["meta"]["stored_config"] == "season_map_only"
+    assert written["meta"]["rest_level_table"] == "default"
+
+
+def test_rest_rule_lines_say_absent_without_one_binding():
+    result = {"meta": {"uploads": {"real": {"rest_rule": {"humidity_bindings": 0}},
+                                   "generated": {"raw_rows": 3}}}}
+    assert run.rest_rule_lines(result) == ["rest rule (real): bindings 0, levels absent"]
+
+
+def _stable(value):
+    if isinstance(value, dict):
+        return {k: _stable(v) for k, v in value.items() if k not in _VOLATILE}
+    if isinstance(value, list):
+        return [_stable(v) for v in value]
+    return value
+
+
+def test_without_options_the_score_is_unchanged(arm, files):
+    today = arm["returned"]
+    assert set(today["meta"]) == TODAY_META_KEYS | {"stored_config", "rest_level_table"}
+    assert today["cases"] and today["total"]["cases"] == len(CASES)
+
+    again = run.run_arm(files["tenant"], **_arm_kwargs(files))
+    assert again["meta"]["stored_config"] is None and again["meta"]["rest_level_table"] is None
+    assert all("rest_rule" not in up for up in again["meta"]["uploads"].values())
+    # Equal to today's call but for the two null meta keys (timings and start time differ per run).
+    strip = lambda r: {**r, "meta": {k: v for k, v in r["meta"].items()  # noqa: E731
+                                     if k not in ("stored_config", "rest_level_table")}}
+    assert _stable(strip(again)) == _stable(strip(today))
+    assert set(strip(again)["meta"]) == TODAY_META_KEYS
+
+
+def test_importing_run_still_imports_nothing_under_src():
+    code = ("import sys, tests.research.control_set.run as r\n"
+            "assert r.run_arm and r.rest_rule_lines\n"
+            "print(any(m == 'src' or m.startswith('src.') for m in sys.modules))\n")
+    proc = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip().splitlines()[-1] == "False"
