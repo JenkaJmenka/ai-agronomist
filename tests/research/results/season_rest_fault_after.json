@@ -81,7 +81,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0|5|3",
    "season": "winter",
    "split": "calibration",
@@ -121,7 +121,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0|8|3",
    "season": "winter",
    "split": "calibration",
@@ -231,7 +231,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0|21|5",
    "season": "summer",
    "split": "calibration",
@@ -451,7 +451,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0|35|5",
    "season": "summer",
    "split": "test",
@@ -581,7 +581,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.1|5|3",
    "season": "winter",
    "split": "calibration",
@@ -621,7 +621,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.1|8|3",
    "season": "winter",
    "split": "calibration",
@@ -731,7 +731,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.1|21|5",
    "season": "summer",
    "split": "calibration",
@@ -951,7 +951,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.1|35|5",
    "season": "summer",
    "split": "test",
@@ -1081,7 +1081,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.3|5|3",
    "season": "winter",
    "split": "calibration",
@@ -1121,7 +1121,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.3|8|3",
    "season": "winter",
    "split": "calibration",
@@ -1231,7 +1231,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.3|21|5",
    "season": "summer",
    "split": "calibration",
@@ -1451,7 +1451,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.3|35|5",
    "season": "summer",
    "split": "test",
@@ -1581,7 +1581,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.5|5|3",
    "season": "winter",
    "split": "calibration",
@@ -1621,7 +1621,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.5|8|3",
    "season": "winter",
    "split": "calibration",
@@ -1731,7 +1731,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.5|21|5",
    "season": "summer",
    "split": "calibration",
@@ -1951,7 +1951,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "8h_sigma_0.5|35|5",
    "season": "summer",
    "split": "test",
@@ -2081,7 +2081,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0|5|3",
    "season": "winter",
    "split": "calibration",
@@ -2121,7 +2121,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0|8|3",
    "season": "winter",
    "split": "calibration",
@@ -2231,7 +2231,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0|21|5",
    "season": "summer",
    "split": "calibration",
@@ -2451,7 +2451,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0|35|5",
    "season": "summer",
    "split": "test",
@@ -2581,7 +2581,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.1|5|3",
    "season": "winter",
    "split": "calibration",
@@ -2621,7 +2621,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.1|8|3",
    "season": "winter",
    "split": "calibration",
@@ -2731,7 +2731,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.1|21|5",
    "season": "summer",
    "split": "calibration",
@@ -2951,7 +2951,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.1|35|5",
    "season": "summer",
    "split": "test",
@@ -3081,7 +3081,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.3|5|3",
    "season": "winter",
    "split": "calibration",
@@ -3121,7 +3121,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.3|8|3",
    "season": "winter",
    "split": "calibration",
@@ -3231,7 +3231,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.3|21|5",
    "season": "summer",
    "split": "calibration",
@@ -3451,7 +3451,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.3|35|5",
    "season": "summer",
    "split": "test",
@@ -3581,7 +3581,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.5|5|3",
    "season": "winter",
    "split": "calibration",
@@ -3621,7 +3621,7 @@
   {
    "clean": false,
    "day": 3,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.5|8|3",
    "season": "winter",
    "split": "calibration",
@@ -3731,7 +3731,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.5|21|5",
    "season": "summer",
    "split": "calibration",
@@ -3951,7 +3951,7 @@
   {
    "clean": false,
    "day": 5,
-   "hit": false,
+   "hit": true,
    "key": "24h_sigma_0.5|35|5",
    "season": "summer",
    "split": "test",
@@ -4080,10 +4080,10 @@
    23,
    24
   ],
-  "commit": "5f35f0a18b652145afcf0d94fef0f64bdac805d0",
-  "commit_date": "2026-12-22T05:29:25Z",
-  "duration_seconds": 88.2,
-  "run_started_utc": "2026-12-23T15:34:06+00:00",
+  "commit": "3a4061ce572e802fd97338a41b281bbc7c5fa63e",
+  "commit_date": "2026-12-24T14:52:15Z",
+  "duration_seconds": 94.2,
+  "run_started_utc": "2026-12-24T15:07:38+00:00",
   "selection": "all",
   "tenant_rows": 105121,
   "tenant_sha256": "92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267",

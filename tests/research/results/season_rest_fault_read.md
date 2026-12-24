@@ -1,15 +1,15 @@
 # Injected-fault check of the season rest levels (ADR-090 section 9)
 
-**Word: not met**
+**Word: met**
 
-Reasons: `loss`.
+Reasons: none.
 
 Rule: ADR-090 section 9.3 (d), τ = 0.1, m_min = 35. Family `humidity_stuck`, channel `humidity`. Seed before 0, after 0.
 
 | arm | commit | tenant sha256 | rows | tracked changes at run |
 |---|---|---|---|---|
-| before | `5f35f0a18b652145afcf0d94fef0f64bdac805d0` | `92261edb985315a6…` | 105121 | False |
-| after | `5f35f0a18b652145afcf0d94fef0f64bdac805d0` | `92261edb985315a6…` | 105121 | False |
+| before | `3a4061ce572e802fd97338a41b281bbc7c5fa63e` | `92261edb985315a6…` | 105121 | False |
+| after | `3a4061ce572e802fd97338a41b281bbc7c5fa63e` | `92261edb985315a6…` | 105121 | False |
 
 ## Build
 
@@ -41,8 +41,8 @@ Build active in the after arm: yes. Seasons with levels after: summer, winter.
 | n_test_kept | 192 |
 | n_paired | 164 |
 | F_before | 124 |
-| F_after | 116 |
-| L | 8 |
+| F_after | 124 |
+| L | 0 |
 | G | 0 |
 | C_before | 28 |
 | C_after | 28 |
@@ -50,14 +50,14 @@ Build active in the after arm: yes. Seasons with levels after: summer, winter.
 | B_after | 26 |
 
 - recall before F_before/|P|: 124/164 [68.5, 81.5] %
-- recall after F_after/|P|: 116/164 [63.4, 77.2] %
-- loss L/F_before: 8/124 [3.3, 12.2] %
+- recall after F_after/|P|: 124/164 [68.5, 81.5] %
+- loss L/F_before: 0/124 [0.0, 3.0] %
 
 ## Conditions
 
 | condition | holds |
 |---|---|
-| `loss` | no |
+| `loss` | yes |
 | `recall_intervals` | yes |
 | `clean_coincidence` | yes |
 | `budget` | yes |
@@ -79,14 +79,14 @@ G (not found before, found after): 0. L* at the measured F_before: 6.
 | before | 8h_sigma_0.1 | 24 | 18 | 2 | yes | 26 | 17 | 1 |
 | before | 8h_sigma_0.3 | 24 | 18 | 2 | yes | 26 | 17 | 1 |
 | before | 8h_sigma_0.5 | 24 | 18 | 2 | yes | 26 | 17 | 1 |
-| after | 24h_sigma_0 | 24 | 17 | 5 | yes | 26 | 14 | 3 |
-| after | 24h_sigma_0.1 | 24 | 17 | 5 | yes | 26 | 14 | 3 |
-| after | 24h_sigma_0.3 | 24 | 17 | 5 | yes | 26 | 14 | 3 |
-| after | 24h_sigma_0.5 | 24 | 17 | 5 | yes | 26 | 14 | 3 |
-| after | 8h_sigma_0 | 24 | 17 | 2 | yes | 26 | 14 | 1 |
-| after | 8h_sigma_0.1 | 24 | 17 | 2 | yes | 26 | 14 | 1 |
-| after | 8h_sigma_0.3 | 24 | 17 | 2 | yes | 26 | 14 | 1 |
-| after | 8h_sigma_0.5 | 24 | 17 | 2 | yes | 26 | 14 | 1 |
+| after | 24h_sigma_0 | 24 | 18 | 5 | yes | 26 | 17 | 3 |
+| after | 24h_sigma_0.1 | 24 | 18 | 5 | yes | 26 | 17 | 3 |
+| after | 24h_sigma_0.3 | 24 | 18 | 5 | yes | 26 | 17 | 3 |
+| after | 24h_sigma_0.5 | 24 | 18 | 5 | yes | 26 | 17 | 3 |
+| after | 8h_sigma_0 | 24 | 18 | 2 | yes | 26 | 17 | 1 |
+| after | 8h_sigma_0.1 | 24 | 18 | 2 | yes | 26 | 17 | 1 |
+| after | 8h_sigma_0.3 | 24 | 18 | 2 | yes | 26 | 17 | 1 |
+| after | 8h_sigma_0.5 | 24 | 18 | 2 | yes | 26 | 17 | 1 |
 
 ### Per onset (paired events)
 
@@ -109,7 +109,7 @@ G (not found before, found after): 0. L* at the measured F_before: 6.
 | 34 | 3 | 8 | 0 | 0 |
 | 34 | 5 | 8 | 8 | 0 |
 | 35 | 3 | 8 | 8 | 0 |
-| 35 | 5 | 8 | 8 | 8 |
+| 35 | 5 | 8 | 8 | 0 |
 | 37 | 3 | 4 | 4 | 0 |
 | 37 | 5 | 8 | 8 | 0 |
 | 41 | 5 | 8 | 0 | 0 |
@@ -119,7 +119,7 @@ G (not found before, found after): 0. L* at the measured F_before: 6.
 
 | season | paired | F_before | L |
 |---|---|---|---|
-| summer | 148 | 116 | 8 |
+| summer | 148 | 116 | 0 |
 | winter | 16 | 8 | 0 |
 
 ### Humidity binding per arm
