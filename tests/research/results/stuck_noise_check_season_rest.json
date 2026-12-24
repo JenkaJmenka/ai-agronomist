@@ -12,7 +12,7 @@
    "ctx7": "fefe7b1c5ffa2fa36435331d2242960510d51ea4",
    "heating_rest": "c0290d927cca60aa956de2702c02a078502dabf2",
    "deficit_min_duration": "e250d1672b0eaf0d7967bc0ceaf3760605edec20",
-   "current": "5f35f0a18b652145afcf0d94fef0f64bdac805d0"
+   "current": "3a4061ce572e802fd97338a41b281bbc7c5fa63e"
   },
   "config_source": {
    "before": null,
@@ -147,10 +147,10 @@
     "covered": 36
    },
    "current": {
-    "true": 40,
-    "false": 44,
-    "unclear": 15,
-    "total": 99
+    "true": 36,
+    "false": 71,
+    "unclear": 13,
+    "total": 120
    },
    "alert_mode_episodes": 0
   },
@@ -184,10 +184,10 @@
     "covered": 36
    },
    "current": {
-    "true": 40,
-    "false": 44,
-    "unclear": 15,
-    "total": 99
+    "true": 36,
+    "false": 71,
+    "unclear": 13,
+    "total": 120
    },
    "alert_mode_episodes": 0
   }
@@ -280,10 +280,10 @@
       }
      },
      "current": {
-      "true": 12,
-      "false": 18,
-      "unclear": 13,
-      "total": 43
+      "true": 8,
+      "false": 45,
+      "unclear": 11,
+      "total": 64
      }
     },
     "full": {
@@ -308,10 +308,10 @@
       }
      },
      "current": {
-      "true": 12,
-      "false": 18,
-      "unclear": 13,
-      "total": 43
+      "true": 8,
+      "false": 45,
+      "unclear": 11,
+      "total": 64
      }
     }
    }
@@ -2205,7 +2205,7 @@
     "params_has_min_duration": false,
     "episodes_per_mode": {
      "alert": 0,
-     "shadow": 43
+     "shadow": 64
     }
    },
    {
@@ -2273,7 +2273,7 @@
     "params_has_min_duration": false,
     "episodes_per_mode": {
      "alert": 0,
-     "shadow": 43
+     "shadow": 64
     }
    },
    {

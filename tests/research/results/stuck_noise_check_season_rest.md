@@ -16,12 +16,12 @@
 | season_map_only | ctx7 | 33 | 357 | 21 | 411 | 24 | |
 | season_map_only | heating_rest | 35 | 283 | 21 | 339 | 35 | |
 | season_map_only | deficit_min_duration | 36 | 162 | 13 | 211 | 36 | |
-| season_map_only | now | 40 | 44 | 15 | 99 | | 0 |
+| season_map_only | now | 36 | 71 | 13 | 120 | | 0 |
 | full | REAL-1 | 41 | 364 | 13 | 418 | 30 | |
 | full | ctx7 | 33 | 357 | 21 | 411 | 24 | |
 | full | heating_rest | 35 | 283 | 21 | 339 | 35 | |
 | full | deficit_min_duration | 36 | 162 | 13 | 211 | 36 | |
-| full | now | 40 | 44 | 15 | 99 | | 0 |
+| full | now | 36 | 71 | 13 | 120 | | 0 |
 
 ## False episodes per channel, stuck_tolerant (counts summed over modes)
 
@@ -29,8 +29,8 @@
 |---|---|---|---|---|---|---|
 | humidity | no_config | 152 | 150 | 150 | 136 | 136 |
 | humidity | day_window_only | 152 | 150 | 150 | 136 | 136 |
-| humidity | season_map_only | 152 | 150 | 150 | 136 | 18 |
-| humidity | full | 152 | 150 | 150 | 136 | 18 |
+| humidity | season_map_only | 152 | 150 | 150 | 136 | 45 |
+| humidity | full | 152 | 150 | 150 | 136 | 45 |
 | measured_hd | no_config | 113 | 108 | 108 | 1 | 1 |
 | measured_hd | day_window_only | 113 | 108 | 108 | 1 | 1 |
 | measured_hd | season_map_only | 113 | 108 | 108 | 1 | 1 |
@@ -64,11 +64,11 @@
 | humidity | season_map_only | ctx7 | 8 | 150 | 10 | 168 |
 | humidity | season_map_only | heating_rest | 8 | 150 | 10 | 168 |
 | humidity | season_map_only | deficit_min_duration | 8 | 136 | 11 | 155 |
-| humidity | season_map_only | now | 12 | 18 | 13 | 43 |
+| humidity | season_map_only | now | 8 | 45 | 11 | 64 |
 | humidity | full | ctx7 | 8 | 150 | 10 | 168 |
 | humidity | full | heating_rest | 8 | 150 | 10 | 168 |
 | humidity | full | deficit_min_duration | 8 | 136 | 11 | 155 |
-| humidity | full | now | 12 | 18 | 13 | 43 |
+| humidity | full | now | 8 | 45 | 11 | 64 |
 | measured_hd | | REAL-1 | 3 | 113 | 8 | 124 |
 | measured_hd | no_config | ctx7 | 0 | 108 | 11 | 119 |
 | measured_hd | no_config | heating_rest | 0 | 108 | 11 | 119 |
@@ -348,13 +348,13 @@
 | day_window_only | measured_pipe_2_temp | shadow | shadow: budget not yet met | no | no | 0 | 32 |
 | day_window_only | measured_plant_temp | shadow | shadow: budget not yet met | no | no | 0 | 0 |
 | day_window_only | temperature | shadow | shadow: budget not yet met | no | no | 0 | 9 |
-| season_map_only | humidity | shadow | shadow: budget not yet met | yes | no | 0 | 43 |
+| season_map_only | humidity | shadow | shadow: budget not yet met | yes | no | 0 | 64 |
 | season_map_only | measured_hd | shadow | shadow: budget not yet met | yes | yes | 0 | 4 |
 | season_map_only | measured_pipe_1_temp | shadow | shadow: budget not yet met | no | no | 0 | 11 |
 | season_map_only | measured_pipe_2_temp | shadow | shadow: budget not yet met | no | no | 0 | 32 |
 | season_map_only | measured_plant_temp | shadow | shadow: budget not yet met | no | no | 0 | 0 |
 | season_map_only | temperature | shadow | shadow: budget not yet met | no | no | 0 | 9 |
-| full | humidity | shadow | shadow: budget not yet met | yes | no | 0 | 43 |
+| full | humidity | shadow | shadow: budget not yet met | yes | no | 0 | 64 |
 | full | measured_hd | shadow | shadow: budget not yet met | yes | yes | 0 | 4 |
 | full | measured_pipe_1_temp | shadow | shadow: budget not yet met | no | no | 0 | 11 |
 | full | measured_pipe_2_temp | shadow | shadow: budget not yet met | no | no | 0 | 32 |

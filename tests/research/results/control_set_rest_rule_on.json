@@ -1,0 +1,532 @@
+{
+ "set_version": 2,
+ "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+ "total": {
+  "passed": 9,
+  "cases": 23
+ },
+ "confirmed": {
+  "passed": 0,
+  "cases": 0
+ },
+ "by_type": [
+  {
+   "name": "decouple_light_down",
+   "passed": 0,
+   "cases": 1
+  },
+  {
+   "name": "decouple_temp_up",
+   "passed": 1,
+   "cases": 1
+  },
+  {
+   "name": "humidity_offset",
+   "passed": 0,
+   "cases": 1
+  },
+  {
+   "name": "humidity_stuck",
+   "passed": 1,
+   "cases": 2
+  },
+  {
+   "name": "level_shift",
+   "passed": 1,
+   "cases": 1
+  },
+  {
+   "name": "noise",
+   "passed": 1,
+   "cases": 1
+  },
+  {
+   "name": "normal",
+   "passed": 0,
+   "cases": 3
+  },
+  {
+   "name": "pair_air_canopy",
+   "passed": 0,
+   "cases": 1
+  },
+  {
+   "name": "setpoint_excursion",
+   "passed": 0,
+   "cases": 1
+  },
+  {
+   "name": "setpoint_not_reached",
+   "passed": 0,
+   "cases": 1
+  },
+  {
+   "name": "spike",
+   "passed": 1,
+   "cases": 1
+  },
+  {
+   "name": "statistical",
+   "passed": 0,
+   "cases": 4
+  },
+  {
+   "name": "stuck_fault",
+   "passed": 0,
+   "cases": 1
+  },
+  {
+   "name": "stuck_tolerant",
+   "passed": 3,
+   "cases": 3
+  },
+  {
+   "name": "temperature_stuck",
+   "passed": 1,
+   "cases": 1
+  }
+ ],
+ "cases": [
+  {
+   "id": "R01",
+   "result": "fail",
+   "reason": "count",
+   "expected": "1",
+   "matched": 20,
+   "matched_by_source": {
+    "noise": 1,
+    "stuck_fault": 17,
+    "stuck_tolerant": 2
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R02",
+   "result": "fail",
+   "reason": "count",
+   "expected": "1",
+   "matched": 40,
+   "matched_by_source": {
+    "pair_air_canopy": 34,
+    "statistical": 1,
+    "stuck_tolerant": 5
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R03",
+   "result": "fail",
+   "reason": "count",
+   "expected": "0",
+   "matched": 7,
+   "matched_by_source": {
+    "pair_air_canopy": 7
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R04",
+   "result": "fail",
+   "reason": "count",
+   "expected": "1",
+   "matched": 2,
+   "matched_by_source": {
+    "statistical": 1,
+    "stuck_fault": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R05",
+   "result": "fail",
+   "reason": "count",
+   "expected": "0",
+   "matched": 4,
+   "matched_by_source": {
+    "statistical": 4
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R06",
+   "result": "fail",
+   "reason": "count",
+   "expected": "0",
+   "matched": 4,
+   "matched_by_source": {
+    "statistical": 4
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R07",
+   "result": "fail",
+   "reason": "count",
+   "expected": "0",
+   "matched": 4,
+   "matched_by_source": {
+    "statistical": 4
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R08",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 1,
+   "matched_by_source": {
+    "stuck_tolerant": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R09",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 1,
+   "matched_by_source": {
+    "stuck_tolerant": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R10",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 1,
+   "matched_by_source": {
+    "stuck_tolerant": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R11",
+   "result": "fail",
+   "reason": "count",
+   "expected": "0",
+   "matched": 6,
+   "matched_by_source": {
+    "spike_mad": 1,
+    "stuck_tolerant": 5
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R12",
+   "result": "fail",
+   "reason": "count",
+   "expected": "0",
+   "matched": 5,
+   "matched_by_source": {
+    "pair_air_canopy": 2,
+    "statistical": 1,
+    "stuck_tolerant": 2
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R13",
+   "result": "fail",
+   "reason": "count",
+   "expected": "0",
+   "matched": 2,
+   "matched_by_source": {
+    "noise": 1,
+    "statistical": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "R14",
+   "result": "fail",
+   "reason": "count",
+   "expected": "1",
+   "matched": 0,
+   "matched_by_source": {},
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G01",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 2,
+   "matched_by_source": {
+    "noise": 1,
+    "spike_mad": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G02",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 3,
+   "matched_by_source": {
+    "pair_air_canopy": 1,
+    "stuck_fault": 1,
+    "stuck_tolerant": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G03",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 2,
+   "matched_by_source": {
+    "noise": 1,
+    "spike_mad": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G04",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 2,
+   "matched_by_source": {
+    "noise": 1,
+    "pair_air_canopy": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G05",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 3,
+   "matched_by_source": {
+    "stuck_fault": 1,
+    "stuck_tolerant": 2
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G06",
+   "result": "fail",
+   "reason": "count",
+   "expected": "1+",
+   "matched": 0,
+   "matched_by_source": {},
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G07",
+   "result": "pass",
+   "reason": null,
+   "expected": "1+",
+   "matched": 2,
+   "matched_by_source": {
+    "noise": 1,
+    "pair_air_canopy": 1
+   },
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G08",
+   "result": "fail",
+   "reason": "count",
+   "expected": "1+",
+   "matched": 0,
+   "matched_by_source": {},
+   "silent_matched": 0,
+   "silent_by_source": {}
+  },
+  {
+   "id": "G09",
+   "result": "fail",
+   "reason": "count",
+   "expected": "1+",
+   "matched": 0,
+   "matched_by_source": {},
+   "silent_matched": 0,
+   "silent_by_source": {}
+  }
+ ],
+ "unmapped_sources": [
+  "spike_mad"
+ ],
+ "meta": {
+  "set_version": 2,
+  "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+  "types_sha256": "c83aeb54df9ed242f0f4831b0bf36b5dcdb6a3e735090cab554da458e7abf0f9",
+  "commit": "3a4061ce572e802fd97338a41b281bbc7c5fa63e",
+  "tracked_changes_at_run": false,
+  "run_started_utc": "2026-12-24T14:58:19+00:00",
+  "tenant": {
+   "sha256": "92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267",
+   "data_lines": 105121
+  },
+  "uploads": {
+   "real": {
+    "raw_rows": 104921,
+    "rows_by_table": {
+     "anomaly_episodes": 161,
+     "site_detector_episodes": 187,
+     "drift_watch_episodes": 0
+    },
+    "dropped_linked_rows": 67,
+    "dropped_lstm_only_rows": 0,
+    "episodes_by_source": {
+     "noise": 12,
+     "pair_air_canopy": 67,
+     "spike_mad": 8,
+     "statistical": 56,
+     "stuck_fault": 18,
+     "stuck_tolerant": 120
+    },
+    "site_detector_bindings": 15,
+    "rest_rule": {
+     "humidity_bindings": 1,
+     "season_levels_present": true,
+     "seasons": {
+      "summer": {
+       "weeks": 12,
+       "count": 6,
+       "over_limit": false,
+       "levels_count": 6
+      },
+      "winter": {
+       "weeks": 13,
+       "count": 15,
+       "over_limit": false,
+       "levels_count": 15
+      }
+     }
+    },
+    "seconds": 45.7
+   },
+   "generated": {
+    "raw_rows": 104921,
+    "rows_by_table": {
+     "anomaly_episodes": 210,
+     "site_detector_episodes": 226,
+     "drift_watch_episodes": 0
+    },
+    "dropped_linked_rows": 104,
+    "dropped_lstm_only_rows": 0,
+    "episodes_by_source": {
+     "noise": 17,
+     "pair_air_canopy": 104,
+     "spike_mad": 10,
+     "statistical": 59,
+     "stuck_fault": 20,
+     "stuck_tolerant": 122
+    },
+    "site_detector_bindings": 15,
+    "rest_rule": {
+     "humidity_bindings": 1,
+     "season_levels_present": true,
+     "seasons": {
+      "summer": {
+       "weeks": 6,
+       "count": 2,
+       "over_limit": false,
+       "levels_count": 2
+      },
+      "winter": {
+       "weeks": 13,
+       "count": 15,
+       "over_limit": false,
+       "levels_count": 15
+      }
+     }
+    },
+    "seconds": 53.7,
+    "injection": {
+     "G01": {
+      "samples": 1,
+      "clipped": 0,
+      "weakened": false,
+      "not_injected": false
+     },
+     "G02": {
+      "samples": 96,
+      "clipped": 0,
+      "weakened": false,
+      "not_injected": false
+     },
+     "G03": {
+      "samples": 48,
+      "clipped": 0,
+      "weakened": false,
+      "not_injected": false
+     },
+     "G04": {
+      "samples": 144,
+      "clipped": 0,
+      "weakened": false,
+      "not_injected": false
+     },
+     "G05": {
+      "samples": 288,
+      "clipped": 0,
+      "weakened": false,
+      "not_injected": false
+     },
+     "G06": {
+      "samples": 864,
+      "clipped": 0,
+      "weakened": false,
+      "not_injected": false
+     },
+     "G07": {
+      "samples": 48,
+      "clipped": 24,
+      "weakened": false,
+      "not_injected": false
+     },
+     "G08": {
+      "samples": 48,
+      "clipped": 0,
+      "weakened": false,
+      "not_injected": false
+     },
+     "G09": {
+      "samples": 288,
+      "clipped": 0,
+      "weakened": false,
+      "not_injected": false
+     }
+    }
+   }
+  },
+  "extra_env": null,
+  "stored_config": "season_map_only",
+  "rest_level_table": "default",
+  "seconds_total": 101.6,
+  "limits": {
+   "L1": "LSTM stand-in: a constant score; since ADR-014 B9 the LSTM cannot raise an alert.",
+   "L2": "Empty site, one upload, SQLite, the sync path. Production holds earlier uploads, timer runs and binding states that already moved, so production counts can differ from the scratch run."
+  }
+ }
+}
