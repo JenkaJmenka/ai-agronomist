@@ -17,6 +17,12 @@ import { useScope } from "@/lib/useScope";
 export const OPEN_PERIOD_KEY = "edit_period";
 const NEW_PERIOD = "new";
 
+/** Status line after a successful save; ADR-109 D4 (N2). */
+const SAVED_TEXT =
+  "Saved. The checks are being re-run in the background. If old alerts for these dates are still shown after a few minutes, open the period and save it again.";
+/** Status line after a successful delete; the save advice does not apply (ADR-109 D4). */
+const DELETED_TEXT = "Deleted. The checks are being re-run in the background.";
+
 /**
  * Empty and no-crop periods of the greenhouse (ADR-107 D11). Loads and fails
  * on its own: a load error is shown inline, never thrown to the page.
@@ -25,7 +31,7 @@ export function RegimePeriodsSection() {
   const { tenant, gh } = useScope();
   const { list, create, update, remove } = useRegimePeriods(tenant, gh);
   const [openId, setOpenId] = useQueryState(OPEN_PERIOD_KEY, parseAsString);
-  const [saved, setSaved] = useState(false);
+  const [outcome, setOutcome] = useState<"saved" | "deleted" | null>(null);
 
   const periods = list.data?.periods;
   const isNew = openId === NEW_PERIOD;
@@ -37,20 +43,22 @@ export function RegimePeriodsSection() {
     create.reset();
     update.reset();
     remove.reset();
-    setSaved(false);
+    setOutcome(null);
     void setOpenId(id);
   }
 
-  const done = {
-    onSuccess: () => {
-      setSaved(true);
-      void setOpenId(null);
-    },
-  };
+  function done(next: "saved" | "deleted") {
+    return {
+      onSuccess: () => {
+        setOutcome(next);
+        void setOpenId(null);
+      },
+    };
+  }
 
   function submit(input: RegimePeriodInput) {
-    if (editing) update.mutate({ id: editing.id, input }, done);
-    else create.mutate(input, done);
+    if (editing) update.mutate({ id: editing.id, input }, done("saved"));
+    else create.mutate(input, done("saved"));
   }
 
   let listBody: ReactNode;
@@ -110,7 +118,7 @@ export function RegimePeriodsSection() {
         key={editing?.id ?? NEW_PERIOD}
         initial={editing ?? null}
         onSubmit={submit}
-        onDelete={editing ? () => remove.mutate(editing.id, done) : undefined}
+        onDelete={editing ? () => remove.mutate(editing.id, done("deleted")) : undefined}
         isBusy={isBusy}
         error={mutationError ? mutationError.message : null}
       />
@@ -132,9 +140,9 @@ export function RegimePeriodsSection() {
           Mark the dates when this greenhouse was empty or had no crop. The crop checks stay silent
           for them and they are not used to learn normal behaviour. Sensor checks stay on.
         </p>
-        {saved ? (
+        {outcome ? (
           <p role="status" className="mb-3 text-sm text-sev-ok" data-testid="regime-periods-saved">
-            Saved. The checks are being re-run in the background.
+            {outcome === "deleted" ? DELETED_TEXT : SAVED_TEXT}
           </p>
         ) : null}
         {listBody}

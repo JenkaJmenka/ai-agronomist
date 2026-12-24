@@ -7,6 +7,10 @@ import type { RegimePeriod } from "@/features/configuration/api/regimePeriods";
 import { RegimePeriodsSection } from "@/features/configuration/components/RegimePeriodsSection";
 
 const LIST_URL = "/api/bff/greenhouses/gh_A/regime-periods";
+const OVERLAP = "regime_period_overlap: overlaps the empty period from 2025-01-01 to 2025-01-31";
+const SAVED_TEXT =
+  "Saved. The checks are being re-run in the background. If old alerts for these dates are still shown after a few minutes, open the period and save it again.";
+const DELETED_TEXT = "Deleted. The checks are being re-run in the background.";
 
 function period(overrides: Partial<RegimePeriod>): RegimePeriod {
   return {
@@ -26,8 +30,15 @@ interface Call {
   readonly body: Record<string, unknown> | null;
 }
 
-/** An in-memory regime-periods API behind a mocked fetch; `failList` makes GET answer 500. */
-function mockApi(initial: RegimePeriod[], options: { failList?: boolean } = {}) {
+/**
+ * An in-memory regime-periods API behind a mocked fetch, answering errors in the
+ * API's `{ message, request_id }` shape. `failList` makes GET answer 500;
+ * `overlapOnCreate` makes POST answer 409 with the overlap text.
+ */
+function mockApi(
+  initial: RegimePeriod[],
+  options: { failList?: boolean; overlapOnCreate?: boolean } = {},
+) {
   let rows = [...initial];
   const calls: Call[] = [];
   const json = (status: number, body: unknown) =>
@@ -43,10 +54,12 @@ function mockApi(initial: RegimePeriod[], options: { failList?: boolean } = {}) 
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
       calls.push({ url, method, body });
       if (method === "GET") {
-        if (options.failList) return json(500, { detail: "database unavailable" });
+        if (options.failList)
+          return json(500, { message: "database unavailable", request_id: "r-list" });
         return json(200, { tenant_id: "tenant_1", greenhouse_id: "gh_A", periods: rows });
       }
       if (method === "POST") {
+        if (options.overlapOnCreate) return json(409, { message: OVERLAP, request_id: "r-409" });
         const row = period({ ...(body as Partial<RegimePeriod>), id: "p-new" });
         rows = [row, ...rows];
         return json(201, row);
@@ -135,9 +148,7 @@ describe("RegimePeriodsSection", () => {
     fireEvent.click(screen.getByTestId("regime-no-end"));
     confirm("regime-save");
     await waitFor(() => expect(screen.queryByTestId("regime-period-panel")).toBeNull());
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Saved. The checks are being re-run in the background.",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent(SAVED_TEXT);
     expect(await screen.findByTestId("regime-period-p-new")).toHaveTextContent("2024-11-01 – open");
     const post = calls.find((c) => c.method === "POST");
     expect(post?.url).toBe(LIST_URL);
@@ -170,5 +181,35 @@ describe("RegimePeriodsSection", () => {
     expect(screen.queryByTestId("regime-period-p-3")).toBeNull();
     const del = calls.find((c) => c.method === "DELETE");
     expect(del?.url).toBe(`${LIST_URL}/p-3?tenant_id=tenant_1`);
+    const status = screen.getByTestId("regime-periods-saved");
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.textContent).toBe(DELETED_TEXT);
+    expect(status.textContent).not.toMatch(/Saved/);
+  });
+
+  it("shows the overlap text of a 409 in the form and keeps the panel open", async () => {
+    const calls = mockApi([period({ id: "p-1" })], { overlapOnCreate: true });
+    renderSection();
+    await screen.findByTestId("regime-period-p-1");
+    fireEvent.click(screen.getByTestId("regime-add"));
+    fireEvent.change(screen.getByTestId("regime-start"), { target: { value: "2025-01-10" } });
+    fireEvent.click(screen.getByTestId("regime-no-end"));
+    confirm("regime-save");
+    const panel = screen.getByTestId("regime-period-panel");
+    await waitFor(() =>
+      expect(
+        within(panel)
+          .getAllByRole("alert")
+          .map((a) => a.textContent),
+      ).toContain(OVERLAP),
+    );
+    expect(calls.some((c) => c.method === "POST")).toBe(true);
+    expect(screen.getByTestId("regime-period-panel")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByTestId("regime-periods-saved")).toBeNull();
+    const items = within(screen.getByTestId("regime-periods-list")).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(screen.getByTestId("regime-period-p-1")).toBeTruthy();
+    expect(screen.queryByTestId("regime-period-p-new")).toBeNull();
   });
 });

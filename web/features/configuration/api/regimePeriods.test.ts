@@ -98,15 +98,40 @@ describe("regime periods api", () => {
     expect(init?.method).toBe("DELETE");
   });
 
-  it("throws the server detail on 409", async () => {
-    const detail = "regime_period_overlap: overlaps period p-9 (empty, 2025-01-01 to 2025-01-31)";
-    mockFetch(409, { detail });
-    await expect(
-      createRegimePeriod({
-        tenant: "t1",
-        gh: "gh_A",
-        input: { kind: "empty", start_date: "2025-01-10", end_date: null },
-      }),
-    ).rejects.toThrow(detail);
+  it("throws the server message on 409", async () => {
+    const message = "regime_period_overlap: overlaps period p-9 (empty, 2025-01-01 to 2025-01-31)";
+    mockFetch(409, { message, request_id: "r-1" });
+    await expect(create()).rejects.toThrow(message);
+  });
+
+  it("falls back to detail when there is no message", async () => {
+    mockFetch(409, { detail: "x" });
+    await expect(create()).rejects.toThrow(/^x$/);
+  });
+
+  it("prefers message when both are sent", async () => {
+    mockFetch(409, { message: "from message", detail: "from detail" });
+    const error = await create().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe("from message");
+  });
+
+  it("gives the status when neither is a string", async () => {
+    mockFetch(409, { message: 42, request_id: "r-2" });
+    await expect(create()).rejects.toThrow(/^Request failed \(409\)$/);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<html>Bad Gateway</html>", { status: 502 })),
+    );
+    await expect(create()).rejects.toThrow(/^Request failed \(502\)$/);
   });
 });
+
+function create() {
+  return createRegimePeriod({
+    tenant: "t1",
+    gh: "gh_A",
+    input: { kind: "empty", start_date: "2025-01-10", end_date: null },
+  });
+}
