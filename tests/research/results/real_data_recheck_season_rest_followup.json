@@ -8,7 +8,7 @@
   "commits": {
    "before": "7925d76c44c704116c05167fb096c09384eb0211",
    "previous": "e250d1672b0eaf0d7967bc0ceaf3760605edec20",
-   "current": "5f35f0a18b652145afcf0d94fef0f64bdac805d0"
+   "current": "3a4061ce572e802fd97338a41b281bbc7c5fa63e"
   },
   "config_source": {
    "previous": "code default",
@@ -222,10 +222,10 @@
      "total": 211
     },
     "current": {
-     "true": 40,
-     "false": 44,
-     "unclear": 15,
-     "total": 99
+     "true": 36,
+     "false": 71,
+     "unclear": 13,
+     "total": 120
     }
    },
    {
@@ -290,10 +290,10 @@
      "total": 211
     },
     "current": {
-     "true": 40,
-     "false": 44,
-     "unclear": 15,
-     "total": 99
+     "true": 36,
+     "false": 71,
+     "unclear": 13,
+     "total": 120
     }
    },
    {
@@ -339,8 +339,134 @@
    "only_season_map_only": [
     {
      "binding_key": "humidity",
+     "onset": "2026-01-01T05:15:00+00:00",
+     "end": "2026-01-01T07:55:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-01-09T06:50:00+00:00",
+     "end": "2026-01-09T09:25:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-01-15T08:50:00+00:00",
+     "end": "2026-01-15T11:05:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-01-26T09:00:00+00:00",
+     "end": "2026-01-26T11:35:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-01-27T22:30:00+00:00",
+     "end": "2026-01-28T00:40:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-02-05T07:05:00+00:00",
+     "end": "2026-02-05T09:30:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-02-06T08:30:00+00:00",
+     "end": "2026-02-06T10:30:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
      "onset": "2026-02-15T08:45:00+00:00",
      "end": "2026-02-15T11:15:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-03-01T22:15:00+00:00",
+     "end": "2026-03-02T00:40:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-10-26T01:20:00+00:00",
+     "end": "2026-10-26T03:20:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-10-26T05:10:00+00:00",
+     "end": "2026-10-26T08:50:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-10-29T01:05:00+00:00",
+     "end": "2026-10-29T03:20:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-10-30T02:50:00+00:00",
+     "end": "2026-10-30T05:25:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-08T01:55:00+00:00",
+     "end": "2026-11-08T04:05:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-09T01:50:00+00:00",
+     "end": "2026-11-09T04:30:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-14T03:10:00+00:00",
+     "end": "2026-11-14T06:50:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-14T23:55:00+00:00",
+     "end": "2026-11-15T02:35:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-15T03:40:00+00:00",
+     "end": "2026-11-15T05:45:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-16T00:55:00+00:00",
+     "end": "2026-11-16T07:50:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-17T02:10:00+00:00",
+     "end": "2026-11-17T05:00:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-23T06:10:00+00:00",
+     "end": "2026-11-23T09:15:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-23T16:10:00+00:00",
+     "end": "2026-11-23T18:45:00+00:00",
      "mode": "shadow"
     }
    ],
@@ -1029,8 +1155,134 @@
    "only_full": [
     {
      "binding_key": "humidity",
+     "onset": "2026-01-01T05:15:00+00:00",
+     "end": "2026-01-01T07:55:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-01-09T06:50:00+00:00",
+     "end": "2026-01-09T09:25:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-01-15T08:50:00+00:00",
+     "end": "2026-01-15T11:05:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-01-26T09:00:00+00:00",
+     "end": "2026-01-26T11:35:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-01-27T22:30:00+00:00",
+     "end": "2026-01-28T00:40:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-02-05T07:05:00+00:00",
+     "end": "2026-02-05T09:30:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-02-06T08:30:00+00:00",
+     "end": "2026-02-06T10:30:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
      "onset": "2026-02-15T08:45:00+00:00",
      "end": "2026-02-15T11:15:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-03-01T22:15:00+00:00",
+     "end": "2026-03-02T00:40:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-10-26T01:20:00+00:00",
+     "end": "2026-10-26T03:20:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-10-26T05:10:00+00:00",
+     "end": "2026-10-26T08:50:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-10-29T01:05:00+00:00",
+     "end": "2026-10-29T03:20:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-10-30T02:50:00+00:00",
+     "end": "2026-10-30T05:25:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-08T01:55:00+00:00",
+     "end": "2026-11-08T04:05:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-09T01:50:00+00:00",
+     "end": "2026-11-09T04:30:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-14T03:10:00+00:00",
+     "end": "2026-11-14T06:50:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-14T23:55:00+00:00",
+     "end": "2026-11-15T02:35:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-15T03:40:00+00:00",
+     "end": "2026-11-15T05:45:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-16T00:55:00+00:00",
+     "end": "2026-11-16T07:50:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-17T02:10:00+00:00",
+     "end": "2026-11-17T05:00:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-23T06:10:00+00:00",
+     "end": "2026-11-23T09:15:00+00:00",
+     "mode": "shadow"
+    },
+    {
+     "binding_key": "humidity",
+     "onset": "2026-11-23T16:10:00+00:00",
+     "end": "2026-11-23T18:45:00+00:00",
      "mode": "shadow"
     }
    ],
@@ -1768,11 +2020,11 @@
     },
     "season_map_only": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     },
     "full": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     }
    },
    "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 10 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
@@ -1806,11 +2058,11 @@
     },
     "season_map_only": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     },
     "full": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     }
    },
    "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 10 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
@@ -1844,11 +2096,11 @@
     },
     "season_map_only": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     },
     "full": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     }
    },
    "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 9 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
@@ -1882,11 +2134,11 @@
     },
     "season_map_only": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     },
     "full": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     }
    },
    "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 9 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
@@ -1920,11 +2172,11 @@
     },
     "season_map_only": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     },
     "full": {
      "kind": "same_span_verdict_changed",
-     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 43"
+     "reason": "same span, verdict now unclear by S5 (REAL-1: true by S6); episodes of the binding: REAL-1 170, this arm 64"
     }
    },
    "note": "Same in all four arms. In REAL-1 only 3 reference windows were valid: the multi-day humidity episodes from 2026-11-24 to 2026-12-25 covered the neighbouring days. Those episodes are gone or cut to daytime parts now (CTX-5 attributes this to the light rule, ADR-048 D5), so 7 reference windows count, and their median spread is 0: the same hours on the other days are as flat. flat_ratio is then null and S5 (no comparable days) applies before S6."
@@ -3260,8 +3512,8 @@
   "season_map_only": {
    "false_before": 364,
    "true_before": 41,
-   "false_now": 44,
-   "true_now": 40,
+   "false_now": 71,
+   "true_now": 36,
    "false_ok": true,
    "not_true_now": 16,
    "with_reason": 16,
@@ -3271,8 +3523,8 @@
   "full": {
    "false_before": 364,
    "true_before": 41,
-   "false_now": 44,
-   "true_now": 40,
+   "false_now": 71,
+   "true_now": 36,
    "false_ok": true,
    "not_true_now": 16,
    "with_reason": 16,

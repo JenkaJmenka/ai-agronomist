@@ -4,13 +4,13 @@
 
 **met** (failed parts: none)
 
-Reference `tests/research/results/real_data_recheck_deficit_min_duration.json` (commit e250d1672b0eaf0d7967bc0ceaf3760605edec20), current `tests/research/results/real_data_recheck_season_rest.json` (commit 5f35f0a18b652145afcf0d94fef0f64bdac805d0, config source code default), inventory `tests/research/results/real_data_check.json`; arm `full`, humidity binding `humidity`.
+Reference `tests/research/results/real_data_recheck_deficit_min_duration.json` (commit e250d1672b0eaf0d7967bc0ceaf3760605edec20), current `tests/research/results/real_data_recheck_season_rest.json` (commit 3a4061ce572e802fd97338a41b281bbc7c5fa63e, config source code default), inventory `tests/research/results/real_data_check.json`; arm `full`, humidity binding `humidity`.
 
 ## Line cleared
 
 | side | cleared | reference count | Wilson 95 % low | Wilson 95 % high |
 |---|---|---|---|---|
-| false | 111 | 136 | 0.7427 | 0.8723 |
+| false | 87 | 136 | 0.5562 | 0.7155 |
 | true | 0 | 8 | 0.0000 | 0.3244 |
 | unclear (shown, not read) | 0 | 11 | | |
 
@@ -44,8 +44,8 @@ Current counts by verdict:
 
 | episodes | true | false | unclear | total |
 |---|---|---|---|---|
-| humidity | 12 | 18 | 13 | 43 |
-| stuck_tolerant | 40 | 44 | 15 | 99 |
+| humidity | 8 | 45 | 11 | 64 |
+| stuck_tolerant | 36 | 71 | 13 | 120 |
 
 Reference true humidity episodes:
 

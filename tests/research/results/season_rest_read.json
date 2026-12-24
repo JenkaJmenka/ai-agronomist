@@ -6,7 +6,7 @@
    "inventory": "tests/research/results/real_data_check.json"
   },
   "reference_commit": "e250d1672b0eaf0d7967bc0ceaf3760605edec20",
-  "current_commit": "5f35f0a18b652145afcf0d94fef0f64bdac805d0",
+  "current_commit": "3a4061ce572e802fd97338a41b281bbc7c5fa63e",
   "current_config_source": "code default",
   "humidity_key": "humidity",
   "arm": "full"
@@ -17,15 +17,15 @@
  },
  "lines": {
   "cleared": {
-   "f": 111,
+   "f": 87,
    "n_false": 136,
    "t": 0,
    "n_true": 8,
    "u": 0,
    "n_unclear": 11,
    "interval_false": [
-    0.7427080316999173,
-    0.8722741111156114
+    0.5562057410632959,
+    0.7155305545993795
    ],
    "interval_true": [
     0.0,
@@ -53,16 +53,16 @@
   "alert_mode_episodes": 0,
   "current_counts": {
    "humidity": {
-    "true": 12,
-    "false": 18,
-    "unclear": 13,
-    "total": 43
+    "true": 8,
+    "false": 45,
+    "unclear": 11,
+    "total": 64
    },
    "stuck_tolerant": {
-    "true": 40,
-    "false": 44,
-    "unclear": 15,
-    "total": 99
+    "true": 36,
+    "false": 71,
+    "unclear": 13,
+    "total": 120
    }
   },
   "reference_true_humidity": [

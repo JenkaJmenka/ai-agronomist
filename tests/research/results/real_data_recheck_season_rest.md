@@ -13,11 +13,11 @@
 | day_window_only | pair_air_canopy | alert | 26 | 5 | 47 | 78 |
 | day_window_only | pair_air_canopy | shadow | 0 | 0 | 0 | 0 |
 | season_map_only | stuck_tolerant | alert | 0 | 0 | 0 | 0 |
-| season_map_only | stuck_tolerant | shadow | 40 | 44 | 15 | 99 |
+| season_map_only | stuck_tolerant | shadow | 36 | 71 | 13 | 120 |
 | season_map_only | pair_air_canopy | alert | 28 | 0 | 39 | 67 |
 | season_map_only | pair_air_canopy | shadow | 0 | 0 | 0 | 0 |
 | full | stuck_tolerant | alert | 0 | 0 | 0 | 0 |
-| full | stuck_tolerant | shadow | 40 | 44 | 15 | 99 |
+| full | stuck_tolerant | shadow | 36 | 71 | 13 | 120 |
 | full | pair_air_canopy | alert | 23 | 3 | 36 | 62 |
 | full | pair_air_canopy | shadow | 0 | 0 | 0 | 0 |
 
@@ -25,8 +25,8 @@
 |---|---|---|---|---|---|---|
 | stuck_tolerant | no_config | 41 | 30 | 0 | 11 | 19 |
 | stuck_tolerant | day_window_only | 41 | 30 | 0 | 11 | 19 |
-| stuck_tolerant | season_map_only | 41 | 30 | 0 | 11 | 26 |
-| stuck_tolerant | full | 41 | 30 | 0 | 11 | 26 |
+| stuck_tolerant | season_map_only | 41 | 30 | 0 | 11 | 21 |
+| stuck_tolerant | full | 41 | 30 | 0 | 11 | 21 |
 | pair_air_canopy | no_config | 41 | 41 | 0 | 0 | 0 |
 | pair_air_canopy | day_window_only | 41 | 25 | 0 | 16 | 0 |
 | pair_air_canopy | season_map_only | 41 | 20 | 0 | 21 | 1 |
@@ -79,7 +79,7 @@ Channels x verdict, full:
 | detector | channels | true | false | unclear | total |
 |---|---|---|---|---|---|
 | pair_air_canopy | temperature,measured_plant_temp | 23 | 3 | 36 | 62 |
-| stuck_tolerant | humidity | 12 | 18 | 13 | 43 |
+| stuck_tolerant | humidity | 8 | 45 | 11 | 64 |
 | stuck_tolerant | measured_hd | 1 | 1 | 2 | 4 |
 | stuck_tolerant | measured_pipe_1_temp | 7 | 4 | 0 | 11 |
 | stuck_tolerant | measured_pipe_2_temp | 11 | 21 | 0 | 32 |
