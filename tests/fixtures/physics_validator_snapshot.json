@@ -23,11 +23,6 @@
     "root_cause": "normal"
    },
    "situation": "CO2 window mean 2500 ppm",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "co2_low": {
@@ -52,11 +47,6 @@
     "root_cause": "normal"
    },
    "situation": "CO2 window mean 150 ppm",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "co_rise_fast_day": {
@@ -79,11 +69,6 @@
     "root_cause": "normal"
    },
    "situation": "Misting, fast",
-   "validator": {
-    "confirmed": true,
-    "reason": "psychrometric_impossibility",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "co_rise_slow_band_breach": {
@@ -108,11 +93,6 @@
     "root_cause": "crop_setpoint_band_breach"
    },
    "situation": "Slow joint rise that breaches the operator's saved band",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "co_rise_slow_day": {
@@ -135,11 +115,6 @@
     "root_cause": "normal"
    },
    "situation": "Misting, slow: T and RH rise together",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "cold_house": {
@@ -164,11 +139,6 @@
     "root_cause": "normal"
    },
    "situation": "Air down to 3 \u00b0C",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "diurnal_opposed_day": {
@@ -191,11 +161,6 @@
     "root_cause": "normal"
    },
    "situation": "Normal day: temperature up, humidity down",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "hd_agree_api": {
@@ -220,11 +185,6 @@
     "root_cause": "normal"
    },
    "situation": "The same with a deficit that agrees",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "hd_mismatch_api": {
@@ -249,11 +209,6 @@
     "root_cause": "normal"
    },
    "situation": "API caller sends a measured humidity deficit that disagrees with the computed one",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "hot_house": {
@@ -278,11 +233,6 @@
     "root_cause": "normal"
    },
    "situation": "Air about 55 \u00b0C for the whole window (the golden `heat_excursion` window)",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "night_lamp": {
@@ -305,11 +255,6 @@
     "root_cause": "normal"
    },
    "situation": "Lamp light at 02:00 UTC",
-   "validator": {
-    "confirmed": true,
-    "reason": "nocturnal_light",
-    "suppressed": false
-   },
    "window_end": "2026-07-03T02:00:00+00:00"
   }
  }
