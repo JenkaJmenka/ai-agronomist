@@ -14,6 +14,8 @@ from datetime import datetime
 
 import numpy as np
 
+from src.config import PLAUSIBILITY_LIMITS
+
 # Wider greenhouse operating envelope for diurnal suppression only.
 # Static TEMP_RANGE (20–30 °C) / HUMIDITY_RANGE (50–80 %) are training
 # normalisation bands — not climate-computer setpoints — and must not gate
@@ -55,12 +57,10 @@ _NOCTURNAL_LIGHT_THRESHOLD: float = 50.0
 _NIGHT_HOURS: set[int] = {22, 23, 0, 1, 2, 3, 4}
 
 # CO2 plausibility bounds (ppm).
-_CO2_LOW: float = 200.0
-_CO2_HIGH: float = 2000.0
+_CO2_LOW, _CO2_HIGH = PLAUSIBILITY_LIMITS["co2"]
 
 # Temperature plausibility bounds (deg C).
-_TEMP_LOW: float = 5.0
-_TEMP_HIGH: float = 45.0
+_TEMP_LOW, _TEMP_HIGH = PLAUSIBILITY_LIMITS["temperature"]
 
 
 class PhysicsValidator:
