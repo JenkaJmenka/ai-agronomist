@@ -1226,6 +1226,108 @@ names each test); that `physics_validator.py` can import `src.config` without a 
 subsection and in `T-PV-2a` and `T-PV-2b` are of the checkout of 2026-12-24; those in the older `T-PV-*` specs
 are of 2026-12-23.
 
+#### 11.5.7 Amendment of 2026-12-24: `T-PV-3` may edit one live test, and `T-PV-4b` / `T-PV-4c` are held
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv3-scope-brief-2026-12-24.md`. Decision source: the
+orchestrator for part 1; the coordinator's decision of 2026-12-24 for part 2; **neither is Eugene's own words**.
+This subsection adds to §11.3 and §11.5.6 and replaces nothing in them.
+
+**Part 1. Finding (from the worker's report `tasks/done/worker-T-PV-3.json`, read by the architect).** The worker
+of `T-PV-3` made the removal, committed it (`052a8192` on `agent/T-PV-3`) and stopped as blocked. Its before/after
+table ends `lost: 0`: `co_rise_fast_day` and `night_lamp` are `quieted` on the live tick and the API run, every
+other row is `same`. One test outside its `files_scope` fails:
+`tests/live/test_rules_offload_b4f.py::test_physics_only_verdict_carries_the_channels_physics_found` (`:117-134`).
+The test runs `run_rules` on two golden cases and expects a physics-only `spike_fault` that names the channel:
+`night_light` with `['light']` and `heat_excursion` with `['temperature']` (`:123`). `night_light` alerted only
+through rule 2, so it is quiet now. The same window is the fixture `night_lamp`, labelled `expect quiet`
+(`tests/parity/test_physics_validator_snapshot.py:85`, `:181`). So the failure is the intended change C4 of §8.4,
+not a loss. `heat_excursion` still passes the same assertions through the limits check of §11.5.6.
+
+**Decision 1: `T-PV-3` gets `tests/live/test_rules_offload_b4f.py` in its `files_scope`, for one line.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. Add the file to `T-PV-3` and name the one edit in the spec (chosen)** | The test changes in the same PR as the behaviour it pins, so CI is green on that PR and never red on `main` | A backend-engineer task edits a file under `tests/`, which qa-engineer owns |
+| B. A separate qa-engineer task for the test | The owner edits its own file | It cannot merge before `T-PV-3` (the test would fail on `main`) nor after it (CI on the `T-PV-3` PR is red). Two tasks for one changed line |
+| C. Keep `night_light` in the test and mark it `xfail` | No scope change | The test would then say that a lamp at night should be a fault. That is the opposite of the decision |
+
+**Why the ownership table allows it.** `tests/` is qa-engineer's, and the table also says that a worker may
+include the tests for its own change when the task's `files_scope` lists them. This test asserts what
+`_run_physics_check` returns on the live tick, which is exactly the code `T-PV-3` changes. The seven other test
+files of the task are in its scope on the same ground. No ownership row is missing.
+
+**What the worker edits there, and nothing more.** It removes the entry `night_light` from the expected dict.
+The entry `heat_excursion`, the three assertions of the loop, the docstring, the test's name and the two other
+tests of the file stay as on `origin/main`. No skip, no `xfail`, no replacement case.
+
+**The test must still be able to fail.** After the edit `heat_excursion` is its only case, and that case alerts
+only through `check_physical_limits`. A mutation that removes that call makes `is_anomaly` false and the test
+fails. The spec says so, and the eighth acceptance line of `T-PV-3` already has the verifier run that mutation.
+Said plainly: with one case left, a corpus that no longer held `heat_excursion` would let the loop pass without
+asserting anything. The corpus is fixed and not in this task's scope, and the brief asked for no further change,
+so no guard was added.
+
+**Fields changed in `T-PV-3`:** `spec` (one added passage, marked `ADDED 2026-12-24`, and the run list now names
+the file) and `files_scope` (one path). Title, acceptance, `depends_on`, notes, assignee, status, passes and
+attempts were not changed. The last acceptance line (`only paths inside files_scope`) now admits the new file
+without an edit.
+
+**Re-dispatch (for the orchestrator).** The worker stopped by itself; no verifier ran, so no attempt is spent.
+Set `status: todo` and leave `attempts: 0` and `passes: false`. `dispatch.sh` does not read the status of a
+worker task; it sets `in_progress` itself (`dispatch.sh:256`). It reuses the worktree and the branch
+`agent/T-PV-3` when they exist (`dispatch.sh:241-252`), which is wanted here: commit `052a8192` stays and the
+worker adds the one-line edit on top. Do not remove the branch or the worktree. Because `attempts` is 0 the brief
+carries no evidence file (`dispatch.sh:153-157`); the spec passage is what tells the worker what to do.
+
+**Reported by the worker, not planned here.**
+`tests/api/test_band_breach_default_profile.py::test_result_depends_on_sequence_timestamp_not_wall_clock` still
+passes, but its docstring names rule 2 as what reads the hour; with no physics rule reading the hour it may no
+longer be able to fail. It is outside every `T-PV` scope. A qa-engineer task can check it; the brief asked for
+no other change, so none was added.
+
+**Part 2. Decision 2: `T-PV-4b` and `T-PV-4c` are held until `pair_psychrometric` alerting is on in production.**
+The coordinator decided this on 2026-12-24. Both tasks remove a fixed-tolerance check of the humidity deficit
+(the API overlay, C6; the upload pair suppression, C7) on the ground that `pair_psychrometric` (relation PH-1) is
+the one owner of that check (§3.5.3). That owner does not alert today. So removing the two older checks now
+would leave no deficit check that can alert.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Hold both tasks until the owner alerts (chosen)** | No alarm is lost in between. The duplicate goes only when its replacement works | Two extra deficit checks stay in the code for an unknown time; R1 of §6 (one owner per type) stays broken for this type |
+| B. Remove now, as item 19 proposed | The code matches the taxonomy sooner | `hd_mismatch_api` is expected `LOST` (§11.5.4), and nothing alerts on the deficit at any site |
+| C. Drop both tasks from the plan | A shorter plan | The duplicate would stay with no record of when to remove it |
+
+**What "switched on in production" needs (read in the code; production itself was not seen).** Two switches,
+and both are off for this detector:
+
+1. The code switch `SITE_DETECTOR_ALERTING_ENABLED['pair_psychrometric']` is `False` (`src/config.py:2979-2987`,
+   in the checkout the architect read). A `True` needs a recorded gate (ADR-030 §9, §12); gate PR-G3 covered
+   `stuck_tolerant` and `pair_air_canopy` only.
+2. The environment variable `SITE_DETECTOR_ALERTING_FORCE_OFF` (`src/config.py:2989-2991`, ADR-045 §5) forces
+   ids off and can never switch one on. The brief says it forces this detector off in production today.
+
+The brief names the second switch only. The condition is met when the detector really alerts, so both must
+change. Even then it alerts at a site only while that site meets its alert budget, and it is unusable at a site
+whose deficit is computed from the same probes (`tenant_1`, item 19).
+
+**Until then:** the API deficit check and the upload pair suppression stay as they are. `T-PV-4b` and `T-PV-4c`
+stay `todo` and are not dispatched. `T-PV-1` to `T-PV-4` are complete without them.
+
+**When it comes back.** When the question of `pair_psychrometric` alerting is put to Eugene, the orchestrator puts
+these two tasks to him in the same question. The dispatch rule is not changed: each task still needs `--decision`
+with Eugene's words on item 19, for the worker and for the verifier (spec, first sentence; first acceptance
+line). The hold is one more condition; it does not replace those words, and those words do not lift the hold
+unless they say so.
+
+**Fields changed in `T-PV-4b` and `T-PV-4c`:** `notes` only (one note in front of the older ones).
+
+**Not verified (no shell, nothing run).** The architect's checkout is behind `origin/main`: its
+`comprehensive_pipeline.py` still calls `PhysicsValidator` and has no `check_physical_limits`. The test file,
+the fixture labels, `src/config.py` and `dispatch.sh` were read there; the commit `052a8192` and the worker's
+numbers were read in its report, not reproduced. That `heat_excursion` fails the test without the limits call is
+reasoning from §11.5.6 (no detector votes on that window); the verifier's mutation measures it. The value of
+`SITE_DETECTOR_ALERTING_FORCE_OFF` in production is taken from the brief.
+
 ### 11.6 Limits of this plan
 
 - Nothing was run. Which strict `xfail` rows of `tests/parity/test_scoring_parity.py` flip, and what the two
