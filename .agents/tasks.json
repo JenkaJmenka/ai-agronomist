@@ -8794,8 +8794,8 @@
       "notes": "Effort: M. Plan of 2026-12-23, ADR-102. Owner: qa-engineer (tests/). Base origin/main after CS-1, CS-2, CS-3 and CS-4 are merged (dispatch.sh checks depends_on). CS-4 is listed only so that the stack CS-5 -> CS-6 -> CS-7 starts from a main that holds charts.py; this task does not use it. FIRST task of that stack (one PR). DECISIONS THE WORKER DOES NOT REOPEN: two uploads per arm, real and generated, never one file with both (D3, D5); exit 0 whatever the score; no result file is committed by this task (CS-8 does that after the Mac run). AMENDED 2026-12-23 (ADR-102 section 9): the ADR number is 102; a silent channel that the file does not hold is channel_missing like an expected one (R14 names calculated_heating_temp); the score entries carry silent_matched and silent_by_source from CS-2; the set has 23 cases since the amendment of ADR-102 section 10 (22 before CS-9 lands; CS-9 runs beside this stack and edits only cases.json and test_schema.py), which no test of this task may assume (the tests use their own small cases file); a generated case may list its own count_types (G09 counts the stuck types only), which score.py already handles. If CS-2's report says that the tables spell a channel differently from the channel keys, stop and report: the architect decides the mapping before this arm can be trusted. NOT VERIFIED by the architect (no shell): the run time of an arm on a synthetic frame; whether product_frame holds a test week whose spike the upload rules catch (the test in question does not need the spike to be caught, only that its episodes never reach the real cases). No score and no test count other than the named tests is briefed.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -8823,8 +8823,8 @@
       "notes": "Effort: L. Plan of 2026-12-23, ADR-102 D6. Owner: qa-engineer (tests/). STACKED ON agent/CS-5: dispatch after CS-5's verifier PASS; never merge agent/CS-6 into agent/CS-5 before its own PASS (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: the five switch arms and no other (D6); a single site kind has a filter only, because the upload path has no switch for it and a mute still writes shadow episodes (open question 3 is Eugene's); a child process per switch arm, because the switches are read at import; an arm whose source still writes episodes is switch_incomplete, never tuned until it reads 0. The switches set src.config values inside a test-owned child process only: that is not a product change, and src/config.py (ml-engineer) is NOT edited. NOT VERIFIED by the architect (no shell): that setting the three dicts before the profiles import switches the upload rules off (profiles.py:108-127 builds BATCH_PROFILE at import; whether another module copies the value earlier was not traced: test_each_switch_is_in_effect_in_the_child and the stuck_fault test decide); that the label statistical has the rolling z rule as its only writer (if not, the arm reads switch_incomplete and that is the finding); the wall time. No score and no test count other than the named tests is briefed.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -8849,8 +8849,8 @@
       "notes": "Effort: M. Plan of 2026-12-23, ADR-102 D9. Owner: qa-engineer (tests/). STACKED ON agent/CS-6: dispatch after CS-6's verifier PASS; agent/CS-7 is then the head of the stack CS-5 -> CS-6 -> CS-7 and goes out as one PR after its PASS and the code review (dispatch.sh code-reviewer --target agent/CS-7); never merge a stack branch into its base before its PASS (lessons.md, T3). DECISIONS THE WORKER DOES NOT REOPEN: a Python entry point, not a shell script (one process to approve, and scripts/ outside scripts/agents/ has no owner row); exit 0 whatever the score; the tenant hash is checked and cannot be skipped from the command line (the cases are dated for this file); matplotlib is checked, not installed (ADR-102 D7). NOT VERIFIED by the architect (no shell): what ~/Projects/grovsen-sn-venv on the Mac holds beyond SQLAlchemy 2.0.59 and aiosqlite 0.21.0 as the goal states (pandas, numpy, matplotlib and the project's other imports for the upload path: the preflight and the first run show it); the wall time of the whole command. No score and no test count other than the named tests is briefed.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -8904,8 +8904,8 @@
       "notes": "Effort: S. Plan of 2026-12-23, ADR-102 section 10 (the second amendment). Owner: qa-engineer (tests/). Base origin/main; CS-1 (the files this task edits) and CS-3 (the builder it must not edit) have passed. RUNS BESIDE the stack CS-5 -> CS-6 -> CS-7, which edits neither file; CS-8 waits for this task. DECISIONS THE WORKER DOES NOT REOPEN: the onset is week 35 day 5 (Eugene's goal); the family is humidity_stuck and the variant 24h_sigma_0.1 (ADR-102 section 10.2: only one variant fits in one frame, and jitter keeps today's exact flat-line rule from passing the case); G09 counts the stuck types only, the one generated case that does not count '*'; G08 moves to week 37 instead of the builder learning two events per week (section 10.3); set_version 2; G05, R01 and every other case stay as they are (open questions 9 and 12 of ADR-102 are Eugene's). The only thing that can overturn the variant is the result of agent/HI-10R itself, by the rule of STEP 0 (c), and then the worker stops; it does not choose. NOT VERIFIED by the architect (no shell): the result of agent/HI-10R (that the 8 lost faults are the eight humidity_stuck variants at 2026-09-07T02:00 UTC is an inference from task HI-10, whose check runs these eight variants only); the two hand-computed periods (same arithmetic as the rows G01 to G08, which CS-1 found equal to the schedule); that synthetic_frame(weeks=(35, 37)) carries the builder for G08 and G09 (read: tests/research/injection/conftest.py:22-49 has temperature, humidity, light and outdoor columns, and events outside the frame are reported with 0 samples, faults.py:300-302; if the builder test cannot pass for a reason of the synthetic frame and not of the cases, report it with the error and do not edit the builder). Whether the upload finds G09 today is not known and is not this task's business: the case is an expectation, and its first reading is the Mac run (CS-8). No score and no test count other than the named tests is briefed.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
