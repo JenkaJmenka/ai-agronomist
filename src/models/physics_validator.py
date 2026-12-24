@@ -1,10 +1,16 @@
 """
 Physics-informed validation layer for greenhouse anomaly detection.
 
-Applies domain-specific physical rules (psychrometric relationships,
-time-of-day plausibility, gas concentration bounds, temperature limits)
-to either suppress false positives or confirm real faults before the
-statistical ensemble runs.
+Two confirmation rules, no suppression:
+
+1. Psychrometric impossibility: temperature and humidity both rise fast
+   in the same window.
+2. Nocturnal light: light above the threshold at a local night hour.
+
+The validator never suppresses a window. The CO2 and temperature
+plausibility limits are checked by ``src/models/physical_limits.py`` and
+the hardware limits by ``OutOfBoundsDetector`` (ADR-101 sections 6 R11
+and 11.5.6).
 """
 
 from __future__ import annotations
@@ -13,17 +19,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import numpy as np
-
-from src.config import PLAUSIBILITY_LIMITS
-
-# Wider greenhouse operating envelope for diurnal suppression only.
-# Static TEMP_RANGE (20–30 °C) / HUMIDITY_RANGE (50–80 %) are training
-# normalisation bands — not climate-computer setpoints — and must not gate
-# suppression (that caused false “normal” labels under real setpoints).
-_DIURNAL_TEMP_LOW: float = 10.0
-_DIURNAL_TEMP_HIGH: float = 40.0
-_DIURNAL_HUM_LOW: float = 20.0
-_DIURNAL_HUM_HIGH: float = 98.0
 
 
 @dataclass(frozen=True)
@@ -56,12 +51,6 @@ _NOCTURNAL_LIGHT_THRESHOLD: float = 50.0
 # Hours (UTC) considered "night" for the nocturnal-light rule.
 _NIGHT_HOURS: set[int] = {22, 23, 0, 1, 2, 3, 4}
 
-# CO2 plausibility bounds (ppm).
-_CO2_LOW, _CO2_HIGH = PLAUSIBILITY_LIMITS["co2"]
-
-# Temperature plausibility bounds (deg C).
-_TEMP_LOW, _TEMP_HIGH = PLAUSIBILITY_LIMITS["temperature"]
-
 
 class PhysicsValidator:
     """Stateless physics-rule engine for greenhouse sensor sequences.
@@ -78,9 +67,10 @@ class PhysicsValidator:
     ) -> ValidationResult:
         """Apply physics rules to a sensor sequence.
 
-        Rules are evaluated in priority order; the first match wins.
-        Suppression rules are checked before confirmation rules so
-        that physically-normal gradual changes are not flagged.
+        Two confirmation rules are evaluated in order; the first match
+        wins. No rule suppresses: ``suppressed`` is always False. CO2
+        and temperature limits are not checked here; see
+        ``src/models/physical_limits.py`` and ``OutOfBoundsDetector``.
 
         Args:
             sequence: Array of shape ``(seq_len, 4)`` in physical units.
@@ -91,7 +81,7 @@ class PhysicsValidator:
 
         Returns:
             A ``ValidationResult`` indicating whether the anomaly is
-            suppressed, confirmed, or unclassified.
+            confirmed or unclassified.
         """
         if sequence.ndim != 2 or sequence.shape[1] < 4:
             return ValidationResult(
@@ -120,61 +110,6 @@ class PhysicsValidator:
                 suppressed=False,
                 confirmed=True,
                 reason="nocturnal_light",
-            )
-
-        # Rule 3: CO2 out of range
-        co2_mean = float(np.mean(sequence[:, 2]))
-        if co2_mean < _CO2_LOW or co2_mean > _CO2_HIGH:
-            return ValidationResult(
-                suppressed=False,
-                confirmed=True,
-                reason="co2_out_of_range",
-            )
-
-        # Rule 4: Temperature bounds
-        if np.any(sequence[:, 0] < _TEMP_LOW) or np.any(
-            sequence[:, 0] > _TEMP_HIGH
-        ):
-            return ValidationResult(
-                suppressed=False,
-                confirmed=True,
-                reason="temperature_out_of_range",
-            )
-
-        # Rule 5 (suppression): Normal diurnal variation
-        # Both temp and humidity are co-moving (changing in the same
-        # direction, both non-zero) with gradual per-step changes
-        # (below trend thresholds), and all values stay within a *wide*
-        # greenhouse envelope — not the static 20–30 °C training band.
-        # Only fires after all confirmation rules pass.
-        is_temp_changing = temp_trend != 0.0
-        is_hum_changing = hum_trend != 0.0
-        is_co_moving = (
-            is_temp_changing
-            and is_hum_changing
-            and (temp_trend > 0) == (hum_trend > 0)
-        )
-        is_temp_gradual = abs(temp_trend) < _TEMP_TREND_THRESHOLD
-        is_hum_gradual = abs(hum_trend) < _HUM_TREND_THRESHOLD
-        temp_in_range = bool(
-            np.all(sequence[:, 0] >= _DIURNAL_TEMP_LOW)
-            and np.all(sequence[:, 0] <= _DIURNAL_TEMP_HIGH)
-        )
-        hum_in_range = bool(
-            np.all(sequence[:, 1] >= _DIURNAL_HUM_LOW)
-            and np.all(sequence[:, 1] <= _DIURNAL_HUM_HIGH)
-        )
-        if (
-            is_co_moving
-            and is_temp_gradual
-            and is_hum_gradual
-            and temp_in_range
-            and hum_in_range
-        ):
-            return ValidationResult(
-                suppressed=True,
-                confirmed=False,
-                reason="normal_diurnal_variation",
             )
 
         # No rule matched
