@@ -9885,8 +9885,8 @@
       "notes": "Effort: M. Planned 2026-12-24 (ADR-102 section 11, ADR-090 section 9.6.7 step 5). Owner: qa-engineer (tests/). Base origin/main, after the stack CS-5 to CS-7 and CS-9 are merged; it can run beside HI-15 to HI-17, which edit none of these files. IT MUST BE ON origin/main BEFORE the orchestrator joins origin/main into agent/HI-17 (ADR-090 section 9.6.6 item 4): CS-11 runs on that joined branch and needs this code there. DECISIONS THE WORKER DOES NOT REOPEN (ADR-102 section 11.2): the row is stored before the one upload (the upload stays one plain upload, D3; no calibration call by hand); the document is the season map only, the one the fault check stores; the switch is the rule's own table set to () in the process, the before arm of ADR-090 section 9.3 (a); the score says whether the rule acted, in counts. THE RULE IS NOT ON origin/main while the ADR-090 line is unmerged, so the tests give the module the attribute by monkeypatch and the rest_rule view is tested on a row the test writes; the first run with the real rule is CS-11. NOT VERIFIED BY THE ARCHITECT (no shell): the names of the existing tests in test_episodes.py and test_run.py and the synthetic frame they upload; that default_operational_config() and real_data_recheck.config_arms are importable on origin/main as on the ADR-090 line (run_real_data_recheck.py:60-61, :97 use them on this checkout); whether an import-rule test for run.py exists already. If run_all.py or another file outside files_scope would have to change, stop and report. No score and no test count is briefed. Not run by the architect: any command.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
