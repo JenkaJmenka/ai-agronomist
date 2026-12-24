@@ -2,7 +2,7 @@
 
     python -m tests.research.kb_retest.run --episodes FILE --cards FILE --kb-text FILE --verdicts FILE \\
         --meta-out FILE --raw-out FILE [--dry-run] [--resume] [--price-input USD] [--price-output USD] \\
-        [--go TEXT]
+        [--go TEXT] [--round {1,2}]
 
 Arms (ADR-103 section 7.1): ``neutral`` sends the card with ``prompts.neutral_prompt()``; ``neutral_kb`` sends the
 same card with ``prompts.kb_prompt(<the --kb-text file's text>)``. The pack is ``EvidencePack.model_validate(card)``
@@ -36,6 +36,13 @@ text. Nothing under ``src/`` imports this module.
 
 Exit codes: 0 every planned call has a record (or a dry run); 1 failed calls remain; 2 refused, nothing was
 called; 3 the run stopped itself.
+
+Round 2 (ADR-110 section 7.3, ``--round 2``; round 1 is the default and today's code path): arm ``neutral`` sends
+``prompts.neutral2_prompt()`` and arm ``neutral_kb`` ``prompts.kb2_prompt(<text>)``, and the meta's
+``prompt_versions`` are PROMPT_VERSIONS_2. Everything else (ARMS, MAX_CALLS, CEILING_USD, MAX_OUTPUT_TOKENS,
+LIVE_ENV, the plan, the estimate, the bound, the stops, the records and the resume rules) is the same for both
+rounds. The meta holds the key ``round``; since ``prompt_versions`` is one of IDENTITY_KEYS, a ``--resume`` of a
+run of the other round is refused.
 """
 
 from __future__ import annotations
@@ -110,9 +117,13 @@ from tests.research.kb_eval.run_ab import (
     read_model,
 )
 from tests.research.kb_retest.prompts import (
+    KB2_VERSION,
     KB_VERSION,
+    NEUTRAL2_VERSION,
     NEUTRAL_VERSION,
+    kb2_prompt,
     kb_prompt,
+    neutral2_prompt,
     neutral_prompt,
 )
 
@@ -136,6 +147,10 @@ TASK = "ai_review"
 TEST, DEV = "test", "dev"
 SPLITS = (TEST, DEV)
 PROMPT_VERSIONS = {NEUTRAL: NEUTRAL_VERSION, NEUTRAL_KB: KB_VERSION}
+# ADR-110 section 7: round 2 runs the same arms with the prompts of ADR-110 section 4; round 1 is the default.
+PROMPT_VERSIONS_2 = {NEUTRAL: NEUTRAL2_VERSION, NEUTRAL_KB: KB2_VERSION}
+ROUNDS = (1, 2)
+PROMPT_VERSIONS_OF_ROUND = {1: PROMPT_VERSIONS, 2: PROMPT_VERSIONS_2}
 # ADR-103 section 7.3: the experiment a --resume continues.
 IDENTITY_KEYS = (
     "model", "prompt_versions", "kb_text_sha256", "arms", "price_input", "price_output", "max_output_tokens",
@@ -255,6 +270,15 @@ def _bound_line(by_arm: Mapping[str, Mapping[str, Any]], run_bound: Fraction) ->
 # ---------------------------------------------------------------------------- inputs
 
 
+def round_systems(round_: int, notes_text: str) -> dict[str, str]:
+    """The system prompt of each arm in round ``round_`` (1: ADR-103 section 4; 2: ADR-110 section 4)."""
+    if round_ == 1:
+        return {NEUTRAL: neutral_prompt(), NEUTRAL_KB: kb_prompt(notes_text)}
+    if round_ == 2:
+        return {NEUTRAL: neutral2_prompt(), NEUTRAL_KB: kb2_prompt(notes_text)}
+    raise Refused(f"round {round_!r} is not one of {list(ROUNDS)}")
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -317,7 +341,7 @@ def load_inputs(args: argparse.Namespace) -> tuple[Inputs, list[Call]]:
             packs[eid] = EvidencePack.model_validate(card)
         except ValidationError:
             raise Refused(f"the card of {eid} is not an EvidencePack") from None
-    systems = {NEUTRAL: neutral_prompt(), NEUTRAL_KB: kb_prompt(text)}
+    systems = round_systems(getattr(args, "round", 1), text)
     tokens = {(eid, arm): call_input_tokens(systems[arm], p) for arm in ARMS for eid, p in packs.items()}
     inputs = Inputs(
         episode_doc, packs, systems, tokens, split_of, _sha256(card_bytes), _sha256(episode_bytes), text_sha, kb_notes
@@ -480,6 +504,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--price-input", type=_price, default=Fraction(DEFAULT_PRICE_INPUT), help="USD per million input tokens")
     p.add_argument("--price-output", type=_price, default=Fraction(DEFAULT_PRICE_OUTPUT), help="USD per million output tokens")
     p.add_argument("--go", default=None, help="the go words; required for a live run, written to the meta")
+    p.add_argument(
+        "--round", type=int, choices=ROUNDS, default=1,
+        help="1: the prompts of ADR-103 section 4 (default); 2: the prompts of ADR-110 section 4",
+    )
     return p
 
 
@@ -529,7 +557,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     commit, tracked_changes = run_state()
     identity = {
         "model": model,
-        "prompt_versions": dict(PROMPT_VERSIONS),
+        "prompt_versions": dict(PROMPT_VERSIONS_OF_ROUND[args.round]),
         "kb_text_sha256": inputs.kb_text_sha256,
         "arms": list(ARMS),
         "price_input": float(pin),
@@ -579,6 +607,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
         arm_recs = {arm: [r for r in recs if r.get("arm") == arm] for arm in ARMS}
         _write_meta(args.meta_out, {
             **identity,
+            "round": args.round,
             "kb_notes": list(inputs.kb_notes),
             "tracked_changes_at_run": tracked_changes,
             "ceiling_usd": CEILING_USD,

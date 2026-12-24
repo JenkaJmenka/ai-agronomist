@@ -1,7 +1,7 @@
 """The scorer of the KB retest with the pre-registered SWITCH / STOP rule (ADR-103 sections 8 and 9; task KBR-5).
 
     python -m tests.research.kb_retest.score --episodes FILE --facts FILE --verdicts FILE --meta FILE \\
-        --control-verdicts FILE [--raw FILE] --out-json FILE --out-md FILE
+        --control-verdicts FILE [--raw FILE] --out-json FILE --out-md FILE [--round {1,2}] [--control-arm NAME]
 
 EXPLORATION SET (ADR-103 section 7.2). The reading decides only whether the tested KB text is switched on.
 
@@ -29,6 +29,14 @@ file the runner would not plan, an episode without a rule label, a facts file wi
 an S3 limit of at least 2), a meta that is not a JSON object, control records without arm ``with_repeats`` for
 every episode's run 1, a malformed or repeated control record, an output path equal to an input path. No tool of
 this package writes to its inputs; this one writes only ``--out-json`` and ``--out-md``.
+
+Round 2 (ADR-110 sections 7.4, 8 and 9; ``--round 2``; round 1 is the default): the same constants and the same
+reading; refused when the meta's ``prompt_versions`` are not ``run.PROMPT_VERSIONS_2`` (round 1: refused when the
+meta holds ``prompt_versions`` other than ``run.PROMPT_VERSIONS``); the first Markdown line is EXPLORATION_NOTE_2
+and 'Not claimed' holds NOT_CLAIMED_2 (ADR-110 section 9). ``--control-arm`` (default ``with_repeats``) names the
+arm of ``--control-verdicts`` used for the prompt-effect section and its validation; ADR-110 section 7.4 reads
+round 1's arm ``neutral`` this way. Both rounds also report, never changing the reading, ``unknown_at_cap``: per
+arm the run-1 records with status ``unknown`` and ``output_tokens`` >= ``run.MAX_OUTPUT_TOKENS``.
 """
 
 from __future__ import annotations
@@ -52,7 +60,7 @@ from tests.research.kb_eval.score import (
     read_verdicts,
 )
 from tests.research.kb_retest import run as runner
-from tests.research.kb_retest.run import ARMS, NEUTRAL, NEUTRAL_KB
+from tests.research.kb_retest.run import ARMS, NEUTRAL, NEUTRAL_KB, PROMPT_VERSIONS_OF_ROUND, ROUNDS
 
 # ADR-103 section 8, fixed before the run.
 SWITCH_MAX_TRUE_DISMISSED = 2
@@ -76,6 +84,13 @@ OUTCOMES = (*VERDICTS, UNKNOWN)
 TEST, DEV = "test", "dev"
 PARTS = (TEST, DEV)
 NOTE_NAMED = re.compile(r"\[N[0-9]")
+# ADR-110 section 8: the first Markdown line of a round-2 report.
+EXPLORATION_NOTE_2 = (
+    "EXPLORATION SET, PRE-REGISTERED RULE (ADR-110 section 8): the reading decides only whether the tested KB "
+    "text is switched on; it is not a safety or accuracy claim."
+)
+# --control-arm: an arm of Run 1 (ai_review_eval) or of a KB retest round (ADR-110 section 7.4).
+CONTROL_ARM_CHOICES = (*CONTROL_ARMS, *ARMS)
 # ADR-103 section 9, the seven items, word for word.
 NOT_CLAIMED = (
     "**The labels are REAL-1's rules, not ground truth.** A note that says \"a level the channel returns to on many "
@@ -93,6 +108,19 @@ NOT_CLAIMED = (
     "(ADR-085 §8 row 2).",
     "**`STOP` is not a finding that a knowledge base cannot help.** It says only that this KB text, with this "
     "prompt, on this exploration set, in one run, did not meet the switch bar of §8. It ends nothing by itself (§1).",
+)
+# ADR-110 section 9, the five items, word for word.
+NOT_CLAIMED_2 = (
+    "(ADR-103 §9 item 1) **The labels are REAL-1's rules, not ground truth.** A gain in `FR` agrees with rule S3 and "
+    "overstates real skill. S1 and S2 on 8 label-true episodes are the guard; they are too few to prove anything.",
+    "(ADR-103 §9 item 2) **No safety claim.**",
+    "**Exploration set, read again.** Both parts were read by KB-13, AI review Run 1 and round 1. This is the second "
+    "KB round on the same episodes, so a `SWITCH` here is more likely to be luck than one on a first read. No part of "
+    "this set carries a gate reading. A gate needs operator verdicts or a new site or period.",
+    "**The design was changed after round 1 was seen.** The prompt rule and the chunk form answer round 1's failure. "
+    "The decision constants were not changed.",
+    "**The cause of the lost answers is inferred** from token counts and the code (§2.1) until the diagnosis of §6 "
+    "has counted the classes.",
 )
 
 
@@ -121,6 +149,9 @@ def validate(
     facts: Mapping[str, Any],
     meta: Any,
     control: Sequence[Mapping[str, Any]],
+    *,
+    round_: int = 1,
+    control_arm: str = CONTROL_ARM,
 ) -> None:
     """Raise Refused when the inputs cannot be scored together. A missing planned record is not refused."""
     episodes = {str(e["episode_id"]): e for e in episode_doc["episodes"]}
@@ -154,21 +185,28 @@ def validate(
         problems.append(f"the facts file has no meta.s3_same_level_limit of at least {ai_score.MIN_LIMIT}")
     if not isinstance(meta, dict):
         problems.append("the meta is not a JSON object")
+    else:
+        versions = PROMPT_VERSIONS_OF_ROUND[round_]
+        got = meta.get("prompt_versions")
+        # Round 2 needs its versions; round 1 refuses only a meta that names other versions.
+        if got != versions and (round_ != 1 or got is not None):
+            problems.append(f"the meta's prompt_versions {got!r} are not the round-{round_} versions {versions!r}")
+    control_arms = CONTROL_ARMS if control_arm in CONTROL_ARMS else ARMS
     control_seen: set[tuple[str, int]] = set()
     for rec in control:
-        bad = _record_problems(rec, CONTROL_ARMS)
+        bad = _record_problems(rec, control_arms)
         if bad:
             problems.extend(f"--control-verdicts {b}" for b in bad)
             continue
-        if rec["arm"] != CONTROL_ARM or rec["run"] != 1:
+        if rec["arm"] != control_arm or rec["run"] != 1:
             continue
         if rec["episode_id"] in control_seen:
-            problems.append(f"--control-verdicts: repeated {CONTROL_ARM} run 1 record for episode {rec['episode_id']!r}")
+            problems.append(f"--control-verdicts: repeated {control_arm} run 1 record for episode {rec['episode_id']!r}")
         control_seen.add(rec["episode_id"])
     lacking = [eid for eid in episodes if eid not in control_seen]
     if lacking:
         problems.append(
-            f"--control-verdicts lacks arm {CONTROL_ARM} run 1 for {len(lacking)} episode(s), first {lacking[0]!r}"
+            f"--control-verdicts lacks arm {control_arm} run 1 for {len(lacking)} episode(s), first {lacking[0]!r}"
         )
     if problems:
         shown = problems[:20]
@@ -274,8 +312,11 @@ def compute(
     meta: Mapping[str, Any],
     control: Sequence[Mapping[str, Any]],
     raw: Mapping[tuple[str, str, int], Any] | None,
+    *,
+    round_: int = 1,
+    control_arm: str = CONTROL_ARM,
 ) -> dict[str, Any]:
-    """The report as a dict. Call ``validate`` first."""
+    """The report as a dict. Call ``validate`` first (with the same ``round_`` and ``control_arm``)."""
     order = ai_score._order(episode_doc)
     label = {str(e["episode_id"]): str(e["label"]) for e in episode_doc["episodes"]}
     split = {str(e["episode_id"]): str(e["split"]) for e in episode_doc["episodes"]}
@@ -346,12 +387,28 @@ def compute(
         )
         notes_named = {"arm": NEUTRAL_KB, "run": 1, "k": k, "n": len(reviewed)}
 
-    control_run1 = {r["episode_id"]: r for r in control if r["arm"] == CONTROL_ARM and r["run"] == 1}
-    prompt_effect = {
-        "note": "Run 1's arm with_repeats (another day, the product prompt) against arm neutral; reported only.",
-        CONTROL_ARM: arm_figures(every, label, control_run1),
-        NEUTRAL: arm_figures(every, label, run1[NEUTRAL]),
+    unknown_at_cap = {
+        arm: sum(
+            1 for r in run1[arm].values()
+            if r["status"] == UNKNOWN and isinstance(r["output_tokens"], int)
+            and r["output_tokens"] >= runner.MAX_OUTPUT_TOKENS
+        )
+        for arm in ARMS
     }
+
+    control_run1 = {r["episode_id"]: r for r in control if r["arm"] == control_arm and r["run"] == 1}
+    control_figures = arm_figures(every, label, control_run1)
+    if control_arm == CONTROL_ARM:
+        note = "Run 1's arm with_repeats (another day, the product prompt) against arm neutral; reported only."
+    else:
+        note = (
+            f"Arm {control_arm} of --control-verdicts (another run, another prompt) against arm neutral of this run; "
+            "reported only."
+        )
+    prompt_effect: dict[str, Any] = {"note": note, "control_arm": control_arm, "control": control_figures}
+    if control_arm in CONTROL_ARMS:
+        prompt_effect[control_arm] = control_figures
+    prompt_effect[NEUTRAL] = arm_figures(every, label, run1[NEUTRAL])
 
     def num(key: str) -> Any:
         v = meta.get(key)
@@ -372,7 +429,8 @@ def compute(
     }
 
     return {
-        "exploration_note": EXPLORATION_NOTE,
+        "round": round_,
+        "exploration_note": EXPLORATION_NOTE_2 if round_ == 2 else EXPLORATION_NOTE,
         "provisional_note": f"{PROVISIONAL_PHRASE}.",
         "labels_note": LABELS_NOTE,
         "reading": reading,
@@ -383,6 +441,7 @@ def compute(
         "discordant": discordant,
         "fact_table": fact_table,
         "notes_named": notes_named,
+        "unknown_at_cap": {"max_output_tokens": runner.MAX_OUTPUT_TOKENS, "by_arm": unknown_at_cap},
         "prompt_effect": prompt_effect,
         "cost": cost,
         "completeness": {
@@ -433,6 +492,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         lines.append(f"| {name} | {c['rule']} | {_measured(c)} | {'pass' if c['pass'] else 'fail'} |")
     lines += [
         "",
+        "# KB retest round 2, arms neutral and neutral_kb, run 1 of all labelled episodes (ADR-110)"
+        if report.get("round") == 2 else
         "# KB retest, arms neutral and neutral_kb, run 1 of all labelled episodes (ADR-103)",
         "",
         report["labels_note"],
@@ -490,14 +551,27 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- arm {nn['arm']}, run 1: {nn['k']} of {nn['n']} reviewed answers name a note ([N<digit>]); a count only",
         "",
     ]
+    uc = report["unknown_at_cap"]
+    lines += ["## Unknown at the cap (reported only; does not change the reading)", ""]
+    for arm in ARMS:
+        lines.append(
+            f"- arm {arm}, run 1: {uc['by_arm'][arm]} of {report['per_arm'][arm]['UNK']} unknown records have "
+            f"output_tokens >= {uc['max_output_tokens']}"
+        )
+    lines.append("")
     pe = report["prompt_effect"]
-    lines += ["## Prompt effect (reported only; does not change the reading)", "", pe["note"], ""]
-    for arm in (CONTROL_ARM, NEUTRAL):
-        f = pe[arm]
+    ca = pe["control_arm"]
+    lines += [
+        f"## Prompt effect, control arm {ca} of --control-verdicts against arm neutral "
+        "(reported only; does not change the reading)",
+        "", pe["note"], "",
+    ]
+    control_name = ca if ca not in ARMS else f"{ca} (control)"
+    for name, f in ((control_name, pe["control"]), (NEUTRAL, pe[NEUTRAL])):
         lines += [
-            f"- arm {arm}: TD {f['TD']}, FR {f['FR']}, UNK {f['UNK']}, cannot_tell {f['cannot_tell']}",
+            f"- arm {name}: TD {f['TD']}, FR {f['FR']}, UNK {f['UNK']}, cannot_tell {f['cannot_tell']}",
             "",
-            *_table(f["outcomes"], cols, _ai(f"label x {arm} outcome")),
+            *_table(f["outcomes"], cols, _ai(f"label x {name} outcome")),
             "",
         ]
     cost = report["cost"]
@@ -513,7 +587,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         "## Not claimed",
         "",
     ]
-    lines += [f"{i}. {item}" for i, item in enumerate(NOT_CLAIMED, start=1)]
+    not_claimed = NOT_CLAIMED_2 if report.get("round") == 2 else NOT_CLAIMED
+    lines += [f"{i}. {item}" for i, item in enumerate(not_claimed, start=1)]
     lines.append("")
     return "\n".join(lines)
 
@@ -529,7 +604,15 @@ def _load_json(path: Path, what: str) -> Any:
 
 
 def score(
-    episodes: Path, facts: Path, verdicts: Path, meta: Path, control: Path, raw: Path | None = None
+    episodes: Path,
+    facts: Path,
+    verdicts: Path,
+    meta: Path,
+    control: Path,
+    raw: Path | None = None,
+    *,
+    round_: int = 1,
+    control_arm: str = CONTROL_ARM,
 ) -> dict[str, Any]:
     """The report; reads the inputs and writes nothing."""
     episode_doc = load_episode_file(episodes)
@@ -537,9 +620,11 @@ def score(
     facts_doc = _load_json(facts, "--facts")
     meta_doc = _load_json(meta, "--meta")
     control_records = read_verdicts(control)
-    validate(episode_doc, records, facts_doc, meta_doc, control_records)
+    validate(episode_doc, records, facts_doc, meta_doc, control_records, round_=round_, control_arm=control_arm)
     raw_reasons = _raw_reasons(raw) if raw is not None else None
-    return compute(episode_doc, records, facts_doc, meta_doc, control_records, raw_reasons)
+    return compute(
+        episode_doc, records, facts_doc, meta_doc, control_records, raw_reasons, round_=round_, control_arm=control_arm
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -553,6 +638,14 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--raw", type=Path, default=None, help="the raw file of run.py; only a count of named notes is read")
     p.add_argument("--out-json", required=True, type=Path)
     p.add_argument("--out-md", required=True, type=Path)
+    p.add_argument(
+        "--round", type=int, choices=ROUNDS, default=1,
+        help="1: ADR-103 (default); 2: ADR-110, the meta must hold the round-2 prompt versions",
+    )
+    p.add_argument(
+        "--control-arm", choices=CONTROL_ARM_CHOICES, default=CONTROL_ARM,
+        help="the arm of --control-verdicts for the prompt effect (default with_repeats; neutral for round 1's arm)",
+    )
     return p
 
 
@@ -567,7 +660,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("refused: an output path is one of the input files or both outputs are one file", file=sys.stderr)
         return 2
     try:
-        report = score(args.episodes, args.facts, args.verdicts, args.meta, args.control_verdicts, args.raw)
+        report = score(
+            args.episodes, args.facts, args.verdicts, args.meta, args.control_verdicts, args.raw,
+            round_=args.round, control_arm=args.control_arm,
+        )
     except Refused as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
