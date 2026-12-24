@@ -1,11 +1,11 @@
-"""ADR-101 sections 3.5.4, 8.4, 11.3, 11.5.4 and 11.5.5: the BEFORE snapshot of PhysicsValidator.
+"""ADR-101 sections 3.5.4, 8.4, 11.3, 11.5.4 and 11.5.5: the physics snapshot of the pipeline.
 
-T-PV-2 and T-PV-3 remove the five rules of ``src/models/physics_validator.py``.
-This module pins what they do today on eleven named 20-row windows built from
+Since T-PV-3b this snapshot pins the pipeline without a physics validator: the
+module ``src/models/physics_validator.py`` and its ``validator`` layer are gone.
+It pins what the pipeline does on eleven named 20-row windows built from
 committed fixtures only (``build_corpus`` of the golden corpus, imported
-read-only), at three layers:
+read-only), at two layers:
 
-* ``validator``  -- ``PhysicsValidator.validate(window, window_end)``;
 * ``rules_only`` -- ``ComprehensiveInferencePipeline.run_rules`` called as the
   live tick calls it (``src/live/enrichment.py``: ``normalize_data`` with
   ``SENSOR_RANGES``, ``PIPELINE_PROFILE``, ``sequence_timestamp`` = window end,
@@ -104,7 +104,7 @@ LABELS: dict[str, tuple[str, str]] = {
     ),
 }
 CASE_IDS: tuple[str, ...] = tuple(LABELS)
-LAYERS: tuple[str, ...] = ("validator", "rules_only", "api")
+LAYERS: tuple[str, ...] = ("rules_only", "api")
 
 
 @dataclass(frozen=True)
@@ -216,15 +216,8 @@ def build_cases() -> list[PhysicsCase]:
 
 
 # --------------------------------------------------------------------------
-# The three layers
+# The two layers
 # --------------------------------------------------------------------------
-
-
-def validator_record(case: PhysicsCase) -> dict[str, Any]:
-    from src.models.physics_validator import PhysicsValidator
-
-    result = PhysicsValidator.validate(case.window, case.window_end)
-    return {"suppressed": bool(result.suppressed), "confirmed": bool(result.confirmed), "reason": result.reason}
 
 
 @contextlib.contextmanager
@@ -325,7 +318,6 @@ def build_snapshot(workdir: Path) -> dict[str, Any]:
             "note": case.note,
             "window_end": case.window_end.isoformat(),
             "api_climate_context": case.api_climate_context,
-            "validator": validator_record(case),
             "rules_only": rules_only_record(
                 pipeline_result(case, workdir / f"{case.case_id}-rules.db", layer="rules_only")
             ),
@@ -354,7 +346,7 @@ def cases_by_id() -> dict[str, PhysicsCase]:
 
 
 def test_physics_snapshot_reproduced_exactly(snapshot: dict[str, Any]) -> None:
-    """Today's three-layer records equal the committed BEFORE snapshot, byte for byte."""
+    """Today's two-layer records equal the committed BEFORE snapshot, byte for byte."""
     assert list(snapshot["cases"]) == list(CASE_IDS)
     for case_id, record in snapshot["cases"].items():
         assert all(isinstance(record[layer], dict) and record[layer] for layer in LAYERS), case_id
@@ -370,26 +362,10 @@ def test_physics_snapshot_reproduced_exactly(snapshot: dict[str, Any]) -> None:
         rows, _ = before_after.compare(committed, json.loads(text))
         diff = [r for r in rows if r.verdict != "same"]
         pytest.fail(
-            "PhysicsValidator snapshot changed (committed -> today):\n"
+            "Physics snapshot changed (committed -> today):\n"
             + before_after.render(diff or rows)
         )
 
-
-# T-PV-2 (ADR-101 D1, 11.5.6): rules 3, 4 and 5 are gone; only rules 1 and 2
-# name a reason, and nothing is suppressed.
-_EXPECTED_VALIDATOR: dict[str, tuple[bool, bool, str]] = {
-    "diurnal_opposed_day": (False, False, ""),
-    "hd_mismatch_api": (False, False, ""),
-    "hd_agree_api": (False, False, ""),
-    "co_rise_slow_day": (False, False, ""),
-    "co_rise_slow_band_breach": (False, False, ""),
-    "co_rise_fast_day": (False, True, "psychrometric_impossibility"),
-    "night_lamp": (False, True, "nocturnal_light"),
-    "co2_low": (False, False, ""),
-    "co2_high": (False, False, ""),
-    "cold_house": (False, False, ""),
-    "hot_house": (False, False, ""),
-}
 
 # The reason src/models/physical_limits.check_physical_limits gives each limit case.
 _EXPECTED_LIMIT_REASON: dict[str, str] = {
@@ -403,15 +379,8 @@ _EXPECTED_LIMIT_REASON: dict[str, str] = {
 def test_each_case_hits_the_rule_it_is_named_for(
     snapshot: dict[str, Any], cases_by_id: dict[str, PhysicsCase]
 ) -> None:
-    """Validator layer per case: rules 1 and 2 still name their reason; the limit and slow cases are neutral."""
-    assert set(_EXPECTED_VALIDATOR) == set(CASE_IDS)
-    for case_id, (suppressed, confirmed, reason) in _EXPECTED_VALIDATOR.items():
-        recorded = snapshot["cases"][case_id]["validator"]
-        assert recorded == {"suppressed": suppressed, "confirmed": confirmed, "reason": reason}, (
-            case_id, recorded,
-        )
-        # The live call, not only the recorded one.
-        assert validator_record(cases_by_id[case_id]) == recorded, case_id
+    """Each window has the shape its name says (T-PV-3b: the validator layer is gone)."""
+    assert set(snapshot["cases"]) == set(CASE_IDS) == set(cases_by_id)
 
     # The limit cases are really outside PLAUSIBILITY_LIMITS (checked by physical_limits now).
     co2 = {k: float(np.mean(cases_by_id[k].window[:, 2])) for k in ("co2_low", "co2_high")}
@@ -524,7 +493,7 @@ _VALIDATOR_ONLY_REASONS: tuple[str, ...] = (
 def test_only_the_limits_check_and_the_overlay_give_a_physics_reason(
     snapshot: dict[str, Any],
 ) -> None:
-    """T-PV-3 (ADR-101 D1, 8.4 C3/C4): the pipeline no longer calls PhysicsValidator.
+    """T-PV-3 (ADR-101 D1, 8.4 C3/C4): the pipeline no longer calls the physics validator.
 
     In the rules_only and api layers a physics reason comes only from
     check_physical_limits (the four limit cases, which still alert) or, in
