@@ -4,13 +4,11 @@ Maintains a sliding window of sensor readings, normalises with the same
 min-max scheme the batch inference path uses, runs the tenant's active
 LSTM-VAE detector, and publishes anomaly / enrichment events to the hub.
 
-Two modes, chosen by ``profile.legacy_rules_behind_lstm`` (ADR-014 B4):
-True (the legacy mode, no shipped profile uses it) flags a tick when the LSTM
-score crosses the threshold and runs the rule detectors in enrichment after an
-episode starts; False (every shipped profile, ``STREAM_PROFILE`` included)
-runs the rule pipeline on every tick, drives the episode from its verdict, and
-publishes the LSTM score as a field only (reading ``anomaly_score``, event
-``score``).
+One mode (ADR-014 B4): the rule pipeline runs on every tick and its verdict
+drives the episode; the LSTM score is a field only (reading ``anomaly_score``,
+event ``score``). The LSTM-gated live mode (``legacy_rules_behind_lstm``) was
+removed (ADR-106): no shipped profile used it, and a profile that asks for it
+is rejected at construction.
 
 Detector resolution and enrichment are delegated to :class:`DetectorResolver`
 (:mod:`src.live.detector_resolver`) and :class:`EnrichmentRunner`
@@ -41,11 +39,7 @@ from src.config import (
     RULE_EPISODE_QUIET_TICKS,
     SEQ_LEN,
 )
-from src.live.attribution import (
-    CHANNEL_ORDER,
-    compute_channel_attribution,
-    forward_pass_sync,
-)
+from src.live.attribution import CHANNEL_ORDER, forward_pass_sync
 from src.live.detector_resolver import DETECTOR_STATE_DISABLED, DetectorResolver
 from src.live.enrichment import EnrichmentRunner, RuleDecision
 from src.live.episode_store import LiveEpisodeSink
@@ -55,7 +49,6 @@ from src.models.data_utils import normalize_data
 from src.models.noise_detector import NoiseDetector
 from src.models.scoring import STREAM_PROFILE, ScoringProfile
 from src.models.scoring.lstm import checkpoint_ranges_of, lstm_input_ranges
-from src.models.scoring.lstm import lstm_flag
 
 logger = logging.getLogger(__name__)
 
@@ -65,14 +58,14 @@ logger = logging.getLogger(__name__)
 # is Redis stream entries. The cap stays in this module; moving it to
 # ``src/config.py`` does not change which windows are admitted.
 # Stored windows are one full slide apart (every ``SEQ_LEN`` scored steps)
-# so a noise fault under the LSTM threshold cannot fill the ring with
+# so a noise fault the rules do not flag cannot fill the ring with
 # overlapping copies. A fixed-baseline noise hit on temperature, humidity,
 # or CO2 is refused. Light is ignored. The anomalous window is never appended.
 CLEAN_WINDOW_HISTORY: int = 32
-# Maximum time (seconds) a new anomaly episode waits for the ring-seed task
-# to finish before snapshotting the clean-window ring for enrichment.  Set
+# Maximum time (seconds) the first rule run of a scorer waits for the
+# ring-seed task to finish before snapshotting the clean-window ring.  Set
 # to cover a typical DB round-trip plus seeding computation while keeping
-# the first-episode delay imperceptible relative to LIVE_ANOMALY_REEMIT_SECONDS.
+# the first-tick delay imperceptible relative to LIVE_ANOMALY_REEMIT_SECONDS.
 _SEED_WAIT_TIMEOUT_SECONDS: float = 5.0
 _CLIMATE_NOISE_CHANNELS: tuple[str, ...] = ("temperature", "humidity", "co2")
 
@@ -122,16 +115,18 @@ class LiveScorer:
         profile: ScoringProfile = STREAM_PROFILE,
         episodes: Optional[LiveEpisodeSink] = None,
     ) -> None:
+        # ADR-014 B4 / ADR-106: the rules run on every tick and the LSTM gives
+        # a score only. The LSTM-gated live mode was removed; no shipped
+        # profile used it.
+        if profile.legacy_rules_behind_lstm:
+            raise ValueError(
+                "The LSTM-gated live mode (legacy_rules_behind_lstm=True) was "
+                "removed (ADR-106); live scoring runs the rules on every tick"
+            )
         self._profile = profile
-        # ADR-014 B4: with ``legacy_rules_behind_lstm`` False the rules run on
-        # every tick and the LSTM gives a score only; True keeps the LSTM
-        # gate (rules run in enrichment, after an LSTM episode starts).
-        self._rules_every_tick = not profile.legacy_rules_behind_lstm
         # ADR-016 §1.1: False runs the rules on the channels the site measures
         # (no wait for four channels or a model). True is the legacy warm-up.
-        self._measured_only = (
-            self._rules_every_tick and not profile.legacy_live_require_all_channels
-        )
+        self._measured_only = not profile.legacy_live_require_all_channels
         # Why the last scored tick had no LSTM score ("no_model",
         # "missing_channels:co2,light"), or None when the LSTM scored it.
         self._lstm_skip_reason: Optional[str] = None
@@ -179,7 +174,8 @@ class LiveScorer:
         # Sliding window of raw [temp, humidity, co2, light] vectors.
         self._window: Deque[List[float]] = deque(maxlen=SEQ_LEN)
         self._window_timestamps: Deque[datetime] = deque(maxlen=SEQ_LEN)
-        # Physical windows with score < threshold. Not the window in flight.
+        # Physical windows the rule verdict did not flag, outside an episode.
+        # Not the window in flight.
         self._clean_windows: Deque[np.ndarray] = deque(maxlen=CLEAN_WINDOW_HISTORY)
         # Non-anomalous scored windows since construction. Admission keeps
         # one window per full slide so consecutive stores do not overlap.
@@ -195,14 +191,14 @@ class LiveScorer:
         self._in_episode: bool = False
         self._episode_id: str = ""
         self._last_anomaly_emit: float = 0.0
-        # Rules-every-tick mode: ticks since the last rule verdict, and
-        # whether the first-evaluation seed wait already ran (or timed out).
+        # Ticks since the last anomalous rule verdict, and whether the
+        # first-evaluation seed wait already ran (or timed out).
         self._quiet_ticks: int = 0
         self._seed_wait_done: bool = False
 
         # Set by notify_seed_done() (called from src.live.ring_seed.seed_scorer,
-        # success or failure). A new anomaly episode awaits this with a bounded
-        # timeout before snapshotting the clean-window ring for enrichment.
+        # success or failure). The first rule run awaits this once, with a
+        # bounded timeout, before snapshotting the clean-window ring.
         # Starts set so scorers with no seeding task pending never wait.
         self._seed_ready: asyncio.Event = asyncio.Event()
         self._seed_ready.set()
@@ -258,14 +254,9 @@ class LiveScorer:
             if scaled_score is None
             else event.model_copy(update={"anomaly_score": scaled_score})
         )
-        if self._rules_every_tick:
-            # The rules do not depend on the LSTM: a failed forward pass
-            # still gets its rule verdict, and the LSTM score is a field.
-            await self._handle_rule_episode(scaled_score, scored, window_array)
-        elif scaled_score is not None and per_channel_errors is not None:
-            await self._handle_episode(
-                scaled_score, per_channel_errors, scored, window_array,
-            )
+        # The rules do not depend on the LSTM: a failed forward pass still
+        # gets its rule verdict, and the LSTM score is a field.
+        await self._handle_rule_episode(scaled_score, scored, window_array)
         return scored
 
     async def _lstm_forward(
@@ -392,8 +383,8 @@ class LiveScorer:
     def mark_seeding_started(self) -> None:
         """Signal that a ring-seed task is about to start.
 
-        Clears _seed_ready so the next new anomaly episode waits for
-        seeding to finish before snapshotting the clean-window ring.  Called
+        Clears _seed_ready so the first rule run waits for seeding to
+        finish before snapshotting the clean-window ring.  Called
         by the runtime before creating the seed_scorer background task.
         Idempotent: each call re-clears the event.
         """
@@ -402,7 +393,7 @@ class LiveScorer:
     def notify_seed_done(self) -> None:
         """Signal that ring seeding has finished (success or failure).
 
-        Sets _seed_ready so any new-episode wait can proceed.  Called
+        Sets _seed_ready so the first-rule-run wait can proceed.  Called
         from src.live.ring_seed.seed_scorer in a finally block so it fires
         even when the seed task fails.  Idempotent: safe to call more than once.
         """
@@ -473,70 +464,11 @@ class LiveScorer:
     # Episode management
     # ------------------------------------------------------------------
 
-    async def _handle_episode(
-        self,
-        score: float,
-        per_channel_errors: np.ndarray,
-        event: LiveReadingEvent,
-        window_array: np.ndarray,
-    ) -> None:
-        """Start / debounced re-emit / end anomaly episodes."""
-        now = time.monotonic()
-        # Core decision for the stream profile (``>=``); the threshold is the
-        # scorer's own so a caller override still applies. OQ4 unchanged: the
-        # score is raw / ANOMALY_SCALING_FACTOR against LIVE_ANOMALY_THRESHOLD.
-        is_anomalous = lstm_flag(score, self._threshold, self._profile)
-
-        if is_anomalous and not self._in_episode:
-            # New episode — wait briefly for ring seeding so the clean-window
-            # snapshot is well-calibrated.  Skip the wait entirely when seeding
-            # is already done (the common path once the first episode has
-            # occurred or when no seeding task was ever scheduled).
-            if not self._seed_ready.is_set():
-                try:
-                    await asyncio.wait_for(
-                        self._seed_ready.wait(),
-                        timeout=_SEED_WAIT_TIMEOUT_SECONDS,
-                    )
-                except asyncio.TimeoutError:
-                    logger.warning(
-                        "Ring seed timed out after %.1fs for %s/%s — "
-                        "first-episode enrichment proceeds with partial ring",
-                        _SEED_WAIT_TIMEOUT_SECONDS,
-                        self._tenant_id,
-                        self._greenhouse_id,
-                    )
-            # Snapshot after the wait; seeded windows are now in the ring.
-            # An empty ring yields None so enrichment keeps the fixed noise map.
-            clean_history = tuple(self._clean_windows) or None
-            self._in_episode = True
-            self._episode_id = uuid.uuid4().hex
-            self._last_anomaly_emit = now
-            await self._publish_anomaly(event, score, per_channel_errors)
-            self._enrichment.spawn(
-                window_array,
-                self._episode_id,
-                noise_clean_windows=clean_history,
-                sequence_timestamp=event.timestamp,
-            )
-
-        elif is_anomalous and self._in_episode:
-            if (now - self._last_anomaly_emit) >= LIVE_ANOMALY_REEMIT_SECONDS:
-                self._last_anomaly_emit = now
-                await self._publish_anomaly(event, score, per_channel_errors)
-
-        elif not is_anomalous and self._in_episode:
-            self._in_episode = False
-
-        if not is_anomalous:
-            self._remember_clean_window(window_array)
-
     async def _wait_for_seed_once(self) -> None:
         """Wait (bounded, once) for ring seeding before the first rule run.
 
         Rules run on every tick, so the noise baseline must be calibrated
-        from the seeded ring from the start; the legacy path only needed it
-        when an episode began.
+        from the seeded ring from the start.
         """
         if self._seed_wait_done or self._seed_ready.is_set():
             self._seed_wait_done = True
@@ -667,10 +599,8 @@ class LiveScorer:
     def _remember_clean_window(self, window_array: np.ndarray) -> None:
         """Keep a non-overlapping physical window the scorer did not flag.
 
-        "Flagged" depends on the mode. In legacy mode it means the LSTM score
-        was at or above the threshold. In rules mode (the shipped default) it
-        means the rule verdict was not an anomaly and no episode is running or
-        cooling down; the LSTM score plays no part there. The copy is owned
+        "Not flagged" means the rule verdict was not an anomaly and no episode
+        is running or cooling down; the LSTM score plays no part. The copy is owned
         by the ring, and enrichment snapshots it later, so it must never see
         a window the scorer flagged.
         Stride-1 windows overlap by ``SEQ_LEN - 1`` samples; only the first
@@ -687,38 +617,3 @@ class LiveScorer:
         self._clean_windows.append(
             np.array(window_array, dtype=np.float32, copy=True),
         )
-
-    async def _publish_anomaly(
-        self,
-        event: LiveReadingEvent,
-        score: float,
-        per_channel_errors: np.ndarray,
-    ) -> None:
-        """Publish a ``LiveAnomalyEvent`` to the hub."""
-        affected, reasoning = compute_channel_attribution(per_channel_errors)
-        window_start = self._window_timestamps[0]
-        window_end = self._window_timestamps[-1]
-
-        try:
-            await self._hub.publish(
-                self._tenant_id,
-                self._greenhouse_id,
-                "anomaly",
-                LiveAnomalyEvent(
-                    seq=self._episode_id,
-                    timestamp=event.timestamp,
-                    tenant_id=self._tenant_id,
-                    greenhouse_id=self._greenhouse_id,
-                    score=score,
-                    threshold=self._threshold,
-                    affected_channels=affected,
-                    reasoning=reasoning,
-                    window_start=window_start,
-                    window_end=window_end,
-                ),
-            )
-        except Exception:
-            logger.warning(
-                "Anomaly event publish failed for %s/%s",
-                self._tenant_id, self._greenhouse_id, exc_info=True,
-            )

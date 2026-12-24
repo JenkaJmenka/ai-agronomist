@@ -1,9 +1,9 @@
 """ADR-014 B4: live rules run on every tick, the LSTM gives a score only.
 
 ``STREAM_PROFILE.legacy_rules_behind_lstm`` is False since B4 converged
-(2026-11-28); True is the legacy mode (rules only after an LSTM episode
-starts). These tests build the profile both ways with ``dataclasses.replace``
-so the flip in ``src/config.py`` changed no test.
+(2026-11-28); the LSTM-gated live mode it once selected was removed (ADR-106)
+and ``LiveScorer`` rejects a profile that asks for it. These tests build the
+rules-every-tick profile with ``dataclasses.replace``.
 The LSTM forward pass is patched to a fixed score; the rule pipeline is the
 real one on real fixture rows (July clear-sky day, December stuck-humidity
 file), with a scratch SQLite database.
@@ -30,7 +30,6 @@ from src.models.scoring import STREAM_PROFILE
 from tests.parity._golden_corpus import DEC_CSV, JULY_CSV, _climate_frame
 
 RULES_EVERY_TICK = replace(STREAM_PROFILE, legacy_rules_behind_lstm=False)
-LSTM_GATED = replace(STREAM_PROFILE, legacy_rules_behind_lstm=True)
 HIGH_SCORE = LIVE_ANOMALY_THRESHOLD * 4.0  # an LSTM that would flag every tick today
 
 
@@ -143,25 +142,12 @@ async def test_stuck_freeze_is_one_event_not_one_per_tick(scratch_db) -> None:
 
 
 @pytest.mark.asyncio
-async def test_legacy_flag_keeps_the_lstm_gate(scratch_db) -> None:
-    """legacy_rules_behind_lstm=True: today's behaviour, the LSTM score decides."""
-    frame = _climate_frame(DEC_CSV)
-    hub, _, spawn, _ = await _replay(frame, LSTM_GATED, "b4-legacy-hi", ticks=60)
-    # Score above threshold from the first full window: one LSTM episode, one
-    # explain run, and the rules were never run per tick.
-    assert len(hub.of("anomaly")) == 1 and spawn.call_count == 1
-    assert "reconstruction error" in hub.of("anomaly")[0].reasoning
-    hub.evaluate.assert_not_called()
-
-    # A freeze whose LSTM score stays under the threshold is invisible when the
-    # rules sit behind the LSTM, and is the event above when they do not.
+async def test_freeze_under_the_lstm_threshold_is_still_one_event(scratch_db) -> None:
+    """A freeze whose LSTM score stays under the threshold is still one event:
+    the rules decide, the LSTM score plays no part."""
     low = LIVE_ANOMALY_THRESHOLD / 5.0
-    hub_low, _, spawn_low, _ = await _replay(
-        frame, LSTM_GATED, "b4-legacy-lo", ticks=140, score=low,
-    )
-    assert hub_low.of("anomaly") == [] and not spawn_low.called
     hub_new, _, _, _ = await _replay(
-        frame, RULES_EVERY_TICK, "b4-new-lo", ticks=140, score=low,
+        _climate_frame(DEC_CSV), RULES_EVERY_TICK, "b4-new-lo", ticks=140, score=low,
     )
     assert len(hub_new.of("anomaly")) == 1
 
