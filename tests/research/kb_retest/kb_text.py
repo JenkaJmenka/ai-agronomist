@@ -1,6 +1,6 @@
 """The note text of arm ``neutral_kb``, read through the product's own fetch (ADR-103 sections 4.2, 7.4, D6; KBR-5).
 
-    python -m tests.research.kb_retest.kb_text --kb-dir DIR --out FILE
+    python -m tests.research.kb_retest.kb_text --kb-dir DIR --out FILE [--round {1,2}]
 
 One scratch store per run, as ``kb_eval/retrieval.py`` builds it: an in-memory SQLite database (StaticPool),
 tables from ``Base.metadata``, filled by the product's ``ingest_directory`` from ``--kb-dir`` in the shared
@@ -21,6 +21,9 @@ The output JSON holds ``meta`` (commit, ``tracked_changes_at_run``, limit, both 
 order), ``text`` (``prompts.render_notes`` of the fetched chunks in fetch order) and ``text_sha256`` (SHA-256 of
 ``text`` as UTF-8). Exit 2 on a usage error or an invalid knowledge-base file. Nothing under ``src/`` imports
 this module; the tool writes only ``--out``.
+
+``--round`` (ADR-110, default 1) sets only ``meta.kb_version``: ``prompts.KB_VERSION`` for round 1,
+``prompts.KB2_VERSION`` for round 2. The fetch, the checks and the text are the same for both rounds.
 """
 
 from __future__ import annotations
@@ -53,7 +56,7 @@ from tests.research.kb_eval.retrieval import (
     SCRATCH_GREENHOUSE,
     SCRATCH_TENANT,
 )
-from tests.research.kb_retest.prompts import KB_VERSION, render_notes
+from tests.research.kb_retest.prompts import KB2_VERSION, KB_VERSION, render_notes
 
 DETECTOR = "stuck_tolerant"
 SENSOR_TYPE = "relative_humidity"
@@ -61,6 +64,8 @@ CHECKED = "checked"
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_BLOCKED = 3
+# ADR-110: the kb prompt version a round writes into meta.kb_version.
+KB_VERSION_OF_ROUND = {1: KB_VERSION, 2: KB2_VERSION}
 
 
 class Blocked(Exception):
@@ -131,8 +136,8 @@ async def fetch_notes(kb_dir: Path | str) -> list[Any]:
     return chunks
 
 
-def build_document(chunks: Sequence[Any]) -> dict[str, Any]:
-    """The output JSON of the fetched chunks, in fetch order."""
+def build_document(chunks: Sequence[Any], round_: int = 1) -> dict[str, Any]:
+    """The output JSON of the fetched chunks, in fetch order; ``round_`` sets ``meta.kb_version`` only."""
     text = render_notes(chunks)
     commit, tracked_changes = run_state()
     return {
@@ -142,7 +147,7 @@ def build_document(chunks: Sequence[Any]) -> dict[str, Any]:
             "limit": DEFAULT_MAX_PLAYBOOK,
             "include_unreviewed": True,
             "include_unchecked_licence": False,
-            "kb_version": KB_VERSION,
+            "kb_version": KB_VERSION_OF_ROUND[round_],
         },
         "notes": [
             {
@@ -167,6 +172,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--kb-dir", type=Path, default=DEFAULT_KB_DIR, help="knowledge-base directory (default: kb/)")
     ap.add_argument("--out", required=True, type=Path, help="the note text file to write")
+    ap.add_argument(
+        "--round", type=int, choices=sorted(KB_VERSION_OF_ROUND), default=1,
+        help="1: meta.kb_version is the round-1 kb prompt version (ADR-103); 2: the round-2 one (ADR-110)",
+    )
     return ap
 
 
@@ -183,7 +192,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KbConfigError:
         print(f"error: --kb-dir {args.kb_dir} is not a knowledge-base directory", file=sys.stderr)
         return EXIT_USAGE
-    doc = build_document(chunks)
+    doc = build_document(chunks, args.round)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {len(doc['notes'])} notes to {args.out} (text_sha256 {doc['text_sha256']})", file=sys.stderr)

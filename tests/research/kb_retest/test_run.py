@@ -33,9 +33,13 @@ from src.api.services.llm.types import (
 from tests.research.kb_eval.run_ab import AGENT_FILE, read_model
 from tests.research.kb_retest import run
 from tests.research.kb_retest.prompts import (
+    KB2_VERSION,
     KB_VERSION,
+    NEUTRAL2_VERSION,
     NEUTRAL_VERSION,
+    kb2_prompt,
     kb_prompt,
+    neutral2_prompt,
     neutral_prompt,
 )
 
@@ -742,3 +746,164 @@ def test_unreadable_inputs_are_refused(case: str, tmp_path: Path, capsys: pytest
     err = capsys.readouterr().err
     assert err.startswith("refused:")
     assert ("--kb-text" in err) if case.startswith("kb_") else ("--kb-text" not in err)
+
+
+# ---------------------------------------------------------------------------- round 2 (ADR-110 section 7, KB2-3)
+
+
+def _systems2() -> dict[str, str]:
+    return {"neutral": neutral2_prompt(), "neutral_kb": kb2_prompt(NOTES_TEXT)}
+
+
+def _round_of(req: LlmRequest) -> tuple[int, str]:
+    """(round, arm) of a request, read from its system prompt; exactly one of the four prompts matches."""
+    matches = [
+        (rnd, arm)
+        for rnd, systems in ((1, _systems()), (2, _systems2()))
+        for arm, text in systems.items()
+        if req.system == text
+    ]
+    assert len(matches) == 1, "a request's system prompt is none of the four prompts"
+    return matches[0]
+
+
+def test_run_round2_uses_round2_prompts(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=2, repeats=(0,), dev=1)
+    provider = FakeProvider()
+    assert _go(s, provider, "--round", "2") == 0, capsys.readouterr().err
+    records = _records(tmp_path)
+    assert len(records) == len(provider.requests) == 8
+    expected = _systems2()
+    # The four prompts are distinct, so a request names its round and arm by its system prompt alone.
+    assert len({*expected.values(), *_systems().values()}) == 4
+    assert NOTES_TEXT in expected["neutral_kb"] and NOTES_TEXT not in expected["neutral"]
+    for req, rec in zip(provider.requests, records, strict=True):
+        assert req.system == expected[rec["arm"]], f"round 2 arm {rec['arm']} sent another system prompt"
+        assert _round_of(req) == (2, rec["arm"])
+    assert {rec["arm"] for rec in records} == set(ARMS)
+    meta = _meta(tmp_path)
+    assert meta["round"] == 2
+    assert meta["prompt_versions"] == {"neutral": NEUTRAL2_VERSION, "neutral_kb": KB2_VERSION}
+    assert run.PROMPT_VERSIONS_2 == {"neutral": "kb-retest-2026-12-24.neutral.2", "neutral_kb": "kb-retest-2026-12-24.kb.2"}
+    # The round-1 versions are kept as they were.
+    assert run.PROMPT_VERSIONS == {"neutral": NEUTRAL_VERSION, "neutral_kb": KB_VERSION}
+
+
+def test_run_default_is_round1(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    sent: dict[str, list[tuple[str, str]]] = {}
+    metas: dict[str, dict[str, Any]] = {}
+    for name, extra in (("default", ()), ("explicit", ("--round", "1"))):
+        tmp = tmp_path / name
+        tmp.mkdir()
+        s = _setup(tmp, n_test=2, repeats=(1,))
+        provider = FakeProvider()
+        assert _go(s, provider, *extra) == 0, capsys.readouterr().err
+        records = _records(tmp)
+        assert len(records) == len(provider.requests) == 6
+        for req, rec in zip(provider.requests, records, strict=True):
+            assert req.system == _systems()[rec["arm"]]
+            assert _round_of(req) == (1, rec["arm"])
+        sent[name] = [(req.system, req.payload_json) for req in provider.requests]
+        metas[name] = _meta(tmp)
+    assert sent["default"] == sent["explicit"]
+    for meta in metas.values():
+        assert meta["round"] == 1
+        assert meta["prompt_versions"] == {"neutral": NEUTRAL_VERSION, "neutral_kb": KB_VERSION}
+    # The parser's default is round 1, and only 1 and 2 are accepted.
+    assert run._parser().parse_args(_args(_setup(tmp_path, n_test=1))).round == 1
+    with pytest.raises(SystemExit) as exc:
+        run._parser().parse_args(_args(_setup(tmp_path, n_test=1), "--round", "3"))
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(("first", "second"), [("1", "2"), ("2", "1")])
+def test_resume_refuses_another_round(
+    first: str, second: str, tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s = _setup(tmp_path, n_test=2)
+    # Segment 1 in round ``first``: the second call fails (HTTP 400, not retried, not fatal); exit 1.
+    provider = FakeProvider(lambda n, req: LlmHttpError(400) if n == 2 else _resp(_answer(n)))
+    assert _go(s, provider, "--round", first) == 1
+    capsys.readouterr()
+    assert len(_records(tmp_path)) == 3
+    calls_before = len(provider.requests)
+    files = {n: (tmp_path / n).read_bytes() for n in FILES}
+
+    # The other round: another experiment, refused before any call and before any file is touched.
+    assert _go(s, provider, "--resume", "--round", second) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("refused:") and "prompt_versions" in err
+    assert len(provider.requests) == calls_before
+    assert {n: (tmp_path / n).read_bytes() for n in FILES} == files
+
+    # The same round continues: only the missing call is made, with that round's prompt.
+    assert _go(s, provider, "--resume", "--round", first) == 0, capsys.readouterr().err
+    assert len(provider.requests) == calls_before + 1
+    assert _round_of(provider.requests[-1])[0] == int(first)
+    meta = _meta(tmp_path)
+    assert meta["round"] == int(first) and meta["calls"]["recorded"] == 4
+
+
+def test_round2_keeps_plan_cap_and_ceiling(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    # The full plan shape of ADR-103 D7: 78 test episodes (17 with repeat) and 77 dev episodes, 344 calls.
+    s = _setup(tmp_path, n_test=78, repeats=tuple(range(17)), dev=77)
+    doc = json.loads(s["ep"].read_text(encoding="utf-8"))
+    test, dev = _ids(s, "test"), _ids(s, "dev")
+    units = [(e, 1) for e in test] + [(e, 2) for e in test[:17]] + [(e, 1) for e in dev]
+    expected_plan = []
+    for i, (eid, r) in enumerate(units):
+        order = ["neutral", "neutral_kb"] if i % 2 == 0 else ["neutral_kb", "neutral"]
+        expected_plan += [(eid, arm, r) for arm in order]
+    assert len(expected_plan) == 344 == run.MAX_CALLS
+
+    # The dry run of round 2: 344 calls, the round-2 estimate (computed here from the round-2 prompts) and bound.
+    calls = [eid for eid, _r in units]
+    tokens = {arm: sum(_expected_tokens(_systems2()[arm], s["cards"][e]) for e in calls) for arm in ARMS}
+    bound = {arm: Fraction(tokens[arm] * 4 + 172 * 1024 * 20, 1_000_000) for arm in ARMS}
+    assert run.main(_args(s, "--dry-run", "--round", "2")) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        "plan: 344 calls; arm neutral 172; arm neutral_kb 172",
+        *(f"estimate: arm {arm} input {tokens[arm]} tokens at the factor 1.62, output at most {172 * 1024} tokens" for arm in ARMS),
+        (
+            f"cost bound: arm neutral USD {float(bound['neutral']):.2f}, arm neutral_kb USD {float(bound['neutral_kb']):.2f}, "
+            f"run USD {float(bound['neutral'] + bound['neutral_kb']):.2f} at 4 / 20 per million tokens; ceiling USD 20 per run"
+        ),
+        "dry run: PASS",
+    ]
+
+    # The live run of round 2: every planned call in plan order, each with the product cap 1024.
+    provider = FakeProvider(lambda n, req: _resp(_answer(n), input_tokens=100, output_tokens=10))
+    assert _go(s, provider, "--round", "2") == 0, capsys.readouterr().err
+    assert [c.key for c in run.plan_calls(doc)] == expected_plan
+    assert [(r["episode_id"], r["arm"], r["run"]) for r in _records(tmp_path)] == expected_plan
+    assert len(provider.requests) == 344
+    assert all(req.max_output_tokens == 1024 for req in provider.requests)
+    assert all(_round_of(req)[0] == 2 for req in provider.requests)
+    meta = _meta(tmp_path)
+    assert meta["calls"]["planned"] == 344 and meta["calls"]["recorded"] == 344
+    assert meta["max_output_tokens"] == 1024 and meta["ceiling_usd"] == 20 and meta["round"] == 2
+
+    # The ceiling stop as in round 1: the recorded spend (both arms) plus the next call's bound passes USD 20.
+    tmp2 = tmp_path / "ceiling"
+    tmp2.mkdir()
+    s2 = _setup(tmp2, n_test=1)
+    card = next(iter(s2["cards"].values()))
+    out_tok = 100
+    kb_tokens = _expected_tokens(_systems2()["neutral_kb"], card)
+    exact_in = (20 * 1_000_000 - out_tok * 20 - kb_tokens * 4 - 1024 * 20) // 4
+    assert Fraction(exact_in * 4 + out_tok * 20, 1_000_000) + Fraction(kb_tokens * 4 + 1024 * 20, 1_000_000) == 20
+    p2 = FakeProvider(lambda n, req: _resp(_answer(n), input_tokens=exact_in + 1, output_tokens=out_tok))
+    code = _go(s2, p2, "--round", "2")
+    err = capsys.readouterr().err
+    assert code == 3, err
+    assert "stopped: ceiling" in err and err.splitlines()[-1] == SPEND_NOTE
+    assert len(p2.requests) == 1 and _round_of(p2.requests[0]) == (2, "neutral")
+    assert _meta(tmp2)["stop"].startswith("stopped: ceiling")
+    # Exactly on the ceiling both calls are made.
+    tmp3 = tmp_path / "exact"
+    tmp3.mkdir()
+    s3 = _setup(tmp3, n_test=1)
+    p3 = FakeProvider(lambda n, req: _resp(_answer(n), input_tokens=exact_in, output_tokens=out_tok))
+    assert _go(s3, p3, "--round", "2") == 0, capsys.readouterr().err
+    assert [_round_of(q) for q in p3.requests] == [(2, "neutral"), (2, "neutral_kb")]

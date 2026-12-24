@@ -17,7 +17,7 @@ from src.api.services.kb.ingest import load_directory
 from src.api.services.kb.retrieve import DEFAULT_MAX_PLAYBOOK, PLAYBOOK_COLLECTION
 from tests.research.kb_eval.retrieval import DEFAULT_KB_DIR
 from tests.research.kb_retest import kb_text
-from tests.research.kb_retest.prompts import KB_VERSION, render_notes
+from tests.research.kb_retest.prompts import KB2_VERSION, KB_VERSION, render_notes
 
 GENERIC_STEM = "stuck-tolerant"
 HUMIDITY_STEM = "stuck-tolerant-relative-humidity"
@@ -221,3 +221,31 @@ def test_real_kb_builds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert all(c.licence_status == "checked" for c in chunks)
     assert doc["text_sha256"] == hashlib.sha256(doc["text"].encode("utf-8")).hexdigest()
     assert doc["text"].count("\n[N") == n - 1 and doc["text"].startswith("[N1] ")
+
+
+def test_round2_writes_kb2_version(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    kb = _kb(tmp_path)
+    _file(kb / "alert_playbooks" / f"{HUMIDITY_STEM}.md", ["aa-one", "bb-two"], sensor_type="relative_humidity")
+    docs = {}
+    for argv, name in (([], "default"), (["--round", "1"], "round1"), (["--round", "2"], "round2")):
+        out = tmp_path / "out" / f"{name}.json"
+        code = kb_text.main(["--kb-dir", str(kb), "--out", str(out), *argv])
+        err = capsys.readouterr().err
+        assert code == 0, err
+        docs[name] = json.loads(out.read_text(encoding="utf-8"))
+    assert KB2_VERSION == "kb-retest-2026-12-24.kb.2" != KB_VERSION
+    assert docs["round2"]["meta"]["kb_version"] == KB2_VERSION
+    # Round 1 is the default and writes the round-1 version.
+    assert docs["default"]["meta"]["kb_version"] == docs["round1"]["meta"]["kb_version"] == KB_VERSION
+    # Nothing else changes: the same notes, text, hash and other meta keys.
+    assert len(docs["round2"]["notes"]) == 2 and docs["round2"]["text"].strip()
+    for name in ("default", "round1"):
+        a, b = docs[name], docs["round2"]
+        assert {k: v for k, v in a.items() if k != "meta"} == {k: v for k, v in b.items() if k != "meta"}
+        assert {k: v for k, v in a["meta"].items() if k != "kb_version"} == {
+            k: v for k, v in b["meta"].items() if k != "kb_version"
+        }
+    # Another round is a usage error (argparse exit 2) and writes nothing.
+    with pytest.raises(SystemExit) as exc:
+        kb_text.main(["--kb-dir", str(kb), "--out", str(tmp_path / "out" / "three.json"), "--round", "3"])
+    assert exc.value.code == 2 and not (tmp_path / "out" / "three.json").exists()
