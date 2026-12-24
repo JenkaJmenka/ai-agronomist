@@ -51,6 +51,17 @@ _FAKE_EVENT = LiveReadingEvent(
 )
 
 
+def _patch_seed_timeout(monkeypatch, seconds: float) -> None:
+    """Set _SEED_WAIT_TIMEOUT_SECONDS in the globals LiveScorer reads.
+
+    Not by the "src.live.scoring" path: another test module may have
+    re-imported that module, leaving a second copy the class does not read.
+    """
+    monkeypatch.setitem(
+        LiveScorer._wait_for_seed_once.__globals__, "_SEED_WAIT_TIMEOUT_SECONDS", seconds,
+    )
+
+
 def _decision(is_anomaly: bool) -> RuleDecision:
     """A rule verdict with plain values."""
     return RuleDecision(
@@ -111,7 +122,7 @@ def _make_scorer(is_anomaly: bool = True, seed_started: bool = False):
 async def test_anomaly_waits_for_seed_completion(monkeypatch) -> None:
     """Anomaly arriving while seeding is in progress gets the seeded windows
     once seeding completes within _SEED_WAIT_TIMEOUT_SECONDS."""
-    monkeypatch.setattr("src.live.scoring._SEED_WAIT_TIMEOUT_SECONDS", 0.5)
+    _patch_seed_timeout(monkeypatch, 0.5)
 
     scorer, enrichment_mock = _make_scorer(is_anomaly=True, seed_started=True)
 
@@ -148,7 +159,7 @@ async def test_anomaly_waits_for_seed_completion(monkeypatch) -> None:
 async def test_seed_timeout_proceeds_with_warning(monkeypatch, caplog) -> None:
     """Seeding that hangs beyond _SEED_WAIT_TIMEOUT_SECONDS: enrichment proceeds
     with the empty ring after the bound, and a warning is logged."""
-    monkeypatch.setattr("src.live.scoring._SEED_WAIT_TIMEOUT_SECONDS", 0.1)
+    _patch_seed_timeout(monkeypatch, 0.1)
 
     scorer, enrichment_mock = _make_scorer(is_anomaly=True, seed_started=True)
     # Deliberately do NOT call notify_seed_done() — simulates a hung seed task.
@@ -235,7 +246,7 @@ async def test_clean_ticks_wait_for_seed_at_most_once(monkeypatch, caplog) -> No
     asyncio.wait_for proves only the first tick waits, even though _seed_ready
     is never set.
     """
-    monkeypatch.setattr("src.live.scoring._SEED_WAIT_TIMEOUT_SECONDS", 0.1)
+    _patch_seed_timeout(monkeypatch, 0.1)
 
     # Clean rule verdict on every tick, so no episode starts.
     scorer, enrichment_mock = _make_scorer(is_anomaly=False, seed_started=True)
