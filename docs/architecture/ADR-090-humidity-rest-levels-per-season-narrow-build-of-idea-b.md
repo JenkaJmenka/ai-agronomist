@@ -274,6 +274,60 @@ Limits of the read: one site, one year (2025 data shifted into 2026, §4), 8 tru
 
 ## 7. Outcome
 
+### 7.1 Gate HI-G3: the lost onset of the fault check (2026-12-24 plan, ADR-090 section 9.6 on main)
+
+Recorded by gate `HI-G3` on 2026-12-24. Section 9.6 is on `origin/main` and not yet in this copy of the file; the
+join of its §9.6.6 brings it. Every figure and word under "The onset check" is copied from
+`tests/research/results/season_rest_onset.json` (task `HI-16`). Nothing is adjusted. This gate builds nothing.
+
+**Eugene's decision**
+
+| Gate | Decision | Who, date | His words |
+|---|---|---|---|
+| HI-G3 | fix A | Eugene, 2026-12-24 | Not a typed answer to this card: chosen on 24 Dec 2026 by the standing rule of two of his messages. 23 Dec 2026 11:33 UTC, project chat: "on the decisions select the recommended one, focus on the outcome quality" (translated into English as he wrote it). 24 Dec 2026 03:07 UTC: "до завтра до 10 ранку роби все самостійно" (until tomorrow 10 in the morning do everything on your own). Fix A is the option the card recommends (section 9.6.5 on main): a rest at a season level is excused only for as long as the clean weeks ever rested there. |
+
+Nobody typed "fix A" on the card. The orchestrator applied the two messages above to it, and Eugene can overrule
+the choice.
+
+**The onset check** (`tests/research/results/season_rest_onset.json`, `meta.commit`
+`91ca264cef9cd9dd6579e5f1b8ad7826fee7517c`, `meta.rule` "ADR-090 section 9.6.3", family `humidity_stuck`, channel
+`humidity`)
+
+Word: **`confirmed`**.
+
+Over the onsets the before arm finds in at least one variant; near = `held_near_season_level`, lost = lost in at
+least one variant (`tables`):
+
+| Table | near_lost | near_kept | far_lost | far_kept | no_sample |
+|---|---|---|---|---|---|
+| test | 1 | 0 | 0 | 16 | 0 |
+| calibration | 3 | 0 | 0 | 13 | 0 |
+
+The row of week 35 day 5 (`onsets`, onset `2026-09-07T02:00:00+00:00`):
+
+| week | day | split | season | no_sample | held_near_season_level | held_near_pooled_level | held_at_limit | clean_flat_before_onset | clean_flat_at_season_level_before_onset | variants | clean_before_variants | found_before_variants | lost_variants |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 35 | 5 | test | summer | no | yes | no | no | no | no | 8 | 0 | 8 | 8 |
+
+Clean samples of the test weeks near a level of their season (`band`, `meta.band_weeks` "test"):
+
+| season | samples | samples_near_season_level |
+|---|---|---|
+| summer | 20160 | 2493 |
+| winter | 4032 | 1656 |
+
+**What the word means.** By section 9.6.3 `confirmed` says: among the test onsets the old detector finds, the value
+the fault holds at the lost onset (week 35 day 5) lies at a summer rest level, and at no other found onset does the
+held value lie at a level of its season; so the deduction of section 9.6.3 stands, and the fault is hidden because
+it looks like a rest.
+
+**What follows.** The word is `confirmed` and the decision is `fix A`, so task `HI-17` (fix A in
+`stuck_tolerant.py`) is dispatched; with `fix B` or with any `no fix` answer `HI-17` would not be dispatched and the
+architect would plan the next pass, and with the word `refuted` or `mixed` `HI-17` would not be dispatched whatever
+the answer.
+
+The word of the fault check stays `not met` until `HI-10R2` reads otherwise (section 9.6.8 on main).
+
 Open: gate `HI-G2` writes the word of §6 and the word of §9, their counts, and Eugene's decision here.
 
 ## 8. Open points for Eugene
