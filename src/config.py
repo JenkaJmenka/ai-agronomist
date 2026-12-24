@@ -1653,8 +1653,8 @@ OOB_LIMITS: Dict[str, Tuple[float, float]] = {
 #   * OOB_LIMITS are the hardware limits: any reading outside gates the window
 #     as ``out_of_bounds`` on every path.
 #   * PLAUSIBILITY_LIMITS lie inside OOB_LIMITS: CO2 is judged on the window
-#     mean, temperature on any reading (src/models/physical_limits.py; the
-#     numbers of rules 3 and 4 of the old physics validator).
+#     mean, temperature on any reading (check_physical_limits; the numbers of
+#     rules 3 and 4 of the old physics validator).
 PLAUSIBILITY_LIMITS: Dict[str, Tuple[float, float]] = {
     "temperature": (5.0, 45.0),
     "co2": (200.0, 2000.0),
