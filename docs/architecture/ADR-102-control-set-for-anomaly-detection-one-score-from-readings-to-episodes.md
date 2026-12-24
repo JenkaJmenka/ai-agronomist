@@ -6,6 +6,9 @@
   **Amended again 2026-12-23** by Eugene's third goal of that day: generated case G09 (a humidity freeze at the one
   onset where the fault check of the humidity rest-level rule lost its faults), G08 moved to another week to make
   room for it, 23 cases, `set_version` 2, task `CS-9`. The record is §10; the text below is the amended plan.
+  **Amended 2026-12-24** (§11, the goal of the ADR-090 follow-up): the set can store the season map before its
+  uploads and run one arm with the humidity rest-level rule switched off, and says whether the rule acted; tasks
+  `CS-10` and `CS-11`. No case, expectation or score rule changes; `set_version` stays 2.
 - Date: 2026-12-23
 - Deciders: Eugene (goal, labels); architect (design, tasks)
 - Tasks: `CS-1` .. `CS-9` in `.agents/tasks.json`, all qa-engineer, all under `tests/research/control_set/`
@@ -734,3 +737,60 @@ spec and acceptance keep "22" and "14 8": they are the record of what was verifi
 What the amendment costs: one more point in the score (4.3 instead of 4.5 per case); a generated case with its
 own count types; G08 on another date than every earlier text; and a case whose variant rests on an inference
 until CS-9's STEP 0 has read the report.
+
+## 11. Amendment of 2026-12-24: reading the humidity rest-level rule on the set (CS-10, CS-11)
+
+Written with Read and Grep only; nothing was run. Read for it: `run.py` and `episodes.py` in full (this checkout),
+`tests/research/product/run_real_data_recheck.py` (Grep for the stored document), ADR-090 §9.6.
+
+### 11.1 Why
+
+Eugene's goal of 2026-12-24: the rest-level rule of ADR-090 "must be checked on" the control set. Open question
+11 is now answered by reading: **as the set stands, the rule cannot act in it.** The rule builds its levels only
+with a stored season map (ADR-090 D4). `episodes._run` creates an empty database and uploads
+(`episodes.py:289-317`); no file of the set stores an `operational_config` row (Grep for `season_map` and
+`OperationalConfig` in `run.py`, `run_all.py`, `episodes.py`: nothing). Two runs of §5.1 would be equal by
+construction. Not verified by a run.
+
+### 11.2 Decisions
+
+**D11. An optional stored document, written before the upload.** `episodes.run_upload` and `run_upload_frame`
+take `stored_config` (a mapping or `None`). With a mapping, one `operational_config` row for the scratch scope is
+committed after the schema is created and before the one upload, so the upload's own trigger calibrates with it.
+`None` gives today's run, call for call. `run.py` gets `--stored-config season_map_only`: the document
+`{"season_map": <the code default map>}`, the one the fault check stores (ADR-090 §9.3 (b)).
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| Row before the upload (chosen) | The upload stays ONE plain upload (D3); the row is what an operator's saved season map is in production; the rule gets its rest weeks from the selector, as in production | The scratch site is no longer empty: one row. The harness of ADR-090 had to store its row after the upload (ADR-090 §9.4), but only because a frozen calibration followed; none follows here | **yes** |
+| A second calibration call after the upload | The site stays empty at the upload | Calls a calibration function by hand, which D3 forbids | no |
+| Leave the set as it is | No change | The rule is inert; the run says nothing | no |
+
+**D12. One switch for one arm: the rule's own table.** `run.py` gets `--rest-level-table {default,empty}`. `empty`
+sets `src.models.site_detection.stuck_tolerant.SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES` to `()` in the process
+before the first upload: the before arm of ADR-090 §9.3 (a), which D1 of that ADR pins as "the detector without
+the build". When the attribute does not exist (a checkout without the rule) the command prints `blocked: not the
+build` and exits 3. Both arms of a comparison run on **one commit** with the same document, so they differ in the
+rule only.
+
+**D13. The score says whether the rule acted.** `meta.stored_config` (the name or null), `meta.rest_level_table`
+(the option or null) and, per upload, `rest_rule`: the number of `stuck_tolerant` bindings on `humidity`,
+`season_levels_present`, and per season `weeks`, `count`, `over_limit`, `levels_count`. Counts and names only,
+never a level. Without the options the three are null and the score is today's.
+
+**The import surface of D3 grows, for these options only:** `OperationalConfig` (already inside `src.db.models`),
+`src.models.operational_config_store` (the default document and the store reset, as `run_real_data_recheck` uses
+them) and `src.models.site_detection.stuck_tolerant` (the table attribute and nothing else). `run_all` is not
+changed: the one command of D9 and the first score of CS-8 are as planned.
+
+### 11.3 The run (CS-11) and how it is read
+
+Two arms of `run` on the commit that holds the set and the final rule (`agent/HI-17` after its join with main,
+ADR-090 §9.6.6), both with `--stored-config season_map_only`: `--rest-level-table empty`, then `default`. Two
+counts-only score files are committed. Read: `rest_rule` of the second arm first (inert: the run says nothing
+about the rule, and that is the result); then the lines of the cases of §5.1 (R01, R11, R12, R13, G05, G09, R04,
+G06) with `matched_by_source`, side by side; then the totals. No line is a gate.
+
+Limits, beside L8: both arms store a season map, so neither is "today's score" of CS-8 and they are compared only
+with each other; open question 9 (R01 and a rule that calls the limit a rest) is unchanged and R01 is read as a
+count; the set says nothing about the 124 faults of the fault check.

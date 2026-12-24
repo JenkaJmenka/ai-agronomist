@@ -21,6 +21,12 @@
   the code `HI-6` measured, both Mac runs are made again on the final commit: `HI-6R` and `HI-10R` replace `HI-6` and
   `HI-10`. The read of §6, the rule of §9.3 (d), τ, the seed, the week lists and every detector and config constant
   are unchanged. §9.4.5 ("`HI-6` is not run again", the join) is superseded by §9.5.5.
+- Amended 2026-12-24 (§9.6): the fault check `HI-10R` reads **not met**, reason `loss` (8 of 124 found freezes lost,
+  6 allowed). Eugene, 23-24 December (the goal's paraphrase): find why, then change. §9.6 gives the cause as far as
+  the committed files and the code show it, what the rule cannot tell, two narrow fixes with their costs, and the
+  checks. New tasks `HI-15`, `HI-16`, gate `HI-G3`, `HI-17`, `CS-10`, `CS-11`, `HI-6R2`, `HI-10R2`; `HI-G2` now
+  waits for `HI-10R2`. The rule of §9.3 (d), the read, τ, `m_min`, the seed, the week lists and the fault specs are
+  unchanged.
 - Deciders: Eugene (the plan; the merge after the reads of §6 and §9).
 - Related: ADR-065 (§3 idea B, §5 the read, §9.2 column B, §12 gate `HI-G1`); ADR-048 D1, D4, §9.2, §9.3;
   ADR-030 §4 (params and evidence are JSON values); ADR-061 D1, D2; ADR-047 D5.
@@ -1059,3 +1065,272 @@ behaviour, against §9.5.3. Nobody changes code, the read or a constant to bring
    is reported, not repaired.
 3. Two contract additions (A1, A2) are part of this amendment. If either should not be made, `HI-13` and `HI-14`
    must not be dispatched.
+
+### 9.6 The fault check reads `not met`: why one onset is lost, what the rule cannot tell, and what follows (2026-12-24)
+
+Written by the architect on 2026-12-24 with Read and Grep only. **Nothing was run**: no test, no git command, no
+tenant file. Eugene, 23-24 December (the goal's paraphrase, not his words): find why, then change; the pass rule of
+§9.3 (d) stays fixed.
+
+Read:
+
+- the four result files of `HI-10R` in the worktree of `agent/HI-10R`: `tests/research/results/season_rest_fault_read.md`
+  and `.json` in full, `season_rest_fault_after.json` and `_before.json` for the events of week 35 and the misses of
+  one variant. The branch file, the worktree's branch and `origin/agent/HI-10R` all name `6ac31036` (three ref
+  files); whether the worktree holds uncommitted edits was not checked;
+- the code of `agent/HI-14` (`5f35f0a1`, same three-way check) in its worktree:
+  `src/models/site_detection/stuck_tolerant.py` in full, `src/api/services/site_detection_runner.py:225-364`,
+  `src/config.py:3026-3036, 3166-3220`;
+- `tests/research/product/season_rest_fault.py` and `run_season_rest_fault.py` in full, `site_run_detector.py:540-601`,
+  `tests/research/injection/faults.py` in full and `weeks.py` (worktree of `agent/HI-10R`);
+- `docs/review/agent-HI-9.md` in full; ADR-102 in full; `tests/research/control_set/run.py` and `episodes.py` in
+  full (this checkout);
+- the other thread's plan, `/mnt/project-files/analysis/detection-refactor/ADR-101-anomaly-taxonomy-and-detection-architecture.md`
+  (header, §3.1 rows 6 and 11, §3.2, §6, §7, §8.4, §9) and `decisions-log-2026-12-24.md`. That ADR is not in
+  `docs/architecture/` of this checkout.
+
+Not read: the tenant file, any reading, any rest level, the result files of `HI-6R`, `origin/main` as such (this
+checkout is on a thread branch and was not compared with it).
+
+#### 9.6.1 Measured facts (the committed files of `HI-10R`)
+
+| # | Fact | Where |
+|---|---|---|
+| M1 | Word `not met`, one reason: `loss`. `F_before` 124, `F_after` 116, `L` 8, `G` 0, paired 164, kept 192 of 192. Upper limit of 8/124 is 0.122, above τ = 0.10. `L*` at 124 is 6 | `season_rest_fault_read.json`, `counts`, `conditions.loss`, `beside.L_star_at_F_before` |
+| M2 | The 8 lost events are one onset, week 35 day 5, once per variant (8 of 8). Every other paired onset loses 0 | `beside.per_onset` |
+| M3 | All eight readable checks hold: both arms name commit `5f35f0a1`, the same tenant hash, seed 0, the same events; the pooled params digest is equal; the clean alerts of the other channels are equal | `readable`, `meta.arms` |
+| M4 | The after arm holds levels for both seasons: summer 5 weeks and 2 levels, winter 8 weeks and 8 levels, none over the limit. The week counts are the ones §9.3 (b) derived for the 13 calibration weeks | `beside.after_season_view` |
+| M5 | At week 35 day 5, `clean` is false in both arms for every variant; `hit` is true before and false after | the two arm files, keys `<variant>\|35\|5` |
+| M6 | Clean side, test weeks: coincidences 28 and 28; humidity clean episodes 27 before, 26 after. Calibration weeks: 14 before, 10 after | `counts`, `beside.budget_humidity` |
+| M7 | Calibration weeks (in sample, not read by the rule): hits per variant 17 before, 14 after | `beside.per_variant` |
+| M8 | Before the build, 5 paired test onsets are found in no variant (weeks 25, 26, 30, 34 day 3; week 41 day 5): 40 of the 164 paired events | `beside.per_onset` |
+| M9 | The season of the lost onset is summer in both arm files. By the schedule it starts on 7 September at 02:00 UTC (ADR-102 §10.2, hand arithmetic from `weeks.py:16-22` and `faults.py:163-175`), so neither the 8 h nor the 24 h hold crosses a season boundary of the default map | arm files; `faults.py`, `weeks.py` |
+
+#### 9.6.2 Facts read in the code (`agent/HI-14`; read, not run)
+
+- **C1.** `alerts` runs the detectors with `calibrate=False` (`site_run_detector.py:562-571`). Every run of an arm
+  detects with the params that `prepare` stored.
+- **C2.** Detection reads the season block in one place: `_decisions` ORs "the window's median is within
+  `dwell_width` of a level of the sample's season" into `at_dwell` (`stuck_tolerant.py:326-330`). A flat window that
+  is `at_dwell` is cleared (`:335`). Nothing else uses the block. Relative humidity has no minimum duration
+  (`config.py:3202-3210`), so no second step can drop a run.
+- **C3.** A `hold` writes the first finite value of the event's rows over the whole event; jitter is symmetric around
+  that value and rounded to the channel's step (`faults.py:269-276`). The eight variants of one onset hold the same
+  value.
+- **C4.** The stored params come from the first `season_rest_levels` call of the calibration, made with an empty
+  cache (`site_detection_runner.py:343-354`). So every stored level was computed, not looked up. The cache is used
+  only by the fold calls that follow (`:357-364`), and those feed the budget counts and the state.
+- **C5.** With explicit weeks the rest weeks are the 13 calibration weeks (D4). The summer ones are weeks 18, 20, 21,
+  23 and 24 (§9.3 (b)); M4 agrees with the counts.
+
+#### 9.6.3 Why the onset is lost
+
+**What follows from M3, C1, C2 and C3 (a deduction from measured facts and code, not a measurement).** The two arms
+ran the same code on the same injected data with equal pooled params. They differ only in the season block. That
+block can only turn a flagged sample into a cleared one, and only for a flat window whose median lies within
+`dwell_width` of a level of its season. At week 35 day 5 an episode was reported inside the event window before and
+none after, in all eight variants. So the flagged samples of that hold were cleared by the season term: **the value
+the fault holds at that onset lies within `dwell_width` of one of the two summer rest levels.** This is the first
+candidate cause of the goal. The fault is hidden because it looks like a rest.
+
+The loss in all eight variants fits C3: one value, eight times. It also fits M2: 8 or 0 per onset, never between.
+
+**The other candidates.**
+
+| Candidate | Finding | Basis |
+|---|---|---|
+| An edge of the per-week level cache (§9.5.2 A2) | **Not the cause** of a stored level. The stored levels are computed with an empty cache (C4). A cache error could change a fold's count, never the params the arms detect with | Code reading. Also `HI-13`'s test `test_week_levels_cache_gives_the_same_params` and the byte-equal snapshots of `HI-13` and `HI-14` (synthetic data) |
+| The rest weeks chosen near week 35 | **Not the case in the harness.** The rest weeks are the 13 fixed calibration weeks, the summer ones from 7 May to 24 June, ten weeks or more before week 35. Week 35 is a test week and gives no level (M4, C5) | Measured counts and code |
+| A season boundary inside the hold | **No.** 7 and 8 September are summer in the default map (M9) | Dates |
+| A minimum duration dropping the run | **No.** None exists for relative humidity (C2) | Code |
+
+**What is a guess, and stays one until `HI-16` has run:**
+
+1. Whether the clean signal was itself resting at that level when the hold began. The onset is at 02:00 UTC, at
+   night; a hold copies the value of that moment; a rest level is by definition a value the signal sits at for hours.
+   So "the probe froze while the air was at a usual night level" is the likely picture. Not measured.
+2. The value, the level, the width of the band, and which May or June weeks gave the level. They are tenant data and
+   are in no committed file, by design.
+3. Why the 5 onsets of M8 are missed before the build. A pooled dwell value or the limit rest hiding them in the
+   same way is likely; not measured.
+4. How often a real probe sticks at a rest level. The harness cannot say: its faults are placed by a schedule.
+
+**Not a harness artefact, with one limit that is real.** The arms, the events and the read did what §9.3 fixed. The
+hole is in the rule (D2: "it can only clear"; §1 item 4 named this cost before the build). The limit: the 8 lost
+events are **one** event seen eight times, as §9.3 (d) "Limits of the rule" says. Per onset the loss is 1 of the 17
+test onsets that the old detector finds (5.9 %; Wilson 95 % about 1 to 27 %, the architect's arithmetic, not run).
+This is beside. **It changes nothing in the rule and the word stays `not met`.**
+
+**The read-only check that confirms or refutes the deduction** (`HI-15` builds it, `HI-16` runs it on the Mac). One
+`prepare` of the after arm on the tenant file, no injected run. Per onset of the schedule, from the stored params and
+the clean series the detector sees, **booleans and counts only**:
+
+- `held_near_season_level`: the value a hold would copy at that onset lies within `dwell_width` of a level of the
+  onset's season;
+- `held_near_pooled_level` and `held_at_limit`: the same against the pooled dwell values and the limit rest (they
+  explain M8, beside);
+- `clean_flat_before_onset` and `clean_flat_at_season_level_before_onset`: the clean samples of the `min_hours`
+  before the onset are flat within the tolerance, and their median is at a level of the season (guess 1);
+- per season, how many clean samples of the test weeks lie within `dwell_width` of a season level, of how many (the
+  share of time the rule excuses).
+
+The word of that check is fixed here, before it runs. Over the test onsets that the before arm finds in at least one
+variant (taken from the committed arm files):
+
+- `confirmed`: at least one onset is lost, every lost onset has `held_near_season_level` true, and no onset that
+  is not lost has it true;
+- `refuted`: at least one lost onset has it false;
+- `mixed`: anything else (a hold near a level that is still found). The code reading does not expect this; it would
+  mean the deduction misses something.
+
+The file holds no value, no level, no width and no distance.
+
+#### 9.6.4 What the rule can tell, and what it cannot
+
+- **It can tell** a flat window at a level the season's clean weeks never rested at in two weeks: flagged, as before
+  the build.
+- **It cannot tell a frozen probe from a rest when the frozen value is a rest level of that season.** It looks at
+  the level only. It does not look at how long the flat lasts, at the hour, or at any other channel. Such a freeze is
+  hidden for its whole length, 8 hours or 8 weeks: the season term has no bound in time.
+- The same holds, since before this build, for the pooled dwell values and for the limit rest (`"always": True`,
+  ADR-061 D1). The build widens an existing hole by the bands of its levels: 2 bands in summer and 8 in winter in the
+  harness, more in production, where the lists come from up to 52 weeks per season (§9.3 (b) item 1).
+- How much of the humidity range the bands cover is not known; `HI-16` gives the share of clean samples inside them.
+- The other thread reached the same point from the taxonomy side: ADR-101 §6 R7 ("every excuse has a duration cap";
+  §7 says this branch has none).
+
+#### 9.6.5 Two narrow fixes, and their cost
+
+Both keep D1 to D4, the pooled params, the tolerance and the window. Both act only inside the season term of C2 and
+only for a quantity of D1's table. Both are defined here, before any run of them, and hold **no typed number**.
+
+**Fix A: a rest at a season level is excused only for as long as the clean weeks ever rested there.**
+
+- Calibration (`season_rest_levels`): each run that gives a level also has a length, from its onset to its last
+  flagged sample. A season level keeps the longest length among the runs of its group: `max_rest_hours`, a list
+  beside `levels`, same order and length (`[]` when `over_limit`).
+- Detection (`_decisions`): for a sample whose window is flat with its median at level `L` of its season (inside
+  the frame and with enough samples: the samples calibration takes its runs from), the rest so far is the time from
+  the window start of the first sample of the unbroken stretch of such samples to this sample. The window is cleared by the season term only while that time is at most `max_rest_hours` of `L`. Beyond
+  it the sample is judged as if the level were not there.
+- Stored params without the list behave as today. The season part of the context signature (D5) gains a constant
+  mark, so each humidity binding with a season map recalibrates once and gets the list.
+
+| Cost of A | |
+|---|---|
+| A freeze at a rest level shorter than the longest clean rest there stays hidden | The 8 h variants at week 35 day 5 come back only if summer rests at that level are shorter than the hold. Not known. **A may leave the word `not met`** |
+| A real rest longer than any in the rest weeks is flagged again | Some of the false episodes the build cleared return. `HI-6R2` measures how many; the read of §6 can move. In production the rest weeks include the episode's own week (§3 item 1), so few return in sample and more on new data |
+| The episode starts late | It is reported once the cap is passed; its onset is the window start of the first flagged sample, not the start of the rest |
+| A rest cut by a week edge is measured short | Rest weeks are separate frames; a rest across Sunday midnight counts as two. The cap is then too low and flags more |
+| The timer path may not reach the cap | On this checkout the detection frame is `[span_start - lookback, span_end]` (`site_detection_runner.py:1023-1039`) and `lookback_hours` is 12 (`stuck_tolerant.py:921`). A stretch is measured inside the frame only, so a cap longer than the frame is never passed on a timer run. On an upload, and in all three checks, the frame is the whole span. Not solved here |
+| Params grow by one list per season; one recalibration per humidity binding after the deploy | Under `SITE_DETECTOR_PARAMS_MAX_LIST`; no contract change |
+
+**Fix B: a rest at a season level is excused only at the hours of day the clean weeks rested there.**
+
+- Calibration: per season level, the UTC hours of day (0 to 23) of the flagged samples of its runs.
+- Detection: the season term clears a window only when the sample's UTC hour is in that list.
+
+| Cost of B | |
+|---|---|
+| A freeze that starts in the level's usual hours is hidden until it runs into unusual ones | An 8 h hold from 02:00 can lie wholly inside the night hours and stay hidden; a 24 h hold is found with a delay |
+| Day length moves the hours | Levels learned in May and June are used in September, when the night is longer. Real rests then reach hours the list does not hold and are flagged: false episodes return for a reason that is no fault |
+| The episode is cut at the hour edge | One freeze can become several pieces |
+
+**Recommendation: A.** Its bound is something the site's own clean weeks show, it is the form ADR-101 R7 asks of
+every excuse, and B has a known confound (day length). Neither is a promise that the word becomes `met`.
+
+**The fix is designed after a number.** The lost onset is known, and the rerun uses the same 24 onsets, so a `met`
+after the fix is weaker evidence than a `met` before it would have been. What keeps this honest: the definition
+above is fixed before any run and has no free number; τ, `m_min`, the read, the seed, the week lists and the fault
+specs do not move; whatever `HI-10R2` reads is the result.
+
+**No fix is also a possible answer of Eugene** at gate `HI-G3`: merge as measured with the word `not met` on the
+record (§6 allows a merge only by his explicit decision), hold, or drop. Then `HI-17` is not dispatched and the
+architect plans what follows.
+
+#### 9.6.6 The files shared with the thread "Redefine anomaly types and simplify detection" (ADR-101)
+
+Facts:
+
+- ADR-101 §7 keeps the humidity rest levels "with a changed meaning": an excuse inside the `stuck` owner, which
+  "needs a duration cap". §9 item 20 (a cap on **every** excuse, and the new type `pinned_at_limit`) is an open
+  decision of Eugene. §9 item 3 keeps humidity `stuck` in shadow whatever this build does.
+- No task of that thread is in `.agents/tasks.json` of this checkout (Grep: "ADR-101" occurs only in the texts of
+  `CS-1` and `RP-1`). Whether that thread has a task on `stuck_tolerant.py` elsewhere is not known to the architect.
+- Main has moved in the same files through another plan (ADR-107 to ADR-109): this checkout's
+  `site_detection_runner.py` holds the regime-period code (`:16-21`, `:322`, `:485-490`) and its `stuck_tolerant.py`
+  puts `dwell_width` into evidence (`:847`, `:992`, `:1053`); neither holds a line of this build.
+
+What is agreed here, for both threads:
+
+1. **Fix A is R7's cap for the season rest levels only.** It does not cap the limit rest, the pooled dwell values or
+   the heating rest, adds no type and no `pinned_at_limit`. Those are item 20 and belong to the other thread.
+2. **One place, one name.** The cap lives in the season block of the params as `max_rest_hours`, learned from clean
+   weeks, never typed (R7's own words). When the other thread builds the general cap it reuses or replaces this; it
+   does not add a second one beside it.
+3. **In this plan only `HI-17` edits a file under `src/`**, and only `stuck_tolerant.py`. Before dispatching it the
+   orchestrator checks that no task of another thread is `in_progress` on that file.
+4. **The join with main comes before the last runs.** The merged code must be the measured code (§9.5.5). After the
+   verifier PASS of `HI-17` (and the code review the architect recommends, §9.5.4), and after `CS-10` is on
+   `origin/main`, the orchestrator merges `origin/main` into `agent/HI-17` and pushes it (the join of §9.4.5: after
+   the PASS, never before). **If git reports a conflict, the orchestrator stops.** Resolving it is implementation in
+   files of two owners (ml-engineer: `stuck_tolerant.py`, `site_context.py`, `contracts.py`, `src/config.py`;
+   backend-engineer: `site_detection_runner.py`), and no task for it is planned: the architect cannot see whether a
+   conflict exists. Eugene then names one owner for the join (as for `RP-7` and `RP-9`), or the architect plans one
+   task per owner.
+5. After the join, a green CI full suite on `agent/HI-17` is needed before any Mac run (CLAUDE.md rule 4).
+6. The last runs then measure the fix **and** main's changes together. To keep them apart when reading, `HI-6R2`
+   and `HI-10R2` show the figures of `HI-6R` and `HI-10R` beside their own, and `HI-10R2` says whether its before
+   arm (the detector without the build) still has `F_before` 124 and the pooled params digest of `HI-10R`. These
+   are for reading. They are not targets.
+
+#### 9.6.7 The checks, in order
+
+| Step | Task | Owner | What | Depends on | Base |
+|---|---|---|---|---|---|
+| 1 | `HI-15` | qa-engineer | The read-only onset check of §9.6.3 as a tool, with tests on synthetic data | none (`HI-10R` is its base) | `agent/HI-10R` |
+| 2 | `HI-16` | qa-engineer's files; **a person on the Mac** | The onset check on the tenant file; two counts-only files | `HI-15` | `agent/HI-15` |
+| 3 | `HI-G3` | architect | Gate: the word of the onset check and Eugene's choice (fix A, fix B, or no fix) recorded in §7 | `HI-16` | `agent/HI-16` |
+| 4 | `HI-17` | ml-engineer | Fix A in `stuck_tolerant.py`, with tests. Only when the gate says fix A | `HI-G3` | `agent/HI-G3` |
+| 5 | `CS-10` | qa-engineer | The control set can store the season map and switch the rule off for one arm, and says whether the rule acted (ADR-102 §11). Can start at once | `CS-7`, `CS-9` | default |
+| 6 | the join | orchestrator | §9.6.6 item 4, then CI | `HI-17` PASS, `CS-10` on main | |
+| 7 | `CS-11` | qa-engineer's files; **a person on the Mac** | The control set for the rule: two arms on one commit, the rule off and on | `HI-17`, `CS-10` | `agent/HI-17` |
+| 8 | `HI-6R2` | qa-engineer's files; **a person on the Mac** | The re-measure of §6 again, on the joined commit | `CS-11` | `agent/CS-11` |
+| 9 | `HI-10R2` | qa-engineer's files; **a person on the Mac** | The fault check of §9 again, on the same commit | `HI-6R2` | `agent/HI-6R2` |
+| 10 | `HI-G2` | architect | The merge gate, now on `HI-10R2` | `HI-10R2` | `agent/HI-10R2` |
+
+- **On the Mac, one run at a time**, in this order: `HI-16`; later `CS-11`, `HI-6R2`, `HI-10R2`. No full test suite
+  beside a run.
+- The control set comes before the two reruns because it is the cheap, broad look (23 situations, one upload per
+  arm and file). It gates nothing: its score is a measure (ADR-102 D9). The two reruns are the words the merge
+  needs.
+- **What the control set can say about the rule, and what it cannot** (ADR-102 L8, §5.1, open question 11). Its
+  upload calibrates itself on the file that holds the faults, and takes the rest weeks itself. That is nearer to
+  production than the harness and is another question than the fault check: G09 can be found there and lost here, or
+  the reverse. As the set stands the rule is **inert** in it: no file under `tests/research/control_set/` stores an
+  `operational_config` row (Grep for `season_map` and `OperationalConfig` in `run.py`, `run_all.py` and
+  `episodes.py`: nothing), and D4 hands rest weeks only with a stored season map. `CS-10` adds the row and a line
+  that says whether the rule acted. An inert arm is reported as inert and read as nothing.
+- **Nobody changes the rule of §9.3 (d), the read, τ, `m_min`, a fault spec, the seed, a week list, a case of the
+  control set or any expected value after a number.** `HI-6R2` and `HI-10R2` pass on a complete report, whatever the
+  word.
+- `HI-6R` and `HI-10R` stay `done`: they are the measurement of `agent/HI-14`, and `origin/agent/HI-10R` keeps
+  their files as the record the reruns compare with.
+- If the onset check reads `refuted` or `mixed`, the cause is open again: `HI-G3` records that, `HI-17` is not
+  dispatched, and the architect reads the result before anything is changed.
+
+#### 9.6.8 For Eugene to see
+
+1. **The word is `not met` and stays so until `HI-10R2` reads otherwise.** Fix A can leave it `not met` (the 8 h
+   variants, §9.6.5).
+2. Fix A also changes the read of §6: false episodes that the build cleared can come back. Both words are needed
+   for the merge, as before.
+3. The fix is made after the number. §9.6.5 says why this is still honest, and what it costs in evidence.
+4. Fix A does not act on timer runs when a level's cap is longer than the detection frame (§9.6.5). Humidity `stuck`
+   is in shadow, so no alert depends on it today. Say so if this must be solved before the merge: it is a runner
+   question (backend-engineer) and is not planned.
+5. The join with main can need an owner's decision (§9.6.6 item 4).
+6. ADR-101 item 20 (a cap on every excuse) is still yours to decide. Fix A does not decide it.
+7. The onset check writes booleans about the tenant's readings at 50 scheduled moments (for example "the value at
+   this moment is near a rest level"). No value and no level is written. If that is already too much for the
+   repository, `HI-16` must not be run.
