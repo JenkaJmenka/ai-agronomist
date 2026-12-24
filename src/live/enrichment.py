@@ -212,7 +212,7 @@ class EnrichmentRunner:
             from src.db.session import AsyncSessionLocal
 
             # ADR-014 B2: one pipeline per scope for the life of the scope,
-            # so diurnal/Mahalanobis caches and CUSUM/EMA persist across
+            # so diurnal caches and CUSUM/EMA persist across
             # episodes.
             state = self._scope_state(detector)
             async with state.lock, AsyncSessionLocal() as session:
