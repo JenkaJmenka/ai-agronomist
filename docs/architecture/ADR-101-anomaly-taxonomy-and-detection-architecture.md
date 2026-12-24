@@ -807,9 +807,122 @@ renamed. UI text and LLM prompts are item 9 of §9, which is open, and are not p
 
 ### 11.5 Gate record (PV-G0)
 
-No record yet. **No `T-PV-*` task is dispatched before a row stands here.**
+**No `T-PV-*` task is dispatched before a row stands in §11.5.2.**
 
-Row form: `| PV-G0 | <met or not met> | <YYYY-MM-DD> | <path of the control set> | <baseline file> | <commit on origin/main> | <the comparison command> | <where it runs: repository fixtures, or a file outside the repository> |`
+#### 11.5.1 Amendment of 2026-12-24: the gate is run by qa-engineer and points at ADR-111 §9
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-g0-brief-2026-12-24.md`. This subsection replaces,
+without editing them: "assignee architect" and the two "If ..." bullets of §11.1, the owner cell of the `PV-G0`
+row of §11.3, and the row form this section had (it asked for a comparison command run by the task).
+
+**Why.** As planned on 2026-12-23 the gate could not be met by anyone:
+
+- An architect session has Read, Grep, Glob, Edit and Write only. The task's STEP 0 and its acceptance are git
+  commands on `origin/main`. `CS-BASELINE-G` had the same fault and ended `blocked` with nothing run (ADR-111
+  §9.5).
+- The task had to reproduce the baseline or write `blocked`. The control set is scored on the tenant file only:
+  `run.py:269-272` exits 3 when `PASS1_TENANT_CSV` names no file, and ADR-102 D10 says CI has no tenant file.
+- The task had to name a control-set case that reaches `run_rules` or the API run, or write `blocked`. There is
+  none: the runner makes one `run_cold_run_upload` call per file (ADR-102 D3), and Grep finds neither `run_rules`
+  nor `comprehensive` under `tests/research/control_set/`. `PhysicsValidator` does not run on upload (the update
+  note at the top of this ADR).
+
+**Decision 1: `PV-G0` is assigned to qa-engineer** (`claude-opus-5-5`, `.claude/agents/qa-engineer.md:11`; Bash
+in its tool list, `:4-10`). Same options and same choice as ADR-111 §9.5 (A: qa-engineer runs it; B: the
+architect is given a shell; C: no task, the orchestrator runs the commands). Same ownership exception: the one
+file is in the architect's row, it is in the task's `files_scope` by the brief, for this record only; the
+PreToolUse hook enforces `files_scope`, not the role (`.claude/hooks/pre_tool_use.py:116-121`). Whether
+`CLAUDE.md` needs a boundary line for gate records is still the orchestrator's open point (ADR-111 §9.5); this
+is the second such record.
+
+**Decision 2: the gate's evidence is the record of ADR-111 §9 (`CS-BASELINE-G`).** `PV-G0` is met when, on one
+named commit C of `origin/main`:
+
+- (a) `tests/research/results/control_set_score.json`, `tests/research/results/control_set_leave_one_out.json`
+  and `tests/research/control_set/cases.json` exist;
+- (b) ADR-111 holds exactly one row `| CS-BASELINE-G | met | ...`, exactly one line `Checked on origin/main
+  <commit> on <date>: ...` and exactly one line `Run by: qa-engineer ...` (its §9.2 and §9.6 as the task
+  `CS-BASELINE-G` leaves them);
+- (c) the commit cell of that row is `meta.commit` of the score file at C (the record is of this file).
+
+It runs nothing of the control set, needs no tenant file and no Mac, and names no case.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Point at ADR-111 §9 (chosen; the brief)** | One baseline, one record of it, checked once with raw output; the gate can be run in any checkout with git | The gate no longer shows that the control set can see a `PhysicsValidator` change (it cannot, below) |
+| B. Keep the reproduction and the "reaches `run_rules`" check | The gate as Eugene's decision D1 was first read | Cannot be met: tenant file on the Mac only, runner on the upload path only. Every `T-PV-*` task stays blocked with no date |
+| C. Remove the gate | One task fewer | `depends_on` is the only block `dispatch.sh` enforces (§11.1); the ordering rule "baseline on main first" would be a sentence nobody checks |
+
+**What the gate is after this, and what it is not.**
+
+- It is an **ordering rule**: no `T-PV-*` task starts before the working baseline is on `origin/main`. ADR-111
+  §9.2 says the same of its pipeline and live tasks.
+- It is **not the proof** of a `T-PV-*` change. The control set measures the upload path; the five rules act on
+  the live tick and the API run. A removal of all five rules is expected to leave the score at the same cases
+  (reasoning from ADR-102 D3, not measured). The before-and-after proof is the snapshot of `T-PV-1`
+  (`tests/fixtures/physics_validator_snapshot.json`, three layers, synthetic windows) and
+  `tests/fixtures/scoring_parity_snapshot.json`, both run by CI (§11.3).
+- The baseline is the **working** baseline: every label is a proposal. Decision source: Eugene's standing rule
+  of 2026-12-23, relayed by the coordinator on 2026-12-24; **not a confirmation of the labels by Eugene**
+  (ADR-111 §9.1, with the rule for a label corrected later).
+
+**Reported, not a condition** (the brief limits the gate to "the files and the record exist"): whether
+`cases.json` at C still has the sha256 the score carries, and what changed under `src/` since the run. Both go
+into the `Checked` line of §11.5.2. A case set that differs means the score is of an older set: the orchestrator
+then asks for a new Mac run before a task compares against it.
+
+**Facts, and who read them.**
+
+| Fact | Source | Read by the architect? |
+|---|---|---|
+| The baseline files are on `origin/main` (PR 394) | the brief | No (no shell). This checkout (not compared with `origin/main`) holds both: `set_version` 2, `cases_sha256` beginning `7aa5f6fe7718`, 9 of 23, confirmed 0 of 0, `meta.commit` `f58d1fbb239e18775fae20edf736aceaf877513f`, `tracked_changes_at_run` false (`control_set_score.json:2-10`, `:380-385`) |
+| `CS-BASELINE-G` is recorded in ADR-111 §9 with raw output (PR 404, done) | the brief; `.agents/tasks.json` has the task `done`, `passes: true` | Partly. In this checkout ADR-111 §9.6 still reads `No output recorded yet` and §9.2 `Check on origin/main: not done yet`. So the checkout is behind `origin/main`, or the record is not there; check (b) of the task decides, and writes `blocked` when it is not |
+| Mac runs before and after the merged PRs 390, 391, 392, 398, 406 and 409: 9 of 23 each | the brief | No. No file of these runs was named or read |
+| The control set needs the tenant file and reaches the upload path only | `run.py:193-205`, `:269-272`; ADR-102 D3, D10; Grep | Yes |
+
+**The other `T-PV-*` tasks, as the brief asked (only the notes of `T-PV-1` and `T-PV-1b` were edited).**
+
+- `T-PV-1` needs no tenant file and no Mac: its windows come from `build_corpus()`
+  (`tests/parity/_golden_corpus.py:57-59`, `:154`: `tests/fixtures/native_july_clearsky.csv` and the checkpoint
+  `tests/fixtures/epoch_0072_trained_baseline.pt`, both in this checkout). It can be dispatched after `PV-G0`.
+- **`T-PV-1b` cannot be done as written, in CI or anywhere.** Its STEP 0 (c) needs a runner that reaches
+  `run_rules` (none). Its cases must be "in the control set's own case format", which has two kinds, `real` and
+  `generated` (`schema.py:40`), both scored on the tenant file. Its acceptance lines 2 and 5 run the comparison
+  command, which is the Mac command of ADR-102 D9. And a case added to `cases.json` raises `set_version` (ADR-102
+  D2), so the working baseline of ADR-111 §9 stops being comparable until a new Mac run. Its notes now say so and
+  say: do not dispatch.
+- Its four situations are already in `T-PV-1` on synthetic windows through `run_rules` and the API run:
+  `night_lamp`, `co_rise_slow_day`, `co_rise_fast_day`, `diurnal_opposed_day`. **Recommendation:** an architect
+  pass withdraws `T-PV-1b`, takes it out of `T-PV-2.depends_on` and removes the "control-set comparison command
+  of section 11.5" steps from `T-PV-2`, `T-PV-3`, `T-PV-4b` and `T-PV-4c` (each is a Mac run that the worker
+  cannot make; where Eugene wants the score beside a change, the orchestrator asks for a Mac run as for the S2
+  PRs). Not done here: the brief allows edits of `PV-G0` and of two notes only. Until that pass `T-PV-2` cannot
+  start (`dispatch.sh:131-148`), and with it `T-PV-3`, `T-PV-3b` and `T-PV-4b`.
+- What a PASS of `PV-G0` makes dispatchable: `T-PV-1` (tests only), `T-PV-4` (text only) and `T-PV-4c`.
+  `T-PV-4c` changes upload alerts and is still held for Eugene's word on item 19 by its own first spec sentence
+  and first acceptance line (§9.1); `dispatch.sh` does not enforce that hold. It is also the one `T-PV-*` task
+  whose change the control set can see, and its control-set step is a Mac run.
+
+**Not verified (no shell):** every command of the task and of its acceptance list; `origin/main`; that
+`sha256sum` exists where the worker runs (the task allows `shasum -a 256`); whether a worktree or a branch
+`agent/PV-G0` exists (Glob found no `.claude/worktrees/PV-G0`; `dispatch.sh:241-252` reuses an old one, whose base
+would lack this amendment, and the worker then stops at its STEP 1).
+
+#### 11.5.2 Record
+
+No record yet (the task `PV-G0` writes the row; until then the gate is closed).
+
+Row form: `| PV-G0 | met | <YYYY-MM-DD> | tests/research/control_set/ | tests/research/results/control_set_score.json | <the 40 characters of C> | ADR-111 section 9 (CS-BASELINE-G) | Eugene's Mac: the tenant file is outside the repository; not run by this task |`
+under the header `| Gate | Word | Date | Control set | Baseline file | Commit of origin/main | Evidence | Where the score runs |`.
+A gate that is not met has no row: the worker writes `blocked` and changes nothing.
+
+Check on origin/main: not done yet (the task `PV-G0` does it).
+
+Line form: `Checked on origin/main <the 40 characters of C> on <YYYY-MM-DD>: the three files and the record of ADR-111 section 9 are there. cases.json since the run: <same sha256 | differs>. src/ since the run: <no change | file names, separated by commas>.`
+
+#### 11.5.3 Raw output of the check on origin/main (written by the worker of `PV-G0`)
+
+No output recorded yet (the task `PV-G0` writes it; until then the gate is closed).
 
 ### 11.6 Limits of this plan
 
