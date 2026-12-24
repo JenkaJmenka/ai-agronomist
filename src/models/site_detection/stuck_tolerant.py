@@ -313,8 +313,9 @@ def _decisions(
     of a level of its own sample's season is treated exactly like a window at
     a dwell value. None gives today's result.
 
-    A third element of ``season_dwell``, caps per season name (one per
-    level, None for a level without cap), bounds that clear in time (ADR-090
+    A third element of ``season_dwell``, caps per season name (one cap per
+    level for a season that has caps; a season without caps has no entry and
+    clears without a bound in time), bounds that clear in time (ADR-090
     section 9.6.5): a sample that is flat, inside the frame, with at least
     ``min_samples`` samples and its median within ``dwell_width`` of a capped
     level L is cleared for L only while the time from the window start of the
@@ -339,7 +340,7 @@ def _decisions(
         at_dwell = at_dwell | heating_explained
     if season_dwell is not None:
         seasons, levels_by_season = season_dwell[0], season_dwell[1]
-        caps_by_season: Mapping[str, Sequence[Optional[float]]] = season_dwell[2] if len(season_dwell) > 2 else {}
+        caps_by_season: Mapping[str, Sequence[float]] = season_dwell[2] if len(season_dwell) > 2 else {}
         for name, levels in levels_by_season.items():
             if not len(levels):
                 continue
@@ -350,8 +351,7 @@ def _decisions(
                 continue
             for level, cap in zip(levels, caps, strict=True):
                 near = in_season & _near_any(median, [level], dwell_width)
-                if cap is not None:
-                    near = near & ~_beyond_cap(s, rolled[3], flat & inside & (count >= min_samples) & near, cap)
+                near = near & ~_beyond_cap(s, rolled[3], flat & inside & (count >= min_samples) & near, cap)
                 at_dwell = at_dwell | near
     out[~flat] = _CLEAR
     # Persistence alone is undecidable on too few samples: only a spread
@@ -477,13 +477,17 @@ def _beyond_cap(s: pd.Series, start_idx: np.ndarray, at_level: np.ndarray, cap: 
 
 
 def _season_caps(entry: Mapping[str, Any], n_levels: int) -> Optional[List[float]]:
-    """The entry's ``max_rest_hours`` as floats when it is a list of ``n_levels`` numbers, else None (no cap)."""
+    """The entry's ``max_rest_hours`` as floats when it is a list of ``n_levels`` numbers, else None (no cap).
+
+    Each value must be a number that is not NaN and not below zero; one value
+    that is not makes the whole list malformed, and the season has no cap.
+    """
     raw = entry.get("max_rest_hours")
     if not isinstance(raw, (list, tuple)) or len(raw) != n_levels:
         return None
     caps: List[float] = []
     for v in raw:
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or math.isnan(float(v)):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or math.isnan(float(v)) or float(v) < 0:
             return None
         caps.append(float(v))
     return caps
@@ -497,9 +501,10 @@ def _season_dwell(
     The season of a sample is ``site_context.season_of`` of its timestamp
     with the stored season map (UTC month). None when the block holds no
     season map or no level at all. A season's caps are its stored
-    ``max_rest_hours`` when that is a list of numbers as long as its levels
-    (ADR-090 section 9.6.5); otherwise the season has no cap and clears
-    without a bound in time, as params stored before the cap do.
+    ``max_rest_hours`` when that is a list of numbers, not NaN and not below
+    zero, as long as its levels (ADR-090 section 9.6.5); otherwise the
+    season has no cap and clears without a bound in time, as params stored
+    before the cap do.
     """
     season_map = season_rest.get("season_map")
     seasons = season_rest.get("seasons")

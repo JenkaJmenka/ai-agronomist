@@ -904,3 +904,146 @@ def test_week_levels_cache_gives_the_same_caps(pooled, cap_frames):
         assert got == want, week
         for name, entry in want["dwell_values_by_season"]["seasons"].items():
             assert got["dwell_values_by_season"]["seasons"][name]["max_rest_hours"] == entry["max_rest_hours"]
+
+
+# ---------------------------------------------------------------------------
+# review notes N2, N3, N4 and N5 item 1 of HI-17: a negative cap is a malformed
+# list, the season term is an OR over the levels, a gap starts the rest anew
+# (ADR-110; task HI-18)
+# ---------------------------------------------------------------------------
+
+
+def _winter_index(params, level: float) -> int:
+    """Position of the one winter level within dwell_width of ``level``."""
+    levels = params["dwell_values_by_season"]["seasons"]["winter"]["levels"]
+    found = [i for i, v in enumerate(levels) if abs(v - level) <= params["dwell_width"]]
+    assert len(found) == 1, (level, levels)
+    return found[0]
+
+
+def _with_negative_winter_cap(params, index: int) -> Dict:
+    out = copy.deepcopy(params)
+    caps = out["dwell_values_by_season"]["seasons"]["winter"]["max_rest_hours"]
+    caps[index] = -caps[index]
+    assert caps[index] < 0.0
+    return out
+
+
+def _with_winter_entry(params, levels: Sequence[float], caps: Sequence[float]) -> Dict:
+    out = copy.deepcopy(params)
+    entry = out["dwell_values_by_season"]["seasons"]["winter"]
+    entry["levels"] = list(levels)
+    entry["max_rest_hours"] = list(caps)
+    return out
+
+
+def _in_span(s: pd.Series, f0, f1) -> np.ndarray:
+    return np.asarray((s.index >= f0) & (s.index < f1))
+
+
+def test_a_negative_cap_is_a_malformed_list(capped):
+    bound = _bound(RH)
+    frame, _, long, _ = _within_and_longer(capped)
+    before = DET.detect(bound, frame, _with_caps(capped, lambda e: [float("inf")] * len(e["levels"])))
+    # (a) at the level the frame does not rest at, (b) at the level it rests at.
+    for level in (OTHER_LEVEL, WINTER_LEVEL):
+        params = _with_negative_winter_cap(capped, _winter_index(capped, level))
+        eps = DET.detect(bound, frame, params)
+        assert eps == before, level
+        assert _hits(eps, *long) == [], level
+    # Not vacuous: the caps as stored give other episodes, one over the long stretch.
+    stored = DET.detect(bound, frame, capped)
+    assert stored != before
+    assert len(_hits(stored, *long)) == 1
+
+    assert stuck_tolerant._season_caps({"max_rest_hours": [1.0, -2.5]}, 2) is None
+    assert stuck_tolerant._season_caps({"max_rest_hours": [1.0, -2]}, 2) is None
+    positive = stuck_tolerant._season_caps({"max_rest_hours": [1.0, 2]}, 2)
+    assert positive == [1.0, 2.0]
+    assert all(type(c) is float for c in positive)
+
+
+def test_a_sample_near_two_levels_is_cleared_when_either_allows_it(capped):
+    bound = _bound(RH)
+    width = capped["dwell_width"]
+    level_short, level_long = WINTER_LEVEL, WINTER_LEVEL + width / 2.0
+    assert abs(WINTER_LEVEL - level_short) <= width and abs(WINTER_LEVEL - level_long) <= width
+    assert level_short != level_long
+    short, long = 3.0, 7.0
+    mid_h, over_h = 5.0, 12.0
+    mid_f0 = WINTER_DAY + pd.Timedelta(hours=1)
+    over_f0 = WINTER_DAY + pd.Timedelta(days=1, hours=7)
+    frame = _isolated(_test_frame(WINTER_DAY, days=4), mid_f0, WINTER_LEVEL, mid_h)
+    frame = _isolated(frame, over_f0, WINTER_LEVEL, over_h)
+    mid = (mid_f0, mid_f0 + pd.Timedelta(hours=mid_h))
+    over = (over_f0, over_f0 + pd.Timedelta(hours=over_h))
+    mid_len = _written_hours(frame, mid_f0, mid_h)
+    over_len = _written_hours(frame, over_f0, over_h)
+    assert short < mid_len < long < over_len
+
+    for levels, caps in (([level_short, level_long], [short, long]), ([level_long, level_short], [long, short])):
+        params = _with_winter_entry(capped, levels, caps)
+        eps = DET.detect(bound, frame, params)
+        assert _hits(eps, *mid) == [], levels
+        s, dec = _decided(frame, params)
+        assert not (dec[_in_span(s, *mid)] == stuck_tolerant._FLAG).any(), levels
+        hits = _hits(eps, *over)
+        assert len(hits) == 1, levels
+        assert (hits[0].detected - over[0]) / ONE_HOUR > long, levels
+
+    # Not vacuous: with the long-cap level removed, the middle stretch is flagged.
+    only_short = _with_winter_entry(capped, [level_short], [short])
+    assert len(_hits(DET.detect(bound, frame, only_short), *mid)) >= 1
+
+
+def test_a_gap_in_a_stretch_starts_the_rest_anew(capped):
+    cap = _cap_of(capped, "winter", WINTER_LEVEL)
+    gap = pd.Timedelta(hours=GAP_HOURS)
+    # Whole hours, so every boundary falls on the 5 minute grid of the frame.
+    one_h, two_h = float(np.floor(cap)) - 2.0, float(np.ceil(cap)) + 5.0
+    assert 0.0 < one_h < cap < cap + 1.0 < two_h
+    a0 = WINTER_DAY + pd.Timedelta(hours=1)
+    a1 = a0 + pd.Timedelta(hours=one_h)
+    b0 = a1 + gap
+    b1 = b0 + pd.Timedelta(hours=two_h)
+    base = _test_frame(WINTER_DAY, days=4)
+    frame = _isolated(base, a0, WINTER_LEVEL, one_h)
+    frame = _isolated(frame, b0, WINTER_LEVEL, two_h)
+
+    s, dec = _decided(frame, capped)
+    in_one, in_two = _in_span(s, a0, a1), _in_span(s, b0, b1)
+    assert in_one.any() and in_two.any()
+    assert not np.isnan(s.to_numpy()).any()
+    # NaN samples are dropped: piece one's last sample and piece two's first are neighbours.
+    first_two = int(np.flatnonzero(in_two)[0])
+    assert in_one[first_two - 1]
+    assert s.index[first_two] == b0
+    assert not (dec[in_one] == stuck_tolerant._FLAG).any()
+    since_gap = np.asarray((s.index - b0) / ONE_HOUR)
+    within = in_two & (since_gap <= cap)
+    assert not (dec[within] == stuck_tolerant._FLAG).any()
+    assert (dec[within] == stuck_tolerant._CLEAR).any()
+    flags = np.flatnonzero(in_two & (dec == stuck_tolerant._FLAG))
+    assert flags.size > 0
+    first_flag = int(flags[0])
+    assert since_gap[first_flag] > cap
+    assert in_two[first_flag - 1] and since_gap[first_flag - 1] <= cap
+    # A clock that ran on from piece one would have flagged at the first sample after the gap.
+    assert (s.index[first_two] - a0) / ONE_HOUR > cap
+
+    # Not vacuous: with the gap filled at the level, the sample at b0 is flagged.
+    filled = _set(frame, RH, a0, b1, WINTER_LEVEL)
+    s_f, dec_f = _decided(filled, capped)
+    at_b0 = np.flatnonzero(np.asarray(s_f.index == b0))
+    assert at_b0.size == 1
+    assert dec_f[int(at_b0[0])] == stuck_tolerant._FLAG
+
+    # Calibration side: the gap does not break the run there (no cleared sample
+    # between the pieces), so piece one and piece two are one rest.
+    rests = stuck_tolerant._week_rests(
+        frame, RH, capped["min_hours"], capped["min_samples"], capped["tolerance"], capped["dwell_width"]
+    )
+    at_level = [(lvl, h) for lvl, h in rests if abs(lvl - WINTER_LEVEL) <= capped["dwell_width"]]
+    last_two = s.index[int(np.flatnonzero(in_two)[-1])]
+    assert len(at_level) == 1, rests
+    assert at_level[0][1] == (last_two - a0) / ONE_HOUR
