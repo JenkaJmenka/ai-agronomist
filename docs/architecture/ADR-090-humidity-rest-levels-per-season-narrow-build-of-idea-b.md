@@ -1,8 +1,11 @@
 # ADR-090: Humidity rest levels per season: the narrow build of idea B of ADR-065
 
-- Status: **Accepted as a plan, amended 2026-12-16. No build dispatched.** Eugene approved the plan on 2026-12-16
-  with the words "Approve plan plus fault check". Tasks `HI-3` to `HI-6`, `HI-8` to `HI-10` and gate `HI-G2` in
-  `.agents/tasks.json`. The build (`HI-3`) starts only after gate `HI-G1` and the architect read `HI-8` have passed.
+- Status: **Built and measured twice; gate `HI-G2` recorded the decision `merge` on 2026-12-24 (§7.2).** The
+  re-measure of §6 (`HI-6R2`) reads `met` and the injected-fault check of §9 (`HI-10R2`) reads `met`, both on commit
+  `3a4061ce` (`agent/HI-17` after its join with `origin/main`, with fix A of §9.6.5). The decision is Eugene's by his
+  standing words of 23 December 2026, not a typed answer to the card; he can overrule it. Alerting stays off, and
+  humidity `stuck` stays in shadow. The plan itself: Eugene approved it on 2026-12-16 with the words "Approve plan
+  plus fault check"; it was amended on 2026-12-16, 2026-12-22 and 2026-12-24 (the items below).
 - Amended 2026-12-16 (second architect pass, Eugene's approval): (1) the injected-fault check of §8 point 1 is now
   planned (§5, §9: `HI-8` fixes the method and the pass rule before any run, `HI-9` builds it, `HI-10` runs it on the
   Mac); the merge gate `HI-G2` needs both reads (§6 and §9). (2) `HI-7` is dropped and §4 is rewritten: the tenant
@@ -361,7 +364,278 @@ the answer.
 
 The word of the fault check stays `not met` until `HI-10R2` reads otherwise (section 9.6.8 on main).
 
-Open: gate `HI-G2` writes the word of §6 and the word of §9, their counts, and Eugene's decision here.
+### 7.2 Gate HI-G2: both reads and the decision on the merge (2026-12-24)
+
+Recorded by gate `HI-G2` on 2026-12-24. This gate builds nothing. Every figure and word below is copied from a
+committed file, named where it is used, and nothing is adjusted. The architect has no shell: the two reproduction
+commands of STEP 0 were run by the orchestrator in this worktree (both exit 0, both `cmp` print nothing, as the
+brief reports), and the figures of `origin/agent/HI-6` are taken from the verifier's report of `HI-6R` (see (b)).
+
+**Eugene's decision**
+
+| Gate | Decision | Who, date | His words |
+|---|---|---|---|
+| HI-G2 | merge | Eugene, 2026-12-24 | decision by Eugene: merge. Not a typed answer to this card: chosen by Eugene's standing words of 23 Dec 2026 'merge pr without my approvals' and 'on the decisions select the recommended one, focus on the outcome quality'; both reads are met (HI-6R2 and HI-10R2), the recommended option is merge. Item 4 (timer path): option (a), accept for this merge, by the same standing rule, ADR-090 section 9.7; humidity stuck stays in shadow and is not moved to alerting before a larger change is decided. Eugene can overrule. |
+
+Nobody typed "merge" on the card. The orchestrator applied the standing words above to it, and Eugene can overrule
+the choice. Both words are `met`, so no sentence about a `not met` read is needed (§6).
+
+**The card, as it was filled.** "The build of idea B is measured twice. Re-measure (section 6): met (87 of 136
+false and 0 of 8 true humidity episodes cleared; guards no_new_span holds, others_unchanged holds). Injected-fault
+check (section 9): met (injected humidity freezes found before 124 of 164 and after 124 of 164, with intervals
+[0.6850048764595837, 0.8154674179914412] and [0.6850048764595837, 0.8154674179914412]; found before and missed
+after: 0; build active in the harness: yes). Alerting facts: none. Merge the build? Answer: merge, hold or drop."
+
+Beside the card: the onset check reads `confirmed` and Eugene's choice at gate `HI-G3` is fix A (§7.1). **The fix
+that was built is fix A** of §9.6.5 (task `HI-17`, `src/models/site_detection/stuck_tolerant.py`: a rest at a season
+level is excused only up to the longest clean rest there, `max_rest_hours`). Fix B was not built. Both reads below
+are those of `HI-6R2` and `HI-10R2`, run on `agent/HI-17` after its join with `origin/main`.
+
+**One commit.** `meta.commit` of the recheck (`tests/research/results/real_data_recheck_season_rest.json`), of the
+before arm (`season_rest_fault_before.json`) and of the after arm (`season_rest_fault_after.json`) is
+`3a4061ce572e802fd97338a41b281bbc7c5fa63e` in each of the three files. The three are one commit. Both control-set
+arms of (e) name the same commit.
+
+#### (a) The decision
+
+The table above. The merge is Eugene's (§6); two `met` words do not merge by themselves.
+
+#### (b) The read of §6 (`HI-6R2`, `tests/research/results/season_rest_read.json`)
+
+`meta.current_commit` `3a4061ce572e802fd97338a41b281bbc7c5fa63e` (equal to `meta.commit` of the recheck file);
+`meta.reference_commit` `e250d1672b0eaf0d7967bc0ceaf3760605edec20`; arm `full`; humidity binding `humidity`;
+config source "code default".
+
+Word: **`met`** (failed parts: none).
+
+Line `cleared`: **`met`** ("the lower Wilson 95 % limit of f/n_false is above the upper limit of t/n_true").
+
+| | cleared | of | Wilson 95 % interval |
+|---|---|---|---|
+| false | `f` 87 | `n_false` 136 | [0.5562057410632959, 0.7155305545993795] |
+| true | `t` 0 | `n_true` 8 | [0.0, 0.32440756488388023] |
+| unclear (shown, not read) | `u` 0 | `n_unclear` 11 | |
+
+Guards:
+
+- `no_new_span`: **holds**; count 0, no new span listed.
+- `others_unchanged`: **holds**; `stuck_tolerant` differences none, `pair_air_canopy` differences none, verdict
+  changes (listed, not judged) none.
+
+Beside, not read (`beside`): current humidity episodes true 8, false 45, unclear 11, total 64; all current
+`stuck_tolerant` episodes true 36, false 71, unclear 13, total 120; the 8 reference true humidity episodes are each
+"covered: yes".
+
+**The earlier runs, beside.**
+
+| Run | Code | `meta` commit | Word | false cleared | true cleared | unclear | `no_new_span` | `others_unchanged` |
+|---|---|---|---|---|---|---|---|---|
+| `HI-6` (first run) | `agent/HI-9` | `e4f451bc9546d2d6862f3bad725734f55fa87a81` | met | 111 of 136 | 0 of 8 | 0 of 11 | holds | holds |
+| `HI-6R` | `agent/HI-14` | `5f35f0a18b652145afcf0d94fef0f64bdac805d0` | met | 111 of 136, [0.7427080316999173, 0.8722741111156114] | 0 of 8, [0.0, 0.32440756488388023] | 0 of 11 | holds | holds |
+| `HI-6R2` (this read) | `agent/HI-17`, joined | `3a4061ce572e802fd97338a41b281bbc7c5fa63e` | met | 87 of 136 | 0 of 8 | 0 of 11 | holds | holds |
+
+The first run of `HI-6` on `agent/HI-9` cleared 111 of 136 false and 0 of 8 true humidity episodes with the word
+`met` (`meta.commit` `e4f451bc9546d2d6862f3bad725734f55fa87a81`); `HI-6R` on `agent/HI-14` equals it, and the read
+of `HI-6R2` recorded here does **not** equal it: the word is the same and 87 false episodes are cleared where the
+two earlier runs cleared 111.
+
+- The row of `HI-6R` was read in the worktree of `agent/HI-10R` (`season_rest_read.json`; the local branch and
+  `origin/agent/HI-10R` both name `6ac310366a425d1fafab1b6bf6fb4052e0ed0613`). In that file `HI-6R` also shows
+  current humidity episodes true 12, false 18, unclear 13, total 43, and all `stuck_tolerant` true 40, false 44,
+  unclear 15, total 99; no binding in state `alerting`, 0 alert-mode episodes.
+- The row of `HI-6` was **not** read by the architect with `git show` (no shell). Its figures are those the verifier
+  of `HI-6R` read with `git show origin/agent/HI-6:tests/research/results/season_rest_read.json` and wrote in
+  `tasks/done/verifier-HI-6R.json` (`report_figures_from_committed_files.0_comparison.first_run`). The verifier of
+  this gate reads the file itself (acceptance 7).
+- The difference of 24 cleared false episodes is on the side §9.6.5 named before the run as a cost of fix A ("some
+  of the false episodes the build cleared return"), and the joined commit also holds main's changes (§9.6.6 item 6).
+  The files do not say how the 24 divide between the two.
+
+#### (c) The read of §9 (`HI-10R2`, `tests/research/results/season_rest_fault_read.json`)
+
+Arms: `meta.arms.before.commit` and `meta.arms.after.commit` are both
+`3a4061ce572e802fd97338a41b281bbc7c5fa63e` (commit date `2026-12-24T14:52:15Z`; before started
+`2026-12-24T15:06:03+00:00`, after `2026-12-24T15:07:38+00:00`); tenant rows 105121 and tenant sha256
+`92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267` in both; `tracked_changes_at_run` false in
+both. Rule "ADR-090 section 9.3 (d)", `tau` 0.1, `m_min` 35, family `humidity_stuck`, channel `humidity`, seed 0
+before and 0 after, `season_map_equal` true, `product_stuck_given` true.
+
+Word: **`met`** (`reasons`: none).
+
+Build (`build`): `active` **true**. After arm: table `["relative_humidity"]`, `season_levels_present` true, seasons
+with levels summer and winter. Before arm: table `[]`, `season_levels_present` false.
+
+Readable (`readable`), all eight true: `build_active`, `before_without_build`, `same_run_inputs`, `same_events`,
+`pooled_params_equal`, `other_channels_equal`, `one_humidity_binding`, `enough_found_before`.
+
+Counts (`counts`):
+
+| `n_test_expected` | `n_test_kept` | `n_paired` | `F_before` | `F_after` | `L` | `G` | `C_before` | `C_after` | `B_before` | `B_after` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 192 | 192 | 164 | 124 | 124 | 0 | 0 | 28 | 28 | 27 | 26 |
+
+Intervals (`intervals`, Wilson 95 %):
+
+| | figure | interval |
+|---|---|---|
+| `recall_before` | 124 of 164 | [0.6850048764595837, 0.8154674179914412] |
+| `recall_after` | 124 of 164 | [0.6850048764595837, 0.8154674179914412] |
+| `loss` | 0 of 124 | [0.0, 0.030048615340677695] |
+
+Conditions (`conditions`), all five hold:
+
+| Condition | Holds | Figures |
+|---|---|---|
+| `loss` | true | `upper` 0.030048615340677695, `tau` 0.1 |
+| `recall_intervals` | true | `after_upper` 0.8154674179914412, `before_lower` 0.6850048764595837 |
+| `clean_coincidence` | true | `C_after` 28, `C_before` 28 |
+| `budget` | true | `B_after` 26, `B_before` 27 |
+| `variants_found` | true | `found_before`: all 8 variants (`24h_sigma_0`, `24h_sigma_0.1`, `24h_sigma_0.3`, `24h_sigma_0.5`, `8h_sigma_0`, `8h_sigma_0.1`, `8h_sigma_0.3`, `8h_sigma_0.5`); `not_found_after`: none |
+
+Beside, not read (`beside`):
+
+- `G` 0; `L_star_at_F_before` 6.
+- Per onset (paired events), `per_onset`:
+
+| week | day | paired | found_before | lost_variants |
+|---|---|---|---|---|
+| 25 | 3 | 8 | 0 | 0 |
+| 25 | 5 | 8 | 8 | 0 |
+| 26 | 3 | 8 | 0 | 0 |
+| 26 | 5 | 8 | 8 | 0 |
+| 27 | 3 | 8 | 8 | 0 |
+| 27 | 5 | 8 | 8 | 0 |
+| 28 | 3 | 4 | 4 | 0 |
+| 28 | 5 | 4 | 4 | 0 |
+| 29 | 3 | 8 | 8 | 0 |
+| 29 | 5 | 8 | 8 | 0 |
+| 30 | 3 | 8 | 0 | 0 |
+| 30 | 5 | 8 | 8 | 0 |
+| 33 | 3 | 8 | 8 | 0 |
+| 33 | 5 | 8 | 8 | 0 |
+| 34 | 3 | 8 | 0 | 0 |
+| 34 | 5 | 8 | 8 | 0 |
+| 35 | 3 | 8 | 8 | 0 |
+| 35 | 5 | 8 | 8 | 0 |
+| 37 | 3 | 4 | 4 | 0 |
+| 37 | 5 | 8 | 8 | 0 |
+| 41 | 5 | 8 | 0 | 0 |
+| 42 | 5 | 8 | 8 | 0 |
+
+- Per season (paired events), `per_season`:
+
+| season | paired | F_before | L |
+|---|---|---|---|
+| summer | 148 | 116 | 0 |
+| winter | 16 | 8 | 0 |
+
+- Per variant, `per_variant`. Every variant has `detected` true in both arms and both splits. In every row the test
+  `recall_wilson95` is [0.55100555994846, 0.8800063377140499] and the calibration `recall_wilson95` is
+  [0.46220571188810816, 0.8058776967705947].
+
+| arm | variants | test events | test hits | test clean_coincidence (rate) | calibration events | calibration hits | calibration clean_coincidence (rate) |
+|---|---|---|---|---|---|---|---|
+| before | the four `24h_sigma_*` | 24 | 18 | 5 (0.20833333333333334) | 26 | 17 | 4 (0.15384615384615385) |
+| before | the four `8h_sigma_*` | 24 | 18 | 2 (0.08333333333333333) | 26 | 17 | 1 (0.038461538461538464) |
+| after | the four `24h_sigma_*` | 24 | 18 | 5 (0.20833333333333334) | 26 | 17 | 3 (0.11538461538461539) |
+| after | the four `8h_sigma_*` | 24 | 18 | 2 (0.08333333333333333) | 26 | 17 | 1 (0.038461538461538464) |
+
+- Clean-run humidity episodes per week, `budget_humidity`:
+
+| arm | split | weeks | sum | median | p90 | max |
+|---|---|---|---|---|---|---|
+| before | test | 12 | 27 | 2.5 | 4.9 | 5 |
+| after | test | 12 | 26 | 2.0 | 4.9 | 5 |
+| before | calibration | 13 | 14 | 1.0 | 2.0 | 2 |
+| after | calibration | 13 | 10 | 1.0 | 2.0 | 2 |
+
+- `events_scheduled`: 50 for each of the 8 variants in each arm. `events_outside_frame`: 0 for each of the 8
+  variants in each arm.
+- After arm per season, counts only (`after_season_view`, `season_levels_present` true): summer weeks 5, count 2,
+  over_limit false, levels_count 2; winter weeks 8, count 8, over_limit false, levels_count 8.
+- Humidity binding per arm (`humidity_binding`): binding `humidity`, quantity `relative_humidity`, state `shadow`,
+  reason "shadow: budget not yet met", the same in both arms.
+- **The 2026-12-10 figure, from before ADR-061 and not read** (`product_stuck_before_adr061`, commit
+  `0c3455143e1a0803d10b6e23148f4ef4fb406d0e`): 18 test hits of 24 test events for each of the 8 variants of
+  `tests/research/results/product_stuck.json`. It is shown beside and is not part of the read.
+
+Limits of the rule, as the file holds them: the 8 variants share their 24 onsets and hold the same onset value, so
+the 192 events are not 192 independent trials; one site, one seed, out-of-sample levels from 13 weeks, a lower
+bound for production; τ is a judgement, not a measured value. And §9.6.5: the fix was designed after a number, on
+the same 24 onsets, so this `met` is weaker evidence than a `met` before the fix would have been.
+
+**The earlier run, beside** (`HI-10R` on `agent/HI-14`, `season_rest_fault_read.json` read in the worktree of
+`agent/HI-10R`, `6ac310366a425d1fafab1b6bf6fb4052e0ed0613`; both arms name commit
+`5f35f0a18b652145afcf0d94fef0f64bdac805d0`):
+
+| | `HI-10R` (`agent/HI-14`) | `HI-10R2` (this read) |
+|---|---|---|
+| Word | not met, reason `loss` | met, no reason |
+| `n_test_kept` of `n_test_expected` | 192 of 192 | 192 of 192 |
+| `n_paired` | 164 | 164 |
+| `F_before` | 124 | 124 |
+| `F_after` | 116 | 124 |
+| `L` | 8 | 0 |
+| `G` | 0 | 0 |
+| `C_before`, `C_after` | 28, 28 | 28, 28 |
+| `B_before`, `B_after` | 27, 26 | 27, 26 |
+| `recall_before` | [0.6850048764595837, 0.8154674179914412] | [0.6850048764595837, 0.8154674179914412] |
+| `recall_after` | [0.63357457650857, 0.7715696618565454] | [0.6850048764595837, 0.8154674179914412] |
+| `loss` interval | [0.033050909778555196, 0.12215272293751893] | [0.0, 0.030048615340677695] |
+| condition `loss` | fails (upper 0.12215272293751893 above τ 0.1) | holds |
+| the other four conditions, the eight readable checks | hold | hold |
+| week 35 day 5: paired, found_before, lost_variants | 8, 8, 8 | 8, 8, 0 |
+| summer: paired, `F_before`, `L` | 148, 116, 8 | 148, 116, 0 |
+| winter: paired, `F_before`, `L` | 16, 8, 0 | 16, 8, 0 |
+| `L_star_at_F_before` | 6 | 6 |
+| after arm levels: summer weeks, levels; winter weeks, levels | 5, 2; 8, 8 | 5, 2; 8, 8 |
+
+The before arm (the detector without the build) finds 124 of 164 in both runs. The one onset `HI-10R` lost in all
+8 variants, week 35 day 5, is found in all 8 by `HI-10R2`.
+
+#### (d) Alerting facts
+
+- **None.** The read of §6 (`beside`): `alerting_bindings` is empty and `alert_mode_episodes` is 0. The read of §9:
+  the humidity binding is in state `shadow` ("shadow: budget not yet met") in both arms.
+- No task of this line changes `SITE_DETECTOR_ALERTING_ENABLED`, `SITE_DETECTOR_ALERTING_FORCE_OFF` or a Railway
+  variable (the header of this ADR).
+- **Item 4 of §9.6.8 (the timer path), recorded with the decision:** option (a) of section 9.7, accept for this
+  merge. Section 9.7 is on `origin/main` and not in this copy of the file; the two sentences it asks this gate to
+  write are: real freezes at a season rest level with a long cap are missed on the live (timer) path, in the shadow
+  record only, and no alert is lost, because none exists; the words of `HI-6R2` and `HI-10R2` describe uploads and
+  say nothing about the timer path. The condition on record: humidity `stuck` is not moved to alerting on any path
+  before the larger change (section 9.7.1, option (b) or (c)) is decided by Eugene.
+
+#### (e) The control-set run `CS-11`, as measured, with no recommendation
+
+Two arms on commit `3a4061ce572e802fd97338a41b281bbc7c5fa63e`, both with `stored_config` "season_map_only":
+`tests/research/results/control_set_rest_rule_off.json` (`rest_level_table` "empty") and
+`control_set_rest_rule_on.json` (`rest_level_table` "default"). Total passed: 9 of 23 cases in each arm.
+
+| Case | expected | off: result | off: matched | off: matched_by_source | on: result | on: matched | on: matched_by_source |
+|---|---|---|---|---|---|---|---|
+| R01 | 1 | fail | 20 | noise 1, stuck_fault 17, stuck_tolerant 2 | fail | 20 | noise 1, stuck_fault 17, stuck_tolerant 2 |
+| R11 | 0 | fail | 12 | spike_mad 1, stuck_tolerant 11 | fail | 6 | spike_mad 1, stuck_tolerant 5 |
+| R12 | 0 | fail | 7 | pair_air_canopy 2, statistical 1, stuck_tolerant 4 | fail | 5 | pair_air_canopy 2, statistical 1, stuck_tolerant 2 |
+| R13 | 0 | fail | 2 | noise 1, statistical 1 | fail | 2 | noise 1, statistical 1 |
+| G05 | 1+ | pass | 3 | stuck_fault 1, stuck_tolerant 2 | pass | 3 | stuck_fault 1, stuck_tolerant 2 |
+| G09 | 1+ | fail | 0 | none | fail | 0 | none |
+
+**Does `meta.rest_rule` of the second arm show levels: yes.** The file holds it once per upload, under
+`meta.uploads.real.rest_rule` and `meta.uploads.generated.rest_rule`:
+
+| Arm | upload | humidity_bindings | season_levels_present | summer: weeks, count, over_limit, levels_count | winter: weeks, count, over_limit, levels_count |
+|---|---|---|---|---|---|
+| on | real | 1 | true | 12, 6, false, 6 | 13, 15, false, 15 |
+| on | generated | 1 | true | 6, 2, false, 2 | 13, 15, false, 15 |
+| off | real | 1 | false | no season | no season |
+| off | generated | 1 | false | no season | no season |
+
+So the rule acted in the second arm and was off in the first; neither arm is inert in the sense of §9.6.7. The
+score of the control set is a measure and gates nothing (ADR-102 D9).
+
+**What follows.** The decision is `merge`: the one pull request of §5 (`agent/HI-G2` into `main`) goes on after the
+verifier PASS of this gate and a green CI full suite (CLAUDE.md rule 4). No task is added here.
 
 ## 8. Open points for Eugene
 
