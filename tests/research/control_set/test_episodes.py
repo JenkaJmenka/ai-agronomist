@@ -426,7 +426,7 @@ def test_without_stored_config_the_run_is_unchanged(season_frame, omitted_run) -
     }
 
 
-def test_rest_rule_holds_counts_only(stored_run) -> None:
+def test_rest_rule_holds_counts_only(stored_run, tmp_path: Path) -> None:
     meta = stored_run["result"]["meta"]
     assert "rest_rule" in meta
     rule = meta["rest_rule"]
@@ -442,14 +442,9 @@ def test_rest_rule_holds_counts_only(stored_run) -> None:
     for name, season in rule["seasons"].items():
         assert set(season) == {"weeks", "count", "over_limit", "levels_count"}, name
 
-
-
-def test_rest_rule_holds_counts_only_on_a_full_season_block(tmp_path: Path) -> None:
-    """The same walk on a stored block full of floats (levels, widths, hours): none of them is copied.
-
-    Needed beside the upload above: a checkout without the rule stores no season block, so there the
-    upload's view has no season entry to walk.
-    """
+    # The same walk on a stored block full of floats (levels, widths, hours): none of them is copied.
+    # Needed beside the upload: a checkout without the rule stores no season block, so there the
+    # upload's view has no season entry to walk.
     params = {"dwell_width": 0.25, "dwell_values": [70.5, 81.0], "rest_hours": 6.5,
               "dwell_values_by_season": {"season_map": {"1": "winter"}, "seasons": {
                   "summer": {"weeks": 9, "count": 2, "over_limit": False, "levels": [61.5, 74.25],
