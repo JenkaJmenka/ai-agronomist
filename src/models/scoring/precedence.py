@@ -152,8 +152,8 @@ RULE_VOTE_TABLE: Tuple[RuleVoteRow, ...] = (
         "Diurnal profile deviation: {sensors} exceeded the historical "
         "hourly Z-score for this hour of day",
     ),
-    # Mahalanobis is non-voting today (row 14); the row keeps its rank and
-    # label so re-arming it is a one-line change in cp.
+    # No detector writes this vote since ADR-106 (the Mahalanobis detector
+    # was removed); the row stays because a fixture pins this table.
     RuleVoteRow(
         "multivariate", _R, "accuracy_decline", "multivariate_implausibility",
         "high", "urgent",
