@@ -9772,8 +9772,8 @@
       "notes": "Effort: M. Planned 2026-12-24 (ADR-090 section 9.6). OWNER: tests/research/product/ is qa-engineer's (CLAUDE.md, File ownership). depends_on is empty because HI-10R is the base_ref itself (done, passes true); the base holds the four committed files of HI-10R and the code of agent/HI-14. WHY A TOOL AND NOT A READING OF THE FILES: the committed files hold no value and no level by design, so the deduction of section 9.6.3 cannot be checked from them. WHY NO INJECTED RUN: the outcomes per event are already committed (the two arm files); the tool only adds what the stored params and the clean series say about each onset, so the Mac run is one prepare. THE WORD'S RULE IS FIXED in ADR-090 section 9.6.3 before any run; nobody changes it after HI-16. The detector-link test keeps the lesson 'acceptance names the exact input that reaches the code path': without it the boolean could be right and still not be what the detector does. NOT VERIFIED BY THE ARCHITECT (no shell): the row shape of det.raw_rows() and reading_values (site_run_detector.py:138, :497 were read as names only), and whether the channel key in those rows is 'humidity'; whether conftest.product_frame() gives the humidity binding season levels in both seasons (HI-11's two-season frame does, test_season_rest_fault.py; use run_season_rest_snapshot.two_season_frame() if product_frame gives none, and say so). If a file outside files_scope would have to change, stop and report. ALERTING STAYS OFF. Not run by the architect: any command.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -9798,8 +9798,8 @@
       "notes": "Effort: S for the person (one prepare of the product harness, no injected run, one commit). Planned 2026-12-24 (ADR-090 section 9.6.7, step 2). OWNER OF THE FILES: tests/research/results/ is qa-engineer's; THE RUNNER IS A PERSON ON THE MAC (the HI-6R and HI-10R pattern). WHAT THE FILE HOLDS: per scheduled onset (50: two per clean week) five booleans about the tenant's clean humidity series and the stored params, and counts; no value, level, width or distance. ADR-090 section 9.6.8 item 7 puts this before Eugene: if booleans of this kind may not be committed, this task is not run. HOW EACH WORD IS READ (ADR-090 section 9.6.7): confirmed means the deduction of section 9.6.3 holds on the real file and gate HI-G3 offers the fixes; refuted or mixed means the cause is open again, HI-17 is not dispatched and the architect reads the result first. No word is a pass condition of this task. The tenant hash in STEP 0 is the one both arm files of HI-10R name (season_rest_fault_read.json, meta.arms). ALERTING STAYS OFF. Not run by the architect: any command.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -9824,7 +9824,7 @@
       "notes": "Effort: S. Planned 2026-12-24 (ADR-090 section 9.6.7, step 3). WHY ON THE LINE AND NOT ON MAIN: dispatch.sh starts a task only when its dependency is merged into origin/main or is an ancestor of its base, and agent/HI-16 sits on the unmerged line of the build. WHY ONLY UNDER SECTION 7: main's copy of the ADR gained its Status item and section 9.6 on 2026-12-24 and the line's copy did not; a record written between `## 7. Outcome` and `Open:` touches no line main changed, so the join of section 9.6.6 merges the file without a conflict. HI-G2 later replaces only the `Open:` line and keeps this block (its spec was amended on 2026-12-24). THE ARCHITECT'S RECOMMENDATION is fix A (section 9.6.5); the decision is Eugene's and every answer is recorded as given. A gate is not a build: with 'fix B' nothing is planned yet. ALERTING STAYS OFF. Not run by the architect: any command.",
       "assignee": "architect",
       "assignee_model": "claude-fable-5-2",
-      "status": "todo",
+      "status": "in_progress",
       "passes": false,
       "attempts": 0
     },
