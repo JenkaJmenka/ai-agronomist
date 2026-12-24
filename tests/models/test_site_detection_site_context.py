@@ -9,13 +9,26 @@ import pandas as pd
 
 from src.config import DEFAULT_SEASON_MAP
 from src.models.band_breach_detector import _is_day as band_breach_is_day
-from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, SiteContext, assert_json_value
+from src.models.site_detection.contracts import (
+    Bound,
+    ChannelBinding,
+    Episode,
+    RegimePeriod,
+    SiteContext,
+    assert_json_value,
+)
 from src.models.site_detection.site_context import (
+    active_regime_kinds,
     build_site_context,
     calibrate_by_season,
     context_signature,
     detect_by_season,
+    detects_with_context,
+    in_regime,
     is_day,
+    regime_at,
+    regime_spans,
+    week_in_regime,
     season_names,
     season_of,
     week_season,
@@ -225,3 +238,179 @@ def test_seasonal_params_and_evidence_are_json_values() -> None:
     assert episodes
     for ep in episodes:
         assert_json_value(ep.evidence)
+
+
+# ---------------------------------------------------------------------------
+# regime periods (ADR-107 D2, D3; task RP-1)
+# ---------------------------------------------------------------------------
+
+UTC = "UTC"
+
+
+def _ts(text: str) -> pd.Timestamp:
+    return pd.Timestamp(text, tz=UTC)
+
+
+def _period(pid: str, kind: str, start: str, end) -> RegimePeriod:
+    return RegimePeriod(period_id=pid, kind=kind, start=_ts(start), end=None if end is None else _ts(end))
+
+
+def _regime_context(*periods: RegimePeriod) -> SiteContext:
+    return build_site_context(None, [], regime_periods=periods)
+
+
+def test_regime_at_returns_the_period_that_holds_the_time():
+    nov = _period("p-nov", "empty", "2026-11-12", "2026-11-20")
+    dec = _period("p-dec", "no_crop", "2026-12-01", "2026-12-10")
+    ctx = _regime_context(dec, nov)
+    assert regime_at(ctx, _ts("2026-11-15 06:00")).period_id == "p-nov"
+    assert regime_at(ctx, _ts("2026-12-05 23:59")).period_id == "p-dec"
+    assert regime_at(ctx, _ts("2026-11-25 12:00")) is None
+    # A naive timestamp is UTC.
+    assert regime_at(ctx, pd.Timestamp("2026-11-12 00:00")).period_id == "p-nov"
+    # A timestamp of another zone is compared in UTC: 2026-11-12 00:30+01:00 is 2026-11-11 23:30 UTC.
+    assert regime_at(ctx, pd.Timestamp("2026-11-12 00:30", tz="Europe/Amsterdam")) is None
+
+
+def test_regime_at_treats_the_end_as_exclusive_and_an_open_period_as_endless():
+    closed = _period("closed", "empty", "2026-11-12", "2026-11-20")
+    ctx = _regime_context(closed)
+    assert regime_at(ctx, _ts("2026-11-12 00:00")).period_id == "closed"  # start inclusive
+    assert regime_at(ctx, _ts("2026-11-19 23:59:59")).period_id == "closed"
+    assert regime_at(ctx, _ts("2026-11-20 00:00")) is None  # end exclusive
+    assert regime_at(ctx, _ts("2026-11-11 23:59:59")) is None
+
+    open_ctx = _regime_context(_period("open", "empty", "2026-11-12", None))
+    assert regime_at(open_ctx, _ts("2026-11-11 23:59")) is None
+    assert regime_at(open_ctx, _ts("2099-01-01")).period_id == "open"
+
+
+def test_regime_at_is_none_without_context_or_periods():
+    t = _ts("2026-11-15")
+    assert regime_at(None, t) is None
+    assert regime_at(build_site_context(None, []), t) is None
+    assert regime_at(SiteContext(), t) is None
+    # The same time is found once a period holds it (the check can fail).
+    assert regime_at(_regime_context(_period("p", "empty", "2026-11-01", None)), t) is not None
+
+
+def test_build_site_context_drops_malformed_periods_and_sorts_the_rest():
+    late = _period("late", "no_crop", "2026-12-01", None)
+    early = _period("early", "empty", "2026-11-01", "2026-11-05")
+    unknown_kind = _period("bad-kind", "fallow", "2026-10-01", "2026-10-05")
+    end_before_start = _period("bad-order", "empty", "2026-10-10", "2026-10-09")
+    zero_length = _period("zero", "empty", "2026-10-20", "2026-10-20")
+    not_a_period = {"period_id": "dict", "kind": "empty", "start": "2026-09-01", "end": None}
+    unparseable = RegimePeriod(period_id="garbage", kind="empty", start="not a date", end=None)
+    ctx = build_site_context(
+        {"day_window": {"start_hour": 6, "end_hour": 20}},
+        [],
+        regime_periods=[late, unknown_kind, end_before_start, early, zero_length, not_a_period, unparseable],
+    )
+    assert [p.period_id for p in ctx.regime_periods] == ["early", "late"]
+    assert regime_spans(ctx) == [(_ts("2026-11-01"), _ts("2026-11-05")), (_ts("2026-12-01"), None)]
+    # A naive start is taken as UTC; the other parts of the context are kept.
+    naive = build_site_context(None, [], [RegimePeriod("n", "empty", pd.Timestamp("2026-11-01"), None)])
+    assert naive.regime_periods[0].start == _ts("2026-11-01")
+    assert ctx.day_window == {"start_hour": 6, "end_hour": 20}
+    assert build_site_context(None, []).regime_periods == ()
+
+
+def test_week_in_regime_is_true_for_a_partly_covered_week():
+    # Period from Wednesday to Friday of the week of 2026-11-09 (a Monday).
+    ctx = _regime_context(_period("mid", "empty", "2026-11-11", "2026-11-13"))
+    week = (_ts("2026-11-09"), _ts("2026-11-16"))
+    assert week_in_regime(ctx, *week) is True
+    # A week that the period starts in at its last day.
+    assert week_in_regime(_regime_context(_period("s", "no_crop", "2026-11-15", None)), *week) is True
+    # A week that a period started before and ends in.
+    assert week_in_regime(_regime_context(_period("e", "empty", "2026-11-01", "2026-11-10")), *week) is True
+    # Half-open on both sides: a period ending at the week start, or starting at the week end, does not overlap.
+    assert week_in_regime(_regime_context(_period("b", "empty", "2026-11-01", "2026-11-09")), *week) is False
+    assert week_in_regime(_regime_context(_period("a", "empty", "2026-11-16", None)), *week) is False
+    assert week_in_regime(None, *week) is False
+
+
+def test_in_regime_filters_by_kind():
+    ctx = _regime_context(
+        _period("e", "empty", "2026-11-12 00:00", "2026-11-12 03:00"),
+        _period("n", "no_crop", "2026-11-12 03:00", "2026-11-12 06:00"),
+    )
+    idx = pd.date_range(_ts("2026-11-11 23:00"), periods=9, freq="h")  # 23:00 .. 07:00
+    any_kind = in_regime(ctx, idx)
+    only_empty = in_regime(ctx, idx, kinds=("empty",))
+    only_no_crop = in_regime(ctx, idx, kinds=("no_crop",))
+    assert any_kind.dtype == bool and any_kind.shape == (9,)
+    assert any_kind.tolist() == [False, True, True, True, True, True, True, False, False]
+    assert only_empty.tolist() == [False, True, True, True, False, False, False, False, False]
+    assert only_no_crop.tolist() == [False, False, False, False, True, True, True, False, False]
+    assert not in_regime(None, idx).any()
+    # A naive index is UTC.
+    assert in_regime(ctx, idx.tz_localize(None), kinds=("empty",)).tolist() == only_empty.tolist()
+
+
+# ---------------------------------------------------------------------------
+# kind declarations read from the class (ADR-109 D5, D6)
+# ---------------------------------------------------------------------------
+
+
+def test_detects_with_context_is_read_from_the_class_and_only_exactly_true():
+    class Declares:
+        detects_with_context = True
+
+    class Truthy:
+        detects_with_context = 1
+
+    class StringTrue:
+        detects_with_context = "True"
+
+    class Absent:
+        pass
+
+    class InstanceOnly:
+        def __init__(self) -> None:
+            self.detects_with_context = True
+
+    class ClassFalseInstanceTrue:
+        detects_with_context = False
+
+        def __init__(self) -> None:
+            self.detects_with_context = True
+
+    assert detects_with_context(Declares()) is True
+    assert detects_with_context(Truthy()) is False
+    assert detects_with_context(StringTrue()) is False
+    assert detects_with_context(Absent()) is False
+    instance_only = InstanceOnly()
+    assert instance_only.detects_with_context is True
+    assert detects_with_context(instance_only) is False
+    assert detects_with_context(ClassFalseInstanceTrue()) is False
+
+
+def test_active_regime_kinds_is_a_class_tuple_of_known_kinds_or_none():
+    class Absent:
+        pass
+
+    class AList:
+        active_only_in_regimes = ["empty"]
+
+    class Unknown:
+        active_only_in_regimes = ("empty", "harvest")
+
+    class EmptyTuple:
+        active_only_in_regimes = ()
+
+    class InstanceOnly:
+        def __init__(self) -> None:
+            self.active_only_in_regimes = ("empty",)
+
+    class Empty:
+        active_only_in_regimes = ("empty",)
+
+    class Both:
+        active_only_in_regimes = ("empty", "no_crop")
+
+    for kind in (Absent(), AList(), Unknown(), EmptyTuple(), InstanceOnly()):
+        assert active_regime_kinds(kind) is None, type(kind).__name__
+    assert active_regime_kinds(Empty()) == ("empty",)
+    assert active_regime_kinds(Both()) == ("empty", "no_crop")

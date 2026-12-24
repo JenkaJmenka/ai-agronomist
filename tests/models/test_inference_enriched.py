@@ -12,7 +12,6 @@ import pytest
 import torch
 
 from src.config import INPUT_DIM, LATENT_DIM, MODEL_CONFIG, RANDOM_SEED, SEQ_LEN
-from src.models.anomaly_embedding import AnomalyEmbedding
 from src.models.inference import AnomalyDetector
 from src.models.lstm_vae import LSTMVAE
 
@@ -71,10 +70,14 @@ class TestPredictBatchEnriched:
         assert (uncertainties > 0.0).all()
 
     def test_embeddings_match_encoder_mu(self, detector, sequence_batch):
-        """Embeddings must equal AnomalyEmbedding's mu (deterministic in eval)."""
+        """Embeddings must equal the encoder mean mu (deterministic in eval)."""
         _, embeddings, _ = detector.predict_batch_enriched(sequence_batch)
-        embedder = AnomalyEmbedding(detector.model, device="cpu")
-        expected_mu = embedder.embed_batch(sequence_batch)
+        detector.model.eval()
+        with torch.no_grad():
+            mu, _ = detector.model.encode(
+                torch.as_tensor(sequence_batch, dtype=torch.float32)
+            )
+        expected_mu = mu.numpy()
         assert np.allclose(embeddings, expected_mu, atol=1e-5)
 
     def test_embeddings_deterministic_across_calls(self, detector, sequence_batch):

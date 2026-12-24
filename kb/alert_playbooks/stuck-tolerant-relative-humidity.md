@@ -42,14 +42,16 @@ Card fields read: `inventory.items[].quantity`, `inventory.items[].location`, `i
 
 Two working probes in one compartment sense the same air. If the card lists a second measured humidity channel with the same `location` and its window moves while the own window is flat, the two disagree, and lying flat is the common way a humidity probe fails. In that case the card leans to `fault` for the flat probe.
 
-Before using it, check that the second channel is a probe of its own and not a value worked out from this probe, such as a humidity deficit or a dew point: such a value stays flat with it and seems to confirm a real rest. A second probe in another compartment, beside a vent or a mist line, can move while this air is calm. The card does not say how a channel is computed, and many sites have one humidity probe only; then this check cannot be made.
+Before using it, check on the card that the second channel is a probe of its own: its `inventory.items[].quantity` is relative humidity, its `location` is the same compartment as the episode's channel, and its `status` and `role` show a measured channel. A humidity deficit or a dew point has another quantity and is not a second probe; a value of that kind follows this probe, stays flat with it and would only seem to confirm a real rest. A second probe in another compartment, beside a vent or a mist line, can move while this air is calm. Many sites have one humidity probe only; when the card lists no second relative humidity channel of the same `location`, this check cannot be made and points neither way.
 
 Basis: AGRO-KB1 S6 (statement, physical reason and counter-example).
 
 ## How a normal rest at saturation looks in the data {#normal-saturation-rest}
 
-Saturation outlasts sunrise by an hour or two every morning, so a humidity rest at 100 % does not end when light returns. In winter a rest at 100 % can last for days; at the one site there were multi-day saturation rests in November and December.
+When the air of a closed house has been saturated through the night, it can stay saturated for a while after sunrise, so a humidity rest at 100 % need not end as soon as light returns. This depends on that night at saturation and is not a rule for each sunrise; ADR-048 D5 gives it as design reasoning for the detector, not as a measurement.
 
 Grovsen's reading in ADR-061 D1 (unreviewed by an agronomist): saturated air by day in a wet winter house is the air, not the sensor. On that reasoning stuck_tolerant now clears a flat window whose median lies within the dwell width of 100 %, on a channel measured in %, by day and by night.
 
-Basis: ADR-048 D5 (dawn, and the winter risk); ADR-061 §3 (D1 and its reason).
+Such a rest is therefore cleared by the detector and never reaches the card. A card that does reach the reviewer shows a rest away from 100 %; when that rest lies near the top of the range, the reader judges it with the chunk `top-of-range-rest-through-sunrise`.
+
+Basis: ADR-048 D5 (the dawn after a night at saturation; design reasoning, not measured); ADR-061 §3 (D1: the clearing by day and by night, and its reason).

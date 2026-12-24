@@ -4,7 +4,6 @@ Covers:
   F1 — build_rule_reasoning: unknown vote key yields text, not KeyError.
   F2 — LRU eviction: _ema_cache cleared alongside _cusum_cache.
   F3 — drift_watch_service._to_float_or_nan: ±inf returns NaN, not ±inf.
-  F4 — _MAHALANOBIS_HISTORY_VOTE_ENABLED=False: no DB query on each call.
   F5 — _SCADA_TYPE_TO_VOTE is a module-level constant.
   F6 — SpikeMADDetector per distinct tuning_c, not per sensor per call.
   F7 — build_diurnal_profiles accepts anchor; _ensure_diurnal_profiles
@@ -16,9 +15,8 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, timezone
 from typing import Any, Dict
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
 import pytest_asyncio
 import torch
@@ -26,12 +24,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.api.services.comprehensive_pipeline import (
     ComprehensiveInferencePipeline,
-    _MAHALANOBIS_HISTORY_VOTE_ENABLED,
     _SCADA_TYPE_TO_VOTE,
     build_rule_reasoning,
 )
 from src.api.services.drift_watch_service import _to_float_or_nan
-from src.config import INPUT_DIM, LATENT_DIM, MODEL_CONFIG, RANDOM_SEED, SEQ_LEN
+from src.config import MODEL_CONFIG, RANDOM_SEED
 from src.db.models import Base
 from src.models.inference import AnomalyDetector
 from src.models.lstm_vae import LSTMVAE
@@ -199,50 +196,6 @@ class TestToFloatOrNanFinite:
     def test_none_returns_nan(self):
         result = _to_float_or_nan(None)
         assert math.isnan(result)
-
-
-# ---------------------------------------------------------------------------
-# F4 — _MAHALANOBIS_HISTORY_VOTE_ENABLED = False
-# ---------------------------------------------------------------------------
-
-
-class TestMahalanobisVoteDisabled:
-    def test_flag_is_false(self):
-        """Module-level flag must be False — only change to True after the
-        reference distribution is conditioned on time-of-day."""
-        assert _MAHALANOBIS_HISTORY_VOTE_ENABLED is False
-
-    @pytest.mark.asyncio
-    async def test_no_db_query_when_disabled(self, pipeline, db_session):
-        """When flag is False, _load_mahalanobis_history must not be called."""
-        from src.config import INPUT_DIM, SEQ_LEN
-        from src.models.physics_validator import ValidationResult
-
-        seq = np.full((SEQ_LEN, INPUT_DIM), 0.5, dtype=np.float32).tolist()
-
-        neutral = ValidationResult(suppressed=False, confirmed=False, reason="")
-        with patch(
-            "src.api.services.comprehensive_pipeline.PhysicsValidator.validate",
-            return_value=neutral,
-        ):
-            with patch.object(
-                pipeline,
-                "_load_mahalanobis_history",
-                new_callable=AsyncMock,
-            ) as mock_load:
-                with patch(
-                    "src.models.inference.AnomalyDetector.predict_batch_enriched",
-                    side_effect=lambda seqs: (
-                        np.array([0.1], dtype=np.float32),
-                        np.zeros((1, LATENT_DIM), dtype=np.float32),
-                        np.array([0.1], dtype=np.float32),
-                    ),
-                ):
-                    await pipeline.run(
-                        "f4_tenant", seq, db_session, greenhouse_id="default"
-                    )
-                # Must not have been called — flag is False
-                mock_load.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

@@ -56,33 +56,3 @@ class LearningStateStore:
 
         await self._db.commit()
         logger.debug("Persisted learning state for customer=%s", customer_id)
-
-    async def load_cusum_state(
-        self, customer_id: str
-    ) -> Optional[Dict[str, Any]]:
-        """Read the ``cusum_state`` sub-key from the customer's state_json.
-
-        Returns ``None`` when no state exists or the key is absent.  The
-        returned dict can be passed directly to
-        :meth:`~src.models.drift_detector.CUSUMDriftDetector.from_dict`.
-        """
-        stmt = select(LearningState).where(
-            LearningState.customer_id == customer_id
-        )
-        result = await self._db.execute(stmt)
-        row = result.scalar_one_or_none()
-        if row is None:
-            return None
-        return (row.state_json or {}).get("cusum_state")
-
-    async def save_cusum_state(
-        self, customer_id: str, cusum_data: Dict[str, Any]
-    ) -> None:
-        """Upsert the ``cusum_state`` sub-key for a customer.
-
-        Merges ``{"cusum_state": cusum_data}`` into the existing state_json
-        without disturbing other keys (e.g. ``ewma_pot_trackers``).  The
-        ``cusum_data`` dict is typically produced by
-        :meth:`~src.models.drift_detector.CUSUMDriftDetector.to_dict`.
-        """
-        await self.save(customer_id, {"cusum_state": cusum_data})

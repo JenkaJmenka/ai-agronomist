@@ -1,7 +1,7 @@
 """One long-lived scoring pipeline per live scope (ADR-014 B2).
 
 Before B2 every anomaly episode built a new ``ComprehensiveInferencePipeline``,
-so the diurnal cache, Mahalanobis history, CUSUM and EMA all started cold and
+so the diurnal cache, CUSUM and EMA all started cold and
 CUSUM/EMA were re-read from ``LearningState`` each time. Now the pipeline for a
 ``(tenant_id, greenhouse_id)`` scope is created on first use and kept until the
 scope stops, is suppressed (wipe / Go Live off), or falls out of a bounded LRU.

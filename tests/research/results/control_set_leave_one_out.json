@@ -1,0 +1,176 @@
+{
+ "set_version": 2,
+ "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+ "today": {
+  "passed": 9,
+  "cases": 23
+ },
+ "arms": [
+  {
+   "left_out": "site_detectors",
+   "filter": {
+    "passed": 7,
+    "cases": 23,
+    "gained": [
+     "R03"
+    ],
+    "lost": [
+     "R08",
+     "R09",
+     "R10"
+    ]
+   },
+   "switch": {
+    "status": "ok",
+    "remaining": 0,
+    "passed": 7,
+    "cases": 23,
+    "gained": [
+     "R03"
+    ],
+    "lost": [
+     "R08",
+     "R09",
+     "R10"
+    ],
+    "seconds": 64
+   }
+  },
+  {
+   "left_out": "drift_watch",
+   "filter": {
+    "passed": 9,
+    "cases": 23,
+    "gained": [],
+    "lost": []
+   },
+   "switch": {
+    "status": "ok",
+    "remaining": 0,
+    "passed": 9,
+    "cases": 23,
+    "gained": [],
+    "lost": [],
+    "seconds": 92
+   }
+  },
+  {
+   "left_out": "statistical",
+   "filter": {
+    "passed": 12,
+    "cases": 23,
+    "gained": [
+     "R05",
+     "R06",
+     "R07"
+    ],
+    "lost": []
+   },
+   "switch": {
+    "status": "ok",
+    "remaining": 0,
+    "passed": 10,
+    "cases": 23,
+    "gained": [
+     "R05",
+     "R06",
+     "R07"
+    ],
+    "lost": [
+     "R08",
+     "R09"
+    ],
+    "seconds": 84
+   }
+  },
+  {
+   "left_out": "stuck_fault",
+   "filter": {
+    "passed": 10,
+    "cases": 23,
+    "gained": [
+     "R04"
+    ],
+    "lost": []
+   },
+   "switch": {
+    "status": "ok",
+    "remaining": 0,
+    "passed": 9,
+    "cases": 23,
+    "gained": [],
+    "lost": [],
+    "seconds": 77
+   }
+  },
+  {
+   "left_out": "noise",
+   "filter": {
+    "passed": 9,
+    "cases": 23,
+    "gained": [],
+    "lost": []
+   },
+   "switch": {
+    "status": "ok",
+    "remaining": 0,
+    "passed": 9,
+    "cases": 23,
+    "gained": [],
+    "lost": [],
+    "seconds": 91
+   }
+  },
+  {
+   "left_out": "pair_air_canopy",
+   "filter": {
+    "passed": 10,
+    "cases": 23,
+    "gained": [
+     "R03"
+    ],
+    "lost": []
+   },
+   "switch": null
+  },
+  {
+   "left_out": "spike_mad",
+   "filter": {
+    "passed": 9,
+    "cases": 23,
+    "gained": [],
+    "lost": []
+   },
+   "switch": null
+  },
+  {
+   "left_out": "stuck_tolerant",
+   "filter": {
+    "passed": 6,
+    "cases": 23,
+    "gained": [],
+    "lost": [
+     "R08",
+     "R09",
+     "R10"
+    ]
+   },
+   "switch": null
+  }
+ ],
+ "limit": "The filter shows what today's episode list looks like without the source's rows, not what the system would do without the detector: it cannot show another rule taking the freed timestamp, drift watch no longer withheld by a stuck fault, the clean weeks the site detectors calibrate on changing when the old rules flag less, or the alert budget of a site binding moving.",
+ "no_switch_for": [
+  {
+   "source": "pair_air_canopy",
+   "reason": "no switch for one site kind alone: the upload calls run_site_detectors without its detectors argument, and an operator mute only moves a kind to shadow where it still writes episodes (ADR-102 D6)"
+  },
+  {
+   "source": "spike_mad",
+   "reason": "today's code has no switch for this source on the upload path"
+  },
+  {
+   "source": "stuck_tolerant",
+   "reason": "no switch for one site kind alone: the upload calls run_site_detectors without its detectors argument, and an operator mute only moves a kind to shadow where it still writes episodes (ADR-102 D6)"
+  }
+ ]
+}

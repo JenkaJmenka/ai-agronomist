@@ -2849,9 +2849,10 @@ LEGACY_CHANGE_POINT_RULE_ENABLED: Dict[str, bool] = {
     "api": True,
 }
 
-# §1 row 12. Hourly z-score of each row against a diurnal profile. On upload
-# the profile is built from the file's own previous complete days (carried
-# across portions), not from the database.
+# §1 row 12. Hourly z-score of each row against a diurnal profile. The
+# upload diurnal stage was removed (ADR-106): this dict is a record with no
+# reader (the profile field it fills is read by nothing) until the B7 flags
+# are decided together.
 LEGACY_DIURNAL_RULE_ENABLED: Dict[str, bool] = {
     "batch": False,
     "stream": True,
@@ -2876,13 +2877,6 @@ LEGACY_SETPOINT_RULE_ENABLED: Dict[str, bool] = {
     "stream": True,
     "api": True,
 }
-
-# B7 upload diurnal stage: the hourly profile builder's two guards, the same
-# values as src/api/services/diurnal_profile_service.py (an hour bin needs
-# this many samples; its std is floored here so a z-score never divides by
-# zero). The core cannot import the api module, so they are restated here.
-UPLOAD_DIURNAL_MIN_SAMPLES_PER_HOUR: int = 5
-UPLOAD_DIURNAL_STD_EPS: float = 1e-6
 
 # B7 upload window stages: windows scored per vectorised block. Memory bound
 # only (a block of BOCPD run-length posteriors is rows x seq_len floats); the
@@ -3048,11 +3042,41 @@ SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
     "pair_psychrometric": False,
     "pair_air_canopy": True,
     "pair_redundant": False,
+    # Record: ADR-107 D8 (not an ADR-030 gate). The gate is the user's own mark:
+    # the kind fires only inside periods a user declared empty.
+    "activity_in_empty_house": True,
 }
 
 # Kill switch (ADR-045 §5): a comma list of detector ids, or `all`, whose
 # alerting is forced off. Read once at import; can never switch an id on.
 SITE_DETECTOR_ALERTING_FORCE_OFF_ENV: str = "SITE_DETECTOR_ALERTING_FORCE_OFF"
+
+# activity_in_empty_house (ADR-107 D7): activity in a greenhouse a user marked
+# empty. Every value below is a TYPED DEFAULT, NOT CALIBRATED and NOT MEASURED
+# (ADR-107 section 9 item 3); no environment override.
+# Runs of one binding less than this many hours apart are one episode. Typed
+# default, not calibrated, not measured: with 72 h a binding opens at most 3
+# episodes in a week, so the over-budget demotion (more than 3 in each of two
+# weeks) cannot switch the rule off silently (ADR-107 D7).
+SITE_REGIME_EPISODE_GAP_HOURS: float = 72.0
+# A pipe or light condition must hold this many minutes. Typed default, not
+# calibrated, not measured.
+SITE_REGIME_MIN_MINUTES: int = 30
+# Pipe warmer than indoor air by at least this many degC. Typed default, not
+# calibrated, not measured.
+SITE_REGIME_PIPE_ABOVE_AIR_C: float = 5.0
+# A vent or screen position change of at least this much between consecutive
+# samples. Typed default, not calibrated, not measured.
+SITE_REGIME_POSITION_STEP: float = 5.0
+# Indoor air rise of at least this many degC within the window below. Typed
+# default, not calibrated, not measured.
+SITE_REGIME_AIR_RISE_C: float = 3.0
+# Window of the air rise rule, in minutes. Typed default, not calibrated, not
+# measured.
+SITE_REGIME_AIR_RISE_WINDOW_MINUTES: int = 120
+# Outdoor air rise below this many degC in the window counts as "outdoor air did
+# not rise". Typed default, not calibrated, not measured.
+SITE_REGIME_OUTDOOR_RISE_C: float = 1.0
 
 
 def _force_off_tokens(raw: Optional[str]) -> List[str]:

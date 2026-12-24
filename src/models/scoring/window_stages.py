@@ -1,8 +1,10 @@
-"""ADR-014 step B7 (ml half): the five window rules as vectorised upload stages.
+"""ADR-014 step B7 (ml half): the window rules as vectorised upload stages.
 
 Live and the inference API run noise, BOCPD change point, diurnal, band and
 setpoint rules once per 20-row window (``votes``, ``window_rules``). Upload
-never ran them (§1 rows 6, 7, 8, 12, 13). This module scores them on EVERY
+never ran them (§1 rows 6, 7, 8, 12, 13). The upload diurnal stage (row 12)
+was off for upload, read by nobody, and was removed (ADR-106); the live and
+API diurnal vote is unaffected. This module scores the other four on EVERY
 row of a file portion with numpy over all stride-1 windows at once, never
 by calling the per-window pipeline or the per-window vote in a loop.
 
@@ -21,13 +23,6 @@ allowance only; none of these rules uses look-ahead):
   ending at ``t`` (BOCPD flag anywhere in it on ``BOCPD_MIN_SENSORS``+
   non-light sensors). Causal. A shift therefore votes on every row whose
   window still holds the confirmed reset, up to ``seq_len`` rows.
-* **Diurnal** (row 12): row ``t``'s value against an hourly profile for
-  ``t``'s UTC date. The profile is built from the file's OWN previous
-  complete days (``DIURNAL_PROFILE_HISTORY_DAYS`` back, at least
-  ``DIURNAL_VOTE_MIN_DAYS`` distinct days and ``DIURNAL_PROFILE_MIN_ROWS``
-  rows), carried across portions in ``DiurnalState``. The live/API vote
-  reads a database profile instead; this stage reads no history. Causal at
-  day granularity: a day never sees its own rows.
 * **Band** (row 7): equals ``window_rules.band_findings`` on the window ending
   at ``t`` (mean of the last ``BAND_BREACH_DEBOUNCE_K`` rows vs the effective
   operational config's day/night band, by the row's UTC hour). Findings
@@ -44,16 +39,14 @@ A row votes only when its full window exists (the file's first
 
 Carries: noise, change point, band and setpoint read only the previous
 ``seq_len - 1`` clamped sensor rows, which ``SpikeTailState`` already carries
-(on the async path it is built from the message's ``overlap_rows``). Diurnal
-carries ``DiurnalState``. So sync == async == any chunk size, given those
-carries. Pure: no I/O, no clock, the input state is never mutated.
+(on the async path it is built from the message's ``overlap_rows``). So
+sync == async == any chunk size, given that carry. Pure: no I/O, no clock, the input state is never mutated.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
-from datetime import date, timedelta
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -66,11 +59,6 @@ from src.config import (
     BAND_BREACH_DEBOUNCE_K,
     BOCPD_MIN_SENSORS,
     DEHUMID_HD_CRIT_G_M3,
-    DIURNAL_PROFILE_HISTORY_DAYS,
-    DIURNAL_PROFILE_MIN_ROWS,
-    DIURNAL_STD_FLOOR,
-    DIURNAL_VOTE_MIN_DAYS,
-    DIURNAL_Z_THRESHOLD,
     FLATLINE_IDENTICAL_STEPS,
     FLATLINE_VARIANCE_EPS,
     FLATLINE_VARIANCE_WINDOW,
@@ -89,8 +77,6 @@ from src.config import (
     SETPOINT_TEMP_DELTA_C,
     SOLAR_COLUMN_ALIASES,
     THERMAL_DIVERGENCE_CRIT_C,
-    UPLOAD_DIURNAL_MIN_SAMPLES_PER_HOUR,
-    UPLOAD_DIURNAL_STD_EPS,
     UPLOAD_WINDOW_RULE_BLOCK_ROWS,
     VENTILATION_SETPOINT_COLUMN_ALIASES,
 )
@@ -115,7 +101,6 @@ from src.models.scoring.context import ScoringContext
 from src.models.scoring.profile import ScoringProfile
 from src.models.scoring.votes import (
     CHANGE_POINT_VOTE,
-    DIURNAL_VOTE,
     LIGHT_SENSOR,
     NOISE_VOTE,
     noise_detector_for,
@@ -135,10 +120,9 @@ from src.models.setpoint_scada_detector import (
 # Stage names, in the order hits of one row are reported.
 NOISE_RULE: str = "noise"
 CHANGE_POINT_RULE: str = "change_point"
-DIURNAL_RULE: str = "diurnal"
 BAND_RULE: str = "band"
 SETPOINT_RULE: str = "setpoint"
-RULE_ORDER: Tuple[str, ...] = (NOISE_RULE, CHANGE_POINT_RULE, DIURNAL_RULE, BAND_RULE, SETPOINT_RULE)
+RULE_ORDER: Tuple[str, ...] = (NOISE_RULE, CHANGE_POINT_RULE, BAND_RULE, SETPOINT_RULE)
 _RANK: Mapping[str, int] = MappingProxyType({name: i for i, name in enumerate(RULE_ORDER)})
 
 TIMESTAMP_COLUMN: str = "timestamp"
@@ -196,7 +180,8 @@ class RowWindows:
         rows: Positions (in the portion) of the rows that vote: a full
             window exists and the timestamp parsed.
         windows: Sensor -> ``(len(rows), seq_len)`` clamped physical windows.
-        values: Sensor -> every new row's clamped value (diurnal history).
+        values: Sensor -> every new row's clamped value (no stage reads it
+            since the upload diurnal stage was removed, ADR-106).
         seq_len: Window length.
     """
 
@@ -470,207 +455,6 @@ def change_point_stage(rw: RowWindows, context: ScoringContext, profile: Scoring
     return _hits_per_row(rw, CHANGE_POINT_RULE, CHANGE_POINT_VOTE, gated, SENSOR_NAMES)
 
 
-# --- Diurnal, §1 row 12 -----------------------------------------------------------
-
-# Per day: (iso date, row count, {sensor: ((n, sum, sumsq) per hour) * 24}).
-_DayAgg = Tuple[str, int, Mapping[str, Tuple[Tuple[int, float, float], ...]]]
-
-
-def _diurnal_sensors() -> Tuple[str, ...]:
-    return tuple(s for s in SENSOR_NAMES if s != LIGHT_SENSOR)
-
-
-@dataclass(frozen=True)
-class DiurnalState:
-    """Diurnal profile carry: completed-day hourly sums plus the open day.
-
-    Attributes:
-        days: Completed days still inside the trailing window, oldest first.
-        open_date: ISO date of the day being filled, or ``None``.
-        open_hours: The open day's row hours (UTC).
-        open_values: Sensor -> the open day's readings, one per row
-            (NaN kept so the hour index stays aligned).
-
-    A day's sums are computed once, from all its rows, when the first row
-    of a later day arrives, so how the day was split into portions cannot
-    change them.
-    """
-
-    days: Tuple[_DayAgg, ...] = ()
-    open_date: Optional[str] = None
-    open_hours: Tuple[int, ...] = ()
-    open_values: Mapping[str, Tuple[float, ...]] = field(default_factory=lambda: MappingProxyType({}))
-
-    def to_dict(self) -> Dict[str, Any]:
-        """Plain JSON-safe values (NaN allowed in ``open_values``)."""
-        return {
-            "days": [[d, n, {s: [list(h) for h in hours] for s, hours in agg.items()}]
-                     for d, n, agg in self.days],
-            "open_date": self.open_date,
-            "open_hours": list(self.open_hours),
-            "open_values": {s: list(v) for s, v in self.open_values.items()},
-        }
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "DiurnalState":
-        """Inverse of ``to_dict``."""
-        days: List[_DayAgg] = []
-        for d, n, agg in data.get("days", ()):
-            days.append((str(d), int(n), MappingProxyType({
-                str(s): tuple((int(h[0]), float(h[1]), float(h[2])) for h in hours)
-                for s, hours in agg.items()
-            })))
-        return cls(
-            days=tuple(days),
-            open_date=data.get("open_date"),
-            open_hours=tuple(int(h) for h in data.get("open_hours", ())),
-            open_values=MappingProxyType({str(s): tuple(float(x) for x in v)
-                                          for s, v in data.get("open_values", {}).items()}),
-        )
-
-
-def _aggregate_day(day: str, hours: np.ndarray, values: Mapping[str, np.ndarray]) -> _DayAgg:
-    """Hourly (n, sum, sumsq) of one complete day, per sensor."""
-    agg: Dict[str, Tuple[Tuple[int, float, float], ...]] = {}
-    for sensor, vals in values.items():
-        per_hour: List[Tuple[int, float, float]] = []
-        for hour in range(_HOURS_PER_DAY):
-            v = vals[(hours == hour) & np.isfinite(vals)]
-            per_hour.append((int(v.size), float(np.sum(v)), float(np.sum(v * v))))
-        agg[sensor] = tuple(per_hour)
-    return day, int(hours.size), MappingProxyType(agg)
-
-
-def diurnal_profile_from_days(
-    days: Sequence[_DayAgg], anchor: date,
-) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
-    """Hourly (mean, std) arrays for ``anchor`` from the completed days before it.
-
-    Uses days in ``[anchor - DIURNAL_PROFILE_HISTORY_DAYS, anchor)``. Empty
-    when fewer than ``DIURNAL_VOTE_MIN_DAYS`` days or
-    ``DIURNAL_PROFILE_MIN_ROWS`` rows are there (the pipeline's maturity gate
-    and the builder's row gate). An hour with fewer than
-    ``UPLOAD_DIURNAL_MIN_SAMPLES_PER_HOUR`` samples is NaN (no vote); std is
-    population std floored at ``UPLOAD_DIURNAL_STD_EPS``, as the builder does.
-    """
-    lo = (anchor - timedelta(days=DIURNAL_PROFILE_HISTORY_DAYS)).isoformat()
-    hi = anchor.isoformat()
-    window = [d for d in days if lo <= d[0] < hi]
-    if len(window) < DIURNAL_VOTE_MIN_DAYS or sum(d[1] for d in window) < DIURNAL_PROFILE_MIN_ROWS:
-        return {}
-    profiles: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
-    for sensor in _diurnal_sensors():
-        n = np.zeros(_HOURS_PER_DAY)
-        s1 = np.zeros(_HOURS_PER_DAY)
-        s2 = np.zeros(_HOURS_PER_DAY)
-        for _d, _rows, agg in window:
-            hours = agg.get(sensor)
-            if hours is None:
-                continue
-            arr = np.asarray(hours, dtype=float)
-            n += arr[:, 0]
-            s1 += arr[:, 1]
-            s2 += arr[:, 2]
-        with np.errstate(invalid="ignore", divide="ignore"):
-            mean = s1 / n
-            std = np.sqrt(np.maximum(s2 / n - mean * mean, 0.0))
-        std = np.maximum(std, UPLOAD_DIURNAL_STD_EPS)
-        enough = n >= UPLOAD_DIURNAL_MIN_SAMPLES_PER_HOUR
-        if enough.any():
-            profiles[sensor] = (np.where(enough, mean, np.nan), np.where(enough, std, np.nan))
-    return profiles
-
-
-def diurnal_fires(value: np.ndarray, hour: np.ndarray, mean: np.ndarray, std: np.ndarray,
-                  sensor: str) -> np.ndarray:
-    """``DiurnalProfileDetector.detect`` per row; NaN hour stats do not vote."""
-    m = mean[hour]
-    s = std[hour]
-    eff = np.maximum(s, DIURNAL_STD_FLOOR.get(sensor, 0.0))
-    with np.errstate(invalid="ignore", divide="ignore"):
-        z = np.abs((value - m) / eff) > DIURNAL_Z_THRESHOLD
-    flat = (eff <= 0) & (value != m)
-    return np.isfinite(m) & np.where(eff > 0, z, flat)
-
-
-def diurnal_stage(
-    rw: RowWindows, state: Optional[DiurnalState], context: ScoringContext, profile: ScoringProfile,
-) -> Tuple[List[_Ranked], Optional[DiurnalState]]:
-    """Diurnal z-score of every voting row against the file's own profile.
-
-    Rows must arrive in time order (the upload adapter's order). A row
-    dated before the open day votes against the profile for its date but is
-    not added to the history.
-
-    Returns:
-        ``(hits, state_after)``; disabled returns ``([], state)``.
-    """
-    del context
-    if not profile.legacy_diurnal_rule_enabled:
-        return [], state
-    st = state if state is not None else DiurnalState()
-    sensors = _diurnal_sensors()
-    days: List[_DayAgg] = list(st.days)
-    open_date = st.open_date
-    open_hours: List[int] = list(st.open_hours)
-    open_vals: Dict[str, List[float]] = {s: list(st.open_values.get(s, ())) for s in sensors}
-    n_new = len(rw.labels)
-    if n_new == 0 or len(rw.utc) == 0:
-        return [], st
-    valid_ts = ~np.asarray(rw.utc.isna())
-    dates = np.asarray(pd.Series(rw.utc.strftime("%Y-%m-%d")).fillna("").to_numpy(), dtype=object)
-    hours = np.nan_to_num(np.asarray(rw.utc.hour, dtype=float), nan=0.0).astype(int)
-    voting = np.zeros(n_new, dtype=bool)
-    voting[rw.rows] = True
-    fired: Dict[str, np.ndarray] = {s: np.zeros(n_new, dtype=bool) for s in sensors}
-    profile_cache: Dict[str, Dict[str, Tuple[np.ndarray, np.ndarray]]] = {}
-
-    # Runs of consecutive rows with the same date.
-    order = np.flatnonzero(valid_ts)
-    if order.size:
-        breaks = np.flatnonzero(dates[order][1:] != dates[order][:-1]) + 1
-        runs = np.split(order, breaks)
-    else:
-        runs = []
-    for run in runs:
-        day = str(dates[run[0]])
-        if open_date is None:
-            open_date = day
-        elif day > open_date:
-            days.append(_aggregate_day(
-                open_date, np.asarray(open_hours, dtype=int),
-                {s: np.asarray(open_vals[s], dtype=float) for s in sensors},
-            ))
-            oldest = (date.fromisoformat(day) - timedelta(days=DIURNAL_PROFILE_HISTORY_DAYS)).isoformat()
-            days = [d for d in days if d[0] >= oldest]
-            open_date, open_hours = day, []
-            open_vals = {s: [] for s in sensors}
-        if day not in profile_cache:
-            profile_cache[day] = diurnal_profile_from_days(days, date.fromisoformat(day))
-        prof = profile_cache[day]
-        vote_rows = run[voting[run]]
-        for sensor in sensors:
-            if sensor in prof and vote_rows.size:
-                mean, std = prof[sensor]
-                fired[sensor][vote_rows] = diurnal_fires(
-                    rw.values[sensor][vote_rows], hours[vote_rows], mean, std, sensor)
-        if day == open_date:
-            open_hours.extend(int(h) for h in hours[run])
-            for sensor in sensors:
-                open_vals[sensor].extend(float(v) for v in rw.values[sensor][run])
-    hits: List[_Ranked] = []
-    stack = np.column_stack([fired[s] for s in sensors])
-    for pos in np.flatnonzero(stack.any(axis=1)):
-        names = tuple(s for s, f in zip(sensors, stack[pos]) if f)
-        hits.append((int(pos), _RANK[DIURNAL_RULE],
-                     WindowRuleHit(DIURNAL_RULE, DIURNAL_VOTE, rw.labels[pos], names)))
-    after = DiurnalState(
-        days=tuple(days), open_date=open_date, open_hours=tuple(open_hours),
-        open_values=MappingProxyType({s: tuple(v) for s, v in open_vals.items()}),
-    )
-    return hits, after
-
-
 # --- Band breach, §1 row 7 --------------------------------------------------------
 
 
@@ -877,10 +661,9 @@ def window_rule_stages(
     tail_labels: Sequence[str],
     tail_values: Mapping[str, Sequence[float]],
     tail_rows: int,
-    diurnal: Optional[DiurnalState],
     context: ScoringContext,
     profile: ScoringProfile,
-) -> Tuple[List[WindowRuleHit], Optional[DiurnalState]]:
+) -> List[WindowRuleHit]:
     """Run the enabled window-rule stages on one portion.
 
     Args:
@@ -889,23 +672,20 @@ def window_rule_stages(
         tail_labels: ``SpikeTailState.labels`` BEFORE this portion.
         tail_values: ``SpikeTailState.values`` before this portion.
         tail_rows: ``SpikeTailState.tail_rows`` (``seq_len - 1``).
-        diurnal: Diurnal carry before this portion, or ``None``.
         context: Scoring context (band config, noise calibration).
         profile: The B7 flags decide which stages run.
 
     Returns:
-        ``(hits, diurnal_after)``. Hits are ordered by row, then by
-        ``RULE_ORDER``, so concatenating portions gives the whole-file order.
+        The hits, ordered by row, then by ``RULE_ORDER``, so concatenating
+        portions gives the whole-file order. Empty when no stage is on.
     """
     if not any_window_rule_enabled(profile):
-        return [], diurnal
+        return []
     rw = build_row_windows(frame, tail_labels, tail_values, tail_rows)
     ranked: List[_Ranked] = []
     ranked += noise_stage(rw, context, profile)
     ranked += change_point_stage(rw, context, profile)
-    diurnal_hits, diurnal_after = diurnal_stage(rw, diurnal, context, profile)
-    ranked += diurnal_hits
     ranked += band_stage(rw, context, profile)
     ranked += setpoint_stage(rw, raw_rows, context, profile)
     ranked.sort(key=lambda item: (item[0], item[1]))
-    return [hit for _pos, _rank, hit in ranked], diurnal_after
+    return [hit for _pos, _rank, hit in ranked]

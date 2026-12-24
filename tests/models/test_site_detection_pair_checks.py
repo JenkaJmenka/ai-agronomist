@@ -155,8 +155,11 @@ def _fault_window(frame, day=3, start_hour=8, hours=12):
 
 def test_registered_after_stuck_tolerant_and_alerting_on_for_pr_g3_ids():
     ids = [d.detector_id for d in registered_detectors()]
-    assert ids == ["stuck_tolerant", "pair_psychrometric", "pair_air_canopy", "pair_redundant"]
-    for det in registered_detectors()[1:]:
+    assert ids == ["stuck_tolerant", "pair_psychrometric", "pair_air_canopy", "pair_redundant", "activity_in_empty_house"]
+    pair_ids = ("pair_psychrometric", "pair_air_canopy", "pair_redundant")
+    pair_checks = [d for d in registered_detectors() if d.detector_id in pair_ids]
+    assert [d.detector_id for d in pair_checks] == list(pair_ids)
+    for det in pair_checks:
         assert isinstance(det, SiteDetector)
         assert det.lookback_hours == max(RESIDUAL_RULE_WINDOW_MINUTES) / 60.0
     # Gate PR-G3 (ADR-030 section 12, Eugene 2026-12-10) switched on stuck_tolerant and pair_air_canopy only.

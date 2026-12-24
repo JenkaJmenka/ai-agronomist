@@ -1,0 +1,97 @@
+{
+  "model": "claude-opus-5-5",
+  "prompt_versions": {
+    "neutral": "kb-retest-2026-12-23.neutral.1",
+    "neutral_kb": "kb-retest-2026-12-23.kb.1"
+  },
+  "kb_text_sha256": "7d88d37d4582d83d012bfda1d655f3682a06513b8ddd70258b26854ce4934eae",
+  "arms": [
+    "neutral",
+    "neutral_kb"
+  ],
+  "price_input": 4.0,
+  "price_output": 20.0,
+  "max_output_tokens": 1024,
+  "cards_sha256": "5fc4b2d9378eaff119672417926b4ad1528b7e1e1b2256bb6dcbb5d87a5fd7ba",
+  "episodes_sha256": "a5ae44397cc8461fe476ee004548cd163669dccf3c7c4525c851159d423d94c3",
+  "commit": "f58d1fbb239e18775fae20edf736aceaf877513f",
+  "kb_notes": [
+    "alert_playbooks/stuck-tolerant-relative-humidity#normal-saturation-rest@1",
+    "alert_playbooks/stuck-tolerant-relative-humidity#rh-flat-while-air-temperature-moves@1",
+    "alert_playbooks/stuck-tolerant-relative-humidity#second-humidity-probe-moves@1",
+    "alert_playbooks/stuck-tolerant-relative-humidity#top-of-range-rest-through-sunrise@1"
+  ],
+  "tracked_changes_at_run": false,
+  "ceiling_usd": 20,
+  "go": "go",
+  "go_recorded_utc": "2026-12-24T08:55:31.770736+00:00",
+  "started_utc": "2026-12-24T08:55:31.770736+00:00",
+  "segments_started_utc": [
+    "2026-12-24T08:55:31.770736+00:00"
+  ],
+  "ended_utc": "2026-12-24T09:42:17.489255+00:00",
+  "calls": {
+    "planned": 344,
+    "recorded": 344,
+    "failed": 0,
+    "planned_by_arm": {
+      "neutral": 172,
+      "neutral_kb": 172
+    },
+    "recorded_by_arm": {
+      "neutral": 172,
+      "neutral_kb": 172
+    }
+  },
+  "tokens": {
+    "input": 1805002,
+    "output": 259581,
+    "records_without_counts": 0
+  },
+  "spend_usd": 12.411628,
+  "by_arm": {
+    "neutral": {
+      "input": 732565,
+      "output": 118362,
+      "spend_usd": 5.2975
+    },
+    "neutral_kb": {
+      "input": 1072437,
+      "output": 141219,
+      "spend_usd": 7.114128
+    }
+  },
+  "estimate": {
+    "calls": 344,
+    "test_run_1": 156,
+    "test_run_2": 34,
+    "dev_run_1": 154,
+    "input_tokens": 1886000,
+    "input_token_factor_percent": 162,
+    "output_tokens": 352256,
+    "bound_usd": 14.58912,
+    "by_arm": {
+      "neutral": {
+        "calls": 172,
+        "test_run_1": 78,
+        "test_run_2": 17,
+        "dev_run_1": 77,
+        "input_tokens": 733849,
+        "input_token_factor_percent": 162,
+        "output_tokens": 176128,
+        "bound_usd": 6.457956
+      },
+      "neutral_kb": {
+        "calls": 172,
+        "test_run_1": 78,
+        "test_run_2": 17,
+        "dev_run_1": 77,
+        "input_tokens": 1152151,
+        "input_token_factor_percent": 162,
+        "output_tokens": 176128,
+        "bound_usd": 8.131164
+      }
+    }
+  },
+  "stop": null
+}
