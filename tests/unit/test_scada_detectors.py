@@ -218,24 +218,6 @@ class TestPhysicsValidator:
         assert result.confirmed
         assert result.reason == "nocturnal_light"
 
-    def test_co2_too_low_confirmed(self) -> None:
-        seq = _seq(co2=100.0)  # below 200 ppm
-        result = PhysicsValidator.validate(seq, self._NOW)
-        assert result.confirmed
-        assert result.reason == "co2_out_of_range"
-
-    def test_co2_too_high_confirmed(self) -> None:
-        seq = _seq(co2=2500.0)
-        result = PhysicsValidator.validate(seq, self._NOW)
-        assert result.confirmed
-        assert result.reason == "co2_out_of_range"
-
-    def test_temperature_out_of_range_confirmed(self) -> None:
-        seq = _seq(temp=50.0)
-        result = PhysicsValidator.validate(seq, self._NOW)
-        assert result.confirmed
-        assert result.reason == "temperature_out_of_range"
-
     def test_short_sequence_returns_no_match(self) -> None:
         seq = np.zeros((1, 3))  # fewer than 4 columns
         result = PhysicsValidator.validate(seq, self._NOW)
@@ -248,57 +230,80 @@ class TestPhysicsValidator:
         result = PhysicsValidator.validate(seq, self._NOW)
         assert not result.confirmed or result.reason != "psychrometric_impossibility"
 
-    # ── Sprint C: diurnal suppression rule ────────────────────────────────
+    # ── ADR-101 D1: rules 3, 4 and 5 removed ──────────────────────────────
 
-    def test_diurnal_suppression_fires_for_co_moving_gradual_trends(self) -> None:
-        """Rule 5 suppresses normal diurnal variation: temp & hum co-moving,
-        gradual per-step change, all values within physical sensor ranges."""
+    def _slow_co_moving_window(self) -> np.ndarray:
+        """Temperature and humidity rise slowly together (the window rule 5
+        used to suppress as normal diurnal variation)."""
         seq = np.tile([25.0, 65.0, 400.0, 300.0], (20, 1)).astype(float)
-        # Gradual rising temp (trend ≈ 0.105/step < 0.5 threshold)
-        seq[:, 0] = np.linspace(22.0, 24.0, 20)
-        # Gradual rising hum (trend ≈ 0.263/step < 1.0 threshold) — same direction
-        seq[:, 1] = np.linspace(55.0, 60.0, 20)
-        result = PhysicsValidator.validate(seq, self._NOW)
-        assert result.suppressed is True
-        assert result.confirmed is False
-        assert result.reason == "normal_diurnal_variation"
+        seq[:, 0] = np.linspace(22.0, 24.0, 20)  # trend ≈ 0.105/step
+        seq[:, 1] = np.linspace(55.0, 60.0, 20)  # trend ≈ 0.263/step
+        return seq
 
-    def test_diurnal_suppression_not_fired_when_trends_oppose(self) -> None:
-        """Rule 5 must not fire when temp rises while humidity falls (not co-moving)."""
-        seq = np.tile([25.0, 65.0, 400.0, 300.0], (20, 1)).astype(float)
-        seq[:, 0] = np.linspace(22.0, 24.0, 20)   # temp up
-        seq[:, 1] = np.linspace(60.0, 55.0, 20)   # hum down
-        result = PhysicsValidator.validate(seq, self._NOW)
-        assert result.suppressed is False
+    def test_co2_outside_200_to_2000_is_not_a_physics_fault(self) -> None:
+        """A CO2 limit is OutOfBoundsDetector's job (ADR-101 R11)."""
+        for co2 in (100.0, 2500.0):
+            result = PhysicsValidator.validate(_seq(co2=co2), self._NOW)
+            assert result == ValidationResult(
+                suppressed=False, confirmed=False, reason=""
+            ), co2
 
-    def test_diurnal_suppression_not_fired_when_temp_constant(self) -> None:
-        """Rule 5 requires temp to be changing; a flat temp disables co-moving check."""
-        seq = np.tile([25.0, 65.0, 400.0, 300.0], (20, 1)).astype(float)
-        # temp constant → trend = 0, is_temp_changing = False → co-moving = False
-        seq[:, 1] = np.linspace(55.0, 60.0, 20)
-        result = PhysicsValidator.validate(seq, self._NOW)
-        assert result.suppressed is False
+    def test_temperature_outside_5_to_45_is_not_a_physics_fault(self) -> None:
+        """A temperature limit is OutOfBoundsDetector's job (ADR-101 R11)."""
+        for temp in (3.0, 50.0):
+            result = PhysicsValidator.validate(_seq(temp=temp), self._NOW)
+            assert result == ValidationResult(
+                suppressed=False, confirmed=False, reason=""
+            ), temp
 
-    def test_diurnal_suppression_not_fired_when_temp_out_of_greenhouse_range(self) -> None:
-        """Rule 5 requires temps within the wide diurnal envelope (10–40 °C)."""
-        seq = np.tile([25.0, 65.0, 400.0, 300.0], (20, 1)).astype(float)
-        # Gradual co-moving trends but below the diurnal floor (still above hard 5 °C).
-        seq[:, 0] = np.linspace(8.0, 9.5, 20)
-        seq[:, 1] = np.linspace(55.0, 60.0, 20)
-        result = PhysicsValidator.validate(seq, self._NOW)
+    def test_slow_co_moving_trends_are_not_suppressed(self) -> None:
+        result = PhysicsValidator.validate(self._slow_co_moving_window(), self._NOW)
         assert result.suppressed is False
+        assert result.reason == ""
 
-    def test_diurnal_suppression_has_lower_priority_than_confirmation_rules(self) -> None:
-        """Rule 5 must not fire when a confirmation rule (CO2 out-of-range) precedes it."""
-        seq = np.tile([25.0, 65.0, 100.0, 300.0], (20, 1)).astype(float)
-        # co-moving gradual trends that would normally suppress
-        seq[:, 0] = np.linspace(22.0, 24.0, 20)
-        seq[:, 1] = np.linspace(55.0, 60.0, 20)
-        # CO2 below 200 ppm → Rule 3 fires first (confirmed)
-        result = PhysicsValidator.validate(seq, self._NOW)
-        assert result.confirmed is True
-        assert result.reason == "co2_out_of_range"
-        assert result.suppressed is False
+    def _all_windows(self) -> list[tuple[np.ndarray, datetime, int]]:
+        """Every window this class builds, with the time and offset it uses."""
+        night = datetime(2026, 6, 20, 2, 0, tzinfo=timezone.utc)
+        slow = self._slow_co_moving_window()
+        psychro = _seq()
+        psychro[:, 0] = np.linspace(20, 40, 20)
+        psychro[:, 1] = np.linspace(50, 70, 20)
+        hum_falls = _seq()
+        hum_falls[:, 0] = np.linspace(20, 40, 20)
+        hum_falls[:, 1] = np.linspace(70, 50, 20)
+        opposed = slow.copy()
+        opposed[:, 1] = np.linspace(60.0, 55.0, 20)
+        temp_flat = slow.copy()
+        temp_flat[:, 0] = 25.0
+        cold_slow = slow.copy()
+        cold_slow[:, 0] = np.linspace(8.0, 9.5, 20)
+        slow_low_co2 = slow.copy()
+        slow_low_co2[:, 2] = 100.0
+        lamp = _seq(light=500.0)
+        return [
+            (_seq(), self._NOW, 0),
+            (psychro, self._NOW, 0),
+            (lamp, night, 0),
+            (_seq(co2=100.0), self._NOW, 0),
+            (_seq(co2=2500.0), self._NOW, 0),
+            (_seq(temp=3.0), self._NOW, 0),
+            (_seq(temp=50.0), self._NOW, 0),
+            (np.zeros((1, 3)), self._NOW, 0),
+            (hum_falls, self._NOW, 0),
+            (slow, self._NOW, 0),
+            (opposed, self._NOW, 0),
+            (temp_flat, self._NOW, 0),
+            (cold_slow, self._NOW, 0),
+            (slow_low_co2, self._NOW, 0),
+            (lamp, datetime(2026, 6, 20, 20, 0, tzinfo=timezone.utc), 2),
+            (lamp, datetime(2026, 6, 20, 1, 0, tzinfo=timezone.utc), 0),
+            (lamp, datetime(2026, 6, 20, 1, 0, tzinfo=timezone.utc), -5),
+        ]
+
+    def test_validate_never_suppresses(self) -> None:
+        for i, (seq, ts, offset) in enumerate(self._all_windows()):
+            result = PhysicsValidator.validate(seq, ts, utc_offset_hours=offset)
+            assert result.suppressed is False, (i, result)
 
     # ── Sprint C: utc_offset_hours parameter ──────────────────────────────
 

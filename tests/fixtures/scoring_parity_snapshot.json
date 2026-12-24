@@ -117,11 +117,11 @@
       "light"
      ],
      "detectors": [],
-     "fault_type": "spike_fault",
-     "is_anomaly": true,
+     "fault_type": null,
+     "is_anomaly": false,
      "lstm_score": 1.0,
-     "physics": "temperature_out_of_range",
-     "response_fault_type": "spike_fault",
+     "physics": null,
+     "response_fault_type": null,
      "response_has_fault_type": true
     },
     "inference": {
@@ -136,30 +136,17 @@
      "physics": null
     },
     "live": {
-     "affected_sensors": [
-      "temperature"
-     ],
+     "affected_sensors": [],
      "detectors": [],
      "enrichment": {
-      "affected_sensors": [
-       "temperature",
-       "humidity",
-       "co2",
-       "light"
-      ],
-      "detectors": [],
-      "fault_type": "spike_fault",
-      "is_anomaly": true,
-      "lstm_score": 1.0,
-      "physics": "temperature_out_of_range",
-      "ran": true
+      "ran": false
      },
-     "enrichment_got_timestamp": true,
-     "enrichment_sequence_timestamp": "2026-07-02T12:00:00+00:00",
-     "fault_type": "spike_fault",
-     "is_anomaly": true,
+     "enrichment_got_timestamp": false,
+     "enrichment_sequence_timestamp": null,
+     "fault_type": null,
+     "is_anomaly": false,
      "lstm_score": 1.0,
-     "physics": "temperature_out_of_range"
+     "physics": null
     },
     "upload": {
      "affected_sensors": [

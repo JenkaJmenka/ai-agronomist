@@ -1,7 +1,8 @@
 """ADR-101 sections 3.5.4, 8.4, 11.3, 11.5.4 and 11.5.5: the BEFORE snapshot of PhysicsValidator.
 
-T-PV-2 and T-PV-3 remove the five rules of ``src/models/physics_validator.py``.
-This module pins what they do today on eleven named 20-row windows built from
+T-PV-2 removed rules 3, 4 and 5 of ``src/models/physics_validator.py``
+(ADR-101 decision D1); T-PV-3 removes the rest. This module pins what the
+validator and the pipeline do at HEAD on eleven named 20-row windows built from
 committed fixtures only (``build_corpus`` of the golden corpus, imported
 read-only), at three layers:
 
@@ -15,7 +16,8 @@ read-only), at three layers:
 
 Every pipeline call gets its own fresh pipeline and scratch SQLite database.
 The committed file ``tests/fixtures/physics_validator_snapshot.json`` is the
-BEFORE snapshot; ``PHYSICS_SNAPSHOT_UPDATE=1`` rewrites it. Each later T-PV
+snapshot at HEAD (the BEFORE snapshot of T-PV-1 is that file on the commit
+before T-PV-2); ``PHYSICS_SNAPSHOT_UPDATE=1`` rewrites it. Each later T-PV
 task prints the per-case table with ``tests/parity/_physics_before_after.py``.
 
 The ``situation`` and ``expect`` fields are copied word for word from the case
@@ -220,16 +222,6 @@ def build_cases() -> list[PhysicsCase]:
 # --------------------------------------------------------------------------
 
 
-class _NeutralValidator:
-    """Stands in for PhysicsValidator in the one neutral comparison of the band test."""
-
-    @staticmethod
-    def validate(sequence: np.ndarray, timestamp: datetime, utc_offset_hours: int = 0) -> Any:
-        from src.models.physics_validator import ValidationResult
-
-        return ValidationResult(suppressed=False, confirmed=False, reason="")
-
-
 def validator_record(case: PhysicsCase) -> dict[str, Any]:
     from src.models.physics_validator import PhysicsValidator
 
@@ -364,7 +356,7 @@ def cases_by_id() -> dict[str, PhysicsCase]:
 
 
 def test_physics_snapshot_reproduced_exactly(snapshot: dict[str, Any]) -> None:
-    """Today's three-layer records equal the committed BEFORE snapshot, byte for byte."""
+    """Today's three-layer records equal the committed snapshot, byte for byte."""
     assert list(snapshot["cases"]) == list(CASE_IDS)
     for case_id, record in snapshot["cases"].items():
         assert all(isinstance(record[layer], dict) and record[layer] for layer in LAYERS), case_id
@@ -389,21 +381,22 @@ _EXPECTED_VALIDATOR: dict[str, tuple[bool, bool, str]] = {
     "diurnal_opposed_day": (False, False, ""),
     "hd_mismatch_api": (False, False, ""),
     "hd_agree_api": (False, False, ""),
-    "co_rise_slow_day": (True, False, "normal_diurnal_variation"),
-    "co_rise_slow_band_breach": (True, False, "normal_diurnal_variation"),
     "co_rise_fast_day": (False, True, "psychrometric_impossibility"),
     "night_lamp": (False, True, "nocturnal_light"),
-    "co2_low": (False, True, "co2_out_of_range"),
-    "co2_high": (False, True, "co2_out_of_range"),
-    "cold_house": (False, True, "temperature_out_of_range"),
-    "hot_house": (False, True, "temperature_out_of_range"),
+    # Rules 3, 4 and 5 were removed (ADR-101 D1): these windows are neutral.
+    "co_rise_slow_day": (False, False, ""),
+    "co_rise_slow_band_breach": (False, False, ""),
+    "co2_low": (False, False, ""),
+    "co2_high": (False, False, ""),
+    "cold_house": (False, False, ""),
+    "hot_house": (False, False, ""),
 }
 
 
 def test_each_case_hits_the_rule_it_is_named_for(
     snapshot: dict[str, Any], cases_by_id: dict[str, PhysicsCase]
 ) -> None:
-    """Validator layer per case: every rule-naming return of validate, both sides of rules 3 and 4."""
+    """Validator layer per case: rules 1 and 2 still fire; the windows of removed rules 3, 4, 5 are neutral."""
     assert set(_EXPECTED_VALIDATOR) == set(CASE_IDS)
     for case_id, (suppressed, confirmed, reason) in _EXPECTED_VALIDATOR.items():
         recorded = snapshot["cases"][case_id]["validator"]
@@ -413,7 +406,7 @@ def test_each_case_hits_the_rule_it_is_named_for(
         # The live call, not only the recorded one.
         assert validator_record(cases_by_id[case_id]) == recorded, case_id
 
-    # Both sides of rule 3 and rule 4 are really on their own side.
+    # The windows still sit on both sides of the removed rule 3 and rule 4 bounds.
     co2 = {k: float(np.mean(cases_by_id[k].window[:, 2])) for k in ("co2_low", "co2_high")}
     assert co2["co2_low"] < 200.0, co2
     assert co2["co2_high"] > 2000.0, co2
@@ -437,30 +430,26 @@ def test_each_case_hits_the_rule_it_is_named_for(
     assert float(np.max(fast[:, 0])) <= 45.0 and float(np.max(fast[:, 1])) <= 98.0
 
 
-def test_band_breach_is_hidden_by_rule_5_today(
+def test_band_breach_is_promoted_without_rule_5(
     snapshot: dict[str, Any], cases_by_id: dict[str, PhysicsCase], tmp_path: Path
 ) -> None:
-    """Rule 5 suppresses a window that breaches the saved band; neutral physics promotes it."""
-    today = snapshot["cases"]["co_rise_slow_band_breach"]["rules_only"]
-    assert today["is_anomaly"] is False, today
-    assert today["physics_validation"] == "normal_diurnal_variation", today
-    assert today["fault_type"] is None, today
-
+    """With rule 5 gone the window that breaches the saved band is an anomaly, with no patching."""
     case = cases_by_id["co_rise_slow_band_breach"]
     assert case.setpoints == BAND_SETPOINTS
     assert float(case.window[-1, 1]) > BAND_DAY_LIMITS[1]
-    with patch("src.api.services.comprehensive_pipeline.PhysicsValidator", _NeutralValidator):
-        neutral = rules_only_record(pipeline_result(case, tmp_path / "neutral.db", layer="rules_only"))
-    assert neutral["is_anomaly"] is True, neutral
-    assert neutral["physics_validation"] == "", neutral
-    assert neutral["detectors"] == [], neutral  # promoted by the band, not by a rule vote
-    assert BAND_CHANNEL in neutral["affected_sensors"], neutral
-    assert neutral["fault_type"] is not None, neutral
 
-    # The band is what promotes: the same neutral window without the saved band stays quiet.
+    recorded = snapshot["cases"]["co_rise_slow_band_breach"]["rules_only"]
+    live = rules_only_record(pipeline_result(case, tmp_path / "banded.db", layer="rules_only"))
+    for record in (recorded, live):
+        assert record["is_anomaly"] is True, record
+        assert record["physics_validation"] == "", record
+        assert record["detectors"] == [], record  # promoted by the band, not by a rule vote
+        assert BAND_CHANNEL in record["affected_sensors"], record
+        assert record["fault_type"] is not None, record
+
+    # The band is what promotes: the same window without the saved band stays quiet.
     unbanded = PhysicsCase(case.case_id, case.window, case.window_end, case.note)
-    with patch("src.api.services.comprehensive_pipeline.PhysicsValidator", _NeutralValidator):
-        plain = rules_only_record(pipeline_result(unbanded, tmp_path / "plain.db", layer="rules_only"))
+    plain = rules_only_record(pipeline_result(unbanded, tmp_path / "plain.db", layer="rules_only"))
     assert plain["is_anomaly"] is False, plain
 
 

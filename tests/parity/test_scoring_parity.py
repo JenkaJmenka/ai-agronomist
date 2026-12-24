@@ -61,9 +61,10 @@ CASE_IDS: tuple[str, ...] = (
 # the row in docs/architecture/ADR-014-one-scoring-path.md is the authority.
 # --------------------------------------------------------------------------
 _ROW1 = "ADR-014 §1 row 1 (normalisation: upload file-adaptive ranges, live/API fixed SENSOR_RANGES)"
-_ROW1_16 = (
-    "ADR-014 §1 rows 1 and 16 (upload adaptive ranges absorb the excursion into the file "
-    "threshold; upload has no PhysicsValidator temperature rule)"
+_ROW1_8_HEAT = (
+    "ADR-014 §1 rows 1 and 8 (upload, with its own normalisation and noise baseline, flags the "
+    "heat excursion as noise; live and /comprehensive are quiet: no detector votes and the "
+    "PhysicsValidator temperature rule that labelled it was removed, ADR-101 D1)"
 )
 _ROW2_GATE = "ADR-014 §1 row 2 (pipeline OOB gate returns early with anomaly_score sentinel 1.0)"
 _ROW5_OQ6 = (
@@ -71,7 +72,6 @@ _ROW5_OQ6 = (
 )
 _ROW16_UPLOAD = "ADR-014 §1 row 16 (upload has no PhysicsValidator nocturnal-light rule)"
 _ROW20 = "ADR-014 §1 rows 20 and 21 (two precedence models: upload anomaly_rank_key picks spike_mad over out_of_bounds)"
-_ROW21 = "ADR-014 §1 row 21 (/api/inference carries no fault_type; live/comprehensive label from physics)"
 _ROW8_DAYLIGHT = (
     "ADR-014 §1 row 8 (upload daylight noise baseline, LEGACY_NOISE_DAYLIGHT_FIXED_BASELINE "
     "\"batch\" False: a noon level shift is below 3x the noise ratio on upload only)"
@@ -92,8 +92,11 @@ _ROW8_DAYLIGHT = (
 # "batch" True) fixed row 8 on upload: the noise case (row 8) and the
 # level_shift case (rows 8 and 13; live labels it accuracy_decline, the noise
 # vote, not change_point) XPASSed on upload=comprehensive and upload=live and
-# are plain assertions. heat_excursion still diverges (upload now flags it as
-# noise, live/comprehensive as spike_fault from physics).
+# are plain assertions. heat_excursion still diverges: upload flags it as
+# noise; live and /comprehensive flagged it as spike_fault only through
+# PhysicsValidator rule 4 (no detector voted), and since ADR-101 D1 (T-PV-2)
+# removed that rule they are quiet on it. /api/inference still flags it through
+# the LSTM at 0.8, so live=inference now diverges on the OQ6 row like the rest.
 #
 # Upload daylight noise baseline (user decision 2026-12-05,
 # LEGACY_NOISE_DAYLIGHT_FIXED_BASELINE "batch" False) re-opened row 8 for
@@ -111,13 +114,13 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
     "verdict:upload=comprehensive": {
         "oob": _ROW20,
         "night_light": _ROW16_UPLOAD,
-        "heat_excursion": _ROW1_16,
+        "heat_excursion": _ROW1_8_HEAT,
         "level_shift": _ROW8_DAYLIGHT,
     },
     "verdict:upload=live": {
         "oob": _ROW20,
         "night_light": _ROW16_UPLOAD,
-        "heat_excursion": _ROW1_16,
+        "heat_excursion": _ROW1_8_HEAT,
         "level_shift": _ROW8_DAYLIGHT,
     },
     "verdict:inference=comprehensive": {
@@ -125,19 +128,17 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
         for case in ("spike", "noise", "level_shift", "oob", "stuck", "night_light", "heat_excursion")
     },
     "verdict:live=inference": {
-        **{
-            case: _ROW5_OQ6
-            for case in ("spike", "noise", "level_shift", "oob", "stuck", "night_light")
-        },
-        "heat_excursion": _ROW21,
+        case: _ROW5_OQ6
+        for case in ("spike", "noise", "level_shift", "oob", "stuck", "night_light", "heat_excursion")
     },
 }
 
 # Clock checks only apply where the path did the clock-reading work.
 # Live enrichment (the explain run) starts with a live episode, which since
-# ADR-014 B4 is the rule verdict: every case but the two clean windows.
+# ADR-014 B4 is the rule verdict: every case but the two clean windows and
+# heat_excursion (quiet on live since ADR-101 D1 removed PhysicsValidator rule 4).
 _LIVE_ENRICHED: tuple[str, ...] = (
-    "spike", "noise", "level_shift", "oob", "stuck", "night_light", "heat_excursion",
+    "spike", "noise", "level_shift", "oob", "stuck", "night_light",
 )
 # /api/inference emits high_anomalies only above ANOMALY_THRESHOLD.
 _INFERENCE_FLAGGED: tuple[str, ...] = ("heat_excursion",)
@@ -308,3 +309,6 @@ def test_comprehensive_response_carries_fault_type(harness: dict[str, Any]) -> N
     # Not vacuous: the injected cases carry a label, the clean ones none.
     assert paths["spike"]["response_fault_type"] is not None, paths
     assert paths["clean_day"]["response_fault_type"] is None, paths
+    # ADR-101 D1: no detector votes on heat_excursion, and PhysicsValidator
+    # rule 4 that labelled it spike_fault is gone.
+    assert paths["heat_excursion"]["response_fault_type"] is None, paths

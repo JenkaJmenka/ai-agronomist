@@ -634,11 +634,11 @@ class TestBatchAndMonitoring:
     def test_metrics_pattern_distribution_after_batch(
         self, client: TestClient, checkpoint_path: str
     ) -> None:
-        # Seeds 10 and 12 are verified to not trigger the Sprint-C diurnal
-        # suppression rule (Rule 5 in PhysicsValidator). Seed 11 produces a
-        # sequence whose mean temp/humidity trends are co-moving and gradual,
-        # so it is suppressed before metrics.record_detection() is reached,
-        # causing total_detections to be 1 instead of 2.
+        # Seeds 10 and 12 were chosen when PhysicsValidator still had the
+        # Sprint-C diurnal suppression rule (Rule 5), which suppressed seed 11
+        # (co-moving, gradual temp/humidity trends) before
+        # metrics.record_detection(). ADR-101 D1 (T-PV-2) removed Rule 5, so
+        # no seed is suppressed by physics any more; the seeds are kept as is.
         payload = {
             "customer_id": "tenant_e2e_metrics",
             "sequences": [sample_sequence(10), sample_sequence(12)],
