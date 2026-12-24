@@ -9578,8 +9578,8 @@
       "notes": "Effort: XS. Plan of 2026-12-24, ADR-110 section 5.1 (KB retest round 2, Eugene: 'run another round'). Owner: backend-engineer (kb/ row of CLAUDE.md, ADR-066). Runs in parallel with KB2-3. The chunks stay unreviewed; the AI review KB2-2 follows and is never a reviewer's signature (kb/README.md rule 6). No paid call, no ingest into a database (only the --check validator), no flag change. tests/research/kb_retest/test_kb_text.py::test_real_kb_builds reads the real kb/ and must stay green (4 humidity chunks, same slugs). NOT VERIFIED by the architect (no shell): any command; that origin/main holds the file exactly as read on 2026-12-24.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
