@@ -910,19 +910,70 @@ would lack this amendment, and the worker then stops at its STEP 1).
 
 #### 11.5.2 Record
 
-No record yet (the task `PV-G0` writes the row; until then the gate is closed).
+| Gate | Word | Date | Control set | Baseline file | Commit of origin/main | Evidence | Where the score runs |
+|---|---|---|---|---|---|---|---|
+| PV-G0 | met | 2026-12-24 | tests/research/control_set/ | tests/research/results/control_set_score.json | 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 | ADR-111 section 9 (CS-BASELINE-G) | Eugene's Mac: the tenant file is outside the repository; not run by this task |
 
 Row form: `| PV-G0 | met | <YYYY-MM-DD> | tests/research/control_set/ | tests/research/results/control_set_score.json | <the 40 characters of C> | ADR-111 section 9 (CS-BASELINE-G) | Eugene's Mac: the tenant file is outside the repository; not run by this task |`
 under the header `| Gate | Word | Date | Control set | Baseline file | Commit of origin/main | Evidence | Where the score runs |`.
 A gate that is not met has no row: the worker writes `blocked` and changes nothing.
 
-Check on origin/main: not done yet (the task `PV-G0` does it).
+Checked on origin/main 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 on 2026-12-24: the three files and the record of ADR-111 section 9 are there. cases.json since the run: same sha256. src/ since the run: src/api/services/comprehensive_pipeline.py, src/config.py, src/db/learning_state_store.py, src/live/enrichment.py, src/live/scope_pipelines.py, src/live/scoring.py, src/models/bias_detector.py, src/models/drift_detector.py, src/models/mahalanobis_calibration.py, src/models/multivariate_mahalanobis_detector.py, src/models/scoring/__init__.py, src/models/scoring/precedence.py, src/models/scoring/stream_stages.py, src/models/scoring/window_stages.py, src/workers/upload_consumer.py.
 
 Line form: `Checked on origin/main <the 40 characters of C> on <YYYY-MM-DD>: the three files and the record of ADR-111 section 9 are there. cases.json since the run: <same sha256 | differs>. src/ since the run: <no change | file names, separated by commas>.`
 
 #### 11.5.3 Raw output of the check on origin/main (written by the worker of `PV-G0`)
 
-No output recorded yet (the task `PV-G0` writes it; until then the gate is closed).
+Run by: qa-engineer (claude-opus-5-5), task PV-G0, 2026-12-24, on 28c0cd607ddcb6f05ab479ca526db3eab61a26c1.
+
+```
+$ git rev-parse origin/main
+28c0cd607ddcb6f05ab479ca526db3eab61a26c1
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_score.json
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_leave_one_out.json
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/control_set/cases.json
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^[|] CS-BASELINE-G [|] met [|]'
+| CS-BASELINE-G | met | 2026-12-24 | tests/research/results/control_set_score.json | f58d1fbb239e18775fae20edf736aceaf877513f | 2 | 7aa5f6fe7718 | Orchestrator, by Eugene's standing rule of 2026-12-23 ("on the decisions select the recommended one, focus on the outcome quality"), relayed by the coordinator on 2026-12-24; not a confirmation of the labels by Eugene |
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^Checked on origin/main [0-9a-f]{40} on 20[0-9]{2}-[0-9]{2}-[0-9]{2}: '
+Checked on origin/main 5f0c9331853818ab733154b3d09f3227732d6e98 on 2026-12-24: (a), (b) and (c) hold. src/ between the run and this commit: src/api/services/comprehensive_pipeline.py, src/config.py, src/db/learning_state_store.py, src/live/enrichment.py, src/live/scope_pipelines.py, src/live/scoring.py, src/models/drift_detector.py, src/models/mahalanobis_calibration.py, src/models/multivariate_mahalanobis_detector.py, src/models/scoring/__init__.py, src/models/scoring/precedence.py, src/models/scoring/stream_stages.py, src/models/scoring/window_stages.py, src/workers/upload_consumer.py.
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^Run by: qa-engineer '
+Run by: qa-engineer (claude-opus-5-5), task CS-BASELINE-G, 2026-12-24, on 5f0c9331853818ab733154b3d09f3227732d6e98.
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_score.json | grep -E '^ +.(commit|cases_sha256|set_version).: '
+ "set_version": 2,
+ "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+  "set_version": 2,
+  "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+  "commit": "f58d1fbb239e18775fae20edf736aceaf877513f",
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/control_set/cases.json | sha256sum
+7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd  -
+exit=0
+$ git diff f58d1fbb239e18775fae20edf736aceaf877513f 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 --stat -- src/
+ src/api/services/comprehensive_pipeline.py      | 159 +--------------
+ src/config.py                                   |  75 +------
+ src/db/learning_state_store.py                  |  30 ---
+ src/live/enrichment.py                          |   2 +-
+ src/live/scope_pipelines.py                     |   2 +-
+ src/live/scoring.py                             | 173 ++++------------
+ src/models/bias_detector.py                     | 127 ------------
+ src/models/drift_detector.py                    | 123 +-----------
+ src/models/mahalanobis_calibration.py           | 199 -------------------
+ src/models/multivariate_mahalanobis_detector.py | 228 ---------------------
+ src/models/scoring/__init__.py                  |   4 +-
+ src/models/scoring/precedence.py                |   4 +-
+ src/models/scoring/stream_stages.py             |  38 ++--
+ src/models/scoring/window_stages.py             | 250 ++----------------------
+ src/workers/upload_consumer.py                  |   1 -
+ 15 files changed, 78 insertions(+), 1337 deletions(-)
+exit=0
+```
 
 ### 11.6 Limits of this plan
 
