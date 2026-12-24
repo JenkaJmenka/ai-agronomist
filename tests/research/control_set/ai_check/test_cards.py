@@ -527,6 +527,30 @@ def test_blocked_when_the_tenant_file_differs(entries: list[dict[str, Any]], tmp
     assert scratches == [] and not (tmp_path / "c.json").exists()
 
 
+@pytest.mark.parametrize("case,expected", [
+    ("not_json", "is not a readable JSON file"), ("empty", "has no list 'episodes' with an entry"),
+    ("missing_key", "lacks one of the keys"), ("not_list", "are not lists"), ("twice", "repeats an episode id"),
+])
+def test_malformed_episode_file_is_blocked(case: str, expected: str, entries: list[dict[str, Any]], tmp_path: Path,
+                                           monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _clean_env(monkeypatch)
+    first = dict(entries[0])
+    path = tmp_path / "e.json"
+    if case == "not_json":
+        path.write_text("{", encoding="utf-8")
+    else:
+        eps = {"empty": [], "missing_key": [{k: v for k, v in first.items() if k != "end"}],
+               "not_list": [{**first, "channels": "humidity"}], "twice": [first, first]}[case]
+        _episode_file(path, eps)
+    scratches: list[Path] = []
+    monkeypatch.setattr(ep_mod, "_make_scratch", lambda: scratches.append(tmp_path) or tmp_path)
+    code = cards.main(["--episodes", str(path), "--out", str(tmp_path / "c.json"),
+                       "--facts-out", str(tmp_path / "f.json")], source=FIXTURE_A)
+    err = capsys.readouterr().err
+    assert code == 3 and err.startswith("blocked:") and expected in err
+    assert scratches == [] and not (tmp_path / "c.json").exists()
+
+
 @pytest.mark.parametrize("name", ["LLM_ENABLED", "LLM_MAX_SERIES_LEN", "SITE_DETECTOR_ALERTING_FORCE_OFF"])
 def test_blocked_when_an_llm_variable_is_set(name: str, entries: list[dict[str, Any]], tmp_path: Path,
                                              monkeypatch: pytest.MonkeyPatch) -> None:
