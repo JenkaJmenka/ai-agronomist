@@ -65,7 +65,7 @@ def _noise_rows(sigma: float, light: float, profile: Any) -> int:
         "co2": np.full(_ROWS, 400.0),
         "light": np.full(_ROWS, light),
     })
-    hits, _ = ws.window_rule_stages(frame, [], [], {}, SEQ_LEN - 1, None, _ctx(profile), profile)
+    hits = ws.window_rule_stages(frame, [], [], {}, SEQ_LEN - 1, _ctx(profile), profile)
     return sum("temperature" in h.sensors for h in hits)
 
 
