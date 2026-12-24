@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import datetime as dt
 import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from src.db.models import AnomalyEpisodeRecord, Base, DriftWatchEpisode, SiteDetectorEpisode
+from src.db.models import (
+    AnomalyEpisodeRecord,
+    Base,
+    DriftWatchEpisode,
+    OperationalConfig,
+    SiteDetector,
+    SiteDetectorEpisode,
+)
 from tests.api.test_fixture_a_stuck_contract import EXPECTED_ONSETS, FIXTURE_A
 from tests.research.control_set import episodes as ep_mod
 from tests.research.product.conftest import product_frame
@@ -275,3 +284,246 @@ def test_environment_is_restored_after_the_upload(monkeypatch: pytest.MonkeyPatc
         ep_mod.run_upload(FIXTURE_A, extra_env={"SITE_DETECTORS_ENABLED": "false"})
     assert during[1]["SITE_DETECTORS_ENABLED"] == "false"
     assert {k: os.environ.get(k) for k in names} == after
+
+
+# ---------------------------------------------------------------------------
+# the optional stored season map and the counts-only rest-rule view (ADR-102 D11, D13; CS-10)
+# ---------------------------------------------------------------------------
+
+# The document the control set stores for --stored-config season_map_only: a season map only.
+SEASON_DOCUMENT = {"season_map": {str(m): ("summer" if 4 <= m <= 9 else "winter") for m in range(1, 13)}}
+SEASON_FRAME_WEEKS = tuple(range(7))
+FORBIDDEN_KEYS = {"levels", "dwell_values", "dwell_values_by_season", "dwell_width"}
+
+
+class _ConfigRowSpy:
+    """Wraps ``run_cold_run_upload``: reads the scope's operational_config rows through its own session."""
+
+    def __init__(self, mp: pytest.MonkeyPatch) -> None:
+        self.seen: list[list[dict]] = []
+        self._real = ep_mod.cold_run_upload.run_cold_run_upload
+        mp.setattr(ep_mod.cold_run_upload, "run_cold_run_upload", self)
+
+    async def __call__(self, **kw):
+        rows = (
+            await kw["persist_db"].execute(
+                select(OperationalConfig).where(
+                    OperationalConfig.tenant_id == kw["tenant_id"],
+                    OperationalConfig.greenhouse_id == kw["greenhouse_id"],
+                )
+            )
+        ).scalars().all()
+        self.seen.append([copy.deepcopy(r.config_json) for r in rows])
+        return await self._real(**kw)
+
+
+@pytest.fixture(scope="module")
+def season_frame():
+    return product_frame(weeks=SEASON_FRAME_WEEKS)
+
+
+@pytest.fixture(scope="module")
+def stored_run(season_frame):
+    """ONE upload of the product frame with the season document stored and rest_rule on."""
+    document = copy.deepcopy(SEASON_DOCUMENT)
+    with pytest.MonkeyPatch.context() as mp:
+        spy = _ConfigRowSpy(mp)
+        result = ep_mod.run_upload_frame(season_frame, stored_config=document, rest_rule=True)
+    return {"result": result, "seen": spy.seen, "document": document}
+
+
+@pytest.fixture(scope="module")
+def omitted_run(season_frame):
+    """ONE upload of the same frame as today's call, without the new arguments."""
+    with pytest.MonkeyPatch.context() as mp:
+        spy = _ConfigRowSpy(mp)
+        result = ep_mod.run_upload_frame(season_frame)
+    return {"result": result, "seen": spy.seen}
+
+
+def _without_seconds(meta: dict) -> dict:
+    return {k: v for k, v in meta.items() if k != "seconds"}
+
+
+def _walk(value: Any, path: str = "$"):
+    yield path, value
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield f"{path}.{k}#key", k
+            yield from _walk(v, f"{path}.{k}")
+    elif isinstance(value, (list, tuple)):
+        for i, v in enumerate(value):
+            yield from _walk(v, f"{path}[{i}]")
+
+
+def test_stored_config_row_is_there_at_the_upload(stored_run, omitted_run) -> None:
+    # With a document: exactly one row of the scope is visible to the upload, holding the document.
+    assert stored_run["seen"] == [[SEASON_DOCUMENT]]
+    # The caller's document object is not mutated by the run.
+    assert stored_run["document"] == SEASON_DOCUMENT
+    # Without a document: the upload sees no row.
+    assert omitted_run["seen"] == [[]]
+    assert stored_run["result"]["episodes"], "the stored-config upload must still give episodes"
+
+
+def test_stored_config_row_holds_a_deep_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The row is written from a copy: changing the document after the call cannot reach the stored row."""
+    added: list[Any] = []
+    real_store = ep_mod._store_config
+
+    async def spy(sessions, document):
+        await real_store(sessions, document)
+        async with sessions() as db:
+            row = (await db.execute(select(OperationalConfig))).scalars().one()
+        added.append(row.config_json)
+
+    monkeypatch.setattr(ep_mod, "_store_config", spy)
+
+    async def stop(**kw):
+        raise RuntimeError("stopped at the upload on purpose")
+
+    monkeypatch.setattr(ep_mod.cold_run_upload, "run_cold_run_upload", stop)
+    document = {"season_map": {"1": "winter"}, "nested": {"list": [1, 2]}}
+    with pytest.raises(RuntimeError, match="on purpose"):
+        ep_mod.run_upload(FIXTURE_A, stored_config=document)
+    assert added == [{"season_map": {"1": "winter"}, "nested": {"list": [1, 2]}}]
+    assert document == {"season_map": {"1": "winter"}, "nested": {"list": [1, 2]}}
+
+
+def test_operational_config_store_is_reset_before_the_upload_and_at_the_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.models.operational_config_store import get_operational_config_store
+
+    store = get_operational_config_store()
+    events: list[str] = []
+    real_reset = store.reset
+    monkeypatch.setattr(store, "reset", lambda *a, **k: (events.append("reset"), real_reset(*a, **k))[1])
+
+    async def stop(**kw):
+        events.append("upload")
+        raise RuntimeError("stopped at the upload on purpose")
+
+    monkeypatch.setattr(ep_mod.cold_run_upload, "run_cold_run_upload", stop)
+    with pytest.raises(RuntimeError, match="on purpose"):
+        ep_mod.run_upload(FIXTURE_A, stored_config={"season_map": {"1": "winter"}})
+    assert events == ["reset", "upload", "reset"]
+
+    events.clear()
+    with pytest.raises(RuntimeError, match="on purpose"):
+        ep_mod.run_upload(FIXTURE_A)
+    assert events == ["upload"]
+
+
+def test_without_stored_config_the_run_is_unchanged(season_frame, omitted_run) -> None:
+    explicit = ep_mod.run_upload_frame(season_frame, stored_config=None, rest_rule=False)
+    omitted = omitted_run["result"]
+    assert omitted["episodes"], "the plain upload of the product frame must give episodes"
+    assert explicit["episodes"] == omitted["episodes"]
+    assert _without_seconds(explicit["meta"]) == _without_seconds(omitted["meta"])
+    assert "rest_rule" not in explicit["meta"] and "rest_rule" not in omitted["meta"]
+    assert set(omitted["meta"]) == {
+        "file_start", "file_end", "raw_rows", "rows_by_table", "dropped_linked_rows", "dropped_lstm_only_rows",
+        "episodes_by_source", "site_detector_bindings", "seconds",
+    }
+
+
+def test_rest_rule_holds_counts_only(stored_run, tmp_path: Path) -> None:
+    meta = stored_run["result"]["meta"]
+    assert "rest_rule" in meta
+    rule = meta["rest_rule"]
+    assert isinstance(rule["humidity_bindings"], int) and not isinstance(rule["humidity_bindings"], bool)
+    # The product frame binds stuck_tolerant on humidity once, so the season view is there.
+    assert rule["humidity_bindings"] == 1
+    assert isinstance(rule["season_levels_present"], bool)
+    assert isinstance(rule["seasons"], dict)
+    for path, value in _walk(rule):
+        assert not isinstance(value, float), f"a float at {path}"
+        if path.endswith("#key"):
+            assert value not in FORBIDDEN_KEYS, f"a params key copied at {path}"
+    for name, season in rule["seasons"].items():
+        assert set(season) == {"weeks", "count", "over_limit", "levels_count"}, name
+
+    # The same walk on a stored block full of floats (levels, widths, hours): none of them is copied.
+    # Needed beside the upload: a checkout without the rule stores no season block, so there the
+    # upload's view has no season entry to walk.
+    params = {"dwell_width": 0.25, "dwell_values": [70.5, 81.0], "rest_hours": 6.5,
+              "dwell_values_by_season": {"season_map": {"1": "winter"}, "seasons": {
+                  "summer": {"weeks": 9, "count": 2, "over_limit": False, "levels": [61.5, 74.25],
+                             "max_rest_hours": [5.5, 7.0]}}}}
+    rule = _read_scope(tmp_path, [_scope_detector(detector_id="stuck_tolerant", binding="humidity",
+                                                  channels=["humidity"], params=params)])["rest_rule"]
+    assert rule["humidity_bindings"] == 1 and rule["season_levels_present"] is True
+    assert rule["seasons"]["summer"]["levels_count"] == 2
+    for path, value in _walk(rule):
+        assert not isinstance(value, float), f"a float at {path}"
+        if path.endswith("#key"):
+            assert value not in FORBIDDEN_KEYS | {"max_rest_hours", "season_map"}, f"a params key copied at {path}"
+
+
+def _scope_detector(*, detector_id: str, binding: str, channels: list[str] | None, params: Any,
+                    tenant: str = ep_mod.TENANT_ID) -> SiteDetector:
+    return SiteDetector(tenant_id=tenant, greenhouse_id=ep_mod.GREENHOUSE_ID, detector_id=detector_id,
+                        binding_key=binding, channels=channels, state="shadow", params=params)
+
+
+def _read_scope(tmp_path: Path, rows: list[Any], *, rest_rule: bool = True) -> dict:
+    async def go() -> dict:
+        engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'scope.sqlite'}")
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            sessions = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+            async with sessions() as db:
+                db.add_all(rows)
+                await db.commit()
+            return (await ep_mod._read_all(sessions, rest_rule=rest_rule))["meta"]
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(go())
+
+
+def test_rest_rule_reads_a_season_block(tmp_path: Path) -> None:
+    block = {
+        "season_map": {"1": "winter", "7": "summer"},
+        "seasons": {
+            "summer": {"weeks": 9, "count": 3, "over_limit": False, "levels": [61.5, 74.25, 88.0],
+                       "max_rest_hours": [5.5, 7.0, 12.25]},
+            "winter": {"weeks": 14, "count": 41, "over_limit": True, "levels": [], "max_rest_hours": []},
+        },
+    }
+    rows = [
+        _scope_detector(detector_id="stuck_tolerant", binding="humidity", channels=["humidity"],
+                        params={"dwell_width": 0.25, "dwell_values": [70.5], "dwell_values_by_season": block}),
+        # not on humidity alone, another detector, another tenant: none of them counts
+        _scope_detector(detector_id="stuck_tolerant", binding="temperature", channels=["temperature"],
+                        params={"dwell_values_by_season": {"seasons": {"x": {"levels": [1.0]}}}}),
+        _scope_detector(detector_id="pair_air_canopy", binding="humidity|x", channels=["humidity"], params={}),
+        _scope_detector(detector_id="stuck_tolerant", binding="humidity", channels=["humidity"], params={},
+                        tenant="someone_else"),
+    ]
+    meta = _read_scope(tmp_path, rows)
+    assert meta["site_detector_bindings"] == 3
+    assert meta["rest_rule"] == {
+        "humidity_bindings": 1,
+        "season_levels_present": True,
+        "seasons": {
+            "summer": {"weeks": 9, "count": 3, "over_limit": False, "levels_count": 3},
+            "winter": {"weeks": 14, "count": 41, "over_limit": True, "levels_count": 0},
+        },
+    }
+
+
+def test_rest_rule_without_a_season_block_or_with_two_bindings(tmp_path: Path) -> None:
+    one = [_scope_detector(detector_id="stuck_tolerant", binding="humidity", channels=["humidity"],
+                           params={"dwell_width": 0.25, "dwell_values": [70.5]})]
+    assert _read_scope(tmp_path, one)["rest_rule"] == {
+        "humidity_bindings": 1, "season_levels_present": False, "seasons": {},
+    }
+    two = [
+        _scope_detector(detector_id="stuck_tolerant", binding="humidity_a", channels=["humidity"], params={}),
+        _scope_detector(detector_id="stuck_tolerant", binding="humidity_b", channels=["humidity"], params={}),
+    ]
+    (tmp_path / "two").mkdir()
+    assert _read_scope(tmp_path / "two", two)["rest_rule"] == {"humidity_bindings": 2}
+    (tmp_path / "off").mkdir()
+    assert "rest_rule" not in _read_scope(tmp_path / "off", one, rest_rule=False)

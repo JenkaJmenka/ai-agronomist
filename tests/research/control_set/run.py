@@ -1,6 +1,7 @@
 """One arm of the control set: today's score of the code as it is, on the tenant file (ADR-102 D3, D4, D5, §4.4).
 
-``scripts/agents/venv-python.sh -m tests.research.control_set.run --out-dir <dir outside the repository> [--cases <path>]``
+``scripts/agents/venv-python.sh -m tests.research.control_set.run --out-dir <dir outside the repository> [--cases <path>]
+[--stored-config season_map_only [--rest-level-table {default,empty}]]``
 
 What an arm does, and nothing else:
 
@@ -18,6 +19,15 @@ What an arm does, and nothing else:
    counts-only meta of each upload, the injection report, timings, limits L1/L2),
    and check it with ``score.assert_counts_only``.
 
+Options for reading the humidity rest-level rule (ADR-102 section 11, D11 to D13):
+``--stored-config season_map_only`` stores the code default season map as the
+scratch scope's ``operational_config`` row before each upload;
+``--rest-level-table empty`` sets ``stuck_tolerant.SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES``
+to ``()`` for the arm (``default`` leaves it); a table option needs a stored
+config, and a checkout without the table is ``blocked: not the build``. With
+either option, each upload's meta carries the counts-only ``rest_rule`` view and
+the printed text one ``rest rule`` line per upload. Without them the arm is today's.
+
 The score is a measure, not a gate: ``main`` exits 0 whatever it reads. The
 printed text and ``control_set_score.json`` hold case ids, counts and names only;
 the normalised episodes (with timestamps) go to ``episodes_today.json`` in the
@@ -25,7 +35,8 @@ out-dir, which must lie outside the repository.
 
 Import rule (CS-6): importing this module imports nothing under ``src`` and none
 of ``episodes``, ``generated`` or ``tests.research.injection`` (they import
-``src.config``). Those are imported inside the functions.
+``src.config``). Those are imported inside the functions, as are the stored
+document and ``src.models.site_detection.stuck_tolerant`` for the options above.
 """
 
 from __future__ import annotations
@@ -57,6 +68,10 @@ REAL = "real"
 GENERATED = "generated"
 REASON_CHANNEL_MISSING = "channel_missing"
 REASON_NOT_INJECTED = "not_injected"
+STORED_CONFIGS = ("season_map_only",)
+REST_LEVEL_TABLES = ("default", "empty")
+REST_TABLE_ATTR = "SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES"
+NEEDS_STORED_CONFIG = "a rest-level table needs a stored config: without a season map the rule is inert in both arms"
 # Upload meta keys that hold timestamps of the file: kept out of the score.
 _UPLOAD_META_DROPPED = frozenset({"file_start", "file_end"})
 
@@ -118,6 +133,30 @@ def _upload_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in meta.items() if k not in _UPLOAD_META_DROPPED}
 
 
+def _stored_document(name: str) -> dict[str, Any]:
+    """The document stored for ``name`` (the one the fault check stores, ADR-090 section 9.3 (b))."""
+    from src.models.operational_config_store import default_operational_config
+    from tests.research.product import real_data_recheck
+
+    return real_data_recheck.config_arms(default_operational_config())[name]
+
+
+def rest_rule_lines(result: Mapping[str, Any]) -> list[str]:
+    """One line per upload whose meta carries ``rest_rule``: counts and names only."""
+    lines: list[str] = []
+    for name, up in (result.get("meta", {}).get("uploads") or {}).items():
+        rule = up.get("rest_rule") if isinstance(up, Mapping) else None
+        if not isinstance(rule, Mapping):
+            continue
+        present = "present" if rule.get("season_levels_present") else "absent"
+        line = f"rest rule ({name}): bindings {rule.get('humidity_bindings')}, levels {present}"
+        seasons = rule.get("seasons") or {}
+        if seasons:
+            line += ", " + ", ".join(f"{s} {v.get('levels_count')}" for s, v in seasons.items())
+        lines.append(line)
+    return lines
+
+
 def _case_errors(
     cases: Sequence[Mapping[str, Any]], channel_keys: set[str], injection: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, str]:
@@ -167,8 +206,20 @@ def run_arm(
     extra_env: Mapping[str, str] | None = None,
     episodes_out: str | Path | None = None,
     expected_sha256: str | None = None,
+    stored_config: str | None = None,
+    rest_level_table: str | None = None,
 ) -> dict[str, Any]:
-    """Today's score of one arm on ``tenant_csv``: the section 4.4 result with ``meta``."""
+    """Today's score of one arm on ``tenant_csv``: the section 4.4 result with ``meta``.
+
+    ``stored_config`` (None or ``'season_map_only'``) and ``rest_level_table`` (None,
+    ``'default'`` or ``'empty'``) read the humidity rest-level rule (ADR-102 D11 to D13).
+    """
+    if stored_config is not None and stored_config not in STORED_CONFIGS:
+        raise ValueError(f"stored_config must be one of {STORED_CONFIGS} or None, not {stored_config!r}")
+    if rest_level_table is not None and rest_level_table not in REST_LEVEL_TABLES:
+        raise ValueError(f"rest_level_table must be one of {REST_LEVEL_TABLES} or None, not {rest_level_table!r}")
+    if rest_level_table is not None and stored_config is None:
+        raise ValueError(NEEDS_STORED_CONFIG)
     t_total = time.monotonic()
     started = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     tenant = Path(tenant_csv)
@@ -186,6 +237,19 @@ def run_arm(
     if expected_sha256 is not None and tenant_sha != expected_sha256:
         raise Blocked(f"tenant file sha256 {tenant_sha} differs from the expected {expected_sha256}")
 
+    # The rule's own table (ADR-102 D12), imported here: importing run imports nothing under src.
+    stuck_module = None
+    if rest_level_table is not None:
+        from src.models.site_detection import stuck_tolerant as stuck_module
+
+        if not hasattr(stuck_module, REST_TABLE_ATTR):
+            raise Blocked(f"not the build: stuck_tolerant has no {REST_TABLE_ATTR}")
+    document = _stored_document(stored_config) if stored_config is not None else None
+    rest_rule = rest_level_table is not None or stored_config is not None
+    upload_options: dict[str, Any] = {}
+    if document is not None:
+        upload_options = {"stored_config": document, "rest_rule": rest_rule}
+
     # Imported here, not at the top: they import src.config (CS-6 sets switches first).
     from tests.research.control_set import episodes, generated
     from tests.research.injection import corpus
@@ -193,18 +257,25 @@ def run_arm(
     frame = corpus.read_raw_csv(tenant)
     channel_keys = set(corpus.channel_columns(frame))
 
-    # (c) the real upload
-    t0 = time.monotonic()
-    real = episodes.run_upload(tenant, extra_env=extra_env)
-    real_seconds = round(time.monotonic() - t0, 1)
+    saved_table = getattr(stuck_module, REST_TABLE_ATTR) if stuck_module is not None else None
+    if rest_level_table == "empty":
+        setattr(stuck_module, REST_TABLE_ATTR, ())
+    try:
+        # (c) the real upload
+        t0 = time.monotonic()
+        real = episodes.run_upload(tenant, extra_env=extra_env, **upload_options)
+        real_seconds = round(time.monotonic() - t0, 1)
 
-    # (d) the generated upload
-    t0 = time.monotonic()
-    injected, injection = generated.build_generated(frame, cases, seed=doc["generated_seed"])
-    del frame
-    gen = episodes.run_upload_frame(injected, extra_env=extra_env)
-    del injected
-    gen_seconds = round(time.monotonic() - t0, 1)
+        # (d) the generated upload
+        t0 = time.monotonic()
+        injected, injection = generated.build_generated(frame, cases, seed=doc["generated_seed"])
+        del frame
+        gen = episodes.run_upload_frame(injected, extra_env=extra_env, **upload_options)
+        del injected
+        gen_seconds = round(time.monotonic() - t0, 1)
+    finally:
+        if rest_level_table == "empty":
+            setattr(stuck_module, REST_TABLE_ATTR, saved_table)
 
     # (e) each kind on its own upload, with its own file span
     errors = _case_errors(cases, channel_keys, injection)
@@ -237,6 +308,8 @@ def run_arm(
             GENERATED: {**_upload_meta(gen["meta"]), "seconds": gen_seconds, "injection": dict(injection)},
         },
         "extra_env": dict(extra_env) if extra_env is not None else None,
+        "stored_config": stored_config,
+        "rest_level_table": rest_level_table,
         "seconds_total": round(time.monotonic() - t_total, 1),
         "limits": dict(LIMITS),
     }
@@ -264,7 +337,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                                      description=__doc__.split("\n")[0])
     parser.add_argument("--out-dir", required=True, type=Path, help="directory outside the repository")
     parser.add_argument("--cases", type=Path, default=None, help="cases.json (default: the committed set)")
+    parser.add_argument("--stored-config", choices=STORED_CONFIGS, default=None,
+                        help="store this document as the scratch site's operational_config before each upload")
+    parser.add_argument("--rest-level-table", choices=REST_LEVEL_TABLES, default=None,
+                        help="the humidity rest-level table for this arm (needs --stored-config)")
     args = parser.parse_args(argv)
+
+    if args.rest_level_table is not None and args.stored_config is None:
+        print(f"blocked: {NEEDS_STORED_CONFIG}")
+        return EXIT_BLOCKED
 
     value = os.environ.get(TENANT_ENV, "").strip()
     if not value or not Path(value).is_file():
@@ -283,12 +364,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     score_path = out_dir / SCORE_FILE
     episodes_path = out_dir / EPISODES_FILE
     try:
-        result = run_arm(value, cases_path=args.cases, episodes_out=episodes_path)
+        result = run_arm(value, cases_path=args.cases, episodes_out=episodes_path,
+                         stored_config=args.stored_config, rest_level_table=args.rest_level_table)
     except Blocked as exc:
         print(f"blocked: {exc}")
         return EXIT_BLOCKED
     score_path.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    for line in score.render_text(result):
+    for line in score.render_text(result) + rest_rule_lines(result):
         print(line)
     print(f"wrote {score_path}")
     print(f"wrote {episodes_path}")

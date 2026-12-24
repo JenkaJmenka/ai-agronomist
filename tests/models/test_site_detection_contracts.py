@@ -13,6 +13,7 @@ from src.config import (
     SITE_DETECTOR_BUDGET_P90,
     SITE_DETECTOR_EPISODE_GAP_MINUTES,
     SITE_DETECTOR_EVIDENCE_MAX_LIST,
+    SITE_DETECTOR_PARAMS_MAX_LIST,
 )
 from src.models.site_detection import (
     Bound,
@@ -21,6 +22,7 @@ from src.models.site_detection import (
     Inactive,
     SiteDetector,
     assert_json_value,
+    assert_params_value,
     registered_detectors,
 )
 from src.models.site_detection.budget import budget_stats, episodes_per_week, meets_budget, merge_runs
@@ -94,6 +96,43 @@ def test_assert_json_value_rejects_nan_numpy_and_long_list():
     for value in bad:
         with pytest.raises(ValueError):
             assert_json_value(value)
+
+
+def test_assert_params_value_has_the_params_list_limit():
+    """ADR-090 D3: the rules of assert_json_value with the limit SITE_DETECTOR_PARAMS_MAX_LIST."""
+    assert SITE_DETECTOR_PARAMS_MAX_LIST > SITE_DETECTOR_EVIDENCE_MAX_LIST
+    assert_params_value([0.5] * SITE_DETECTOR_PARAMS_MAX_LIST)
+    assert_params_value({"seasons": {"winter": {"levels": [1.0] * SITE_DETECTOR_PARAMS_MAX_LIST}}})
+    # Not vacuous: the same list is too long for evidence.
+    with pytest.raises(ValueError, match="SITE_DETECTOR_EVIDENCE_MAX_LIST"):
+        assert_json_value([0.5] * SITE_DETECTOR_PARAMS_MAX_LIST)
+    bad = [
+        [0.5] * (SITE_DETECTOR_PARAMS_MAX_LIST + 1),
+        {"nested": {"levels": [1.0] * (SITE_DETECTOR_PARAMS_MAX_LIST + 1)}},
+        float("nan"),
+        {"x": math.inf},
+        {"x": -math.inf},
+        np.float64(1.0),
+        {"n": np.int64(2)},
+        [np.float64(1.0)],
+        np.array([1.0]),
+        {1: "non-str key"},
+        pd.Timestamp("2026-01-01", tz="UTC"),
+    ]
+    for value in bad:
+        with pytest.raises(ValueError):
+            assert_params_value(value)
+    with pytest.raises(ValueError, match="SITE_DETECTOR_PARAMS_MAX_LIST"):
+        assert_params_value([0] * (SITE_DETECTOR_PARAMS_MAX_LIST + 1))
+
+
+def test_assert_params_value_reads_the_limit_at_call_time(monkeypatch):
+    from src.models.site_detection import contracts
+
+    monkeypatch.setattr(contracts, "SITE_DETECTOR_PARAMS_MAX_LIST", 3)
+    assert_params_value([0, 1, 2])
+    with pytest.raises(ValueError):
+        assert_params_value([0, 1, 2, 3])
 
 
 def test_merge_runs_gap_under_60_minutes():

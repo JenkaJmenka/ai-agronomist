@@ -2977,6 +2977,12 @@ SITE_DETECTOR_EPISODE_GAP_MINUTES: int = 60
 # never a series. Same as the LLM_MAX_SERIES_LEN default (ADR-018 §4.3).
 SITE_DETECTOR_EVIDENCE_MAX_LIST: int = 8
 
+# Longest list allowed in detector params (assert_params_value), ADR-090 D3.
+# A SAFETY LIMIT, NOT A TUNED VALUE: set before any run of the build, far below
+# the 288 samples of one day at the five-minute cadence, so a params list still
+# cannot hold a series. Evidence keeps SITE_DETECTOR_EVIDENCE_MAX_LIST.
+SITE_DETECTOR_PARAMS_MAX_LIST: int = 64
+
 # Coverage floor of the bound channels for a UTC week to count as clean
 # (ADR-030 §5). A default, NOT a calibrated value.
 SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE: float = 0.9
@@ -3180,6 +3186,16 @@ SITE_LIMIT_REST_WITHOUT_EXPLANATION: Tuple[str, ...] = ("relative_humidity", "hu
 # largest value of STUCK_TOLERANT_MIN_HOURS_GRID (the detector's lookback). An
 # empty dict gives today's behaviour.
 SITE_STUCK_MIN_DURATION_HOURS: Dict[str, float] = {"humidity_deficit": 4.0}
+# Inventory quantities whose stuck_tolerant binding gets rest levels per season,
+# learned from the clean weeks of each season of the stored season map and added
+# after the pooled calibration (ADR-090 D1, D2). A definition chosen by Eugene at
+# gate HI-G1, not a value tuned on data. An empty tuple gives the detector of
+# before ADR-090 exactly.
+SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES: Tuple[str, ...] = ("relative_humidity",)
+# Most clean weeks per season the runner selects as rest weeks for the rest
+# levels per season (ADR-090 D4; read by the runner). A bound on the cost, not a
+# tuned value: on a file of one year it selects every clean week of a season.
+SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON: int = 52
 # stuck_tolerant heating rest (ADR-055 section 4): a heating pipe resting while
 # heating is not demanded is not a fault. Inventory (role, quantity) pairs of the
 # heating pipes the rule applies to (a definition: the vocabulary of

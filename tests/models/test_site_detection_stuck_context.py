@@ -42,9 +42,12 @@ def _explained_limit_rule(monkeypatch):
     """This file tests the explained path of ADR-048 D5 (dark, or a stored band that
     reaches 100), which a quantity outside SITE_LIMIT_REST_WITHOUT_EXPLANATION still
     takes; the tuple is emptied here so the path is reached (ADR-061 D1). The
+    table of rest levels per season is emptied too, so the season map is not read here, as ADR-048
+    section 9.2 keeps it for every quantity outside that table (ADR-090 D6); the
     minimum duration table is emptied too, so episodes are reported as by ADR-048 D5 (ADR-061 D2)."""
     monkeypatch.setattr(stuck_tolerant, "SITE_LIMIT_REST_WITHOUT_EXPLANATION", ())
     monkeypatch.setattr(stuck_tolerant, "SITE_STUCK_MIN_DURATION_HOURS", {})
+    monkeypatch.setattr(stuck_tolerant, "SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES", ())
 
 
 # ---------------------------------------------------------------------------
