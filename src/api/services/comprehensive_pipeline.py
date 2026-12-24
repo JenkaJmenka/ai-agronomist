@@ -57,9 +57,6 @@ from src.db.incident_memory import IncidentMemory
 from src.db.models import LearningState, SensorReading
 from src.models.anomaly_attributor import AnomalyAttributor
 from src.models.bias_detector import BiasOffsetDetector as BiasEMADetector
-from src.models.multivariate_mahalanobis_detector import (
-    MultivariateMahalanobisDetector,
-)
 from src.models.band_breach_detector import BAND_TYPE_TO_VOTE, BandBreachDetector  # noqa: F401
 from src.models.confidence_scorer import ConfidenceScorer
 from src.models.data_utils import SENSOR_RANGES
@@ -247,12 +244,6 @@ _DENORM_RANGES = np.array(
     [TEMP_RANGE, HUMIDITY_RANGE, CO2_RANGE, LIGHT_RANGE],
     dtype=np.float32,
 )
-
-# When True, the history-based Mahalanobis path queries the DB and may vote.
-# False until the reference distribution is conditioned on time-of-day and
-# the cutoff derives from the history's own distance distribution (not a fixed
-# chi-squared table).  Re-arming is a one-line change here.
-_MAHALANOBIS_HISTORY_VOTE_ENABLED: bool = False
 
 # Minimum number of stored incidents before enabling dynamic thresholds.
 _MIN_INCIDENTS_FOR_DYNAMIC_THRESHOLD: int = 50
@@ -481,26 +472,6 @@ async def _query_physical_history(
     return _finite_sensor_matrix(rows)
 
 
-async def _rollback_quietly(
-    db: AsyncSession,
-    customer_id: str,
-    greenhouse_id: str,
-) -> None:
-    """Clear an aborted transaction so the rest of the run can continue."""
-    rollback = getattr(db, "rollback", None)
-    if rollback is None:
-        return
-    try:
-        await rollback()
-    except Exception:
-        logger.warning(
-            "Mahalanobis history session rollback failed for tenant %s greenhouse %s",
-            customer_id,
-            greenhouse_id,
-            exc_info=True,
-        )
-
-
 def build_default_baseline(num_sequences: int = 10) -> np.ndarray:
     """Synthetic normal baseline from sensor range midpoints."""
     mids = np.array(
@@ -717,15 +688,9 @@ class ComprehensiveInferencePipeline:
         # Per-(tenant, greenhouse) EMA baseline estimators for CUSUM standardized residuals.
         self._ema_cache: dict[tuple[str, str], EMABaselineEstimator] = {}
         # Phase B SCADA detectors (stateless, shared).
-        # Sensitivity layer (plan P3): joint-implausibility + change-point,
-        # both stateless and shared. They run on the physical-unit window.
-        self._mahalanobis_detector = MultivariateMahalanobisDetector()
         # Per-(tenant, greenhouse, anchor_date) cached diurnal profiles:
         # {(customer_id, greenhouse_id, date): {sensor: {hour: (mean, std)}}}
         self._diurnal_profiles_cache: dict[tuple, Dict[str, Dict[int, tuple]]] = {}
-        # Physical history for the Mahalanobis fit, keyed by tenant and greenhouse.
-        # A live reading builds a new pipeline, so a hit only repeats inside one run.
-        self._mahalanobis_history_cache: dict[tuple[str, str], np.ndarray] = {}
         # Component caching
         self._default_baseline: Optional[np.ndarray] = None
         self._cached_baseline: Optional[np.ndarray] = None
@@ -952,7 +917,7 @@ class ComprehensiveInferencePipeline:
         """Dropout gate, every rule vote and precedence, as a generator.
 
         This is the part of ``_run_with_components`` that runs before the
-        LSTM: all CPU work (detectors, numpy) plus up to three DB lookups.
+        LSTM: all CPU work (detectors, numpy) plus up to two DB lookups.
         The generator ``yield``s each lookup coroutine and receives its result,
         so the caller decides where each one runs. The live rules-only tick
         drives it in a worker thread and awaits the lookups on the event loop
@@ -962,11 +927,9 @@ class ComprehensiveInferencePipeline:
         returns ``_RuleStage(gate_result=...)``; the caller persists it or not.
         """
         seq_ts = now
-        history_before: Optional[datetime] = None
         if sequence_timestamp:
             try:
                 seq_ts = datetime.fromisoformat(sequence_timestamp)
-                history_before = _as_utc(seq_ts)
             except (ValueError, TypeError):
                 pass
 
@@ -1193,46 +1156,6 @@ class ComprehensiveInferencePipeline:
                 customer_id, list(_diurnal.votes["diurnal"]),
             )
             rule_votes["diurnal"] = list(_diurnal.votes["diurnal"])
-
-        # 0g. Multivariate joint-implausibility (rolling Mahalanobis) — catches
-        # in-range readings that are jointly impossible (plan P3). The last
-        # timestep is the current reading under evaluation. Enough stored
-        # history fits the covariance; a short or missing history keeps the
-        # window fit and still votes on the last step only.
-        #
-        # NON-VOTING (2026-11-15): history-based path fired on 9/167 clean windows
-        # and added zero unique detections. Vote suppressed until the reference
-        # distribution is conditioned on time-of-day and the cutoff is taken from
-        # the history's own distance distribution rather than a fixed chi-squared
-        # table.  Controlled by _MAHALANOBIS_HISTORY_VOTE_ENABLED (False by default).
-        # When disabled, neither the DB query nor the covariance fit runs.
-        if _MAHALANOBIS_HISTORY_VOTE_ENABLED:
-            history = yield self._load_mahalanobis_history(
-                customer_id,
-                greenhouse_id,
-                db,
-                before=history_before,
-            )
-            n_sensors = int(_denormed_for_noise.shape[1])
-            history_ready = (
-                history.ndim == 2
-                and history.shape[1] == n_sensors
-                and int(history.shape[0]) >= 2 * n_sensors
-            )
-            if history_ready:
-                mahal_last = self._mahalanobis_detector.score_last_against_history(
-                    _denormed_for_noise,
-                    history,
-                )
-            else:
-                mahal_flags = self._mahalanobis_detector.detect(_denormed_for_noise)
-                mahal_last = bool(mahal_flags and mahal_flags[-1])
-            if mahal_last:
-                logger.warning(
-                    "Multivariate implausibility (non-voting) for tenant %s at current reading",
-                    customer_id,
-                )
-                # rule_votes["multivariate"] intentionally omitted — non-voting.
 
         # 0h. Change-point (BOCPD) — level shifts CUSUM's fixed K/H may miss.
         # Confirmed anywhere in the window on BOCPD_MIN_SENSORS+ channels,
@@ -2006,45 +1929,6 @@ class ComprehensiveInferencePipeline:
         return await load_seasonal_scaler(
             db, tenant_id, greenhouse_id, season, op_config
         )
-
-    async def _load_mahalanobis_history(
-        self,
-        customer_id: str,
-        greenhouse_id: str,
-        db: AsyncSession,
-        *,
-        before: Optional[datetime],
-    ) -> np.ndarray:
-        """Cached finite physical history for the Mahalanobis covariance fit.
-
-        Keyed by tenant and greenhouse. Live enrichment builds a new pipeline
-        per reading, so the hit is the second lookup inside one ``run``.
-        A query failure is logged and returns an empty array; the vote then
-        stays on ``detect()``.
-        """
-        key = (customer_id, greenhouse_id)
-        cached = self._mahalanobis_history_cache.get(key)
-        if cached is not None:
-            return cached
-        try:
-            history = await _query_physical_history(
-                db,
-                customer_id=customer_id,
-                greenhouse_id=greenhouse_id,
-                before=before,
-            )
-        except Exception:
-            logger.warning(
-                "Mahalanobis history load failed for tenant %s greenhouse %s "
-                "(non-critical)",
-                customer_id,
-                greenhouse_id,
-                exc_info=True,
-            )
-            await _rollback_quietly(db, customer_id, greenhouse_id)
-            history = np.empty((0, len(SENSOR_NAMES)), dtype=float)
-        self._mahalanobis_history_cache[key] = history
-        return history
 
     async def _ensure_diurnal_profiles(
         self,
