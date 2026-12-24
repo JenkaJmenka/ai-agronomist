@@ -1,17 +1,20 @@
-# ADR-107: S2 — STEP 0 fixes: word-bounded searches, and the ring-seed tests follow the live-gate removal
+# ADR-112: S2 — STEP 0 fixes: word-bounded searches, and the ring-seed tests follow the live-gate removal
 
 - Status: **Accepted, 2026-12-24.** Plan only: three tasks amended in `.agents/tasks.json`. This ADR changes no code.
 - Date: 2026-12-24
 - Deciders: Eugene (the brief `analysis/detection-refactor/s2-brief-fix-2026-12-24.md`: fix the three tasks,
   behaviour unchanged); architect (D1 to D4 below)
-- Related: ADR-106 (the plan these tasks belong to; its D1 to D9 stand), `.agents/lessons.md` (vacuous tests;
+- Related: ADR-111 (the plan these tasks belong to; its D1 to D9 stand), `.agents/lessons.md` (vacuous tests;
   acceptance names the exact input)
 - Amends: the tasks `S2-MAHAL-PIPE`, `S2-UPLOAD-DIURNAL`, `S2-LIVE-GATE`. No other task, no status field.
+- Number: 112. Written on 2026-12-24 under the number 107 and renumbered the same day together with ADR-111
+  (written under the number 106), because on main the regime-period thread keeps 106 and 107 (ADR-111 §10). No
+  decision text changed.
 
 ## 1. What happened
 
 The three workers stopped at STEP 0 on `origin/main` `4c362d3` and changed nothing, as their briefs told them to.
-STEP 0 did what ADR-106 §1 built it for: the architect had planned without a shell, and three of the searches
+STEP 0 did what ADR-111 §1 built it for: the architect had planned without a shell, and three of the searches
 it wrote were wrong.
 
 | Task | What the worker found | Kind of error |
@@ -75,7 +78,7 @@ The expected STEP 0 lines are the worker's list for `4c362d3`, written into the 
 `tests/live/test_ring_seed_race.py` joins `files_scope` (it is a test of this change; the owner is still
 backend-engineer). Its four tests are ported onto `_handle_rule_episode`, which calls `_wait_for_seed_once`
 before the first rule run (`src/live/scoring.py:574`). The seed guard is machinery the shipped mode uses, so
-deleting the tests would lose coverage of running code (ADR-106 D5 applies unchanged).
+deleting the tests would lose coverage of running code (ADR-111 D5 applies unchanged).
 
 The two modes do not wait at the same moment, and the port must say what the shipped mode does:
 
@@ -119,7 +122,7 @@ an import outside `files_scope`, and `tests/live/test_scoring.py:55`). STEP 0 an
 - The never-ran mutations, the parity checks and the control-set checks of the three tasks.
 - `status`, `passes`, `attempts`, `depends_on` of every task.
 - No test count is a criterion. The two line counts in the `S2-MAHAL-PIPE` spec are a dated record.
-- Collection floor (ADR-106 D9): the ring-seed file has four tests before and after.
+- Collection floor (ADR-111 D9): the ring-seed file has four tests before and after.
 
 ## 4. Limits and one open point
 
@@ -128,6 +131,6 @@ an import outside `files_scope`, and `tests/live/test_scoring.py:55`). STEP 0 an
 - The other S2 tasks were not re-read for the same kind of pattern error (the brief limits this change to three
   tasks). `S2-MAHAL-MOD`, `S2-BIAS-PIPE` and `S2-BIAS-MOD` have STEP 0 searches of the same style; their STEP 0
   will stop them if one is wrong.
-- Open, for the orchestrator: ADR-106 D8 says these three tasks wait for `CS-BASELINE-G`, and ADR-106 §9 has no
+- Open, for the orchestrator: ADR-111 D8 says these three tasks wait for `CS-BASELINE-G`, and ADR-111 §9 has no
   gate record. In `.agents/tasks.json` their `depends_on` is empty and they were dispatched. This ADR does not
   change `depends_on`; whether the gate still applies is Eugene's to say.
