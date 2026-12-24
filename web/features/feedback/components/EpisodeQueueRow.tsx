@@ -14,6 +14,8 @@ interface EpisodeQueueRowProps {
   readonly item: ReviewQueueItem;
   readonly isSelected: boolean;
   readonly onToggle: () => void;
+  /** Opens the AI review side panel for this episode. The row itself shows no AI verdict (ADR-085 D8). */
+  readonly onOpenAiReview: () => void;
   /** The verdict form, rendered under the row while it is selected. */
   readonly children?: ReactNode;
 }
@@ -33,7 +35,13 @@ function episodeSeverity(item: ReviewQueueItem): Severity {
 }
 
 /** One open upload episode in the review queue (ADR-040 §2.5, §2.7). */
-export function EpisodeQueueRow({ item, isSelected, onToggle, children }: EpisodeQueueRowProps) {
+export function EpisodeQueueRow({
+  item,
+  isSelected,
+  onToggle,
+  onOpenAiReview,
+  children,
+}: EpisodeQueueRowProps) {
   const start = formatTs(item.detected_at);
   const end = formatTs(item.end_ts);
   const faultLabel = item.fault_type ? (FAULT_LABELS[item.fault_type] ?? item.fault_type) : null;
@@ -78,9 +86,21 @@ export function EpisodeQueueRow({ item, isSelected, onToggle, children }: Episod
             <MonitoringJumpLink
               timestamp={item.detected_at}
               channels={jumpChannels}
-              episode={{ start_ts: item.detected_at, end_ts: item.end_ts ?? item.detected_at }}
+              episode={{
+                start_ts: item.detected_at,
+                end_ts: item.end_ts ?? item.detected_at,
+                record_id: item.id,
+              }}
             />
           </span>
+          <button
+            type="button"
+            onClick={onOpenAiReview}
+            data-testid={`ai-review-open-${item.id}`}
+            className="rounded-[var(--radius-control)] border border-border px-3 py-1.5 text-sm hover:border-accent"
+          >
+            AI review
+          </button>
           <button
             type="button"
             onClick={onToggle}

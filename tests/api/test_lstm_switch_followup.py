@@ -3,8 +3,8 @@
 - D1: POST /api/models/{tenant}/train answers 409 while the switch is off; the
   retrain worker fails a claimed job without loading a model and leaves a
   finished job alone on redelivery.
-- D2: the online-portion worker's disabled guard runs after the redelivery
-  check, so a recorded portion never rewrites a completed job.
+- D2 (the online-portion worker's guard order) is no longer covered: that
+  worker was removed with the ``/api/learning/*`` routes (no caller).
 - D3: one ``LSTM_DISABLED_REASON`` object, defined in ``src.config``.
 - D4: the ``detector_state`` description names ``disabled``.
 - The enabled side of ``finalize_scores``: with the switch on, a file with no
@@ -31,12 +31,12 @@ from src.api.services import lstm_switch
 from src.api.services import upload_portions
 from src.api.services.lstm_switch import LSTM_DISABLED_DETAIL
 from src.config import SEQ_LEN
-from src.db.jobs import create_job, get_job, record_portion_result, set_job_result
+from src.db.jobs import create_job, get_job, set_job_result
 from src.db.models import Base, Job
 from src.db.session import get_db
 from src.models.model_registry import ModelRegistry
 from src.models.scoring.stream_stages import UploadStreamState
-from src.mq.schemas import OnlineTrainingPortionMessage, RetrainJobMessage
+from src.mq.schemas import RetrainJobMessage
 
 TENANT = "lv7_tenant"
 GH = "gh_lv7"
@@ -184,52 +184,6 @@ async def test_disabled_retrain_redelivery_keeps_finished_job(
     assert fetched.error is None
     resolve.assert_not_called()
     learner_cls.assert_not_called()
-
-
-# ---------------------------------------------------------------------------
-# D2: the online-portion worker
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_disabled_online_redelivery_keeps_completed_job(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import src.workers.training_consumer as tc
-
-    load_base = MagicMock()
-    get_manager = MagicMock()
-    monkeypatch.setattr(tc, "_load_base_model", load_base)
-    monkeypatch.setattr(tc, "_get_manager", get_manager)
-    monkeypatch.setattr(tc, "_manager", None)
-
-    job = await create_job(
-        db_session, tenant_id=TENANT, job_type="training_online", total_portions=1,
-    )
-    recorded = await record_portion_result(
-        db_session, job_id=job.id, portion_idx=0, status="completed",
-        result={"observed": 1},
-    )
-    assert recorded is True
-    await set_job_result(db_session, job.id, status="completed", result={"observed": 1})
-    assert (await get_job(db_session, job.id)).status == "completed"
-
-    _set_switch(monkeypatch, False)
-    msg = OnlineTrainingPortionMessage(
-        job_id=job.id,
-        tenant_id=TENANT,
-        greenhouse_id=GH,
-        portion_idx=0,
-        portion_count=1,
-        sequences=[_sequence()],
-    )
-    await tc.handle_online_portion(msg, db_session)
-
-    fetched = await get_job(db_session, job.id)
-    assert fetched.status == "completed"
-    assert fetched.error is None
-    load_base.assert_not_called()
-    get_manager.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

@@ -183,8 +183,10 @@ async def fetch_kb_chunks_by_key(
 ) -> list[KbChunk]:
     """Chunks of one collection by filter, no vector, one row per chunk_id.
 
-    Order: detector rows first, then chunk_id; or newest first. Raises
-    ``ValueError`` when ``limit`` is below 1.
+    Order: detector rows first, then rows of the query's sensor_type, then
+    chunk_id; or newest first (ADR-103 section 6). The filter admits only a
+    NULL sensor_type or the query's, so a non-NULL one is the query's quantity.
+    Raises ``ValueError`` when ``limit`` is below 1.
     """
     if limit < 1:
         raise ValueError(f"limit must be at least 1, got {limit}")
@@ -201,6 +203,7 @@ async def fetch_kb_chunks_by_key(
         if newest_first
         else (
             case((KbChunk.detector.is_not(None), 0), else_=1),
+            case((KbChunk.sensor_type.is_not(None), 0), else_=1),
             KbChunk.chunk_id,
             KbChunk.scope_key,
         )

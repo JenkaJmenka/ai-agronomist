@@ -107,3 +107,62 @@ describe("UploadPanel — deep-checks note on the result", () => {
     expect(screen.queryByTestId("upload-deep-checks-note")).not.toBeInTheDocument();
   });
 });
+
+describe("UploadPanel — retrain toggle", () => {
+  function readyState(): CsvUploadState {
+    return {
+      ...uploadState(null),
+      validation: { isValid: true, errors: [], warnings: [] },
+    };
+  }
+
+  function pickFile() {
+    const file = new File(["timestamp,temp\n"], "readings.csv", { type: "text/csv" });
+    fireEvent.change(screen.getByTestId("upload-file-input"), { target: { files: [file] } });
+    return file;
+  }
+
+  it("is off by default and the upload carries retrain=false", () => {
+    const state = readyState();
+    useCsvUploadMock.mockReturnValue(state);
+    renderPanel();
+    const file = pickFile();
+
+    expect(screen.getByTestId("upload-retrain-toggle")).not.toBeChecked();
+    fireEvent.click(screen.getByTestId("upload-submit"));
+    expect(state.upload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("upload-confirm"));
+
+    expect(state.upload).toHaveBeenCalledWith({
+      tenant: "tenant_1",
+      gh: "gh_A",
+      file,
+      mode: "analyze",
+      retrain: false,
+    });
+  });
+
+  it("checked, the confirm step says so and the upload carries retrain=true", () => {
+    const state = readyState();
+    useCsvUploadMock.mockReturnValue(state);
+    renderPanel();
+    const file = pickFile();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Ingest data" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Retrain model from this upload" }));
+    fireEvent.click(screen.getByTestId("upload-submit"));
+
+    expect(screen.getByRole("alertdialog", { name: "Confirm upload" })).toHaveTextContent(
+      "Ingest data + retrain the model?",
+    );
+    fireEvent.click(screen.getByTestId("upload-confirm"));
+
+    expect(state.upload).toHaveBeenCalledWith({
+      tenant: "tenant_1",
+      gh: "gh_A",
+      file,
+      mode: "persist",
+      retrain: true,
+    });
+  });
+});

@@ -102,17 +102,6 @@ class UploadFinalizeMessage(BaseModel):
     job_id: str
 
 
-class OnlineTrainingPortionMessage(BaseModel):
-    """A portion of sequences for the online-learning loop."""
-
-    job_id: str
-    tenant_id: str
-    greenhouse_id: Optional[str] = None
-    portion_idx: int = Field(..., ge=0)
-    portion_count: int = Field(..., ge=1)
-    sequences: list[list[list[float]]]
-
-
 class RetrainJobMessage(BaseModel):
     """Full LSTM-VAE retraining job; the worker streams data from the DB."""
 
@@ -148,6 +137,20 @@ class LlmMapMessage(BaseModel):
     """
 
     run_id: str = Field(min_length=1, max_length=36)
+    tenant_id: str
+    greenhouse_id: str
+    schema_version: int = 1
+
+
+class LlmAiReviewMessage(BaseModel):
+    """Ask the llm.ai_review worker to review one alert card (ADR-085 section 5.2).
+
+    The ``episode_ai_reviews`` row is moved to ``pending`` and committed BEFORE
+    this message is published, so the consumer can load it by ``episode_id``
+    and ``tenant_id``. Carries ids only: no evidence and no sensor values.
+    """
+
+    episode_id: str = Field(min_length=1, max_length=36)
     tenant_id: str
     greenhouse_id: str
     schema_version: int = 1

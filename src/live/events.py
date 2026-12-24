@@ -16,13 +16,18 @@ from pydantic import BaseModel, field_validator
 from src.config import SENSOR_NAMES
 
 # ---------------------------------------------------------------------------
-# Canonical channel bounds for live monitoring.
+# Simulated output range of the MOCK SCADA sources only.
 #
-# NOTE: ``src/vendors/base.py`` defines similar bounds inline inside
-# ``validate_canonical_schema`` (a local variable in a static method).
-# Those bounds are private to the validator — we define them here as the
-# shared, importable source for the live-monitoring pipeline.  Vendors
-# are intentionally left untouched.
+# Used by ``src/live/sources/mock_factory._clamp_and_sanitize`` to keep the
+# simulator inside a plausible physical range.  It is NOT a validation or
+# plausibility table for real data: the Priva and Hoogendoorn connectors pass
+# every finite value through unchanged, and out-of-range readings are judged
+# by the out-of-bounds detector against ``src.config.OOB_LIMITS`` (the same
+# limits the upload path uses).  Never clamp a real reading to these bounds:
+# a value over a limit must reach the detector as measured.
+#
+# For the four ML channels every range here lies within ``OOB_LIMITS``, so a
+# mock value never crosses an OOB limit, clamped or not.
 # ---------------------------------------------------------------------------
 CHANNEL_BOUNDS: Dict[str, Tuple[float, float]] = {
     "temperature": (0.0, 50.0),

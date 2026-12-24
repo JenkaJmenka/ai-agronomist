@@ -402,8 +402,9 @@ output rather than Pass-1 flags.
 `warnings` changed from `tuple[str, ...]` to `tuple[Pass1Warning, ...]`.
 **This is a breaking change for the serializer and for `web/openapi.json`.**
 
-Why: `pass1_warnings` reaches the tenant through `POST /api/v1/bootstrap/run`
-and is published in `web/openapi.json`, and the free-text form named our
+Why: `pass1_warnings` reached the tenant through `POST /api/v1/bootstrap/run`
+(removed 2026-12: no caller; the warnings still land in the cold-start model's
+`metrics_json`) and was published in `web/openapi.json`, and the free-text form named our
 internal environment variables to the customer — it told them to "add it to
 `BOOTSTRAP_MAD_EXCLUDED_CHANNELS`". A warning is now two things with two
 audiences.

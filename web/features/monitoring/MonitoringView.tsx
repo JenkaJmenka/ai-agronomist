@@ -14,11 +14,13 @@ import {
   type SensorRow,
 } from "@/features/monitoring/api/readings";
 import { ChannelToggles } from "@/features/monitoring/components/ChannelToggles";
+import { EpisodeJumpCard } from "@/features/monitoring/components/EpisodeJumpCard";
 import { LiveAnomalyStrip } from "@/features/monitoring/components/LiveAnomalyStrip";
 import { ReadingsTable } from "@/features/monitoring/components/ReadingsTable";
 import { SensorTiles } from "@/features/monitoring/components/SensorTiles";
 import { SensorTimeSeriesChart } from "@/features/monitoring/components/SensorTimeSeriesChart";
 import { useChannelVisibility } from "@/features/monitoring/hooks/useChannelVisibility";
+import { useEpisodeJump } from "@/features/monitoring/hooks/useEpisodeJump";
 import { useLiveReadings } from "@/features/monitoring/hooks/useLiveReadings";
 import { useReadings } from "@/features/monitoring/hooks/useReadings";
 import { useSetpoints } from "@/features/monitoring/hooks/useSetpoints";
@@ -135,6 +137,7 @@ function MonitoringBody({
   } = useReadings();
 
   const { tenant, gh } = useScope();
+  const episodeJump = useEpisodeJump();
   const [live] = useQueryState("live", parseAsBoolean.withDefault(false));
   const [channelParam] = useQueryState("channel", parseAsString);
   const [threshold] = useQueryState("threshold", parseAsFloat.withDefault(DEFAULT_SCORE_THRESHOLD));
@@ -369,8 +372,20 @@ function MonitoringBody({
               anomalyFocusVisible={anomalyFocusVisible}
               affectedByTimestamp={affectedByTimestamp}
               scopeKey={scopeKey}
+              episodeBand={episodeJump.band}
             />
           </Card>
+          {episodeJump.band !== null && episodeJump.from !== null && episodeJump.to !== null ? (
+            <EpisodeJumpCard
+              episodeId={episodeJump.episodeId}
+              from={episodeJump.from}
+              to={episodeJump.to}
+              windowFrom={from}
+              windowTo={to}
+              band={episodeJump.band}
+              onClear={episodeJump.clear}
+            />
+          ) : null}
           <Card
             title={`Readings (${deferredTableRows.length.toLocaleString()} rows, newest first)`}
           >

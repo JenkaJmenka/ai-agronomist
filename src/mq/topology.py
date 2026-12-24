@@ -22,6 +22,7 @@ TRAINING_ONLINE_QUEUE = "training.online"
 TRAINING_RETRAIN_QUEUE = "training.retrain"
 LLM_EXPLAIN_QUEUE = "llm.explain"
 LLM_MAP_QUEUE = "llm.map"  # ADR-041 section 5.1: F2 channel-role suggestions
+LLM_AI_REVIEW_QUEUE = "llm.ai_review"  # ADR-085 section 5.2: AI review verdict of one alert card
 
 MAIN_QUEUES = (
     UPLOAD_PREPARE_QUEUE,      # NEW — declared first
@@ -31,6 +32,7 @@ MAIN_QUEUES = (
     TRAINING_RETRAIN_QUEUE,
     LLM_EXPLAIN_QUEUE,
     LLM_MAP_QUEUE,
+    LLM_AI_REVIEW_QUEUE,
 )
 
 ATTEMPT_HEADER = "x-attempt"

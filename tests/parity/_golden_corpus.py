@@ -254,7 +254,6 @@ _CLOCK_MODULES: tuple[str, ...] = (
     "src.models.operational_config_store",
     "src.models.customer_config_store",
     "src.models.active_learner",
-    "src.models.anomaly_embedding",
 )
 
 

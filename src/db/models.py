@@ -977,6 +977,71 @@ class EpisodeExplanation(Base):
         return f"<EpisodeExplanation(episode_id={self.episode_id!r}, status={self.status!r})>"
 
 
+class EpisodeAiReview(Base):
+    """Current AI review verdict of one persisted ``anomaly_episodes`` row (ADR-085 section 5.2).
+
+    One row per episode; a re-run overwrites it, except requested_at. Deleted with its episode.
+    ``raw_output`` is kept for review and is never returned by the API.
+    ``evidence_hash`` is the hash of the full pack sent, including ``repeats``.
+    """
+
+    __tablename__ = "episode_ai_reviews"
+
+    episode_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("anomaly_episodes.id", ondelete="CASCADE"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, doc="pending | reviewed | unknown | failed")
+    verdict: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    confidence: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    evidence_refs: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    evidence: Mapped[Optional[dict[str, Any]]] = mapped_column(
+        JSON, nullable=True, doc="The exact evidence pack sent (summaries only)")
+    evidence_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True,
+        doc="llm.types.evidence_hash(pack.to_json()), repeats included; skips a duplicate run")
+    raw_output: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True, doc="Raw model output kept when validation failed")
+    unknown_reason: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    provider: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    prompt_version: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    input_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    requested_at: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+        doc="When the review was first requested; set when the row is created, never overwritten "
+            "(ADR-085 section 6, D8)")
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), server_default=func.now(),
+        onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'reviewed', 'unknown', 'failed')",
+            name="ck_episode_ai_reviews_status",
+        ),
+        CheckConstraint(
+            "verdict IS NULL OR verdict IN ('plausible_fault', 'likely_false_alarm', 'cannot_tell')",
+            name="ck_episode_ai_reviews_verdict",
+        ),
+        CheckConstraint(
+            "confidence IS NULL OR confidence IN ('low', 'medium', 'high')",
+            name="ck_episode_ai_reviews_confidence",
+        ),
+        Index("ix_episode_ai_reviews_tenant_gh", "tenant_id", "greenhouse_id"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<EpisodeAiReview(episode_id={self.episode_id!r}, status={self.status!r})>"
+
+
 class EpisodeVerdict(Base):
     """Operator verdict on one persisted upload ``anomaly_episodes`` row (ADR-040 section 2.3).
 
@@ -1751,6 +1816,65 @@ class SiteDetectorMute(Base):
             f"<SiteDetectorMute(tenant_id={self.tenant_id!r},"
             f" greenhouse_id={self.greenhouse_id!r},"
             f" detector_id={self.detector_id!r}, muted_by={self.muted_by!r})>"
+        )
+
+
+# The kinds a greenhouse regime period can have (ADR-107 D1, D4).
+GREENHOUSE_REGIME_KINDS = ("empty", "no_crop")
+
+
+class GreenhouseRegimePeriod(Base):
+    """Dates one greenhouse is marked 'empty' or 'no_crop' (ADR-107 D1, D2).
+
+    A period covers whole UTC days from ``start_date`` to ``end_date``, both
+    inclusive; a NULL ``end_date`` is an open period with no end. Periods of
+    one greenhouse must not overlap: the API refuses an overlap
+    (``src/api/services/regime_periods.py``); the database does not.
+
+    Migration: 048_greenhouse_regime_periods.py
+    """
+
+    __tablename__ = "greenhouse_regime_periods"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    start_date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.datetime.now(datetime.timezone.utc),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.datetime.now(datetime.timezone.utc),
+        server_default=func.now(),
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('empty', 'no_crop')", name="ck_greenhouse_regime_periods_kind"
+        ),
+        CheckConstraint(
+            "end_date IS NULL OR end_date >= start_date",
+            name="ck_greenhouse_regime_periods_dates",
+        ),
+        Index(
+            "ix_greenhouse_regime_periods_scope", "tenant_id", "greenhouse_id", "start_date"
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<GreenhouseRegimePeriod(id={self.id!r}, tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r}, kind={self.kind!r},"
+            f" start_date={self.start_date!r}, end_date={self.end_date!r})>"
         )
 
 

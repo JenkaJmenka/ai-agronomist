@@ -20,8 +20,22 @@ interface MonitoringJumpLinkProps {
    * episode does not shrink to a sliver of the chart and a long one is not
    * clipped. Omit when the sample has no episode context (e.g. Top/Grouped
    * anomalies rows).
+   *
+   * `record_id` is the persisted `anomaly_episodes` id. When it is set (and
+   * both timestamps parse) the link also carries `episodeId`, `episodeFrom`
+   * and `episodeTo`, so Monitoring paints the span (ADR-099 D1).
    */
-  readonly episode?: { readonly start_ts: string; readonly end_ts: string } | null;
+  readonly episode?: {
+    readonly start_ts: string;
+    readonly end_ts: string;
+    readonly record_id?: string | null;
+  } | null;
+}
+
+/** ISO UTC of a timestamp, or null when it does not parse. */
+function isoOrNull(value: string): string | null {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 
 /**
@@ -54,6 +68,14 @@ export function MonitoringJumpLink({ timestamp, channels, episode }: MonitoringJ
   query.set("live", "false");
   if (channels && channels.length > 0) query.set("channel", channels.join(","));
   else query.delete("channel");
+  const recordId = episode?.record_id;
+  const episodeFrom = episode ? isoOrNull(episode.start_ts) : null;
+  const episodeTo = episode ? isoOrNull(episode.end_ts) : null;
+  if (typeof recordId === "string" && recordId !== "" && episodeFrom && episodeTo) {
+    query.set("episodeId", recordId);
+    query.set("episodeFrom", episodeFrom);
+    query.set("episodeTo", episodeTo);
+  }
 
   return (
     <Button asChild variant="secondary" size="sm">

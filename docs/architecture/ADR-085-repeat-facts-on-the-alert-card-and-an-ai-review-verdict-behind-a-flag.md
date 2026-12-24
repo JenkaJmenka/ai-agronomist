@@ -3,7 +3,12 @@
 - Status: **Proposed, 2026-12-16.** Planned as tasks `AG1-1` to `AG4-1` (§9). `AG1-1` is built and passed
   its verifier; the rest is not built yet. **Amended in place, 2026-12-16 (AG1-R, code review
   `docs/review/claude-project-thread-75x6lh.md`):** §3.1 "Shared onsets" (N2), one sentence in §3.5 (N1),
-  task `AG1-4` in §9, the note-by-note record in §10.
+  task `AG1-4` in §9, the note-by-note record in §10. **Amended in place, 2026-12-16 (AG2-R, code review
+  of AG2-1, same file, PR 348):** one sentence in §5 (W1), one sentence in §5.2 and §6 (`requested_at`, C3),
+  task `AG2-4` and the amended `AG2-2` in §9, the note-by-note record in §12. **Amended in place, 2026-12-16
+  (AG2-R2, code review of AG2-2 + AG2-3, same file, PR 350):** the AG2-R2 record at the end of §12, task
+  `AG2-5`. **AG4-R (code review of AG4-1, same file, PR 351):** decided in ADR-093 (task `AG4-2`); §6
+  gains the 503 `publish_failed` message, close-on-row-leave and the neutral unknown-status state.
 - Date: 2026-12-16
 - Deciders: Eugene (the goal; every merge; any switch-on of the flag; AG-3); architect (everything below)
 - Follows: ADR-072 §9.1 (the KB run was read **retire**; follow-up (a): "a card field for the repeat of a
@@ -220,6 +225,12 @@ changes no UI; AG-1 stays backend in substance.
 
 ## 5. AG-2: the AI review verdict
 
+**Duplicated call block (amendment AG2-R, review W1), decided:** the `try … except LlmDisabled /
+EgressViolation / LlmSchemaError` + `release_call` + `_log_outcome` block now exists three times
+(`llm_explain_consumer.py:165-181`, `llm_map_consumer.py`, `ai_review_service.py:178-194`) and is **not**
+factored out in AG2-1; it is revisited when AG2-2's consumer exists, as a tech-lead refactor candidate with
+its own task, never inside AG2-2.
+
 ### 5.1 What it is
 
 One call through `LlmGateway.complete` per request. Input: the F1 pack of the episode (`build_f1_evidence`,
@@ -297,7 +308,9 @@ returned.
   publishes nothing. Otherwise the row goes back to `pending` and one message is published. The consumer
   skips the call when the stored `evidence_hash` equals the hash of the fresh pack **including** `repeats`
   (here the repeat facts are the point) and the row has an answer; it restores the status. So a second
-  request on unchanged evidence costs nothing.
+  request on unchanged evidence costs nothing. The row is kept, not recreated, so `requested_at` stays the
+  time of the **first** request (set when the row is inserted, never overwritten; amendment AG2-R, C3, §12).
+  How the re-request, a stuck `pending` row and two concurrent runs are handled is fixed in §12.
 - **No calls in any task.** The flag stays off in every environment until Eugene switches it; how and when is
   his decision (§8).
 
@@ -315,6 +328,8 @@ returned.
   Grovsen's own rules. An AI verdict next to the form can pull the operator's label towards it. So the row
   shows no verdict, the panel opens only on the operator's click, and `requested_at` is stored so that a
   later evaluation can tell verdicts given after a review was requested. Cost: one click more to see it.
+  `requested_at` is the **first** request (§5.2, §12 C3): from then on an AI verdict may have been on screen,
+  so every operator verdict after it counts as possibly anchored, whatever re-requests followed.
 
 ## 7. What this does not do
 
@@ -347,7 +362,8 @@ returned.
 | `AG1-5` | backend-engineer | (stacked on `agent/AG1-3`) | Review notes AG1-R2 (§11): index migration 046 (P1), `iso_or_none` (T1), test asserts (Q1, Q2), `others_without_level` description (D1) |
 | `AG1-6` | frontend-engineer | (stacked on `agent/AG1-5`) | Regenerate the snapshot and types for D1 only |
 | `AG2-1` | backend-engineer | `AG1-1` | Flag, table and migration, prompt, schema, validator, `run_ai_review` service; tests with a fake provider |
-| `AG2-2` | backend-engineer | `AG2-1` | POST and GET routes, queue `llm.ai_review`, consumer, worker binding; tests |
+| `AG2-4` | backend-engineer | (stacked on `agent/AG2-1`) | Review notes AG2-R (§12) aimed at AG2-1: `requested_at` doc (C3), type hints (T1-T3), tests (Q1, Q2), prompt test without the ADR (Q3), gateway comment (P1) |
+| `AG2-2` | backend-engineer | `AG2-1` | POST and GET routes, queue `llm.ai_review`, consumer, worker binding; tests. Amended by AG2-R (§12): C1, C2, C3, C4, C5, P1 |
 | `AG2-3` | frontend-engineer | (stacked on `agent/AG2-2`) | Regenerate the snapshot and types only |
 | `AG4-1` | frontend-engineer | `AG1-3`, `AG2-3` | The button, `AiReviewPanel` on `SidePanel`, the label, the request, the repeat facts; unit and e2e tests |
 
@@ -399,3 +415,57 @@ A plain `CREATE INDEX` (not `CONCURRENTLY`), as 041: `site_detector_episodes` ho
 not readings, so the build lock is short. Downgrade drops the index. The migration takes number `046`
 after the single head `045` of `agent/AG1-3`; `AG2-1` reads the head of its own base in its STEP 0, so it
 takes the number after whatever is there then (the "045 here" of §5.2 no longer holds once `AG1-5` merges).
+
+## 12. Code review of AG2-1 (2026-12-16, same file, PASS WITH NOTES), amendment AG2-R
+
+Eugene's rule: every note in the same PR (PR 348). Notes aimed at AG2-1's own code go to `AG2-4`
+(backend-engineer, `base_ref` `agent/AG2-1`, no `depends_on`; the orchestrator merges `agent/AG2-4` into the
+PR branch only after its verifier PASS, lessons.md T3). Notes that are constraints on the not-yet-built
+transport go into the spec and acceptance of `AG2-2`, which keeps `depends_on: AG2-1` and therefore starts
+from a base that already carries `AG2-4`. R1 (CI green on PR 348) is the orchestrator's gate, not a task.
+Line numbers below are of `src/api/services/ai_review_service.py` as read in the main checkout on 2026-12-16.
+
+| Note | Decision | Where |
+|---|---|---|
+| C1: a transient or config error leaves the row `pending` with the unit spent; no reaper covers `episode_ai_reviews` | `run_ai_review` is unchanged: such errors propagate (`:178-187`) so the queue retries. The unit is **kept**, as F1 keeps it (`llm_explain_consumer.py:143-144`: "a failed or retried call keeps its unit"). The consumer's terminal hook writes `failed` / `consumer_failed` after the retries, on a row that is still `pending` only. Recovery of a row stuck `pending` (worker died, message lost) is the `pending_max_age_seconds` rule, measured on `updated_at`: the GET reports such a row as `failed` / `stale_pending` (read only, no write), and the next POST re-publishes. `pending_reaper.py` is not extended (decision below) | `AG2-2`; a test pinning today's behaviour in `AG2-4` (Q1) |
+| C2: the flag-off path of `run_ai_review` writes a row | Right for the consumer (§5.2) and stays. The POST checks the flag itself before any write, writes no row and publishes nothing when off, and never calls `run_ai_review` in a request | `AG2-2` |
+| C3: `requested_at` keeps the first request, the column doc says "last" | **First.** §5.2 keeps the row on a re-request ("the row goes back to `pending`"), and D8 needs the earliest moment a verdict could have been on screen (§6). The doc and comments say "first"; the POST sets it only on insert | `AG2-4` (doc), `AG2-2` (POST) |
+| C4: a `failed` row keeps the previous answer's fields | The service is unchanged (the restore at `:150` needs them). The GET returns `verdict`, `reason`, `confidence`, `evidence_refs`, `model`, `prompt_version` only when `status` is `reviewed`, and for `unknown` only what the row holds (the four answer fields are null there by construction, `:203`, `:212-219`) plus `unknown_reason`. A `pending` or `failed` row never shows an earlier verdict | `AG2-2` |
+| C5: two concurrent runs both pass the hash check | **The pending rule, made atomic** (decision below), plus a consumer guard: the consumer calls `run_ai_review` only when the row is `pending`. No row lock | `AG2-2` |
+| P1: a new `LlmGateway` (and provider client) per run when none is passed | The parameter and its default stay; one comment at the build point says a caller running many reviews passes one shared gateway. The AG2-2 consumer keeps a module-level gateway as F1's `_get_gateway` (`llm_explain_consumer.py:46-53`) and passes it | `AG2-4` (comment), `AG2-2` (consumer) |
+| T1: `resp = None` unannotated (`:174`) | `resp: LlmResponse \| None = None` | `AG2-4` |
+| T2: `AiReviewVerdict` redundant in the union (`ai_review.py:78`); `reviewable(record: Any)` (`:98`) | Union without `AiReviewVerdict`; `record` typed by a small `Protocol` with read-only `path` and `source` | `AG2-4` |
+| T3: `assert resp is not None` (`:209`) | Replaced by an explicit `if resp is None: raise RuntimeError(...)`; unreachable, so no behaviour change | `AG2-4` |
+| Q1: the `EgressViolation` branch and the transient path are untested | Two tests: `EgressViolation` gives the unit back and ends `failed` / `egress_violation`; `LlmTimeout` propagates, the row stays `pending`, `calls_today == 1` (pins C1's current behaviour) | `AG2-4` |
+| Q2: the clause `(row.verdict is not None or row.unknown_reason is not None)` (`:150`) is never false in a test | **Kept and tested**, not removed: without it a row with a hash and no answer would be restored as `reviewed` with a null verdict. A test clears the answer of a stored row and expects a second call | `AG2-4` |
+| Q3: `test_prompt_is_the_adr_text` parses this often-amended ADR | The test compares the prompt byte for byte with a constant `EXPECTED_PROMPT` in the test module, copied once from the fenced block of §5.1; it no longer reads this file. A change to the prompt is still a new `PROMPT_VERSION` and an architect pass (§5.1), which updates both | `AG2-4` |
+| W1: the call block exists three times | Recorded in §5 as a decision: not changed in AG2-1, revisited when AG2-2's consumer exists | §5 |
+
+**C5, how concurrent runs are kept apart.**
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| **Atomic pending rule (chosen):** the POST moves a row to `pending` with one conditional statement and publishes only when that statement changed a row: a new row by `INSERT … ON CONFLICT DO NOTHING … RETURNING`, an existing one by `UPDATE … WHERE NOT (status = 'pending' AND updated_at >= now - pending_max_age_seconds) … RETURNING`. The consumer runs `run_ai_review` only for a row in `pending` | Postgres re-checks the `WHERE` of a concurrent `UPDATE` under its row lock, so two POSTs publish once; no transaction is held over a provider call; works the same on SQLite in tests; one POST is one message | A message still retrying after `pending_max_age_seconds` can overlap a re-publish; the shared daily cap bounds that case | **yes** |
+| Row lock `SELECT … FOR UPDATE` in the consumer | Closes the gap inside the consumer | `run_ai_review` commits after `_ensure_row` (`:133`), after `reserve_call` (`:164`) and in every `_save` (`:82`), so the lock is released before the hash check at `:150`; holding it would mean one transaction over the provider call, which §5.2 rejected for requests; SQLite ignores it, so a test cannot show it | no |
+| Nothing beyond today | No work | Two POSTs in one moment, or prefetch > 1, make two paid calls | no |
+
+**C1, recovery of a stuck `pending` row.**
+
+| Option | For | Against | Choice |
+|---|---|---|---|
+| **`pending_max_age_seconds` on read and on POST (chosen)** | No new background job; reviews are on demand, so recovery on the operator's next look is enough; the GET stays read only | The row in the table stays `pending` until the next POST | **yes** |
+| Extend `pending_reaper.py` with a third sweep | The table converges without a request | A third copy of the reaper block; a background write for rows nobody is looking at | no |
+
+**AG2-R2: code review of AG2-2 + AG2-3 (2026-12-16, same file, PR 350, PASS WITH NOTES).** Eugene's rule:
+every note in the same PR. One task, `AG2-5` (backend-engineer, `base_ref` `agent/AG2-2`, no `depends_on`, no
+OpenAPI change: no route signature, status code list or schema changes, so `AG2-3`'s snapshot stays valid);
+the orchestrator merges `agent/AG2-5` into the PR branch only after its verifier PASS (lessons.md, T3).
+
+| Note | Decision | Where |
+|---|---|---|
+| N1: the POST's `publish_failed` UPDATE (`routes/ai_review.py:217-226`) is not conditional on `pending` and not guarded | Its WHERE adds `status = 'pending'`, so a review the consumer already finished after a publish timeout that the broker did accept is not overwritten; the UPDATE and its commit are wrapped as F1 wraps the same write (`explain_enqueue.py:276-289`: failure logged, session rolled back), and the client gets the 503 `publish_failed` in every case | `AG2-5` |
+| N2: a message dropped on `AiReviewNotFound` / `AiReviewNotReviewable` leaves the row `pending` until `pending_max_age_seconds` | **Changed:** the consumer writes `failed` / `not_reviewable` (one value for both exceptions; `WHERE status = 'pending'`, as the terminal hook) and still does not retry, because a spinner that runs for an hour on an episode that can never be reviewed is worse than an immediate, final answer, and the write costs nothing (no call, no unit) | `AG2-5` |
+| N3, N4: atomicity shown on SQLite only; two clocks in the stale rule | **Accepted, no code:** no test runs two POSTs concurrently against Postgres (the C5 argument rests on READ COMMITTED re-checking the UPDATE's WHERE under the row lock), and the stale rule compares the API host's clock with `updated_at` values written partly by the app and partly by the database's `now()`, which is harmless at the 3600 s default but must be revisited if `pending_max_age_seconds` is ever set to seconds or minutes | — |
+| N5: `_row_filter(...) -> tuple` | `tuple[ColumnElement[bool], ...]` | `AG2-5` |
+| N6: the consumer test's `{"id": "ep-elsewhere"}` parameter is a branch marker whose value is never used | An explicit case name, `"case", ["not_reviewable", "not_found"]` | `AG2-5` |
+| N7: `ai_review` imported after `review_queue` in `src/api/main.py:66` | Moved to its alphabetical place (first in the routes import list) | `AG2-5` |

@@ -1133,7 +1133,7 @@ class TestHelperFunctions:
         mock_manager = MagicMock()
         seq = np.zeros((SEQ_LEN, INPUT_DIM), dtype=np.float32)
 
-        with patch("src.api.routes.learning._get_manager", return_value=mock_manager):
+        with patch("src.api.services.online_learning_manager.get_online_learning_manager", return_value=mock_manager):
             _observe_online_learner("tenant_obs", seq, 0.9)
 
         mock_manager.observe.assert_called_once_with("tenant_obs", seq)
@@ -1141,7 +1141,7 @@ class TestHelperFunctions:
     def test_observe_online_learner_propagates_exceptions(self):
         """_observe_online_learner propagates exceptions (caller wraps in try/except)."""
         with patch(
-            "src.api.routes.learning._get_manager",
+            "src.api.services.online_learning_manager.get_online_learning_manager",
             side_effect=RuntimeError("manager gone"),
         ):
             with pytest.raises(RuntimeError, match="manager gone"):

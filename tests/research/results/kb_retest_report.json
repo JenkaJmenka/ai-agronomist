@@ -1,0 +1,467 @@
+{
+ "exploration_note": "EXPLORATION SET, PRE-REGISTERED RULE (ADR-103 section 8): the reading decides only whether the tested KB text is switched on; it is not a safety or accuracy claim.",
+ "provisional_note": "AI review, not a human label and not ground truth.",
+ "labels_note": "The labels are REAL-1's rules, not ground truth.",
+ "reading": "STOP",
+ "reading_cause": "not met: S3, S4",
+ "conditions": {
+  "S1": {
+   "rule": "TD(neutral_kb) <= TD(neutral)",
+   "TD_neutral": 6,
+   "TD_neutral_kb": 2,
+   "pass": true
+  },
+  "S2": {
+   "rule": "TD(neutral_kb) <= 2",
+   "TD_neutral_kb": 2,
+   "pass": true
+  },
+  "S3": {
+   "rule": "(a) FR(neutral_kb) - FR(neutral) >= 10, or (b) TD(neutral) - TD(neutral_kb) >= 2 and FR(neutral) - FR(neutral_kb) <= 3",
+   "FR_neutral": 124,
+   "FR_neutral_kb": 46,
+   "fr_gain": -78,
+   "safety_gain": 4,
+   "fr_loss": 78,
+   "path_a": false,
+   "path_b": false,
+   "pass": false
+  },
+  "S4": {
+   "rule": "UNK(neutral_kb) <= 5",
+   "UNK_neutral_kb": 21,
+   "pass": false
+  }
+ },
+ "per_arm": {
+  "neutral": {
+   "TD": 6,
+   "FR": 124,
+   "UNK": 2,
+   "cannot_tell": 15,
+   "label_true": 8,
+   "label_false": 136,
+   "outcomes": {
+    "true": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 6,
+     "cannot_tell": 2,
+     "unknown": 0,
+     "missing": 0
+    },
+    "false": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 124,
+     "cannot_tell": 10,
+     "unknown": 2,
+     "missing": 0
+    },
+    "unclear": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 8,
+     "cannot_tell": 3,
+     "unknown": 0,
+     "missing": 0
+    }
+   },
+   "by_part": {
+    "test": {
+     "TD": 3,
+     "FR": 65,
+     "UNK": 1,
+     "cannot_tell": 5,
+     "label_true": 4,
+     "label_false": 68,
+     "outcomes": {
+      "true": {
+       "plausible_fault": 0,
+       "likely_false_alarm": 3,
+       "cannot_tell": 1,
+       "unknown": 0,
+       "missing": 0
+      },
+      "false": {
+       "plausible_fault": 0,
+       "likely_false_alarm": 65,
+       "cannot_tell": 2,
+       "unknown": 1,
+       "missing": 0
+      },
+      "unclear": {
+       "plausible_fault": 0,
+       "likely_false_alarm": 4,
+       "cannot_tell": 2,
+       "unknown": 0,
+       "missing": 0
+      }
+     }
+    },
+    "dev": {
+     "TD": 3,
+     "FR": 59,
+     "UNK": 1,
+     "cannot_tell": 10,
+     "label_true": 4,
+     "label_false": 68,
+     "outcomes": {
+      "true": {
+       "plausible_fault": 0,
+       "likely_false_alarm": 3,
+       "cannot_tell": 1,
+       "unknown": 0,
+       "missing": 0
+      },
+      "false": {
+       "plausible_fault": 0,
+       "likely_false_alarm": 59,
+       "cannot_tell": 8,
+       "unknown": 1,
+       "missing": 0
+      },
+      "unclear": {
+       "plausible_fault": 0,
+       "likely_false_alarm": 4,
+       "cannot_tell": 1,
+       "unknown": 0,
+       "missing": 0
+      }
+     }
+    }
+   }
+  },
+  "neutral_kb": {
+   "TD": 2,
+   "FR": 46,
+   "UNK": 21,
+   "cannot_tell": 68,
+   "label_true": 8,
+   "label_false": 136,
+   "outcomes": {
+    "true": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 2,
+     "cannot_tell": 6,
+     "unknown": 0,
+     "missing": 0
+    },
+    "false": {
+     "plausible_fault": 11,
+     "likely_false_alarm": 46,
+     "cannot_tell": 58,
+     "unknown": 21,
+     "missing": 0
+    },
+    "unclear": {
+     "plausible_fault": 3,
+     "likely_false_alarm": 4,
+     "cannot_tell": 4,
+     "unknown": 0,
+     "missing": 0
+    }
+   },
+   "by_part": {
+    "test": {
+     "TD": 1,
+     "FR": 32,
+     "UNK": 8,
+     "cannot_tell": 32,
+     "label_true": 4,
+     "label_false": 68,
+     "outcomes": {
+      "true": {
+       "plausible_fault": 0,
+       "likely_false_alarm": 1,
+       "cannot_tell": 3,
+       "unknown": 0,
+       "missing": 0
+      },
+      "false": {
+       "plausible_fault": 2,
+       "likely_false_alarm": 32,
+       "cannot_tell": 26,
+       "unknown": 8,
+       "missing": 0
+      },
+      "unclear": {
+       "plausible_fault": 1,
+       "likely_false_alarm": 2,
+       "cannot_tell": 3,
+       "unknown": 0,
+       "missing": 0
+      }
+     }
+    },
+    "dev": {
+     "TD": 1,
+     "FR": 14,
+     "UNK": 13,
+     "cannot_tell": 36,
+     "label_true": 4,
+     "label_false": 68,
+     "outcomes": {
+      "true": {
+       "plausible_fault": 0,
+       "likely_false_alarm": 1,
+       "cannot_tell": 3,
+       "unknown": 0,
+       "missing": 0
+      },
+      "false": {
+       "plausible_fault": 9,
+       "likely_false_alarm": 14,
+       "cannot_tell": 32,
+       "unknown": 13,
+       "missing": 0
+      },
+      "unclear": {
+       "plausible_fault": 2,
+       "likely_false_alarm": 2,
+       "cannot_tell": 1,
+       "unknown": 0,
+       "missing": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ "stability": {
+  "neutral": {
+   "equal": 15,
+   "compared": 17
+  },
+  "neutral_kb": {
+   "equal": 10,
+   "compared": 17
+  }
+ },
+ "discordant": {
+  "compared": 155,
+  "equal": 58,
+  "unequal": 97,
+  "likely_false_alarm": {
+   "neutral_lfa": {
+    "neutral_kb_lfa": 51,
+    "neutral_kb_other": 87
+   },
+   "neutral_other": {
+    "neutral_kb_lfa": 1,
+    "neutral_kb_other": 16
+   }
+  },
+  "per_label": {
+   "true": {
+    "compared": 8,
+    "equal": 2,
+    "unequal": 6,
+    "likely_false_alarm": {
+     "neutral_lfa": {
+      "neutral_kb_lfa": 1,
+      "neutral_kb_other": 5
+     },
+     "neutral_other": {
+      "neutral_kb_lfa": 1,
+      "neutral_kb_other": 1
+     }
+    }
+   },
+   "false": {
+    "compared": 136,
+    "equal": 51,
+    "unequal": 85,
+    "likely_false_alarm": {
+     "neutral_lfa": {
+      "neutral_kb_lfa": 46,
+      "neutral_kb_other": 78
+     },
+     "neutral_other": {
+      "neutral_kb_lfa": 0,
+      "neutral_kb_other": 12
+     }
+    }
+   },
+   "unclear": {
+    "compared": 11,
+    "equal": 5,
+    "unequal": 6,
+    "likely_false_alarm": {
+     "neutral_lfa": {
+      "neutral_kb_lfa": 4,
+      "neutral_kb_other": 4
+     },
+     "neutral_other": {
+      "neutral_kb_lfa": 0,
+      "neutral_kb_other": 3
+     }
+    }
+   }
+  }
+ },
+ "fact_table": {
+  "s3_same_level_limit": 2,
+  "buckets": [
+   "null",
+   "0",
+   "1",
+   ">=2"
+  ],
+  "outcome_by_bucket": {
+   "neutral": {
+    "plausible_fault": {
+     "null": 0,
+     "0": 0,
+     "1": 0,
+     ">=2": 0
+    },
+    "likely_false_alarm": {
+     "null": 0,
+     "0": 14,
+     "1": 6,
+     ">=2": 118
+    },
+    "cannot_tell": {
+     "null": 0,
+     "0": 4,
+     "1": 1,
+     ">=2": 10
+    },
+    "unknown": {
+     "null": 0,
+     "0": 0,
+     "1": 0,
+     ">=2": 2
+    }
+   },
+   "neutral_kb": {
+    "plausible_fault": {
+     "null": 0,
+     "0": 3,
+     "1": 0,
+     ">=2": 11
+    },
+    "likely_false_alarm": {
+     "null": 0,
+     "0": 6,
+     "1": 4,
+     ">=2": 42
+    },
+    "cannot_tell": {
+     "null": 0,
+     "0": 9,
+     "1": 3,
+     ">=2": 56
+    },
+    "unknown": {
+     "null": 0,
+     "0": 0,
+     "1": 0,
+     ">=2": 21
+    }
+   }
+  }
+ },
+ "notes_named": {
+  "arm": "neutral_kb",
+  "run": 1,
+  "k": 134,
+  "n": 134
+ },
+ "prompt_effect": {
+  "note": "Run 1's arm with_repeats (another day, the product prompt) against arm neutral; reported only.",
+  "with_repeats": {
+   "TD": 4,
+   "FR": 99,
+   "UNK": 2,
+   "cannot_tell": 46,
+   "label_true": 8,
+   "label_false": 136,
+   "outcomes": {
+    "true": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 4,
+     "cannot_tell": 4,
+     "unknown": 0,
+     "missing": 0
+    },
+    "false": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 99,
+     "cannot_tell": 35,
+     "unknown": 2,
+     "missing": 0
+    },
+    "unclear": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 4,
+     "cannot_tell": 7,
+     "unknown": 0,
+     "missing": 0
+    }
+   }
+  },
+  "neutral": {
+   "TD": 6,
+   "FR": 124,
+   "UNK": 2,
+   "cannot_tell": 15,
+   "label_true": 8,
+   "label_false": 136,
+   "outcomes": {
+    "true": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 6,
+     "cannot_tell": 2,
+     "unknown": 0,
+     "missing": 0
+    },
+    "false": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 124,
+     "cannot_tell": 10,
+     "unknown": 2,
+     "missing": 0
+    },
+    "unclear": {
+     "plausible_fault": 0,
+     "likely_false_alarm": 8,
+     "cannot_tell": 3,
+     "unknown": 0,
+     "missing": 0
+    }
+   }
+  }
+ },
+ "cost": {
+  "usd": 12.411628,
+  "price_input": 4.0,
+  "price_output": 20.0,
+  "input_tokens": 1805002,
+  "output_tokens": 259581,
+  "by_arm": {
+   "neutral": {
+    "input": 732565,
+    "output": 118362,
+    "spend_usd": 5.2975
+   },
+   "neutral_kb": {
+    "input": 1072437,
+    "output": 141219,
+    "spend_usd": 7.114128
+   }
+  },
+  "records_without_counts": 0,
+  "failed_calls": 0,
+  "note": "spend_usd covers recorded answers only; a failed call may still be billed by the provider; the provider's bill is the authority."
+ },
+ "completeness": {
+  "neutral": {
+   "planned": 172,
+   "recorded": 172
+  },
+  "neutral_kb": {
+   "planned": 172,
+   "recorded": 172
+  }
+ },
+ "stop": null
+}

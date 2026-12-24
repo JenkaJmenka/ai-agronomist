@@ -54,82 +54,6 @@
         }
       }
     },
-    "/api/v1/bootstrap/run": {
-      "post": {
-        "tags": [
-          "bootstrap"
-        ],
-        "summary": "Run Bootstrap",
-        "description": "Run the two-pass cold-start bootstrap pipeline on a raw SCADA CSV.\n\nThe uploaded CSV is written to a temporary file, processed through\nPass 1 (physics + IsolationForest cleaning) and Pass 2 (LSTM-VAE\ntraining + full inference), and the merged per-row result is returned.\n\nArgs:\n    file: Raw SCADA CSV upload.\n    tenant_id: Tenant identifier used for multi-tenant output isolation.\n\nReturns:\n    BootstrapRunResponse with ingestion counts and per-row results.\n\nRaises:\n    HTTPException 422: CSV could not be read (FileNotFoundError).\n    HTTPException 400: Fewer than 100 clean rows after Pass 1.\n    HTTPException 500: Unexpected pipeline or training failure.",
-        "operationId": "run_bootstrap_api_v1_bootstrap_run_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_run_bootstrap_api_v1_bootstrap_run_post"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BootstrapRunResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/upload": {
       "post": {
         "summary": "Upload Csv",
@@ -2059,7 +1983,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/src__api__schemas__incidents__StatisticsResponse"
+                  "$ref": "#/components/schemas/StatisticsResponse"
                 }
               }
             }
@@ -2591,824 +2515,6 @@
         }
       }
     },
-    "/api/learning/observe": {
-      "post": {
-        "tags": [
-          "learning"
-        ],
-        "summary": "Observe Sequences",
-        "description": "Feed a batch of sequences to the tenant's online learner.",
-        "operationId": "observe_sequences_api_learning_observe_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ObserveRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ObserveResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/learning/jobs/observe": {
-      "post": {
-        "tags": [
-          "learning"
-        ],
-        "summary": "Observe Sequences Async",
-        "description": "Queue observations for portion-wise online learning on the worker.\n\nOnce observations flow through the queue, the worker owns learner state\n(single writer); the sync /observe endpoint remains for small interactive\nbatches and tests. Poll /api/jobs/{job_id} for progress.",
-        "operationId": "observe_sequences_async_api_learning_jobs_observe_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ObserveRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/learning/predict": {
-      "post": {
-        "tags": [
-          "learning"
-        ],
-        "summary": "Predict Sequence",
-        "description": "Score one sequence with the tenant's adapted model (or the base model).",
-        "operationId": "predict_sequence_api_learning_predict_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PredictRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PredictResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/learning/statistics": {
-      "get": {
-        "tags": [
-          "learning"
-        ],
-        "summary": "Get Statistics",
-        "description": "Live learner statistics merged with the persisted learning summary.",
-        "operationId": "get_statistics_api_learning_statistics_get",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Tenant Id"
-            }
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LearnerStatisticsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/learning/history": {
-      "get": {
-        "tags": [
-          "learning"
-        ],
-        "summary": "Get History",
-        "description": "Learning events for a tenant, newest first, optionally filtered.",
-        "operationId": "get_history_api_learning_history_get",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Tenant Id"
-            }
-          },
-          {
-            "name": "greenhouse_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Greenhouse Id"
-            }
-          },
-          {
-            "name": "event_type",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Event Type"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 1000,
-              "minimum": 1,
-              "default": 100,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/LearningHistoryEntry"
-                  },
-                  "title": "Response Get History Api Learning History Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/learning/drift": {
-      "get": {
-        "tags": [
-          "learning"
-        ],
-        "summary": "Get Drift",
-        "description": "Latest persisted drift check plus live detector state for a tenant.",
-        "operationId": "get_drift_api_learning_drift_get",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Tenant Id"
-            }
-          },
-          {
-            "name": "greenhouse_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Greenhouse Id"
-            }
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DriftStateResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/learning/models/{tenant_id}/active-version": {
-      "get": {
-        "tags": [
-          "learning"
-        ],
-        "summary": "Get Active Model Version",
-        "description": "Return the currently deployed model version for a tenant.\n\nReturns 404 when no ModelDeployment with is_current=True exists for the tenant.",
-        "operationId": "get_active_model_version_api_learning_models__tenant_id__active_version_get",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Tenant Id"
-            }
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ActiveModelVersionResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/learning/models": {
-      "delete": {
-        "tags": [
-          "learning"
-        ],
-        "summary": "Clear Models",
-        "description": "Clears all trained models for a tenant, resetting them to the base model.",
-        "operationId": "clear_models_api_learning_models_delete",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Tenant Id"
-            }
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/feedback/mark": {
-      "post": {
-        "tags": [
-          "feedback"
-        ],
-        "summary": "Mark Feedback",
-        "description": "Operator marks an incident as true anomaly or false positive.\n\nAutomatically triggers learning if retraining criteria are met.",
-        "operationId": "mark_feedback_api_feedback_mark_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeedbackMarkRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeedbackMarkResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/feedback/statistics/{tenant_id}": {
-      "get": {
-        "tags": [
-          "feedback"
-        ],
-        "summary": "Feedback Statistics",
-        "description": "Return feedback statistics and learning progress for a tenant.",
-        "operationId": "feedback_statistics_api_feedback_statistics__tenant_id__get",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Tenant Id"
-            }
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/src__api__schemas__feedback__StatisticsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/feedback/learning-progress/{tenant_id}": {
       "get": {
         "tags": [
@@ -3467,82 +2573,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LearningProgressResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/feedback/record-outcome": {
-      "post": {
-        "tags": [
-          "feedback"
-        ],
-        "summary": "Record Outcome",
-        "description": "Record whether an operator's past feedback was accurate.\n\nUpdates the operator's EMA reliability score in the per-customer\norchestrator.",
-        "operationId": "record_outcome_api_feedback_record_outcome_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordOutcomeRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordOutcomeResponse"
                 }
               }
             }
@@ -3799,6 +2829,194 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EpisodeVerdictResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/feedback/episodes/{episode_id}/ai-review": {
+      "post": {
+        "tags": [
+          "ai-review"
+        ],
+        "summary": "Post Ai Review",
+        "description": "Request the AI review of one alert card; the worker runs it.",
+        "operationId": "post_ai_review_api_feedback_episodes__episode_id__ai_review_post",
+        "parameters": [
+          {
+            "name": "episode_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Episode Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiReviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "ai-review"
+        ],
+        "summary": "Get Ai Review",
+        "description": "The current AI review of one alert card. Read only; not cached.",
+        "operationId": "get_ai_review_api_feedback_episodes__episode_id__ai_review_get",
+        "parameters": [
+          {
+            "name": "episode_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Episode Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiReviewResponse"
                 }
               }
             }
@@ -4199,206 +3417,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MetricsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/gas/summary": {
-      "get": {
-        "tags": [
-          "gas"
-        ],
-        "summary": "Gas Summary",
-        "description": "Return per-column gas anomaly baselines and time-series for the window.\n\nThe baseline is fitted from all readings in the window, then each reading\nis scored against it.  Synthetic readings are excluded.",
-        "operationId": "gas_summary_api_gas_summary_get",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Tenant Id"
-            }
-          },
-          {
-            "name": "greenhouse_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Greenhouse Id"
-            }
-          },
-          {
-            "name": "hours",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 8760,
-              "minimum": 1,
-              "description": "Lookback window in hours",
-              "default": 24,
-              "title": "Hours"
-            },
-            "description": "Lookback window in hours"
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GasSummaryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/gas/readings": {
-      "get": {
-        "tags": [
-          "gas"
-        ],
-        "summary": "Gas Readings",
-        "description": "Return raw gas sensor time-series without anomaly scoring.\n\nUseful for charting tools that want unprocessed data.  Synthetic\nreadings are excluded.",
-        "operationId": "gas_readings_api_gas_readings_get",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Tenant Id"
-            }
-          },
-          {
-            "name": "greenhouse_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Greenhouse Id"
-            }
-          },
-          {
-            "name": "hours",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 8760,
-              "minimum": 1,
-              "description": "Lookback window in hours",
-              "default": 24,
-              "title": "Hours"
-            },
-            "description": "Lookback window in hours"
-          },
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GasReadingsResponse"
                 }
               }
             }
@@ -6329,538 +5347,6 @@
         }
       }
     },
-    "/api/network/rtt-jitter": {
-      "post": {
-        "tags": [
-          "network-anomalies"
-        ],
-        "summary": "Check Rtt Jitter",
-        "description": "Check a single RTT measurement for latency and jitter anomalies.\n\nThe per-tenant detector remembers the previous RTT, so jitter works\nacross consecutive requests; ``previous_rtt_ms`` overrides it.",
-        "operationId": "check_rtt_jitter_api_network_rtt_jitter_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RTTCheckRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RTTCheckResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/network/iat": {
-      "post": {
-        "tags": [
-          "network-anomalies"
-        ],
-        "summary": "Check Iat",
-        "description": "Check an inter-packet interval series for CV / spacing anomalies.\n\nStateless and tenant-agnostic \u2014 see module docstring.",
-        "operationId": "check_iat_api_network_iat_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IATCheckRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IATCheckResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/network/tcp-handshake": {
-      "post": {
-        "tags": [
-          "network-anomalies"
-        ],
-        "summary": "Check Tcp Handshake",
-        "description": "Check a TCP handshake latency.\n\nStateless and tenant-agnostic \u2014 see module docstring.",
-        "operationId": "check_tcp_handshake_api_network_tcp_handshake_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TCPCheckRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnomalyFlagResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/network/dhcp-fingerprint": {
-      "post": {
-        "tags": [
-          "network-anomalies"
-        ],
-        "summary": "Check Dhcp Fingerprint",
-        "description": "Validate DHCP configuration fingerprint against baseline.\n\nStateless and tenant-agnostic \u2014 see module docstring.",
-        "operationId": "check_dhcp_fingerprint_api_network_dhcp_fingerprint_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DHCPCheckRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnomalyFlagResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/network/service-response": {
-      "post": {
-        "tags": [
-          "network-anomalies"
-        ],
-        "summary": "Check Service Response",
-        "description": "Check a service response duration against the dynamic P99 threshold.\n\nEvery observed duration feeds the per-tenant rolling window (after\ndetection, so a sample never softens its own check); the threshold is\nP99 of that window with the static baseline as a floor.",
-        "operationId": "check_service_response_api_network_service_response_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ServiceCheckRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnomalyFlagResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/network/threat/fit": {
-      "post": {
-        "tags": [
-          "network-anomalies"
-        ],
-        "summary": "Fit Threat Detector",
-        "description": "Fit the per-tenant Isolation Forest on normal-traffic vectors.",
-        "operationId": "fit_threat_detector_api_network_threat_fit_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ThreatFitRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ThreatFitResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/network/threat/score": {
-      "post": {
-        "tags": [
-          "network-anomalies"
-        ],
-        "summary": "Score Threat",
-        "description": "Score a feature vector against the tenant's fitted Isolation Forest.",
-        "operationId": "score_threat_api_network_threat_score_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "name": "X-Tenant-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ThreatScoreRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ThreatScoreResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/anomalies/groups": {
       "get": {
         "tags": [
@@ -7416,6 +5902,228 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EpisodeRepeatsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/anomalies/episodes/{episode_id}/detector-evidence": {
+      "get": {
+        "tags": [
+          "Anomalies"
+        ],
+        "summary": "Get Episode Detector Evidence",
+        "description": "The site detector evidence of one persisted episode (ADR-099 D3).\n\nDeliberately not cached. Two statements: the ``anomaly_episodes`` row and\nthe linked ``site_detector_episodes`` row. 404 only when the tenant and\ngreenhouse have no such ``anomaly_episodes`` row; without a linked site\nrow the answer is 200 with ``available`` false.",
+        "operationId": "get_episode_detector_evidence_api_anomalies_episodes__episode_id__detector_evidence_get",
+        "parameters": [
+          {
+            "name": "episode_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Episode Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "default",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorEvidenceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/anomalies/episodes/{episode_id}/detector-series": {
+      "get": {
+        "tags": [
+          "Anomalies"
+        ],
+        "summary": "Get Episode Detector Series",
+        "description": "The residual of the linked episode's bound channels with its clean band (ADR-099 D5).\n\nDeliberately not cached; read only. ``start`` and ``end`` come together\n(422 otherwise, and when ``end`` is not after ``start``); without them the\nwindow is the episode span padded on both sides. 404 only when the tenant\nand greenhouse have no such ``anomaly_episodes`` row; a series that cannot\nbe drawn is 200 with ``available`` false and a ``reason``.",
+        "operationId": "get_episode_detector_series_api_anomalies_episodes__episode_id__detector_series_get",
+        "parameters": [
+          {
+            "name": "episode_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Episode Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "greenhouse_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "default",
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorSeriesResponse"
                 }
               }
             }
@@ -9369,6 +8077,365 @@
         }
       }
     },
+    "/api/greenhouses/{greenhouse_id}/regime-periods": {
+      "get": {
+        "tags": [
+          "Regime periods"
+        ],
+        "summary": "Get Regime Periods",
+        "description": "The regime periods of one greenhouse, newest start first.",
+        "operationId": "get_regime_periods_api_greenhouses__greenhouse_id__regime_periods_get",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegimePeriodsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Regime periods"
+        ],
+        "summary": "Post Regime Period",
+        "description": "Mark a period; 409 when it overlaps another period of the greenhouse.\n\nAfter the response, a background pass applies the new period's day range\nto the greenhouse's stored data (ADR-107 D9).",
+        "operationId": "post_regime_period_api_greenhouses__greenhouse_id__regime_periods_post",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegimePeriodBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegimePeriodItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/greenhouses/{greenhouse_id}/regime-periods/{period_id}": {
+      "put": {
+        "tags": [
+          "Regime periods"
+        ],
+        "summary": "Put Regime Period",
+        "description": "Replace kind and dates of one period; 404 for a period of another scope.\n\nAfter the response, a background pass applies the change to the\ngreenhouse's stored data over the union of the old and the new day range\n(ADR-107 D9).",
+        "operationId": "put_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__put",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "period_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
+              "title": "Period Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegimePeriodBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegimePeriodItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Regime periods"
+        ],
+        "summary": "Delete Regime Period",
+        "description": "Delete one period; 404 for a period of another scope.\n\nAfter the response, a background pass applies the removal to the\ngreenhouse's stored data over the old day range, which brings silenced\nepisodes back (ADR-107 D9).",
+        "operationId": "delete_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__delete",
+        "parameters": [
+          {
+            "name": "greenhouse_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Greenhouse Id"
+            }
+          },
+          {
+            "name": "period_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
+              "title": "Period Id"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/greenhouses/{greenhouse_id}/channel-mapping/runs": {
       "post": {
         "tags": [
@@ -9689,26 +8756,162 @@
         ],
         "title": "ActivateRequest"
       },
-      "ActiveModelVersionResponse": {
+      "AiReviewResponse": {
         "properties": {
-          "model_id": {
+          "label": {
             "type": "string",
-            "title": "Model Id",
-            "description": "Identifier of the active model version"
+            "const": "AI review, not a human agronomist",
+            "title": "Label",
+            "default": "AI review, not a human agronomist"
           },
-          "checkpoint_path": {
+          "episode_id": {
             "type": "string",
-            "title": "Checkpoint Path",
-            "description": "Path to the model checkpoint file"
+            "title": "Episode Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "reviewed",
+              "unknown",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "plausible_fault",
+                  "likely_false_alarm",
+                  "cannot_tell"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Refs"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "model_id",
-          "checkpoint_path"
+          "episode_id",
+          "status"
         ],
-        "title": "ActiveModelVersionResponse",
-        "description": "Active model deployment for a tenant."
+        "title": "AiReviewResponse",
+        "description": "The AI review of one alert card, as shown to the operator.\n\nThe answer fields (``verdict``, ``reason``, ``confidence``,\n``evidence_refs``) are set only when ``status`` is ``reviewed``; a\n``pending`` or ``failed`` review never shows an earlier answer."
       },
       "AnomalyEpisodeSample": {
         "properties": {
@@ -10307,30 +9510,6 @@
         "title": "AnomalyEpisodesResponse",
         "description": "Response body for GET /api/anomalies/episodes."
       },
-      "AnomalyFlagResponse": {
-        "properties": {
-          "is_anomaly": {
-            "type": "boolean",
-            "title": "Is Anomaly"
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "required": [
-          "is_anomaly"
-        ],
-        "title": "AnomalyFlagResponse"
-      },
       "BackfillScoresRequest": {
         "properties": {
           "tenant_id": {
@@ -10601,25 +9780,6 @@
         ],
         "title": "Body_inject_test_anomalies_api_upload_inject_test_anomalies_post"
       },
-      "Body_run_bootstrap_api_v1_bootstrap_run_post": {
-        "properties": {
-          "file": {
-            "type": "string",
-            "contentMediaType": "application/octet-stream",
-            "title": "File"
-          },
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "file",
-          "tenant_id"
-        ],
-        "title": "Body_run_bootstrap_api_v1_bootstrap_run_post"
-      },
       "Body_run_inference_from_csv_api_inference_upload_post": {
         "properties": {
           "tenant_id": {
@@ -10716,114 +9876,6 @@
           "tenant_id"
         ],
         "title": "Body_upload_csv_api_upload_post"
-      },
-      "BootstrapPass1Warning": {
-        "properties": {
-          "code": {
-            "type": "string",
-            "title": "Code"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "BootstrapPass1Warning",
-        "description": "One Pass-1 warning, mirroring ``src.models.pass1_warning.Pass1Warning``.\n\n``code`` is a member of the closed set in that module\n(``PASS1_WARNING_CODES``); ``message`` is tenant-safe prose with no\ninternal env var or config names in it (see that module's docstring).\n\n``from_attributes=True`` lets this model validate directly from a\n``Pass1Warning`` dataclass instance, not only from a dict \u2014 so a\nconsumer that forgets ``.as_dict()`` degrades to an accepted input\nrather than a 500."
-      },
-      "BootstrapRowResult": {
-        "properties": {
-          "timestamp": {
-            "type": "string",
-            "title": "Timestamp"
-          },
-          "is_anomaly": {
-            "type": "boolean",
-            "title": "Is Anomaly"
-          },
-          "reconstruction_loss": {
-            "type": "number",
-            "title": "Reconstruction Loss"
-          },
-          "pass1_filtered": {
-            "type": "boolean",
-            "title": "Pass1 Filtered"
-          },
-          "root_cause_tags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Root Cause Tags"
-          },
-          "contributing_sensors": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Contributing Sensors"
-          },
-          "physics_validation_status": {
-            "type": "string",
-            "title": "Physics Validation Status"
-          }
-        },
-        "type": "object",
-        "required": [
-          "timestamp",
-          "is_anomaly",
-          "reconstruction_loss",
-          "pass1_filtered",
-          "root_cause_tags",
-          "contributing_sensors",
-          "physics_validation_status"
-        ],
-        "title": "BootstrapRowResult",
-        "description": "Per-row classification result from the two-pass bootstrap pipeline."
-      },
-      "BootstrapRunResponse": {
-        "properties": {
-          "rows_ingested": {
-            "type": "integer",
-            "title": "Rows Ingested"
-          },
-          "pass1_clean_rows": {
-            "type": "integer",
-            "title": "Pass1 Clean Rows"
-          },
-          "pass1_anomaly_rows": {
-            "type": "integer",
-            "title": "Pass1 Anomaly Rows"
-          },
-          "results": {
-            "items": {
-              "$ref": "#/components/schemas/BootstrapRowResult"
-            },
-            "type": "array",
-            "title": "Results"
-          },
-          "pass1_warnings": {
-            "items": {
-              "$ref": "#/components/schemas/BootstrapPass1Warning"
-            },
-            "type": "array",
-            "title": "Pass1 Warnings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "rows_ingested",
-          "pass1_clean_rows",
-          "pass1_anomaly_rows",
-          "results"
-        ],
-        "title": "BootstrapRunResponse",
-        "description": "Top-level response from POST /api/v1/bootstrap/run.\n\n``pass1_warnings`` (BACKLOG-14 Phase 2) surfaces Pass 1's operator-facing\ndiscard/MAD warnings to the caller \u2014 a tenant who just uploaded a year of\ndata deserves to be told part of it was thrown away, not just have it\nlogged server-side. Empty on a clean run; non-empty does not mean the\npipeline failed (a \"warn\" discard status still returns 200 \u2014 only \"fail\"\nraises).\n\nThe field is a list of structured objects, not strings: Pass 1 now\nreturns ``tuple[Pass1Warning, ...]`` (a `(code, message)` pair each, see\n``src/models/pass1_warning.py``), and this schema mirrors that shape\nrather than collapsing it to prose the caller can't branch on."
       },
       "ChannelDeclarationRequest": {
         "properties": {
@@ -11737,29 +10789,6 @@
         "title": "ComprehensiveInferenceResponse",
         "description": "Full pipeline result returned to API consumers."
       },
-      "DHCPCheckRequest": {
-        "properties": {
-          "params": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Params",
-            "description": "Ordered config strings (MAC, GW, DNS, ...)"
-          },
-          "baseline_hash": {
-            "type": "string",
-            "title": "Baseline Hash",
-            "description": "Enrolled baseline SHA-256"
-          }
-        },
-        "type": "object",
-        "required": [
-          "params",
-          "baseline_hash"
-        ],
-        "title": "DHCPCheckRequest"
-      },
       "DayWindow": {
         "properties": {
           "start_hour": {
@@ -11779,6 +10808,466 @@
         },
         "type": "object",
         "title": "DayWindow"
+      },
+      "DetectorEvidenceResponse": {
+        "properties": {
+          "episode_id": {
+            "type": "string",
+            "title": "Episode Id",
+            "description": "Id of the anomaly_episodes row asked for."
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "True when a site detector episode links to this row."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "no_site_detector_episode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why no evidence is available; null when available."
+          },
+          "detector_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detector Id",
+            "description": "Id of the site detector that found the episode."
+          },
+          "binding_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Key",
+            "description": "Binding of the site detector the episode was found on."
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode",
+            "description": "Mode of the site detector episode ('shadow' or 'alert')."
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels",
+            "description": "Channel keys the site detector episode covers."
+          },
+          "onset_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onset Ts",
+            "description": "Onset of the site detector episode, ISO-8601 UTC."
+          },
+          "detected_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Ts",
+            "description": "When the site detector declared the episode, ISO-8601 UTC."
+          },
+          "end_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ts",
+            "description": "End of the site detector episode, else of the alert row, ISO-8601 UTC."
+          },
+          "is_ongoing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Ongoing",
+            "description": "True while the site detector episode has not ended."
+          },
+          "duration_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Hours",
+            "description": "Duration in hours the detector stored in its evidence."
+          },
+          "sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Count",
+            "description": "Number of finite samples the detector stored in its evidence."
+          },
+          "pair": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PairEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Residual-against-band block, set when the evidence has that shape."
+          },
+          "facts": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Facts",
+            "description": "Every other top-level scalar entry of the evidence; nested values are left out."
+          },
+          "residual_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Description",
+            "description": "Plain-text formula of the registered detector's residual."
+          },
+          "has_difference_view": {
+            "type": "boolean",
+            "title": "Has Difference View",
+            "description": "True when a pair block exists and the registered detector can draw its residual.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "episode_id",
+          "available"
+        ],
+        "title": "DetectorEvidenceResponse",
+        "description": "The site detector evidence of one persisted episode."
+      },
+      "DetectorSeriesPoint": {
+        "properties": {
+          "ts": {
+            "type": "string",
+            "title": "Ts",
+            "description": "Timestamp of the reading, ISO-8601 UTC."
+          },
+          "residual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual",
+            "description": "Residual the detector computes at this timestamp; null when not finite."
+          },
+          "centre": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Centre",
+            "description": "Centre of the clean band for this timestamp's UTC hour; null when not finite."
+          },
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower",
+            "description": "Lower edge of the clean band (centre - k * scale); null when not finite."
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper",
+            "description": "Upper edge of the clean band (centre + k * scale); null when not finite."
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts"
+        ],
+        "title": "DetectorSeriesPoint",
+        "description": "One timestamp of the residual with its clean band."
+      },
+      "DetectorSeriesResponse": {
+        "properties": {
+          "episode_id": {
+            "type": "string",
+            "title": "Episode Id",
+            "description": "Id of the anomaly_episodes row asked for."
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "True when a residual series could be drawn."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_site_detector_episode",
+                  "no_difference_view",
+                  "no_params",
+                  "no_readings"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why no series is available; null when available."
+          },
+          "detector_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detector Id",
+            "description": "Id of the site detector that found the episode."
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels",
+            "description": "Channel keys the residual is computed from, in their stored order."
+          },
+          "residual_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Description",
+            "description": "Plain-text formula of the registered detector's residual."
+          },
+          "k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K",
+            "description": "Band multiple of the params the band is drawn with."
+          },
+          "onset_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onset Ts",
+            "description": "Onset of the site detector episode, ISO-8601 UTC."
+          },
+          "detected_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Ts",
+            "description": "When the site detector declared the episode, ISO-8601 UTC."
+          },
+          "end_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ts",
+            "description": "End of the site detector episode, else of the alert row, ISO-8601 UTC."
+          },
+          "is_ongoing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Ongoing",
+            "description": "True while the site detector episode has not ended."
+          },
+          "window_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Start",
+            "description": "Start of the served window (inclusive), ISO-8601 UTC."
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window End",
+            "description": "End of the served window (inclusive), ISO-8601 UTC."
+          },
+          "window_clamped": {
+            "type": "boolean",
+            "title": "Window Clamped",
+            "description": "True when the window was cut to the span limit, centred on the middle of the episode.",
+            "default": false
+          },
+          "downsampled": {
+            "type": "boolean",
+            "title": "Downsampled",
+            "description": "True when only every n-th reading is returned (the last one always kept).",
+            "default": false
+          },
+          "band_source": {
+            "type": "string",
+            "const": "current_calibration",
+            "title": "Band Source",
+            "description": "Where the band comes from: the params stored now for this detector and binding. After a recalibration it can differ from the band in force at detection time.",
+            "default": "current_calibration"
+          },
+          "calibrated_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibrated To",
+            "description": "End of the calibration span of the stored params, ISO-8601 UTC."
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/DetectorSeriesPoint"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "Residual and band per reading, in time order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "episode_id",
+          "available"
+        ],
+        "title": "DetectorSeriesResponse",
+        "description": "The residual of the bound channels with its clean band, recomputed from stored readings."
       },
       "DriftInfoItem": {
         "properties": {
@@ -12084,114 +11573,6 @@
         ],
         "title": "DriftSeriesPoint",
         "description": "One replayed hour. Non-finite values are ``None``."
-      },
-      "DriftStateResponse": {
-        "properties": {
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id",
-            "description": "Owning tenant identifier"
-          },
-          "latest_check": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LearningHistoryEntry"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Most recent persisted drift_check event"
-          },
-          "detector": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detector",
-            "description": "Live DriftDetector state, when a learner exists"
-          }
-        },
-        "type": "object",
-        "required": [
-          "tenant_id"
-        ],
-        "title": "DriftStateResponse",
-        "description": "Latest persisted drift check plus live detector state for a tenant."
-      },
-      "DriftStatus": {
-        "properties": {
-          "drift_detected": {
-            "type": "boolean",
-            "title": "Drift Detected",
-            "description": "Whether the recent loss window indicates drift"
-          },
-          "drift_score": {
-            "type": "number",
-            "title": "Drift Score",
-            "description": "Normalized recent-vs-historical loss increase"
-          },
-          "recent_avg": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recent Avg",
-            "description": "Mean loss over the recent window"
-          },
-          "historical_avg": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Historical Avg",
-            "description": "Mean loss over the historical baseline"
-          },
-          "action": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Action",
-            "description": "'retrain_model' or 'continue_learning'"
-          },
-          "warning": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Warning",
-            "description": "Set while the detector lacks enough history"
-          }
-        },
-        "type": "object",
-        "required": [
-          "drift_detected",
-          "drift_score"
-        ],
-        "title": "DriftStatus",
-        "description": "Drift evaluation produced by the DriftDetector for one loss stream."
       },
       "DriftWatchAlertStateResponse": {
         "properties": {
@@ -13287,316 +12668,6 @@
         "title": "EpisodeVerdictResponse",
         "description": "The stored verdict. ``learning_triggered`` is always False (ADR-040 section 2.6)."
       },
-      "FeedbackMarkRequest": {
-        "properties": {
-          "incident_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Incident Id",
-            "description": "Identifier of the incident being annotated"
-          },
-          "is_true_anomaly": {
-            "type": "boolean",
-            "title": "Is True Anomaly",
-            "description": "Operator verdict: true anomaly or false positive"
-          },
-          "operator_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Operator Id",
-            "description": "Identifier of the annotating operator"
-          },
-          "customer_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Customer Id",
-            "description": "Identifier of the customer / tenant"
-          },
-          "pattern_type_observed": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pattern Type Observed",
-            "description": "Pattern type the operator identified"
-          },
-          "actual_root_cause": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual Root Cause",
-            "description": "Root cause the operator believes is correct"
-          },
-          "operator_confidence": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Operator Confidence",
-            "description": "Operator self-assessed confidence [0, 1]",
-            "default": 0.8
-          },
-          "severity": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 10.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Severity",
-            "description": "Severity on a 1-10 scale (optional)"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 1024
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes",
-            "description": "Free-text notes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "incident_id",
-          "is_true_anomaly",
-          "operator_id",
-          "customer_id"
-        ],
-        "title": "FeedbackMarkRequest",
-        "description": "Request body for POST /api/feedback/mark."
-      },
-      "FeedbackMarkResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "description": "Processing status"
-          },
-          "incident_id": {
-            "type": "string",
-            "title": "Incident Id",
-            "description": "Annotated incident ID"
-          },
-          "learning_triggered": {
-            "type": "boolean",
-            "title": "Learning Triggered",
-            "description": "Whether retraining was triggered"
-          },
-          "feedback_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Feedback Count",
-            "description": "Total feedback collected"
-          },
-          "high_quality_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "High Quality Count",
-            "description": "High-quality feedback count"
-          },
-          "retraining": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retraining",
-            "description": "Retraining result, if triggered"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "incident_id",
-          "learning_triggered",
-          "feedback_count",
-          "high_quality_count"
-        ],
-        "title": "FeedbackMarkResponse",
-        "description": "Response body for POST /api/feedback/mark."
-      },
-      "GasColumnSummary": {
-        "properties": {
-          "column": {
-            "type": "string",
-            "title": "Column"
-          },
-          "mean": {
-            "type": "number",
-            "title": "Mean"
-          },
-          "std": {
-            "type": "number",
-            "title": "Std"
-          },
-          "anomaly_count": {
-            "type": "integer",
-            "title": "Anomaly Count"
-          },
-          "current_value": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Value"
-          },
-          "readings": {
-            "items": {
-              "$ref": "#/components/schemas/GasReadingEntry"
-            },
-            "type": "array",
-            "title": "Readings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "column",
-          "mean",
-          "std",
-          "anomaly_count",
-          "readings"
-        ],
-        "title": "GasColumnSummary"
-      },
-      "GasRawEntry": {
-        "properties": {
-          "timestamp": {
-            "type": "string",
-            "title": "Timestamp"
-          },
-          "data": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "type": "object",
-            "title": "Data"
-          }
-        },
-        "type": "object",
-        "required": [
-          "timestamp",
-          "data"
-        ],
-        "title": "GasRawEntry"
-      },
-      "GasReadingEntry": {
-        "properties": {
-          "timestamp": {
-            "type": "string",
-            "title": "Timestamp"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value"
-          },
-          "is_anomaly": {
-            "type": "boolean",
-            "title": "Is Anomaly"
-          },
-          "z_score": {
-            "type": "number",
-            "title": "Z Score"
-          },
-          "severity": {
-            "type": "string",
-            "title": "Severity"
-          },
-          "method": {
-            "type": "string",
-            "title": "Method"
-          }
-        },
-        "type": "object",
-        "required": [
-          "timestamp",
-          "is_anomaly",
-          "z_score",
-          "severity",
-          "method"
-        ],
-        "title": "GasReadingEntry"
-      },
-      "GasReadingsResponse": {
-        "properties": {
-          "readings": {
-            "items": {
-              "$ref": "#/components/schemas/GasRawEntry"
-            },
-            "type": "array",
-            "title": "Readings"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "readings",
-          "total"
-        ],
-        "title": "GasReadingsResponse"
-      },
-      "GasSummaryResponse": {
-        "properties": {
-          "gas_columns": {
-            "items": {
-              "$ref": "#/components/schemas/GasColumnSummary"
-            },
-            "type": "array",
-            "title": "Gas Columns"
-          },
-          "window_hours": {
-            "type": "integer",
-            "title": "Window Hours"
-          }
-        },
-        "type": "object",
-        "required": [
-          "gas_columns",
-          "window_hours"
-        ],
-        "title": "GasSummaryResponse"
-      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -13640,45 +12711,6 @@
         ],
         "title": "HighAnomalyDetail",
         "description": "Structure detailing specific sequence events that exhibit severe\nanomaly levels above configured threshold boundaries."
-      },
-      "IATCheckRequest": {
-        "properties": {
-          "iat_series": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Iat Series",
-            "description": "Inter-packet arrival intervals in seconds"
-          }
-        },
-        "type": "object",
-        "required": [
-          "iat_series"
-        ],
-        "title": "IATCheckRequest"
-      },
-      "IATCheckResponse": {
-        "properties": {
-          "is_anomaly": {
-            "type": "boolean",
-            "title": "Is Anomaly"
-          },
-          "flags": {
-            "items": {
-              "type": "boolean"
-            },
-            "type": "array",
-            "title": "Flags"
-          }
-        },
-        "type": "object",
-        "required": [
-          "is_anomaly",
-          "flags"
-        ],
-        "title": "IATCheckResponse"
       },
       "IncidentCreateRequest": {
         "properties": {
@@ -14897,160 +13929,6 @@
         "title": "KbReviewListResponse",
         "description": "Chunks under the filters, capped by ``limit``; ``total`` is uncapped."
       },
-      "LearnerStatisticsResponse": {
-        "properties": {
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id",
-            "description": "Owning tenant identifier"
-          },
-          "learner": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Learner",
-            "description": "In-memory learner statistics, or {'status': 'no_learner'}"
-          },
-          "summary": {
-            "$ref": "#/components/schemas/LearningSummaryResponse",
-            "description": "Aggregated summary from the learning-log store"
-          }
-        },
-        "type": "object",
-        "required": [
-          "tenant_id",
-          "learner",
-          "summary"
-        ],
-        "title": "LearnerStatisticsResponse",
-        "description": "Live learner statistics merged with the persisted learning summary."
-      },
-      "LearningHistoryEntry": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id",
-            "description": "Unique learning-event UUID"
-          },
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id",
-            "description": "Owning tenant identifier"
-          },
-          "greenhouse_id": {
-            "type": "string",
-            "title": "Greenhouse Id",
-            "description": "Greenhouse/zone identifier"
-          },
-          "event_type": {
-            "type": "string",
-            "title": "Event Type",
-            "description": "Learning event kind"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At",
-            "description": "When the event occurred"
-          },
-          "sequences_observed": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Sequences Observed",
-            "description": "Sequences observed in this event"
-          },
-          "updates_performed": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Updates Performed",
-            "description": "Update steps performed in this event"
-          },
-          "loss_before": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Loss Before",
-            "description": "Loss before the update step"
-          },
-          "loss_after": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Loss After",
-            "description": "Loss after the update step"
-          },
-          "drift_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Drift Score",
-            "description": "Computed drift score, for drift_check events"
-          },
-          "drift_detected": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Drift Detected",
-            "description": "Whether the drift check flagged drift"
-          },
-          "details": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Details",
-            "description": "Free-form structured event payload"
-          },
-          "model_checkpoint_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model Checkpoint Path",
-            "description": "Checkpoint path, for checkpoint_saved events"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "tenant_id",
-          "greenhouse_id",
-          "event_type",
-          "created_at",
-          "sequences_observed",
-          "updates_performed"
-        ],
-        "title": "LearningHistoryEntry",
-        "description": "One persisted learning event (LearningLog row)."
-      },
       "LearningProgressResponse": {
         "properties": {
           "customer_id": {
@@ -15146,50 +14024,6 @@
         ],
         "title": "LearningProgressSummary",
         "description": "Learning progress embedded in comprehensive inference responses."
-      },
-      "LearningSummaryResponse": {
-        "properties": {
-          "events_by_type": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
-            "title": "Events By Type",
-            "description": "Logged event counts per event_type"
-          },
-          "total_events": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Total Events",
-            "description": "Total logged events"
-          },
-          "total_updates_performed": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Total Updates Performed",
-            "description": "Sum of update steps across all events"
-          },
-          "last_event_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Event At",
-            "description": "Timestamp of the most recent event"
-          }
-        },
-        "type": "object",
-        "required": [
-          "total_events",
-          "total_updates_performed"
-        ],
-        "title": "LearningSummaryResponse",
-        "description": "Aggregated learning-log summary for a tenant."
       },
       "LiveFreshness": {
         "properties": {
@@ -15500,87 +14334,6 @@
         "title": "MetricsResponse",
         "description": "Response for GET /api/monitoring/metrics."
       },
-      "ObserveRequest": {
-        "properties": {
-          "tenant_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Tenant Id",
-            "description": "Identifier of the multi-tenant customer entity"
-          },
-          "greenhouse_id": {
-            "type": "string",
-            "title": "Greenhouse Id",
-            "description": "Identifier of the greenhouse or sensor zone",
-            "default": "default"
-          },
-          "sequences": {
-            "items": {
-              "items": {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              "type": "array"
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Sequences",
-            "description": "Batch of sensor sequences, each [SEQ_LEN, INPUT_DIM]"
-          }
-        },
-        "type": "object",
-        "required": [
-          "tenant_id",
-          "sequences"
-        ],
-        "title": "ObserveRequest",
-        "description": "Request to feed a batch of sensor sequences to a tenant's learner."
-      },
-      "ObserveResponse": {
-        "properties": {
-          "losses": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array",
-            "title": "Losses",
-            "description": "Per-sequence VAE loss (anomaly signal)"
-          },
-          "sequences_observed": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Sequences Observed",
-            "description": "Number of sequences processed in this batch"
-          },
-          "updates_performed": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Updates Performed",
-            "description": "Online SGD updates triggered by this batch"
-          },
-          "drift": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DriftStatus"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Latest drift evaluation after this batch"
-          }
-        },
-        "type": "object",
-        "required": [
-          "losses",
-          "sequences_observed",
-          "updates_performed"
-        ],
-        "title": "ObserveResponse",
-        "description": "Outcome of observing a batch of sequences."
-      },
       "OperationalConfigRequest": {
         "properties": {
           "crop": {
@@ -15656,55 +14409,81 @@
         "title": "OperationalConfigResponse",
         "description": "GET response: merged config + per-key provenance annotation."
       },
-      "PredictRequest": {
+      "PairEvidence": {
         "properties": {
-          "tenant_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Tenant Id",
-            "description": "Identifier of the multi-tenant customer entity"
-          },
-          "sequence": {
-            "items": {
-              "items": {
+          "residual_mean": {
+            "anyOf": [
+              {
                 "type": "number"
               },
-              "type": "array"
-            },
-            "type": "array",
-            "title": "Sequence",
-            "description": "One sensor sequence of shape [SEQ_LEN, INPUT_DIM]"
-          }
-        },
-        "type": "object",
-        "required": [
-          "tenant_id",
-          "sequence"
-        ],
-        "title": "PredictRequest",
-        "description": "Request to score a single sequence with a tenant's adapted model."
-      },
-      "PredictResponse": {
-        "properties": {
-          "anomaly_score": {
-            "type": "number",
-            "title": "Anomaly Score",
-            "description": "Reconstruction MSE of the sequence"
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Mean",
+            "description": "Mean residual over the finite samples of the episode."
           },
-          "embedding": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array",
-            "title": "Embedding",
-            "description": "Latent-space embedding (encoder mu), length = LATENT_DIM"
+          "clean_band_median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Band Median",
+            "description": "Mean centre of the clean per-hour band over the episode."
           },
-          "uncertainty": {
-            "type": "number",
-            "title": "Uncertainty",
-            "description": "Mean latent std (exp(0.5*logvar))"
+          "clean_band_scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Band Scale",
+            "description": "Mean scale of the clean per-hour band over the episode."
           },
-          "trend": {
+          "share_beyond_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Beyond K",
+            "description": "Share (0..1) of the episode's samples at or beyond k scales."
+          },
+          "k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K",
+            "description": "Band multiple the residual had to exceed."
+          },
+          "window_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Minutes",
+            "description": "Length in minutes of the persistence window."
+          },
+          "regime": {
             "anyOf": [
               {
                 "type": "string"
@@ -15713,31 +14492,37 @@
                 "type": "null"
               }
             ],
-            "title": "Trend",
-            "description": "'increasing'/'stable' once enough losses are seen"
+            "title": "Regime",
+            "description": "Regime the band was drawn for, when the detector stored one."
           },
-          "updates_performed": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Updates Performed",
-            "description": "Total online updates applied to this tenant's model",
-            "default": 0
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season",
+            "description": "Season the band was drawn for, when the detector stored one."
           },
-          "learner_active": {
-            "type": "boolean",
-            "title": "Learner Active",
-            "description": "False when the frozen base model produced the prediction"
+          "calibration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration",
+            "description": "Calibration the band came from, when the detector stored one."
           }
         },
         "type": "object",
-        "required": [
-          "anomaly_score",
-          "embedding",
-          "uncertainty",
-          "learner_active"
-        ],
-        "title": "PredictResponse",
-        "description": "Prediction from a tenant's online-adapted (or base) model."
+        "title": "PairEvidence",
+        "description": "Evidence of a residual check against a clean per-hour band."
       },
       "ProposalDecisionRequest": {
         "properties": {
@@ -15818,136 +14603,6 @@
         "title": "ProposalDecisionRequest",
         "description": "Body of PUT \u2026/channel-mapping/proposals/{proposal_id}.\n\nOn ``confirm``, any of ``role``/``quantity``/``unit``/``location`` given\nreplaces the proposal's descriptor as a whole (edit and confirm)."
       },
-      "RTTCheckRequest": {
-        "properties": {
-          "rtt_ms": {
-            "type": "number",
-            "title": "Rtt Ms",
-            "description": "Current round-trip time in ms"
-          },
-          "previous_rtt_ms": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Previous Rtt Ms",
-            "description": "Previous RTT for jitter"
-          },
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id",
-            "description": "Tenant whose RTT stream this is",
-            "default": "default"
-          }
-        },
-        "type": "object",
-        "required": [
-          "rtt_ms"
-        ],
-        "title": "RTTCheckRequest"
-      },
-      "RTTCheckResponse": {
-        "properties": {
-          "is_anomaly": {
-            "type": "boolean",
-            "title": "Is Anomaly"
-          },
-          "rtt_violation": {
-            "type": "boolean",
-            "title": "Rtt Violation"
-          },
-          "jitter_violation": {
-            "type": "boolean",
-            "title": "Jitter Violation"
-          },
-          "rtt_ms": {
-            "type": "number",
-            "title": "Rtt Ms"
-          },
-          "jitter_ms": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Jitter Ms"
-          }
-        },
-        "type": "object",
-        "required": [
-          "is_anomaly",
-          "rtt_violation",
-          "jitter_violation",
-          "rtt_ms",
-          "jitter_ms"
-        ],
-        "title": "RTTCheckResponse"
-      },
-      "RecordOutcomeRequest": {
-        "properties": {
-          "operator_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Operator Id",
-            "description": "Operator whose past feedback is being evaluated"
-          },
-          "feedback_was_correct": {
-            "type": "boolean",
-            "title": "Feedback Was Correct",
-            "description": "Whether the operator's feedback matched ground truth"
-          },
-          "customer_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Customer Id",
-            "description": "Customer context for the operator"
-          }
-        },
-        "type": "object",
-        "required": [
-          "operator_id",
-          "feedback_was_correct",
-          "customer_id"
-        ],
-        "title": "RecordOutcomeRequest",
-        "description": "Request body for POST /api/feedback/record-outcome."
-      },
-      "RecordOutcomeResponse": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "description": "Processing status"
-          },
-          "operator_id": {
-            "type": "string",
-            "title": "Operator Id",
-            "description": "Updated operator ID"
-          },
-          "new_reliability": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "New Reliability",
-            "description": "Updated reliability score"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status",
-          "operator_id",
-          "new_reliability"
-        ],
-        "title": "RecordOutcomeResponse",
-        "description": "Response body for POST /api/feedback/record-outcome."
-      },
       "RecurringIssue": {
         "properties": {
           "root_cause": {
@@ -15988,6 +14643,128 @@
         ],
         "title": "RecurringIssue",
         "description": "A root cause that keeps re-occurring for a tenant."
+      },
+      "RegimePeriodBody": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tenant Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "no_crop"
+            ],
+            "title": "Kind"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "kind",
+          "start_date"
+        ],
+        "title": "RegimePeriodBody",
+        "description": "Create or replace one regime period.\n\n``end_date`` None is an open period. Any date is accepted, past or future;\nan end before the start is refused (422)."
+      },
+      "RegimePeriodItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "no_crop"
+            ],
+            "title": "Kind"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "start_date",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RegimePeriodItem",
+        "description": "One stored regime period; ``end_date`` None is an open period."
+      },
+      "RegimePeriodsResponse": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "greenhouse_id": {
+            "type": "string",
+            "title": "Greenhouse Id"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/RegimePeriodItem"
+            },
+            "type": "array",
+            "title": "Periods"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "greenhouse_id",
+          "periods"
+        ],
+        "title": "RegimePeriodsResponse",
+        "description": "The regime periods of one greenhouse, newest start first."
       },
       "RepeatCountSummary": {
         "properties": {
@@ -16378,38 +15155,6 @@
         ],
         "title": "SensorRange",
         "description": "Represents the physical limits (minimum and maximum values)\nobserved for a specific sensor variable within an uploaded dataset."
-      },
-      "ServiceCheckRequest": {
-        "properties": {
-          "duration_ms": {
-            "type": "number",
-            "title": "Duration Ms",
-            "description": "Response time in ms"
-          },
-          "baseline_threshold_ms": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Baseline Threshold Ms",
-            "description": "Override threshold"
-          },
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id",
-            "description": "Tenant whose latency stream this is",
-            "default": "default"
-          }
-        },
-        "type": "object",
-        "required": [
-          "duration_ms"
-        ],
-        "title": "ServiceCheckRequest"
       },
       "SetpointBand": {
         "properties": {
@@ -17172,6 +15917,57 @@
         "title": "StatisticalColdRunSummary",
         "description": "Aggregate statistical cold-run results."
       },
+      "StatisticsResponse": {
+        "properties": {
+          "total_incidents": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Incidents",
+            "description": "Total stored incidents"
+          },
+          "resolved_incidents": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Resolved Incidents",
+            "description": "Resolved incidents"
+          },
+          "resolved_rate": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Resolved Rate",
+            "description": "Resolved fraction (0-1)"
+          },
+          "avg_time_to_resolve_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Time To Resolve Minutes",
+            "description": "Mean minutes from detection to resolution"
+          },
+          "top_root_causes": {
+            "items": {
+              "$ref": "#/components/schemas/RootCauseCount"
+            },
+            "type": "array",
+            "title": "Top Root Causes",
+            "description": "Most frequent root causes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_incidents",
+          "resolved_incidents",
+          "resolved_rate"
+        ],
+        "title": "StatisticsResponse",
+        "description": "Tenant-scoped incident statistics."
+      },
       "SuggestionsResponse": {
         "properties": {
           "most_likely_cause": {
@@ -17234,99 +16030,6 @@
         ],
         "title": "SuggestionsResponse",
         "description": "Suggested root cause and fixes derived from incident history."
-      },
-      "TCPCheckRequest": {
-        "properties": {
-          "handshake_ms": {
-            "type": "number",
-            "title": "Handshake Ms",
-            "description": "SYN-to-SYN-ACK duration in ms"
-          }
-        },
-        "type": "object",
-        "required": [
-          "handshake_ms"
-        ],
-        "title": "TCPCheckRequest"
-      },
-      "ThreatFitRequest": {
-        "properties": {
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id",
-            "default": "default"
-          },
-          "vectors": {
-            "items": {
-              "items": {
-                "type": "number"
-              },
-              "type": "array"
-            },
-            "type": "array",
-            "minItems": 2,
-            "title": "Vectors",
-            "description": "Normal-traffic feature vectors (n x 19)"
-          }
-        },
-        "type": "object",
-        "required": [
-          "vectors"
-        ],
-        "title": "ThreatFitRequest"
-      },
-      "ThreatFitResponse": {
-        "properties": {
-          "fitted_samples": {
-            "type": "integer",
-            "title": "Fitted Samples"
-          }
-        },
-        "type": "object",
-        "required": [
-          "fitted_samples"
-        ],
-        "title": "ThreatFitResponse"
-      },
-      "ThreatScoreRequest": {
-        "properties": {
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id",
-            "default": "default"
-          },
-          "vector": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array",
-            "title": "Vector",
-            "description": "Current feature vector (19 features)"
-          }
-        },
-        "type": "object",
-        "required": [
-          "vector"
-        ],
-        "title": "ThreatScoreRequest"
-      },
-      "ThreatScoreResponse": {
-        "properties": {
-          "threat_score": {
-            "type": "number",
-            "title": "Threat Score"
-          },
-          "is_anomaly": {
-            "type": "boolean",
-            "title": "Is Anomaly"
-          }
-        },
-        "type": "object",
-        "required": [
-          "threat_score",
-          "is_anomaly"
-        ],
-        "title": "ThreatScoreResponse"
       },
       "UploadHighAnomalyDetail": {
         "properties": {
@@ -17755,120 +16458,6 @@
           "type"
         ],
         "title": "ValidationError"
-      },
-      "src__api__schemas__feedback__StatisticsResponse": {
-        "properties": {
-          "customer_id": {
-            "type": "string",
-            "title": "Customer Id",
-            "description": "Customer identifier"
-          },
-          "total_feedback": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Total Feedback",
-            "description": "Total feedback entries"
-          },
-          "high_quality_feedback": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "High Quality Feedback",
-            "description": "High-quality feedback entries"
-          },
-          "operator_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Operator Count",
-            "description": "Distinct operators who gave feedback"
-          },
-          "retrainings_completed": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Retrainings Completed",
-            "description": "Number of completed retraining cycles"
-          },
-          "last_retrain": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Retrain",
-            "description": "ISO timestamp of last retrain"
-          },
-          "operator_reliability": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object",
-            "title": "Operator Reliability",
-            "description": "Per-operator reliability scores"
-          }
-        },
-        "type": "object",
-        "required": [
-          "customer_id",
-          "total_feedback",
-          "high_quality_feedback",
-          "operator_count",
-          "retrainings_completed"
-        ],
-        "title": "StatisticsResponse",
-        "description": "Response body for GET /api/feedback/statistics/{tenant_id}."
-      },
-      "src__api__schemas__incidents__StatisticsResponse": {
-        "properties": {
-          "total_incidents": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Total Incidents",
-            "description": "Total stored incidents"
-          },
-          "resolved_incidents": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Resolved Incidents",
-            "description": "Resolved incidents"
-          },
-          "resolved_rate": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Resolved Rate",
-            "description": "Resolved fraction (0-1)"
-          },
-          "avg_time_to_resolve_minutes": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Time To Resolve Minutes",
-            "description": "Mean minutes from detection to resolution"
-          },
-          "top_root_causes": {
-            "items": {
-              "$ref": "#/components/schemas/RootCauseCount"
-            },
-            "type": "array",
-            "title": "Top Root Causes",
-            "description": "Most frequent root causes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "total_incidents",
-          "resolved_incidents",
-          "resolved_rate"
-        ],
-        "title": "StatisticsResponse",
-        "description": "Tenant-scoped incident statistics."
       }
     }
   }

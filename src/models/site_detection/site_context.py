@@ -13,6 +13,13 @@ imports nothing from ``src.api``, ``src.db``, ``src.live`` or ``src.vendors``.
   season without its own usable calibration is ``shadow_only`` (ADR-048 D4).
 - ``context_signature`` is the stable digest a detector stores in its params
   so the runner can tell when the context changed (ADR-048 D1).
+- Regime periods (ADR-107 D3): ``regime_at`` is the one read point of the
+  marked periods; ``in_regime``, ``week_in_regime`` and ``regime_spans`` are
+  the same interval rule in other forms. All four use ``_in_half_open``; no
+  other module reads the periods of a context. ``assumes_crop`` asks a kind
+  whether an episode assumes a crop (ADR-107 D6); ``active_regime_kinds``
+  reads the regime kinds a kind declares it is active in (ADR-109 D5), and
+  ``detects_with_context`` whether ``detect`` takes the context (ADR-109 D6).
 """
 
 from __future__ import annotations
@@ -26,7 +33,14 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from src.models.site_detection.contracts import ChannelBinding, Episode, SiteContext
+from src.models.site_detection.contracts import (
+    REGIME_KINDS,
+    Bound,
+    ChannelBinding,
+    Episode,
+    RegimePeriod,
+    SiteContext,
+)
 
 # Calendar facts, not tuned values: the months of a season map, the hours of a
 # day, and the offset from a Monday week start to its Thursday (ADR-048 D4).
@@ -71,14 +85,37 @@ def _valid_season_map(raw: Any) -> Optional[Dict[str, str]]:
     return {m: as_str[m] for m in _MONTH_KEYS}
 
 
+def _valid_period(raw: Any) -> Optional[RegimePeriod]:
+    """``raw`` with UTC ``start``/``end`` when it is a ``RegimePeriod`` of a known kind and ``end`` is None or after ``start``."""
+    if not isinstance(raw, RegimePeriod) or raw.kind not in REGIME_KINDS:
+        return None
+    try:
+        start = _utc(raw.start)
+        end = None if raw.end is None else _utc(raw.end)
+    except (TypeError, ValueError):
+        return None
+    if start is pd.NaT or (end is not None and (end is pd.NaT or not end > start)):
+        return None
+    return RegimePeriod(period_id=str(raw.period_id), kind=raw.kind, start=start, end=end)
+
+
+def _valid_periods(raw: Any) -> Tuple[RegimePeriod, ...]:
+    kept = [p for p in (_valid_period(r) for r in (raw or ())) if p is not None]
+    kept.sort(key=lambda p: p.start)
+    return tuple(kept)
+
+
 def build_site_context(
     stored_config: Optional[Mapping[str, Any]],
     bindings: Sequence[ChannelBinding],
+    regime_periods: Sequence[RegimePeriod] = (),
 ) -> SiteContext:
-    """A ``SiteContext`` from the scope's stored ``config_json`` (or None) and its bindings.
+    """A ``SiteContext`` from the scope's stored ``config_json`` (or None), its bindings and its marked periods.
 
     Each part is kept only when valid; a missing or malformed part is None and
-    the other parts are kept. No code default is filled in (ADR-048 D2).
+    the other parts are kept. No code default is filled in (ADR-048 D2). A
+    period is kept when its kind is in ``REGIME_KINDS`` and its end is None or
+    after its start; the kept periods are sorted by start (ADR-107 D3).
     """
     doc: Mapping[str, Any] = stored_config if isinstance(stored_config, Mapping) else {}
     setpoints = doc.get("setpoints")
@@ -87,6 +124,7 @@ def build_site_context(
         season_map=_valid_season_map(doc.get("season_map")),
         setpoints=dict(setpoints) if isinstance(setpoints, Mapping) else None,
         bindings=tuple(bindings),
+        regime_periods=_valid_periods(regime_periods),
     )
 
 
@@ -230,3 +268,100 @@ def context_signature(parts: Mapping[str, Any]) -> Optional[str]:
         return None
     text = json.dumps(_plain(kept), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# regime periods (ADR-107 D3, D6)
+# ---------------------------------------------------------------------------
+
+
+def _in_half_open(t: Any, lo: Any, hi: Any) -> Any:
+    """``lo <= t < hi`` (``hi`` None: no upper bound); ``t`` is a timestamp or an index.
+
+    The one interval rule of the regime periods: every function below uses it.
+    """
+    inside = t >= lo
+    return inside if hi is None else inside & (t < hi)
+
+
+def _periods(context: Optional[SiteContext]) -> Tuple[RegimePeriod, ...]:
+    """The context's marked periods; () for a None context. The only read of the field."""
+    if context is None:
+        return ()
+    return tuple(context.regime_periods)
+
+
+def _utc_index(index: Any) -> pd.DatetimeIndex:
+    idx = pd.DatetimeIndex(index)
+    return idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+
+
+def regime_at(context: Optional[SiteContext], ts: Any) -> Optional[RegimePeriod]:
+    """The marked period with ``start <= ts < end`` (open end: no end), or None.
+
+    None for a None context or when no period holds ``ts``. A naive ``ts`` is UTC.
+    """
+    t = _utc(ts)
+    return next((p for p in _periods(context) if _in_half_open(t, p.start, p.end)), None)
+
+
+def in_regime(context: Optional[SiteContext], index: Any, kinds: Optional[Sequence[str]] = None) -> np.ndarray:
+    """Boolean array, one per timestamp of ``index``: is it inside a marked period (of ``kinds`` when given)."""
+    idx = _utc_index(index)
+    out = np.zeros(len(idx), dtype=bool)
+    for p in _periods(context):
+        if kinds is not None and p.kind not in kinds:
+            continue
+        out |= np.asarray(_in_half_open(idx, p.start, p.end), dtype=bool)
+    return out
+
+
+def week_in_regime(context: Optional[SiteContext], week_start: Any, week_end: Any) -> bool:
+    """True when the half-open week ``[week_start, week_end)`` overlaps a marked period."""
+    ws, we = _utc(week_start), _utc(week_end)
+    return any(
+        bool(_in_half_open(ws, p.start, p.end)) or bool(_in_half_open(p.start, ws, we)) for p in _periods(context)
+    )
+
+
+def regime_spans(context: Optional[SiteContext]) -> List[Tuple[pd.Timestamp, Optional[pd.Timestamp]]]:
+    """``(start, end or None)`` of every marked period, sorted by start (for the clean-week query)."""
+    return [(p.start, p.end) for p in _periods(context)]
+
+
+def assumes_crop(detector: Any, bound: Bound, context: Optional[SiteContext], episode: Episode) -> bool:
+    """True only when the kind declares a crop assumption and says this episode assumes a crop (ADR-107 D6).
+
+    The class attribute ``declares_crop_assumption`` must be exactly ``True``
+    (identity, as the runner's ``_accepts_context``, so a MagicMock gives False)
+    and ``detector.assumes_crop(bound, context, episode)`` must return exactly ``True``.
+    """
+    if getattr(detector, "declares_crop_assumption", False) is not True:
+        return False
+    return detector.assumes_crop(bound, context, episode) is True
+
+
+def detects_with_context(detector: Any) -> bool:
+    """True only when the kind's CLASS attribute ``detects_with_context`` is exactly True (ADR-109 D6).
+
+    The one definition of the predicate: the runner passes ``context=`` to
+    ``detect`` exactly when this is True. Identity with True, read from
+    ``type(detector)``, so an instance attribute or a MagicMock gives False.
+    """
+    return getattr(type(detector), "detects_with_context", False) is True
+
+
+def active_regime_kinds(detector: Any) -> Optional[Tuple[str, ...]]:
+    """The regime kinds a kind declares it is active in only, or None (ADR-109 D5).
+
+    The CLASS attribute ``active_only_in_regimes`` when it is a non-empty tuple
+    whose items are all in ``REGIME_KINDS``; None when it is absent, not a
+    tuple, empty, names an unknown kind, or is set on the instance only. A
+    malformed declaration reads as none, so it fails toward keeping episodes.
+    """
+    kinds = getattr(type(detector), "active_only_in_regimes", None)
+    if not isinstance(kinds, tuple) or not kinds:
+        return None
+    if any(not isinstance(k, str) or k not in REGIME_KINDS for k in kinds):
+        return None
+    return kinds
