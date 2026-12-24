@@ -48,7 +48,7 @@ OTHER_LEVEL = 70.0
 # More levels than SITE_DETECTOR_EVIDENCE_MAX_LIST, each away from the others
 # and from the cycle's extremes by more than twice the pooled dwell width.
 MANY_LEVELS: Tuple[float, ...] = (66.0, 68.0, 70.0, 72.0, 74.0, 76.0, 78.0, 80.0, 82.0, 84.0)
-REST_HOURS = 4.0
+REST_HOURS = 8.0
 DET = StuckTolerantDetector()
 OTHER_SEASON_MAP = {str(m): ("cold" if m in (1, 2, 3, 12) else "warm") for m in range(1, 13)}
 
@@ -312,7 +312,7 @@ def test_season_list_over_the_params_limit_adds_nothing(monkeypatch, pooled, sum
     monkeypatch.setattr(stuck_tolerant, "SITE_DETECTOR_PARAMS_MAX_LIST", count - 1)
     params = _season_params(pooled, rest_frames)
     winter = params["dwell_values_by_season"]["seasons"]["winter"]
-    assert winter == {"weeks": len(winter_weeks), "count": count, "over_limit": True, "levels": []}
+    assert winter == {"weeks": len(winter_weeks), "count": count, "over_limit": True, "levels": [], "max_rest_hours": []}
 
     frame = _rest(_test_frame(WINTER_DAY), WINTER_DAY, 1.0, WINTER_LEVEL, hours=6.0)
     without_key = {k: v for k, v in params.items() if k != "dwell_values_by_season"}
@@ -469,13 +469,13 @@ def _cached_call(params, rest_frames, cache, context=None) -> Dict:
 
 def _counting(monkeypatch) -> List[int]:
     calls = [0]
-    real = stuck_tolerant._week_rest_levels
+    real = stuck_tolerant._week_rests
 
     def wrapper(*args, **kwargs):
         calls[0] += 1
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(stuck_tolerant, "_week_rest_levels", wrapper)
+    monkeypatch.setattr(stuck_tolerant, "_week_rests", wrapper)
     return calls
 
 
@@ -584,3 +584,323 @@ def test_week_season_of_is_public():
     assert site_context.week_season_of("w1", frame, smap) == site_context.week_season(WINTER_T0, smap)
     assert site_context.week_season_of("w1", frame.iloc[:0], smap) is None
     assert not hasattr(site_context, "_" + site_context.week_season_of.__name__)
+
+
+# ---------------------------------------------------------------------------
+# fix A: a rest at a season level is excused only up to the longest clean
+# rest there (ADR-090 section 9.6.5; task HI-17)
+# ---------------------------------------------------------------------------
+
+# A NaN gap at least as long as the longest window of the grid on each side of
+# an isolated rest: the trailing windows of the rest hold only its own samples,
+# so a run starts exactly at its first sample and ends exactly at its last.
+GAP_HOURS = float(max(stuck_tolerant.STUCK_TOLERANT_MIN_HOURS_GRID))
+ONE_HOUR = pd.Timedelta(hours=1)
+# Clean rests of the cap tests, in hours (two weeks each, so every one is a level).
+WINTER_SHORT_H, WINTER_LONG_H = 5.0, 9.0  # WINTER_LEVEL in winter
+WINTER_OTHER_H = (3.0, 4.0)  # OTHER_LEVEL in winter
+SUMMER_H = 4.0  # WINTER_LEVEL in summer
+
+
+def _isolated(frame: pd.DataFrame, f0: pd.Timestamp, value: float, hours: float) -> pd.DataFrame:
+    """``frame`` with ``rh`` held at ``value`` on [f0, f0 + hours) and NaN for GAP_HOURS on both sides."""
+    f1 = f0 + pd.Timedelta(hours=hours)
+    gap = pd.Timedelta(hours=GAP_HOURS)
+    out = _set(frame, RH, f0 - gap, f0, np.nan)
+    out = _set(out, RH, f1, f1 + gap, np.nan)
+    return _set(out, RH, f0, f1, value)
+
+
+def _written_hours(frame: pd.DataFrame, f0: pd.Timestamp, hours: float) -> float:
+    """Hours from the first to the last timestamp written on [f0, f0 + hours)."""
+    idx = frame.index[(frame.index >= f0) & (frame.index < f0 + pd.Timedelta(hours=hours))]
+    return float((idx[-1] - idx[0]) / ONE_HOUR)
+
+
+def _cap_rest_frames(summer_weeks, winter_weeks) -> Tuple[Dict[pd.Timestamp, pd.DataFrame], Dict[str, float]]:
+    """Rest weeks whose rests have known lengths, and those lengths as written (hours, first to last sample)."""
+    frames = dict(summer_weeks)
+    written: Dict[str, float] = {}
+    summer_keys, winter_keys = sorted(summer_weeks), sorted(winter_weeks)
+    for i, week in enumerate(summer_keys[:2]):
+        f0 = week + pd.Timedelta(days=1, hours=1)
+        frames[week] = _isolated(summer_weeks[week], f0, WINTER_LEVEL, SUMMER_H)
+        written[f"summer{i}"] = _written_hours(frames[week], f0, SUMMER_H)
+    for i, (week, level_h, other_h) in enumerate(
+        zip(winter_keys[:2], (WINTER_SHORT_H, WINTER_LONG_H), WINTER_OTHER_H, strict=True)
+    ):
+        f0 = week + pd.Timedelta(days=1, hours=1)
+        g0 = week + pd.Timedelta(days=3, hours=1)
+        frame = _isolated(winter_weeks[week], f0, WINTER_LEVEL, level_h)
+        frames[week] = _isolated(frame, g0, OTHER_LEVEL, other_h)
+        written[f"winter{i}"] = _written_hours(frames[week], f0, level_h)
+        written[f"other{i}"] = _written_hours(frames[week], g0, other_h)
+    frames[winter_keys[2]] = winter_weeks[winter_keys[2]]
+    return frames, written
+
+
+@pytest.fixture(scope="module")
+def cap_frames(summer_weeks, winter_weeks):
+    return _cap_rest_frames(summer_weeks, winter_weeks)
+
+
+@pytest.fixture(scope="module")
+def capped(pooled, cap_frames) -> Dict:
+    return _season_params(pooled, cap_frames[0])
+
+
+def _cap_of(params, season: str, level: float) -> float:
+    entry = params["dwell_values_by_season"]["seasons"][season]
+    width = params["dwell_width"]
+    caps = [c for v, c in zip(entry["levels"], entry["max_rest_hours"], strict=True) if abs(v - level) <= width]
+    assert len(caps) == 1, (season, level, entry)
+    return caps[0]
+
+
+def _without_season(params) -> Dict:
+    return {k: v for k, v in params.items() if k != "dwell_values_by_season"}
+
+
+def _decided(frame: pd.DataFrame, params) -> Tuple[pd.Series, np.ndarray]:
+    """(finite ``rh`` series, decision per finite sample) as detection makes them."""
+    s, _, _, dec = stuck_tolerant._core(
+        frame,
+        RH,
+        float(params["min_hours"]),
+        int(params["min_samples"]),
+        float(params["tolerance"]),
+        [float(v) for v in params.get("dwell_values", [])],
+        float(params["dwell_width"]),
+        season_rest=params.get("dwell_values_by_season"),
+    )
+    return s, dec
+
+
+def test_season_levels_carry_the_longest_clean_rest(capped, cap_frames):
+    _, written = cap_frames
+    width = capped["dwell_width"]
+    for entry in capped["dwell_values_by_season"]["seasons"].values():
+        assert len(entry["max_rest_hours"]) == len(entry["levels"])
+        assert all(type(h) is float for h in entry["max_rest_hours"])
+    winter = capped["dwell_values_by_season"]["seasons"]["winter"]
+    assert _near(winter["levels"], WINTER_LEVEL, width) and _near(winter["levels"], OTHER_LEVEL, width)
+    # Not vacuous: the two winter weeks rested at WINTER_LEVEL for clearly different lengths.
+    assert written["winter1"] > written["winter0"] + 1.0
+    assert _cap_of(capped, "winter", WINTER_LEVEL) == written["winter1"]
+    assert _cap_of(capped, "winter", OTHER_LEVEL) == max(written["other0"], written["other1"])
+    assert _cap_of(capped, "summer", WINTER_LEVEL) == max(written["summer0"], written["summer1"])
+
+
+def test_levels_are_unchanged_by_the_cap(pooled, summer_weeks, winter_weeks, cap_frames):
+    smap = {str(k): str(v) for k, v in DEFAULT_SEASON_MAP.items()}
+    args = (RH, pooled["min_hours"], pooled["min_samples"], pooled["tolerance"], pooled["dwell_width"])
+    for rest_frames in (cap_frames[0], _rest_frames(summer_weeks, winter_weeks, MANY_LEVELS)):
+        out = _season_params(pooled, rest_frames)
+        for key, value in pooled.items():
+            assert out[key] == value, key
+        by_season: Dict[str, List[List[float]]] = {"summer": [], "winter": []}
+        for week in sorted(rest_frames, key=str):
+            name = stuck_tolerant.site_context.week_season_of(week, rest_frames[week], smap)
+            by_season[name].append(stuck_tolerant._week_rest_levels(rest_frames[week], *args))
+        for name, levels_by_week in by_season.items():
+            expected = stuck_tolerant._dwell_values(levels_by_week, pooled["dwell_width"], cut=False)
+            entry = out["dwell_values_by_season"]["seasons"][name]
+            assert entry["weeks"] == len(levels_by_week)
+            assert entry["count"] == len(expected)
+            assert entry["over_limit"] is False
+            assert entry["levels"] == expected
+            assert len(entry["max_rest_hours"]) == len(expected)
+
+
+def test_over_limit_season_has_no_caps(monkeypatch, pooled, cap_frames):
+    count = _season_params(pooled, cap_frames[0])["dwell_values_by_season"]["seasons"]["winter"]["count"]
+    assert count >= 2
+    monkeypatch.setattr(stuck_tolerant, "SITE_DETECTOR_PARAMS_MAX_LIST", count - 1)
+    seasons = _season_params(pooled, cap_frames[0])["dwell_values_by_season"]["seasons"]
+    assert seasons["winter"]["over_limit"] is True
+    for entry in seasons.values():
+        if entry["over_limit"]:
+            assert entry["levels"] == [] and entry["max_rest_hours"] == []
+        else:
+            assert len(entry["max_rest_hours"]) == len(entry["levels"]) > 0
+
+
+def _within_and_longer(capped) -> Tuple[pd.DataFrame, Tuple, Tuple, float]:
+    """A winter frame with an isolated stretch at WINTER_LEVEL within the cap and one clearly longer."""
+    cap = _cap_of(capped, "winter", WINTER_LEVEL)
+    short_h, long_h = cap - 2.0, cap + 5.0
+    short_f0 = WINTER_DAY + pd.Timedelta(hours=1)
+    long_f0 = WINTER_DAY + pd.Timedelta(days=1, hours=7)
+    frame = _isolated(_test_frame(WINTER_DAY, days=4), short_f0, WINTER_LEVEL, short_h)
+    frame = _isolated(frame, long_f0, WINTER_LEVEL, long_h)
+    return frame, (short_f0, short_f0 + pd.Timedelta(hours=short_h)), (long_f0, long_f0 + pd.Timedelta(hours=long_h)), cap
+
+
+def test_a_rest_within_the_cap_is_cleared_and_a_longer_one_is_flagged(capped):
+    bound = _bound(RH)
+    frame, short, long, cap = _within_and_longer(capped)
+    eps = DET.detect(bound, frame, capped)
+    assert _hits(eps, *short) == []
+    hits = _hits(eps, *long)
+    assert len(hits) == 1
+    # Detected only once the rest so far (from the stretch's first sample) has passed the cap.
+    assert (hits[0].detected - long[0]) / ONE_HOUR > cap
+    # Not vacuous: without the season block both stretches are flagged.
+    plain = DET.detect(bound, frame, _without_season(capped))
+    assert len(_hits(plain, *short)) >= 1 and len(_hits(plain, *long)) >= 1
+
+
+def test_the_cap_boundary_is_inclusive(capped):
+    cap = _cap_of(capped, "winter", WINTER_LEVEL)
+    f0 = WINTER_DAY + pd.Timedelta(hours=1)
+    frame = _isolated(_test_frame(WINTER_DAY, days=4), f0, WINTER_LEVEL, cap + 3.0)
+    s, dec = _decided(frame, capped)
+    rested = (s.index - f0) / ONE_HOUR
+    at_cap = np.flatnonzero(np.asarray(rested == cap))
+    assert at_cap.size == 1, "a sample rests exactly the cap"
+    i = int(at_cap[0])
+    assert s.index[i + 1] - s.index[i] == pd.Timedelta(minutes=5)
+    assert dec[i] == stuck_tolerant._CLEAR
+    assert dec[i + 1] == stuck_tolerant._FLAG
+    # Every earlier sample of the stretch is cleared or undecided, never flagged.
+    in_stretch = np.asarray(s.index >= f0)
+    assert not (dec[: i + 1][in_stretch[: i + 1]] == stuck_tolerant._FLAG).any()
+
+
+def test_a_break_starts_the_rest_anew(capped):
+    bound = _bound(RH)
+    cap = _cap_of(capped, "winter", WINTER_LEVEL)
+    stretch_h = 6.0
+    assert stretch_h < cap < 2 * stretch_h
+    a0 = WINTER_DAY - pd.Timedelta(hours=1)  # 23:00 UTC, away from the cycle's pass through WINTER_LEVEL
+    b0 = WINTER_DAY + pd.Timedelta(hours=7)
+    frame = _rest(_test_frame(WINTER_DAY), a0, 0.0, WINTER_LEVEL, hours=stretch_h)
+    frame = _rest(frame, b0, 0.0, WINTER_LEVEL, hours=stretch_h)
+    a = (a0, a0 + pd.Timedelta(hours=stretch_h))
+    b = (b0, b0 + pd.Timedelta(hours=stretch_h))
+    # The samples between the stretches are not flat: the season term's stretch breaks there.
+    s, dec = _decided(frame, capped)
+    between = np.asarray((s.index >= a[1]) & (s.index < b[0]))
+    assert (dec[between] == stuck_tolerant._CLEAR).any()
+    eps = DET.detect(bound, frame, capped)
+    assert _hits(eps, *a) == [] and _hits(eps, *b) == []
+    # Not vacuous: with the gap filled at the level, one stretch longer than the cap is flagged.
+    joined = _rest(frame, a0, 0.0, WINTER_LEVEL, hours=(b[1] - a0) / ONE_HOUR)
+    assert len(_hits(DET.detect(bound, joined, capped), a0, b[1])) >= 1
+
+
+def test_the_cap_is_per_level_and_per_season(capped):
+    bound = _bound(RH)
+    stretch_h = 6.0
+    winter_cap = _cap_of(capped, "winter", WINTER_LEVEL)
+    other_cap = _cap_of(capped, "winter", OTHER_LEVEL)
+    summer_cap = _cap_of(capped, "summer", WINTER_LEVEL)
+    assert other_cap < stretch_h < winter_cap and summer_cap < stretch_h
+
+    # Two winter levels, two caps: the same length is cleared at one and flagged at the other.
+    f0 = WINTER_DAY + pd.Timedelta(hours=1)
+    g0 = WINTER_DAY + pd.Timedelta(days=1, hours=7)
+    frame = _isolated(_test_frame(WINTER_DAY, days=4), f0, WINTER_LEVEL, stretch_h)
+    frame = _isolated(frame, g0, OTHER_LEVEL, stretch_h)
+    eps = DET.detect(bound, frame, capped)
+    assert _hits(eps, f0, f0 + pd.Timedelta(hours=stretch_h)) == []
+    assert len(_hits(eps, g0, g0 + pd.Timedelta(hours=stretch_h))) == 1
+
+    # The winter cap of WINTER_LEVEL is not applied to a summer sample at the same level.
+    s0 = SUMMER_DAY + pd.Timedelta(hours=1)
+    summer = _isolated(_test_frame(SUMMER_DAY), s0, WINTER_LEVEL, stretch_h)
+    hits = _hits(DET.detect(bound, summer, capped), s0, s0 + pd.Timedelta(hours=stretch_h))
+    assert len(hits) == 1
+    assert (hits[0].detected - s0) / ONE_HOUR > summer_cap
+
+
+def _with_caps(params, make) -> Dict:
+    out = copy.deepcopy(params)
+    for entry in out["dwell_values_by_season"]["seasons"].values():
+        caps = make(entry)
+        if caps is None:
+            entry.pop("max_rest_hours", None)
+        else:
+            entry["max_rest_hours"] = caps
+    return out
+
+
+def test_params_without_caps_detect_as_before(capped):
+    bound = _bound(RH)
+    frame, _, long, _ = _within_and_longer(capped)
+    unbounded = _with_caps(capped, lambda e: [float("inf")] * len(e["levels"]))
+    before = DET.detect(bound, frame, unbounded)
+    removed = _with_caps(capped, lambda e: None)
+    longer = _with_caps(capped, lambda e: list(e["max_rest_hours"]) + [1.0])
+    shorter = _with_caps(capped, lambda e: list(e["max_rest_hours"])[:-1])
+    for params in (removed, longer, shorter):
+        assert DET.detect(bound, frame, params) == before
+    # Not vacuous: the caps as stored change the episodes on this frame.
+    assert DET.detect(bound, frame, capped) != before
+    assert _hits(before, *long) == []
+
+
+def test_the_cap_is_causal(capped):
+    frame, _, long, cap = _within_and_longer(capped)
+    s, dec = _decided(frame, capped)
+    rested = np.asarray((s.index - long[0]) / ONE_HOUR)
+    in_long = np.asarray((s.index >= long[0]) & (s.index < long[1]))
+    first_flag = int(np.flatnonzero(in_long & (dec == stuck_tolerant._FLAG))[0])
+    assert rested[first_flag] > cap
+    for k in (first_flag - 1, first_flag, first_flag + 6, int(np.flatnonzero(in_long)[-1])):
+        cut = frame.loc[frame.index <= s.index[k]]
+        _, dec_cut = _decided(cut, capped)
+        assert np.array_equal(dec_cut, dec[: k + 1]), k
+
+
+def test_signature_marks_the_rest_cap_for_a_listed_quantity_only():
+    from src.models.site_detection import site_context
+
+    rh, hd = _bound(RH), _bound(HD)
+    smap = {str(k): str(v) for k, v in DEFAULT_SEASON_MAP.items()}
+    with_map = _context([RH_BINDING, HD_BINDING], DEFAULT_SEASON_MAP)
+    assert stuck_tolerant._season_rest_spec(rh, with_map) == {"season_map": smap, "rest_cap": "longest_clean_rest"}
+    assert stuck_tolerant._season_rest_spec(hd, with_map) is None
+
+    def old_signature(bound, context, season_rest):
+        return site_context.context_signature(
+            {
+                "limit_rest": stuck_tolerant._limit_rest_spec(bound, context),
+                "heating_rest": stuck_tolerant._heating_rest_spec(bound, context),
+                "min_duration": stuck_tolerant._min_duration_spec(bound, context),
+                "season_rest": season_rest,
+            }
+        )
+
+    # A listed quantity with a season map: the signature of before this task changes.
+    assert DET.context_signature(rh, with_map) != old_signature(rh, with_map, {"season_map": smap})
+    # Without a season map, or for another quantity: unchanged.
+    no_map = _context([RH_BINDING, HD_BINDING])
+    assert DET.context_signature(rh, no_map) == old_signature(rh, no_map, None)
+    assert DET.context_signature(hd, with_map) == old_signature(hd, with_map, None)
+    assert DET.context_signature(hd, with_map) == DET.context_signature(hd, no_map)
+
+
+def test_params_with_caps_pass_assert_params_value(pooled, summer_weeks, winter_weeks):
+    params = _season_params(pooled, _rest_frames(summer_weeks, winter_weeks, MANY_LEVELS))
+    winter = params["dwell_values_by_season"]["seasons"]["winter"]
+    assert len(winter["max_rest_hours"]) == len(winter["levels"]) > stuck_tolerant.SITE_DETECTOR_EVIDENCE_MAX_LIST
+    assert_params_value(params)
+    for entry in params["dwell_values_by_season"]["seasons"].values():
+        for value in entry["max_rest_hours"]:
+            assert type(value) is float and np.isfinite(value) and value > 0.0
+
+
+def test_week_levels_cache_gives_the_same_caps(pooled, cap_frames):
+    rest_frames = cap_frames[0]
+    cache: Dict = {}
+    full = _cached_call(pooled, rest_frames, cache)
+    assert full == _season_params(pooled, rest_frames)
+    assert full["dwell_values_by_season"]["seasons"]["winter"]["max_rest_hours"]
+    for week in sorted(rest_frames):
+        others = {k: v for k, v in rest_frames.items() if k != week}
+        got = _cached_call(pooled, others, cache)
+        want = _season_params(pooled, others)
+        assert got == want, week
+        for name, entry in want["dwell_values_by_season"]["seasons"].items():
+            assert got["dwell_values_by_season"]["seasons"][name]["max_rest_hours"] == entry["max_rest_hours"]
