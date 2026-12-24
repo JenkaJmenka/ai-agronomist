@@ -1,4 +1,4 @@
-# ADR-106: S2 — group A re-verified: which removal candidates are pure simplification, and the tasks for those that are
+# ADR-111: S2 — group A re-verified: which removal candidates are pure simplification, and the tasks for those that are
 
 - Status: **Proposed, 2026-12-24.** Plan only: eleven tasks in `.agents/tasks.json` (§7). This ADR changes no code.
 - Date: 2026-12-24
@@ -10,6 +10,9 @@
   view of `analysis/detection-refactor/independent-reviews-2026-12-23.md`, group A, items 2 to 9.
 - Hard limits: no behaviour change; no snapshot under `tests/fixtures/` is edited; a candidate whose output
   reaches an alert, an API response field, a stored column or the web UI is not planned here.
+- Number: 111. Written on 2026-12-24 under the number 106 and renumbered the same day, because on main the
+  regime-period thread keeps 106 (its renumbering ADR) and 107 (its regime-periods ADR). The STEP 0 fixes of this
+  plan, written under the number 107, are ADR-112. What was changed and what still cites the first number: §10.
 
 ## 1. What was read, and what was not
 
@@ -282,7 +285,163 @@ ordering rule, and their proof is §4.
   orchestrator still dispatches the worker and the verifier of `CS-BASELINE-G` once; `--decision` is no longer
   needed. The task checks this record against `origin/main` and replaces the line "Check on origin/main".
 - It does not change `depends_on` of any task. Read in `.agents/tasks.json` on 2026-12-24: only `S2-BIAS-PIPE`
-  lists `CS-BASELINE-G`; the tasks named in D8 as gated, other than that one, do not (ADR-107 §4, open point).
+  lists `CS-BASELINE-G`; the tasks named in D8 as gated, other than that one, do not (ADR-112 §4, open point).
 
 Row form: `| CS-BASELINE-G | met or not met | date | score file | commit of the run | set_version | first 12
 characters of cases_sha256 | who decided and under which rule |`.
+
+### 9.5 Amendment of 2026-12-24: the check is run by qa-engineer, and its raw output is recorded
+
+Goal: the orchestrator's brief `analysis/detection-refactor/adr-renumber-brief-2026-12-24.md`. This subsection
+replaces "assignee architect" in D7 and the owner cell of §7 row 3; those sections are not edited. The gate
+itself is as §9.1 has it: the working baseline by the standing rule (coordinator's decision of 2026-12-24), not
+Eugene's confirmation.
+
+What happened: the architect's run of the task ended `blocked` with nothing run and nothing changed. An
+architect session has Read, Grep, Glob, Edit and Write only, so none of the commands of the check could be run
+(`tasks/done/worker-CS-BASELINE-G.json`).
+
+**Decision: `CS-BASELINE-G` is assigned to qa-engineer** (`claude-opus-5-5`, `.claude/agents/qa-engineer.md:11`),
+whose tool list has Bash (`:4-10`).
+
+| Option | For | Against |
+|---|---|---|
+| **A. qa-engineer runs the check (chosen; the brief)** | It has a shell; the record names an agent that could run what it reports; checking a result file against its inputs is the kind of work the role does | The one file it edits is in the architect's row of the ownership table, not in its own (below) |
+| B. The architect keeps the task and is given Bash for this run | No ownership exception | A change of the architect's tool list (the orchestrator's file) for one task; the architect would check its own record |
+| C. No task: the orchestrator runs the four commands and the architect copies the output | No ownership exception | The architect would record output it did not see; `dispatch.sh` still needs a passed task and a merged branch `agent/CS-BASELINE-G` (§9.4) |
+
+The checks, unchanged in substance, run on the commit C that `git rev-parse origin/main` prints after a fetch:
+
+- (a) `git cat-file -e` of `tests/research/results/control_set_score.json` and of
+  `tests/research/results/control_set_leave_one_out.json` at C: both exit 0.
+- (b) In the score file at C: `meta.tracked_changes_at_run` is false; `git merge-base --is-ancestor
+  <meta.commit> C` exits 0; `set_version` equals that of `tests/research/control_set/cases.json` at C;
+  `cases_sha256` equals what `sha256sum` prints for that `cases.json`.
+- (c) The leave-one-out file has the same `set_version` and `cases_sha256`.
+- (d) `git diff <meta.commit> C --stat -- src/`: what it prints is reported. A change of `src/` after the run
+  does not close the gate.
+
+Rules of the run:
+
+- **The worker records the real output.** Each command line, its raw output and its exit status go into §9.6 as
+  the shell printed them, with C written in full so that the verifier can repeat every command character for
+  character after main has moved. The verifier does so; an output it cannot reproduce is a FAIL.
+- **If (a), (b) or (c) fails, the gate stays closed.** The worker changes nothing, writes `blocked` with the
+  output in its done file and stops; no other score file, commit or reading is tried. `passes` stays false, so
+  `dispatch.sh` starts no task that lists the gate.
+- `files_scope` is this file only, and of it only §9: the data row of §9.2 and the `Score at the run:` line
+  (when a cell differs from the file on main), the `Check on origin/main` line, and §9.6. The task writes no
+  task field: `status`, `passes` and `attempts` are written by `dispatch.sh` from the done file.
+
+Ownership, and one question for the orchestrator. `docs/architecture/` is the architect's row; qa-engineer's row
+is `tests/` and `docs/coverage/`. The task needs neither of those: it writes no test and no coverage document.
+So this is a task whose assignee is not the owner of its one path, made by the brief for this record only and
+not a precedent (the regime-period thread made the same kind of exception for its text-only task `RP-7`, by
+Eugene's goal). What enforces it: `dispatch.sh` builds the worker's scope from `files_scope`
+(`scripts/agents/dispatch.sh:149-151`) and the PreToolUse hook checks that scope, not the role
+(`.claude/hooks/pre_tool_use.py:116-121`), so the edit is not blocked. What may still stop the worker: its agent
+file says its owned paths are `tests/` and `docs/coverage/` and that the brief's `files_scope` "narrows this
+further and wins" (`.claude/agents/qa-engineer.md:18`); a scope outside the owned paths is not a narrowing, and
+`CLAUDE.md` tells an agent to stop when an edit point has no row for it. The task's spec states the exception in
+words. **Open: whether `CLAUDE.md` needs a row or a boundary line for it** (for example: "a gate record in
+`docs/architecture/`: another agent may write it when its task says so", as the table already says of
+`docs/handoff/` and `docs/runbooks/`). `CLAUDE.md` is the orchestrator's file; the architect does not edit it.
+
+Read by the architect for this amendment (Read and Grep, 2026-12-24, checkout `claude/project-thread-255m40`,
+which is not `origin/main`):
+
+- `cases_sha256` is the sha256 of the bytes of `cases.json` (`tests/research/control_set/schema.py:72-78`,
+  written into the result at `run.py:223-229`), so `git show C:<path> | sha256sum` is the right comparison as
+  long as git does not convert line ends for that file. Not checked: `.gitattributes`.
+- The checkout now holds both result files (§9.3 says an earlier checkout did not). In them: `set_version` 2,
+  `cases_sha256` beginning `7aa5f6fe7718`, total 9 of 23, confirmed 0 of 0, `meta.commit`
+  `f58d1fbb239e18775fae20edf736aceaf877513f`, `meta.tracked_changes_at_run` false; the leave-one-out file has the
+  same `set_version` and `cases_sha256`. This is the checkout's copy, not a check on `origin/main`.
+- `depends_on` today: `S2-MAHAL-PIPE`, `S2-BIAS-PIPE`, `S2-UPLOAD-DIURNAL` and `S2-LIVE-GATE` list
+  `CS-BASELINE-G`. §9.4 read one task; the list has changed since. This amendment changes no `depends_on`.
+- `dispatch.sh` does not refuse a task whose `status` is `failed` (it reads `attempts`, `:116-130`), and it
+  reuses an existing worktree and branch (`:241-252`). A worktree or a branch `agent/CS-BASELINE-G` left by the
+  architect's run has a base without this file under its new name; the worker then stops at its STEP 1. The
+  orchestrator removes both before the dispatch. `status` (`failed`), `passes` and `attempts` (0) were not
+  changed by the architect.
+
+Not verified (no shell): every command of the task and of its acceptance list; that `sha256sum` exists on the
+machine that runs the worker (the task allows `shasum -a 256` and says so in the record).
+
+### 9.6 Raw output of the check on origin/main (written by the worker of `CS-BASELINE-G`)
+
+No output recorded yet (the task `CS-BASELINE-G` writes it; until then the gate is closed).
+
+## 10. Renumbering of 2026-12-24: this ADR was 106 and is 111; the STEP 0 fixes were 107 and are 112
+
+Goal: the orchestrator's brief `analysis/detection-refactor/adr-renumber-brief-2026-12-24.md`.
+
+### 10.1 Why, and which documents move
+
+Two threads wrote an ADR under 106 and an ADR under 107. On main each number named two files. The regime-period
+thread keeps both numbers: `ADR-106-regime-period-adrs-renumbered-102-to-104-and-103-to-105.md` and
+`ADR-107-greenhouse-regime-periods-empty-and-no-crop.md`. The two documents of this plan move and keep their
+slugs:
+
+| Was | Is |
+|---|---|
+| number 106, `…-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md` | `ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md` (this file) |
+| number 107, `…-s2-step-0-fixes-word-bounded-searches-and-the-ring-seed-tests-follow-the-live-gate-removal.md` | `ADR-112-s2-step-0-fixes-word-bounded-searches-and-the-ring-seed-tests-follow-the-live-gate-removal.md` |
+
+| Option | For | Against |
+|---|---|---|
+| **A. This plan moves to 111 and 112 (chosen; the brief)** | The regime-period numbers are cited in about 35 files of `src/`, `tests/`, `web/` and one migration, all merged; this plan is cited in `.agents/tasks.json` and in 13 comment lines (§10.3) | The comments already merged under the first number are stale until they are changed |
+| B. The regime-period thread moves again | This plan's comments stay right | A second renumbering of the same documents in two days, across five owners' rows and two generated files |
+
+111 and 112 were free in this checkout: Glob found `ADR-110-…` as the highest file and Grep found no text
+`ADR-111` or `ADR-112` anywhere. Not checked: `origin/main` after the last fetch, and other branches.
+
+### 10.2 What was changed, and by whom
+
+| Where | Change | Who |
+|---|---|---|
+| This file | written new with the full text of the old file; the title; the "Number" bullet; in §9.4 the reference to the STEP 0 fixes; §9.5, §9.6 and §10 added | architect |
+| `ADR-112-…` | written new with the full text of the old file; the title; the "Number" bullet; its references to this ADR, on five lines (Related, §1, D3, §3, §4) | architect |
+| `.agents/tasks.json`, the eleven tasks of §7 | every reference to this ADR (title, `spec`, `acceptance`, `files_scope`, `notes`) reads 111, every reference to the STEP 0 fixes reads 112, and the file path of this ADR is the new one. `CS-BASELINE-G` also changes as §9.5 says. No `status`, `passes`, `attempts` or `depends_on` changed | architect |
+| The two old files `ADR-106-s2-…` and `ADR-107-s2-…` | deleted with `git rm` | orchestrator (the architect has no shell and deletes nothing) |
+
+Not changed, because they mean the regime-period ADRs: every `ADR-106` and `ADR-107` in the `goal` text and in
+the tasks `RP-1` to `RP-9` of `.agents/tasks.json`, in ADR-108 and ADR-109, in the two regime-period ADRs
+themselves, and under `src/`, `tests/`, `web/` and `alembic/` where the text names a regime-period decision.
+Each hit in `.agents/tasks.json` and in `docs/architecture/` was read.
+
+The brief also names ADR-101, ADR-104 and ADR-105. In this checkout none of the three holds the text `ADR-106`
+or `ADR-107` (Grep, 2026-12-24), so nothing was changed in them. If they do on `origin/main`, that text was not
+seen here.
+
+### 10.3 What still cites this plan under its first number
+
+Not in the brief's list and outside what the architect may write. Thirteen lines in nine files of this checkout
+say `ADR-106` and mean this plan (Grep; each line names the removal of the live LSTM-gate mode, of the upload
+diurnal stage or of the Mahalanobis vote):
+
+| Owner | Lines |
+|---|---|
+| ml-engineer | `src/config.py:2805`; `src/models/scoring/precedence.py:155`; `src/models/scoring/stream_stages.py:30`, `:684`; `src/models/scoring/window_stages.py:6`, `:184` |
+| backend-engineer | `src/live/scoring.py:10`, `:118`, `:124` (the last is inside a string literal, by its place the text of the `ValueError` of D5) |
+| tests of those changes | `tests/live/test_rules_every_tick_b4.py:4`; `tests/live/test_scoring.py:899`; `tests/models/test_scoring_window_stages_b7.py:14`, `:161` |
+
+After the renumbering these lines point at the regime-period thread's renumbering ADR. No task is planned for
+them here: the brief limits this change to the two ADRs and the task text, and the lines belong to two owners.
+Recommended: two text-only tasks of the shape of `RP-7`'s acceptance (the changed file equals `sed` of the base
+with the one substitution), one for ml-engineer and one for backend-engineer, each with its own test files; or
+one task by a goal's exception. The architect adds them when asked.
+
+A consequence inside `.agents/tasks.json`: the specs of `S2-UPLOAD-DIURNAL`, `S2-LIVE-GATE`, `S2-MAHAL-MOD`,
+`S2-FLOOR` and `S2-DOCS` tell the worker to write this ADR's number into a comment, a message or a document.
+They now say 111. Where such a change is already merged with the first number, the spec and the code differ by
+that number until the lines above are changed; no acceptance criterion of those tasks searches for the number in
+code, except `S2-DOCS` (the note in `docs/ANOMALY_CATALOG.md`) and `S2-FLOOR` (the workflow comment), which are
+read by the verifier and now expect 111.
+
+### 10.4 Not verified (no shell)
+
+Nothing was run. That the two new files equal the old ones apart from the changes of §10.2 can be checked by
+whoever has a shell before the `git rm`: `diff` of each pair shows the title, the "Number" bullet, the renumbered
+references and, for this file, the added §9.5, §9.6 and §10. That `.agents/tasks.json` is valid JSON and passes
+`tasktool.py check` is checked by `dispatch.sh` after the architect's run.
