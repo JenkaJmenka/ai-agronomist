@@ -34,7 +34,7 @@ DET = StuckTolerantDetector()
 
 # The seven evidence keys pinned by
 # tests/models/test_site_detection_stuck_tolerant.py::test_evidence_is_json_and_has_no_series.
-EVIDENCE_KEYS = {"frozen_level", "spread", "tolerance", "min_hours", "clean_spread_quantiles", "duration_hours", "sample_count"}
+EVIDENCE_KEYS = {"frozen_level", "spread", "tolerance", "dwell_width", "min_hours", "clean_spread_quantiles", "duration_hours", "sample_count"}
 
 
 # ---------------------------------------------------------------------------

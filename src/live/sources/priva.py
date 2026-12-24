@@ -32,7 +32,7 @@ from typing import Any, ClassVar
 
 import httpx
 
-from src.live.events import CHANNEL_BOUNDS, SourceReading
+from src.live.events import SourceReading
 from src.live.sources.base import SourceConfig
 from src.live.sources.polling import PollingSourceConnector, parse_iso_timestamp
 from src.vendors.base import DataSourceConnectionError
@@ -276,8 +276,10 @@ class PrivaConnector(PollingSourceConnector):
                     continue
                 if not math.isfinite(fval):
                     continue
-                lo, hi = CHANNEL_BOUNDS[canonical]
-                channels[canonical] = max(lo, min(hi, fval))
+                # Pass the value through unchanged: an out-of-range reading
+                # (hardware fault, CO2 enrichment) must reach the OOB
+                # detector as measured, never clamped (OOB_LIMITS judges it).
+                channels[canonical] = fval
 
             if not channels:
                 continue

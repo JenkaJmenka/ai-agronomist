@@ -56,10 +56,10 @@ async def test_health_check(client: TestClient) -> None:
 
 
 async def test_cors_headers(client: TestClient) -> None:
-    """Verifies that allowed Streamlit origin queries receive CORS access control headers."""
-    headers = {"Origin": "http://localhost:8501"}
+    """Verifies that allowed web dev-server origin queries receive CORS access control headers."""
+    headers = {"Origin": "http://localhost:3000"}
     response = client.get("/health", headers=headers)
-    assert response.headers.get("access-control-allow-origin") == "http://localhost:8501"
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:3000"
 
 
 async def test_request_id_custom_propagation(client: TestClient) -> None:

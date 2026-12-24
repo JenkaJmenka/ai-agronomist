@@ -9,7 +9,7 @@ afterEach(cleanup);
 vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
   MonitoringJumpLink: (props: {
     channels?: readonly string[] | null;
-    episode?: { start_ts: string; end_ts: string } | null;
+    episode?: { start_ts: string; end_ts: string; record_id?: string | null } | null;
   }) => (
     <a
       href="/monitoring"
@@ -17,6 +17,7 @@ vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
       data-channels={(props.channels ?? []).join(",")}
       data-start={props.episode?.start_ts}
       data-end={props.episode?.end_ts}
+      data-record={props.episode?.record_id ?? "none"}
     >
       Monitoring
     </a>
@@ -86,6 +87,11 @@ describe("ReviewQueue", () => {
     expect(link.getAttribute("data-channels")).toBe("air_temperature,canopy_temperature");
     expect(link.getAttribute("data-start")).toBe("2026-12-01T08:00:00Z");
     expect(link.getAttribute("data-end")).toBe("2026-12-01T09:30:00Z");
+  });
+
+  it("passes the queue item id to the Monitoring link", () => {
+    renderQueue([episode({ id: "ep-77" })]);
+    expect(screen.getByTestId("jump-link").getAttribute("data-record")).toBe("ep-77");
   });
 
   it("falls back to the episode channel for the Monitoring link", () => {

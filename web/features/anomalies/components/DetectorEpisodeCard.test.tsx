@@ -1,5 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render as rtlRender, screen } from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnomalyEpisode } from "@/features/anomalies/api/episodes";
 import {
@@ -7,13 +9,48 @@ import {
   NEUTRAL_DETECTOR_REASON,
 } from "@/features/anomalies/components/DetectorEpisodeCard";
 
-afterEach(cleanup);
+vi.mock("@/lib/useScope", () => ({ useScope: () => ({ tenant: "tenant_c", gh: "gh_c" }) }));
+
+// The card mounts DetectorEvidence for real; its fetch is answered here. By default the
+// server says no evidence is stored, so the other tests see only the empty line.
+const UNAVAILABLE = {
+  episode_id: "rec-site-1",
+  available: false,
+  reason: "no_site_detector_episode",
+};
+let evidenceBody: unknown = UNAVAILABLE;
+let fetchedUrls: string[] = [];
+
+beforeEach(() => {
+  evidenceBody = UNAVAILABLE;
+  fetchedUrls = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      fetchedUrls.push(String(input));
+      return new Response(JSON.stringify(evidenceBody), { status: 200 });
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return rtlRender(ui, { wrapper });
+}
 
 vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
   MonitoringJumpLink: (props: {
     timestamp: string;
     channels?: readonly string[] | null;
-    episode?: { start_ts: string; end_ts: string } | null;
+    episode?: { start_ts: string; end_ts: string; record_id?: string | null } | null;
   }) => (
     <a
       href="/monitoring"
@@ -21,6 +58,7 @@ vi.mock("@/features/anomalies/components/MonitoringJumpLink", () => ({
       data-channels={(props.channels ?? []).join(",")}
       data-start={props.episode?.start_ts}
       data-end={props.episode?.end_ts}
+      data-record={props.episode?.record_id ?? "none"}
     >
       Monitoring →
     </a>
@@ -86,6 +124,17 @@ describe("DetectorEpisodeCard", () => {
     expect(card).not.toContain("0.000");
   });
 
+  it("labels an activity in empty house episode", () => {
+    render(
+      <DetectorEpisodeCard episode={{ ...SITE_EPISODE, detector: "activity_in_empty_house" }} />,
+    );
+    expect(text("detector-episode-detector")).toContain("Activity in a greenhouse marked empty");
+    const why = text("detector-episode-why");
+    expect(why).toContain("Something ran in the greenhouse during a period you marked as empty");
+    expect(why).toContain("The facts are listed; the cause is not known.");
+    expect(why).not.toContain(NEUTRAL_DETECTOR_REASON);
+  });
+
   it("falls back to neutral text for an unknown detector id", () => {
     render(<DetectorEpisodeCard episode={{ ...SITE_EPISODE, detector: "pair_future_kind" }} />);
     expect(text("detector-episode-detector")).toContain("pair future kind");
@@ -130,9 +179,56 @@ describe("DetectorEpisodeCard", () => {
     expect(link.getAttribute("data-end")).toBe("2026-01-01T06:00:00Z");
   });
 
+  it("passes the record id to the Monitoring link", () => {
+    const { unmount } = render(
+      <DetectorEpisodeCard episode={{ ...SITE_EPISODE, episode_id: "ep-x", record_id: "rec-y" }} />,
+    );
+    expect(screen.getByTestId("jump-link").getAttribute("data-record")).toBe("rec-y");
+    unmount();
+
+    // No record id on the row: the episode id is the same anomaly_episodes row.
+    render(
+      <DetectorEpisodeCard episode={{ ...SITE_EPISODE, episode_id: "ep-x", record_id: null }} />,
+    );
+    expect(screen.getByTestId("jump-link").getAttribute("data-record")).toBe("ep-x");
+  });
+
   it("links with the episode channel when affected_sensors is empty", () => {
     render(<DetectorEpisodeCard episode={{ ...SITE_EPISODE, affected_sensors: [] }} />);
     expect(screen.getByTestId("jump-link").getAttribute("data-channels")).toBe("air_temperature");
+  });
+
+  it("shows the detector evidence of the episode", async () => {
+    evidenceBody = {
+      episode_id: "rec-y",
+      available: true,
+      detector_id: "zz_made_up_check",
+      channels: ["probe_a", "probe_b"],
+      pair: {
+        residual_mean: 1.2,
+        clean_band_median: 0.5,
+        clean_band_scale: 0.25,
+        share_beyond_k: 0.6,
+        k: 4,
+        window_minutes: 30,
+      },
+      facts: {},
+    };
+    render(
+      <DetectorEpisodeCard episode={{ ...SITE_EPISODE, episode_id: "ep-x", record_id: "rec-y" }} />,
+    );
+    expect((await screen.findByTestId("evidence-alert-limits")).textContent).toBe(
+      "-0.5 to 1.5 (k = 4)",
+    );
+    expect(text("evidence-share-beyond-k")).toBe("60%");
+    expect(fetchedUrls).toEqual([
+      "/api/bff/anomalies/episodes/rec-y/detector-evidence?tenant_id=tenant_c&greenhouse_id=gh_c",
+    ]);
+    // Inside the card, after the why block.
+    const evidence = screen.getByTestId("detector-evidence");
+    expect(screen.getByTestId("detector-episode-card").contains(evidence)).toBe(true);
+    const why = screen.getByTestId("detector-episode-why");
+    expect(why.compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("uses the episode channel when affected_sensors is empty", () => {

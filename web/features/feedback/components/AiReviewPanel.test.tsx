@@ -22,6 +22,8 @@ const REPEATS = {
   no_level_reason: "detector_gives_no_level",
 };
 
+const NO_EVIDENCE = { episode_id: "ep-1", available: false, reason: "no_site_detector_episode" };
+
 const PENDING = { status: 202, body: { episode_id: "ep-1", status: "pending" } };
 
 type Answer = { status: number; body?: unknown } | "never";
@@ -30,6 +32,7 @@ interface Routes {
   readonly get: Answer;
   readonly post?: Answer;
   readonly repeats?: Answer;
+  readonly evidence?: Answer;
   /** What every GET answers once any POST was made, whatever the POST answered. */
   readonly getAfterPost?: Answer;
 }
@@ -42,16 +45,18 @@ function stub(routes: Routes) {
     const url = String(input);
     const method = init?.method ?? "GET";
     calls.push({ method, url });
-    const answer: Answer = url.includes("/repeats")
-      ? (routes.repeats ?? { status: 200, body: REPEATS })
-      : method === "POST"
-        ? (routes.post ?? PENDING)
-        : routes.getAfterPost && postedAny
-          ? routes.getAfterPost
-          : // As the server: once a POST was accepted, the review is pending.
-            posted
-            ? PENDING
-            : routes.get;
+    const answer: Answer = url.includes("/detector-evidence")
+      ? (routes.evidence ?? { status: 200, body: NO_EVIDENCE })
+      : url.includes("/repeats")
+        ? (routes.repeats ?? { status: 200, body: REPEATS })
+        : method === "POST"
+          ? (routes.post ?? PENDING)
+          : routes.getAfterPost && postedAny
+            ? routes.getAfterPost
+            : // As the server: once a POST was accepted, the review is pending.
+              posted
+              ? PENDING
+              : routes.get;
     if (method === "POST") postedAny = true;
     if (method === "POST" && answer !== "never" && answer.status === 202) posted = true;
     if (answer === "never") return new Promise<Response>(() => {});
@@ -259,6 +264,42 @@ describe("AiReviewPanel", () => {
       "AI review status is not known.",
     );
     expect(screen.queryByTestId("ai-review-result")).toBeNull();
+  });
+
+  it("shows the detector evidence under the repeat facts", async () => {
+    const calls = stub({
+      get: reviewed("cannot_tell"),
+      evidence: {
+        status: 200,
+        body: {
+          episode_id: "ep-1",
+          available: true,
+          detector_id: "zz_made_up_check",
+          channels: ["probe_a"],
+          pair: null,
+          facts: { zz_level: 1.23456 },
+          sample_count: 12,
+        },
+      },
+    });
+    renderPanel();
+    const facts = await screen.findByTestId("detector-evidence-facts");
+    expect(facts.textContent).toContain("Zz level1.235");
+    expect(facts.textContent).toContain("Samples12");
+    expect(
+      calls.some((c) =>
+        c.url.startsWith("/api/bff/anomalies/episodes/ep-1/detector-evidence?tenant_id=tenant_1"),
+      ),
+    ).toBe(true);
+    const repeats = await screen.findByTestId("repeat-facts");
+    const evidence = screen.getByTestId("detector-evidence");
+    expect(
+      repeats.compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The fixed AI label stays the first line of the panel body.
+    const label = screen.getByTestId("ai-review-label");
+    expect(label.compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(label.compareDocumentPosition(repeats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows the repeat facts", async () => {

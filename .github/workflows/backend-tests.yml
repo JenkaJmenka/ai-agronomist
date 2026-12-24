@@ -4,6 +4,14 @@ name: backend-tests
 # postgres-tests runs migrations plus the postgres-marked tests. Nothing ran
 # the ~2860 backend tests on a push or a pull request, which is how the
 # 2026-09-11 upload incident reached production green.
+#
+# `pytest (unit + integration)` runs tests/ minus tests/load and tests/research.
+# It is the merge gate and the required branch-protection check: do not rename it.
+# tests/research (offline research spikes, ADR-029) runs as `pytest (research)`
+# in its own workflow, research-tests.yml, with the same triggers, path filter,
+# env and xdist settings. It lives in a separate workflow so a research failure
+# cannot turn this workflow red and block a Railway "Wait for CI" deploy.
+# The two jobs partition the tree exactly: no test runs twice, none is dropped.
 
 on:
   push:
@@ -70,6 +78,7 @@ jobs:
           # python -m pytest, not bare pytest: it puts the repo root on
           # sys.path so `import src...` resolves.
           # --ignore=tests/load: locust scenarios are driven by the locust CLI.
+          # --ignore=tests/research: runs as `pytest (research)` in research-tests.yml.
           # -p no:randomly keeps ordering deterministic.
           # -n auto --dist loadfile: xdist parallel workers; loadfile keeps
           # tests from the same module on the same worker (SQLite file-locking
@@ -78,6 +87,7 @@ jobs:
           # replacing the old second --collect-only pass (~8 s saved per run).
           python -m pytest tests/ \
             --ignore=tests/load \
+            --ignore=tests/research \
             -q \
             --timeout=300 \
             -p no:randomly \
@@ -86,6 +96,14 @@ jobs:
             --junitxml=junit.xml
 
       - name: Fail if the suite collected far fewer tests than expected
+        env:
+          SUITE_LABEL: pytest unit + integration
+          # Collected without tests/research on 2cb20a96: 6392.
+          # Lowered from 6000 to 5870 on 2026-12-23: PR 384 (ADR-104) deliberately deleted
+          # 126 tests of unused modules; measured junitxml total 5923 (5923 - 50, rounded down).
+          # The floor is a guard against silent collection failure, not a target.
+          # Every later PR that deletes tests must lower the floor by the measured amount.
+          MIN_TESTS: "5870"
         run: |
           # Assert a floor on collection so a silent import/collection failure
           # cannot pass for a green suite — the same class of false green this
@@ -118,13 +136,13 @@ jobs:
           suites = root.findall("testsuite") if root.tag == "testsuites" else [root]
           total = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
           passed = total["tests"] - total["failures"] - total["errors"] - total["skipped"]
-          print("### Test baseline (pytest unit + integration)")
+          print(f"### Test baseline ({os.environ['SUITE_LABEL']})")
           print(f"`{passed} passed, {total['skipped']} skipped or xfailed, {total['failures']} failed, {total['errors']} errors` "
                 f"on `{os.environ.get('GITHUB_SHA', '')[:9]}` ({os.environ.get('GITHUB_REF_NAME', '')})")
           print("junit counts xfail as skipped; the pytest log line above splits them.")
           EOF
-          if [ "${count:-0}" -lt 2500 ]; then
-            echo "Expected at least 2500 tests, got ${count:-0}"
+          if [ "${count:-0}" -lt "$MIN_TESTS" ]; then
+            echo "Expected at least $MIN_TESTS tests, got ${count:-0}"
             echo "This may indicate a silent import or collection failure."
             exit 1
           fi

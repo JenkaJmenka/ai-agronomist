@@ -14,7 +14,6 @@ from src.mq.topology import (
     LLM_AI_REVIEW_QUEUE,
     LLM_EXPLAIN_QUEUE,
     LLM_MAP_QUEUE,
-    TRAINING_ONLINE_QUEUE,
     TRAINING_RETRAIN_QUEUE,
     UPLOAD_FINALIZE_QUEUE,
     UPLOAD_PORTIONS_QUEUE,
@@ -75,7 +74,6 @@ class TestBuildBindings:
         assert names == [
             UPLOAD_PORTIONS_QUEUE,
             UPLOAD_FINALIZE_QUEUE,
-            TRAINING_ONLINE_QUEUE,
             TRAINING_RETRAIN_QUEUE,
             UPLOAD_PREPARE_QUEUE,
             LLM_EXPLAIN_QUEUE,
@@ -136,7 +134,6 @@ class TestBuildBindings:
         assert [b.queue_name for b in bindings] == [
             UPLOAD_PORTIONS_QUEUE,
             UPLOAD_FINALIZE_QUEUE,
-            TRAINING_ONLINE_QUEUE,
             TRAINING_RETRAIN_QUEUE,
             UPLOAD_PREPARE_QUEUE,
         ]
@@ -283,7 +280,7 @@ class TestTerminalHooks:
     async def test_upload_portion_hook_records_failure(self):
         msg = MagicMock(job_id="j1", portion_idx=4)
         with patch(
-            "src.workers.upload_consumer.record_portion_failure", new=AsyncMock()
+            "src.workers.main.record_portion_failure", new=AsyncMock()
         ) as record:
             await _terminal_upload_portion("db", msg, "err", 3)
         record.assert_awaited_once_with(
@@ -292,7 +289,7 @@ class TestTerminalHooks:
 
     async def test_job_failure_hook_sets_failed_status(self):
         msg = MagicMock(job_id="j9")
-        with patch("src.db.jobs.set_job_result", new=AsyncMock()) as set_result:
+        with patch("src.workers.main.set_job_result", new=AsyncMock()) as set_result:
             await _terminal_job_failure("db", msg, "err", 3)
         set_result.assert_awaited_once_with("db", "j9", status="failed", error="err")
 

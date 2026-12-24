@@ -12,6 +12,7 @@ entry's Status line.
 | 36 | [BACKLOG-36](#backlog-36--detection-v2-site-detector-noise-on-the-real-tenant-file-2026-12-11) Detection V2 site-detector noise on the real tenant file | OPEN | `tests/research/results/real_data_recheck_ctx7.md` (CTX-7, 2026-12-11) |
 | 37 | [BACKLOG-37](#backlog-37--primary-sensor-choice-per-quantity-and-location-2026-12-16) Primary sensor choice per quantity and location | OPEN | Eugene, 2026-12-16 (thread "Improve Sensors and coverage page"); `src/models/site_detection/pair_checks.py` |
 | 38 | [BACKLOG-38](#backlog-38--turn-site-detector-alerting-back-on-2026-12-16) Turn site-detector alerting back on | OPEN | ADR-081 §6; Railway variable `SITE_DETECTOR_ALERTING_FORCE_OFF` |
+| 39 | [BACKLOG-39](#backlog-39--lstm-vae-and-agronomist-agent-with-rag-fix-retest-shadow-2026-12-22) LSTM-VAE and agronomist agent with RAG: fix, retest, shadow | OPEN | Eugene, 2026-12-22 (analysis thread); `tests/research/results/kb_eval_report.md`, `lstm_recall.md` |
 
 ## BACKLOG-36 — Detection V2 site-detector noise on the real tenant file (2026-12-11)
 
@@ -90,3 +91,29 @@ episodes; (5) if the volume is wrong, mute the detector in the UI or set the var
 
 **Links:** ADR-081 §6, ADR-030 §9 and §12, ADR-045 §5, BACKLOG-36.
 
+
+## BACKLOG-39 — LSTM-VAE and agronomist agent with RAG: fix, retest, shadow (2026-12-22)
+
+**Status:** OPEN. Eugene, 2026-12-22: agreed the order below. **Review date: 2027-01-05** (the thread
+"Analyze why LSTM and RAG add no value" is reminded then). The LSTM keep-or-retire decision (PR-G2, planned 24 Dec) moves
+to the end of the shadow period.
+
+**Why:** KB-13 (ADR-072 §9.1) read "retire" because arm kb answered `cannot_tell` on all 95 calls. Causes found by
+reading the files, not measured: the prompt tail forces `cannot_tell` when no claim is cited; retrieval cited the same five
+chunks in 95 of 95 calls; the card had no repeat fact; arm no_kb dismissed 2 of 4 true episodes as well as 29 of 68 false
+(a bias, not recognition); only 4 true test episodes exist. LSTM-VAE: the production objective collapses (KL about 5e-5, no
+active latent unit); the `elbo_sum` arm finds a humidity offset the rules miss (+10 for 12 h: 62 to 79 % at 8 to 12 % clean
+coincidence) but exceeds the alert budget on test weeks in 2 of 3 seeds, and no real labelled faults exist
+(`tests/research/results/lstm_recall.md`).
+
+**Steps:** (1) fix: agent prompt without forced `cannot_tell`, retrieval that differs per episode; LSTM objective `elbo_sum`
+and a threshold checked on weeks the model did not train on. (2) retest: 2x2 run (repeat facts yes/no x KB yes/no) on the
+same cards, within the AG3-2 approval; LSTM on the classes where the rules are blind. (3) shadow: results written and shown
+as "AI review" or score only, no alert, no effect on operators, two weeks. (4) decide on the shadow data plus a small set of
+human labels. AI labels are provisional: they sort queues and compare variants; they never judge the same agent or the KB,
+and never serve as training truth.
+
+**Not allowed without Eugene's words:** any production flag (`LLM_AI_REVIEW_ENABLED`, `LSTM_VAE_ENABLED`), any paid run
+beyond the AG3-2 go.
+
+**Links:** ADR-072 §9.1, ADR-085, ADR-094, ADR-030 §PR-G2, BACKLOG-36.

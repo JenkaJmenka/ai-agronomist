@@ -2,7 +2,7 @@
 Main FastAPI application entry point for the AI Agronomist platform.
 
 This module instantiates the FastAPI app, configures CORS middleware for localhost
-Streamlit access, registers global error handlers, setups dependency injection for db sessions,
+web (Next.js) dev access, registers global error handlers, setups dependency injection for db sessions,
 configures lifecycle startup/shutdown hooks (database table creation and engine disposal), and
 wires up custom Request ID middleware for end-to-end logging traceability.
 """
@@ -44,25 +44,22 @@ from src.api.routes import (
     ai_review,
     anomalies,
     backfill,
-    bootstrap,
     channel_mapping,
     drift_watch,
     feedback,
     feedback_integrated,
-    gas_anomalies,
     health,
     incidents,
     inference,
     inference_integrated,
     jobs,
     kb_review,
-    learning,
     live,
     models,
     monitoring,
-    network_anomalies,
     operational_config,
     readings,
+    regime_periods,
     review_queue,
     seasonal_baselines,
     site_channels,
@@ -306,14 +303,12 @@ app = FastAPI(
     openapi_url="/openapi.json" if _DOCS_ENABLED else None,
 )
 
-# CORS configurations allowing Streamlit dashboard and local React/Vue dev tools
+# CORS configurations allowing the local web (Next.js) dev server
 origins = [
     "http://localhost",
-    "http://localhost:3000",   # Default React developer port
-    "http://localhost:8501",   # Default Streamlit dashboard port
+    "http://localhost:3000",   # Default Next.js developer port
     "http://127.0.0.1",
     "http://127.0.0.1:3000",
-    "http://127.0.0.1:8501",
 ]
 
 app.add_middleware(
@@ -443,30 +438,27 @@ async def default_unhandled_exception_handler(request: Request, exc: Exception) 
 # =============================================================================
 
 app.include_router(health.router)
-app.include_router(bootstrap.router)
 app.include_router(upload.router, prefix="/api")
 app.include_router(inference.router, prefix="/api")
 app.include_router(inference_integrated.router)
 app.include_router(models.router)
 app.include_router(incidents.router)
-app.include_router(learning.router)
 app.include_router(feedback.router)
 app.include_router(feedback_integrated.router)
 app.include_router(review_queue.router)
 app.include_router(ai_review.router)
 app.include_router(kb_review.router)
 app.include_router(monitoring.router)
-app.include_router(gas_anomalies.router)
 app.include_router(jobs.router)
 app.include_router(live.router)
 app.include_router(readings.router)
-app.include_router(network_anomalies.router)
 app.include_router(anomalies.router)
 app.include_router(operational_config.router)
 app.include_router(seasonal_baselines.router)
 app.include_router(backfill.router)
 app.include_router(drift_watch.router)
 app.include_router(site_channels.router)
+app.include_router(regime_periods.router)
 app.include_router(channel_mapping.router)
 
 

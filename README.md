@@ -20,7 +20,7 @@ semantic incident memory, and operator-driven active learning.
 | **Crop setpoint breaches** | 8 | Temperature / humidity / VPD / CO₂, each high and low, day and night |
 | **SCADA climate faults** | 6 | Under-heating, over-heating, dehumidification failure, saturation risk, thermal divergence, polling dropout |
 | **Gas anomalies** | 6 channels | Ethylene, NO, NO₂, NOₓ, CO, gas CO₂ |
-| **OT network anomalies** | 6 | RTT/jitter, IAT CV, TCP handshake, DHCP fingerprint, service latency, Isolation Forest threat score |
+| **OT network anomalies** | 6 | RTT/jitter, IAT CV, TCP handshake, DHCP fingerprint, service latency, Isolation Forest threat score (detector code only: no data source or API route calls it) |
 
 Plus multivariate implausibility (Mahalanobis), a learned LSTM-VAE detector, and
 seven pattern classifications (drift, spike, dependency, lag, saturation, cyclic,
@@ -47,7 +47,6 @@ API_URL=http://localhost:8000 corepack pnpm dev
 | **Operator UI (Next.js)** | http://localhost:3000 |
 | API docs (OpenAPI) | http://localhost:8000/docs |
 | RabbitMQ management | http://localhost:15672 |
-| Streamlit dashboard (legacy) | http://localhost:8501 |
 
 > Agent/editor MCP tooling: `cp .mcp.example.json .mcp.json` — the local copy is
 > gitignored so per-machine tweaks never land in a commit.
@@ -124,7 +123,7 @@ Full walkthrough: **[User Guide § First-run checklist](docs/USER_GUIDE.md#18-fi
 | Path | Contents |
 |------|----------|
 | `src/models/` | Detectors, LSTM-VAE, pattern/root-cause/recommendation stack, active learning |
-| `src/models/network/` | OT network detectors (RTT, IAT, TCP, DHCP, service, Isolation Forest) |
+| `src/models/network/` | OT network detectors (RTT, IAT, TCP, DHCP, service, Isolation Forest); not wired to any route |
 | `src/api/routes/` | FastAPI route groups |
 | `src/api/services/` | Comprehensive pipeline, upload orchestration, cold-start training |
 | `src/live/` | Live SSE streaming, sources (mock, Priva, Hoogendoorn, fertigation) |
@@ -206,11 +205,8 @@ Detailed walkthroughs: **[User Guide § Page by page](docs/USER_GUIDE.md#6-home)
 | `/api/live/*` | Live source status, resume, SSE event stream |
 | `/api/models/*` | Per-tenant model registry, train, activate, rollback |
 | `/api/config/*` | Operational config (crop, setpoints, seasons, CO₂ flag) |
-| `/api/feedback/*` | Operator verdicts, learning progress, statistics |
+| `/api/feedback/*` | Operator verdicts (`mark-anomaly`, `episode-verdict`), review queue, learning progress |
 | `/api/incidents/*` | Incident memory, similarity search, fix suggestions |
-| `/api/learning/*` | Online learning, drift |
-| `/api/gas/*` | Gas summary and readings |
-| `/api/network/*` | OT network detectors |
 | `/api/baselines/*` | Seasonal baselines |
 | `/api/monitoring/metrics` | Pipeline observability |
 
@@ -257,7 +253,6 @@ See `.env.example`.
 - **Docker:** [docker-compose.yml](docker-compose.yml)
 - **Railway:** [RAILWAY_HOSTING.md](RAILWAY_HOSTING.md) — service topology, first
   deploy, cutover, rollback
-- **Render:** [render.yaml](render.yaml)
 
 ### Migrations
 
@@ -274,6 +269,6 @@ the app errors on a missing column if migrations lag. Verify a single head with
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Complete operator guide — every page, upload and training workflows, troubleshooting |
 | [docs/ANOMALY_CATALOG.md](docs/ANOMALY_CATALOG.md) | Every anomaly type: meaning, detection method, parameters, operator action |
 | [docs/anomaly_framework_spec.md](docs/anomaly_framework_spec.md) | Reference formulas and verification datasets |
-| [MIGRATION_PLAN.md](MIGRATION_PLAN.md) | Streamlit → Next.js migration plan |
+| [MIGRATION_PLAN.md](MIGRATION_PLAN.md) | Streamlit → Next.js migration plan (historical; the Streamlit dashboard has been removed) |
 | [RAILWAY_HOSTING.md](RAILWAY_HOSTING.md) | Railway deployment runbook |
 | [web/AGENTS.md](web/AGENTS.md) | Frontend conventions and quality gates |

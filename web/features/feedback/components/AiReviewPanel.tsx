@@ -1,6 +1,7 @@
 "use client";
 
 import { SidePanel } from "@/components/ui/SidePanel";
+import { DetectorEvidence } from "@/features/anomalies/components/DetectorEvidence";
 import { AI_REVIEW_LABEL } from "@/features/feedback/api/ai-review";
 import { AiReviewDetail } from "@/features/feedback/components/AiReviewDetail";
 import { RepeatFacts } from "@/features/feedback/components/RepeatFacts";
@@ -29,6 +30,7 @@ export function AiReviewPanel({
       </p>
       <AiReviewDetail recordId={recordId} />
       <RepeatFacts recordId={recordId} />
+      <DetectorEvidence recordId={recordId} />
     </SidePanel>
   );
 }

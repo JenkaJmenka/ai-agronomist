@@ -119,6 +119,19 @@ export function deleteModelVersion(params: {
   );
 }
 
+const clearModelsResultSchema = z.object({ deleted_versions: z.number() }).loose();
+
+export type ClearModelsResult = z.infer<typeof clearModelsResultSchema>;
+
+/** Permanently delete every model version (and deployment) of a tenant. */
+export function deleteAllModelVersions(tenant: string): Promise<ClearModelsResult> {
+  return requestJson(
+    `/api/bff/models/${encodeURIComponent(tenant)}/versions`,
+    clearModelsResultSchema,
+    { method: "DELETE" },
+  );
+}
+
 /* ── Synthetic anomalies + destructive clear ───────────────────────────── */
 
 export const INJECT_ANOMALY_TYPES = [

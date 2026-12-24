@@ -10,6 +10,7 @@ Coverage
 - channel_map: default map, custom override, unknown tags skipped.
 - Malformed/missing timestamp causes item to be skipped.
 - Non-finite and non-numeric values are dropped.
+- Out-of-range finite values pass through unchanged (no clamping).
 - Pagination via nextPage URL aggregates all pages.
 - LiveRuntime can instantiate HoogendoornConnector from LIVE_SOURCES_JSON.
 
@@ -278,6 +279,66 @@ async def test_non_finite_value_dropped(monkeypatch: pytest.MonkeyPatch):
 
     assert len(readings) == 1
     assert readings[0].channels["temperature"] == pytest.approx(24.0)
+
+
+async def test_infinite_value_dropped(monkeypatch: pytest.MonkeyPatch):
+    """Infinity / -Infinity values are dropped like NaN."""
+    monkeypatch.setenv("HG_TEST_API_KEY", "k")
+
+    raw_body = (
+        '{"data": ['
+        '{"tag": "Air Temp", "timestamp": "2024-01-01T00:00:01Z", "value": Infinity},'
+        '{"tag": "CO2", "timestamp": "2024-01-01T00:00:01Z", "value": -Infinity},'
+        '{"tag": "RH", "timestamp": "2024-01-01T00:00:01Z", "value": 70.0}'
+        '], "nextPage": null}'
+    )
+    response = httpx.Response(
+        200, content=raw_body, headers={"content-type": "application/json"},
+    )
+
+    with respx.mock:
+        respx.get(MEASURE_URL).mock(return_value=response)
+        connector = HoogendoornConnector(_make_config())
+        await connector.connect()
+        readings = await connector.fetch_since(None)
+        await connector.close()
+
+    assert [r.channels for r in readings] == [{"humidity": 70.0}]
+
+
+async def test_out_of_range_values_pass_through_unchanged(monkeypatch: pytest.MonkeyPatch):
+    """Values beyond any plausibility range reach the detector unchanged.
+
+    The live path must not clamp: a CO2 of 1400 ppm (enrichment) or a 60 C
+    sensor fault is judged by the out-of-bounds detector (``OOB_LIMITS``),
+    so the connector hands it over exactly as measured.
+    """
+    monkeypatch.setenv("HG_TEST_API_KEY", "k")
+
+    items = [
+        _measurement("Air Temp", 60.0),
+        _measurement("RH", 110.0),
+        _measurement("CO2", 1400.0),
+        _measurement("Solar Radiation", 2500.0),
+        _measurement("Air Temp", -5.0, ts="2024-01-01T00:00:02Z"),
+        _measurement("CO2", 9000.0, ts="2024-01-01T00:00:02Z"),
+    ]
+
+    with respx.mock:
+        respx.get(MEASURE_URL).mock(return_value=_data_response(items))
+        connector = HoogendoornConnector(_make_config())
+        await connector.connect()
+        readings = await connector.fetch_since(None)
+        await connector.close()
+
+    assert [r.channels for r in readings] == [
+        {"temperature": 60.0},
+        {"humidity": 110.0},
+        {"co2": 1400.0},
+        {"light": 2500.0},
+        {"temperature": -5.0},
+        {"co2": 9000.0},
+    ]
 
 
 async def test_since_cursor_in_request(monkeypatch: pytest.MonkeyPatch):

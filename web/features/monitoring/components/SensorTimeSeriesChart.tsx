@@ -5,6 +5,7 @@ import type uPlot from "uplot";
 
 import { ChartResetButton } from "@/components/charts/ChartResetButton";
 import { chartTokens } from "@/components/charts/chartTheme";
+import { drawEpisodeBand } from "@/components/charts/episodeBand";
 import {
   createRangeSelectHook,
   type RangeSelectHandler,
@@ -43,6 +44,11 @@ interface SensorTimeSeriesChartProps {
    * never restore another page's or scope's window.
    */
   readonly scopeKey: string;
+  /**
+   * Episode span carried by a Monitoring jump (unix seconds, ADR-099 D2).
+   * Painted regardless of threshold, score-band switches and channel focus.
+   */
+  readonly episodeBand?: AnomalyBand | null;
 }
 
 /** Paints translucent bands behind the series over anomalous time spans. */
@@ -70,6 +76,7 @@ export function SensorTimeSeriesChart({
   anomalyFocusVisible,
   affectedByTimestamp,
   scopeKey,
+  episodeBand = null,
 }: SensorTimeSeriesChartProps) {
   // Only matters with 3+ visible units; then one axis of 0–100 % per series range.
   const [normalize, setNormalize] = useState(true);
@@ -104,6 +111,13 @@ export function SensorTimeSeriesChart({
   // Keep draw/select hooks stable so live ticks do not rebuild uPlot options.
   const bandsRef = useRef(bands);
   bandsRef.current = bands;
+  const episodeBandRef = useRef(episodeBand);
+  episodeBandRef.current = episodeBand;
+  // UPlotChart redraws on a new data identity (setData); a fresh outer array
+  // with the same series repaints the episode band without rebuilding options.
+  const episodeStart = episodeBand?.[0] ?? null;
+  const episodeEnd = episodeBand?.[1] ?? null;
+  const chartData = useMemo(() => [...data] as uPlot.AlignedData, [data, episodeStart, episodeEnd]);
   const onRangeSelectRef = useRef(onRangeSelect);
   onRangeSelectRef.current = onRangeSelect;
 
@@ -165,6 +179,8 @@ export function SensorTimeSeriesChart({
             // Only anomaly time spans — never the full-height optimal setpoint
             // wash (light [0,1000] covered the entire plot).
             drawAnomalyBands(u, bandsRef.current);
+            const episode = episodeBandRef.current;
+            if (episode !== null) drawEpisodeBand(u, episode);
           },
         ],
         ...(canSelectRange
@@ -185,7 +201,7 @@ export function SensorTimeSeriesChart({
 
   if (rows.length === 0) return null;
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" data-episode-band={episodeBand !== null ? "true" : undefined}>
       {onRangeSelect || layout.overflow ? (
         <div className="flex items-center justify-end gap-4">
           {layout.overflow ? (
@@ -202,7 +218,7 @@ export function SensorTimeSeriesChart({
         </div>
       ) : null}
       <UPlotChart
-        data={data}
+        data={chartData}
         options={options}
         height={320}
         onWindowChange={onRangeSelect}

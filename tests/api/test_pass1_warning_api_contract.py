@@ -1,4 +1,4 @@
-"""End-to-end: a Pass-1 warning survives both API consumers (BACKLOG-14).
+"""End-to-end: a Pass-1 warning survives the cold-start API consumer (BACKLOG-14).
 
 Two 500s were found on this stack, and they share one shape: a type changed in
 ``src/models/`` and its ``src/api/`` **consumers** had no test.
@@ -7,16 +7,15 @@ Two 500s were found on this stack, and they share one shape: a type changed in
   ``json.dumps`` -> ``TypeError``.
 * ``BootstrapRunResponse.pass1_warnings`` was typed ``list[str]`` while the
   route passed ``Pass1Warning`` objects -> ``pydantic.ValidationError`` on
-  **every run that produced any warning**.
+  **every run that produced any warning**. That route
+  (``POST /api/v1/bootstrap/run``) was later removed for having no caller, so
+  only the cold-start consumer is exercised here.
 
-``tests/api/test_pass1_metrics_builder.py`` and
-``tests/api/test_bootstrap_response_warning_shape.py`` pin each consumer in
-isolation, which is where the precise diagnosis lives. They do **not** replace
-this module: both call their target directly — one builds a
-``BootstrapPass1Result`` by hand, the other constructs the response model
-in-process — so neither exercises a route, and neither would catch a route
-that assembles the right type into the wrong field, or a Pass-1 stage that
-stops producing warnings altogether. This module runs the real paths.
+``tests/api/test_pass1_metrics_builder.py`` pins the consumer in isolation,
+which is where the precise diagnosis lives. It does **not** replace this
+module: it builds a ``BootstrapPass1Result`` by hand, so it would not catch a
+Pass-1 stage that stops producing warnings altogether. This module runs the
+real path.
 
 ## The fixture is the crux
 
@@ -37,9 +36,7 @@ rather than on ``src.config`` because ``_status_for`` resolves the name from
 that module's globals at call time. Nothing about the fixture, the scrub or the
 serialization is mocked.
 
-Pass 2 (LSTM-VAE training) is mocked in the route test only: it is slow and has
-nothing to do with warnings, which are entirely a Pass-1 product. The
-cold-start test keeps the real ``_build_pass1_metrics`` and a real database
+The cold-start test keeps the real ``_build_pass1_metrics`` and a real database
 round trip, because ``metrics_json`` going through a real INSERT and SELECT is
 the thing that actually broke.
 """
@@ -51,17 +48,14 @@ from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from src.api.main import app
 from src.api.services import cold_start_training
 from src.api.services.cold_start_training import train_cold_start_from_csv
 from src.db.models import Base, ModelVersion
-from src.db.session import get_db
 from src.models import pass1_discard_guard
-from src.models.pass1_warning import PASS1_WARNING_CODES, WARNING_CODE_DISCARD_HIGH
+from src.models.pass1_warning import PASS1_WARNING_CODES
 
 _FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 WARNING_FIXTURE = _FIXTURE_DIR / "pass1_light_knife_edge_high_modal.csv"
@@ -102,117 +96,7 @@ def _assert_code_message_shape(warnings: list) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Consumer 1 — POST /api/v1/bootstrap/run
-# ---------------------------------------------------------------------------
-
-
-@pytest_asyncio.fixture
-async def empty_database() -> AsyncSession:
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    session_factory = async_sessionmaker(
-        bind=engine, class_=AsyncSession, expire_on_commit=False
-    )
-    async with session_factory() as session:
-        yield session
-    await engine.dispose()
-
-
-@pytest.fixture
-def client(empty_database: AsyncSession) -> TestClient:
-    async def _override_get_db():
-        yield empty_database
-
-    app.dependency_overrides[get_db] = _override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def route_output_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Keep the route's clean/anomaly CSVs out of ``data/``.
-
-    ``data/`` already holds stale artefacts from manual runs; a test that adds
-    to them makes the next person's diagnosis harder.
-    """
-    monkeypatch.setattr(
-        "src.api.routes.bootstrap.BOOTSTRAP_CLEAN_PATH", str(tmp_path / "clean.csv")
-    )
-    monkeypatch.setattr(
-        "src.api.routes.bootstrap.BOOTSTRAP_ANOMALY_PATH", str(tmp_path / "anomaly.csv")
-    )
-
-
-def _post_bootstrap_run(client: TestClient):
-    """Real Pass 1 on the real fixture; Pass 2 mocked as irrelevant and slow."""
-    with patch("src.api.routes.bootstrap.Pass2BootstrapDetector") as pass2_cls:
-        detector = pass2_cls.return_value
-        detector.train.return_value = None
-        detector.infer.return_value = []
-        return client.post(
-            "/api/v1/bootstrap/run",
-            data={"tenant_id": TENANT},
-            files={
-                "file": (
-                    "upload.csv",
-                    WARNING_FIXTURE.read_bytes(),
-                    "text/csv",
-                )
-            },
-        )
-
-
-class TestBootstrapRunResponse:
-    """``POST /api/v1/bootstrap/run`` with warnings genuinely present."""
-
-    def test_a_warning_producing_upload_still_returns_2xx(
-        self, client: TestClient, warning_producing_pass1: None, route_output_paths: None
-    ) -> None:
-        """This is the request that 500'd: a warning made the response invalid.
-
-        A "warn" discard status is a *successful* run — only "fail" raises — so
-        the warning must not cost the tenant their 200.
-        """
-        response = _post_bootstrap_run(client)
-
-        assert 200 <= response.status_code < 300, response.text
-
-    def test_the_response_carries_code_message_objects(
-        self, client: TestClient, warning_producing_pass1: None, route_output_paths: None
-    ) -> None:
-        response = _post_bootstrap_run(client)
-
-        assert 200 <= response.status_code < 300, response.text
-        _assert_code_message_shape(response.json()["pass1_warnings"])
-
-    def test_the_warning_is_the_discard_one_the_fixture_triggers(
-        self, client: TestClient, warning_producing_pass1: None, route_output_paths: None
-    ) -> None:
-        """Pins *which* warning, so the shape test cannot pass on a stray one."""
-        response = _post_bootstrap_run(client)
-        codes = [entry["code"] for entry in response.json()["pass1_warnings"]]
-
-        assert WARNING_CODE_DISCARD_HIGH in codes
-
-    def test_a_clean_run_returns_2xx_with_no_warnings(
-        self, client: TestClient, route_output_paths: None
-    ) -> None:
-        """Negative control, and the case that always worked.
-
-        Without the lowered limit the same fixture discards ~4.0%, under the
-        real 15% warn threshold, so the list is empty. This is the shape the
-        two breaks hid behind, pinned so the contrast is explicit.
-        """
-        response = _post_bootstrap_run(client)
-
-        assert 200 <= response.status_code < 300, response.text
-        assert response.json()["pass1_warnings"] == []
-
-
-# ---------------------------------------------------------------------------
-# Consumer 2 — the cold-start / auto-train path
+# The consumer — the cold-start / auto-train path
 # ---------------------------------------------------------------------------
 
 

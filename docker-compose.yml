@@ -94,16 +94,5 @@ services:
       api:
         condition: service_started
 
-  dashboard:
-    build: .
-    command: ["/app/docker/start-dashboard.sh"]
-    ports:
-      - "8501:8501"
-    environment:
-      API_URL: http://api:8000
-      LOG_LEVEL: INFO
-    depends_on:
-      - api
-
 volumes:
   postgres_data:
