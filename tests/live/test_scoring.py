@@ -8,10 +8,8 @@ Coverage themes:
 - Warmup gating incl. never-seen channel
 - Forward-fill of missing channels
 - Score attached and finite
-- Threshold crossing -> exactly one anomaly event (debounce) with correct
-  affected_channels ordering
-- Re-emit after LIVE_ANOMALY_REEMIT_SECONDS
-- Episode end + re-cross
+- Rule-driven episodes: re-emit after LIVE_ANOMALY_REEMIT_SECONDS, end after
+  RULE_EPISODE_QUIET_TICKS clean verdicts, re-cross
 - Detector resolution failure -> baseline fallback (no crash)
 - Enrichment: success path, exception swallowed, close() cancels in-flight
 """
@@ -22,8 +20,8 @@ import asyncio
 import logging
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
-from typing import AsyncIterator, Callable, Optional
+from datetime import datetime, timedelta, timezone
+from typing import AsyncIterator, Callable, Iterable, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import numpy as np
@@ -31,29 +29,25 @@ import pytest
 import pytest_asyncio
 from fakeredis.aioredis import FakeRedis
 
-from src.config import LIVE_ANOMALY_REEMIT_SECONDS, LIVE_ANOMALY_THRESHOLD, SEQ_LEN
+from src.config import (
+    LIVE_ANOMALY_REEMIT_SECONDS,
+    LIVE_ANOMALY_THRESHOLD,
+    RULE_EPISODE_QUIET_TICKS,
+    SEQ_LEN,
+)
 from src.live.attribution import (
     CHANNEL_ORDER,
     _AFFECTED_CONTRIBUTION_FLOOR,
     compute_channel_attribution,
     forward_pass_sync,
 )
+from src.live.enrichment import RuleDecision
 from src.live.events import LiveAnomalyEvent, LiveReadingEvent
 from src.live.hub import LiveHub
 from src.live.scoring import LiveScorer
 from src.models.scoring import STREAM_PROFILE
 
 from tests.live.conftest import GREENHOUSE, NOW, TENANT, _safe_redis_close, make_reading
-
-
-# ADR-014 B4 converged 2026-11-28: STREAM_PROFILE runs the rules on every
-# tick and the LSTM score is a field only. The episode tests below drive the
-# episode from a mocked LSTM score, i.e. they prove the legacy LSTM-gated
-# state machine, so they pin that path. On the shipped profile the real rule
-# pipeline flags their constant window as sensor_flatline on every tick and
-# the mocked scores decide nothing. The rules-every-tick episode is covered
-# by tests/live/test_rules_every_tick_b4.py.
-LSTM_GATED = replace(STREAM_PROFILE, legacy_rules_behind_lstm=True)
 
 
 # ---------------------------------------------------------------------------
@@ -103,6 +97,74 @@ async def close_scorers() -> AsyncIterator[Callable[[LiveScorer], LiveScorer]]:
     yield register
     for live_scorer in scorers:
         await live_scorer.close()
+
+
+def _decision(is_anomaly: bool) -> RuleDecision:
+    """A rule verdict with plain values."""
+    return RuleDecision(
+        is_anomaly=is_anomaly,
+        fault_type="sensor_stuck" if is_anomaly else None,
+        affected_sensors=("temperature",) if is_anomaly else (),
+        detectors=("stuck",) if is_anomaly else (),
+        reasoning="test verdict",
+    )
+
+
+class _StubEpisodes:
+    """Episode sink without the database writer task of LiveEpisodeSink."""
+
+    def __init__(self) -> None:
+        self.opened = MagicMock()
+        self.extended = MagicMock()
+        self.observed = MagicMock()
+        self.closed = MagicMock()
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _rules_scorer(
+    hub: LiveHub, verdicts: Iterable[bool] = (), default: bool = True,
+) -> LiveScorer:
+    """A scorer on the default profile whose rule verdict the test controls.
+
+    ``evaluate_rules`` returns one verdict per tick from ``verdicts``, then
+    ``default``. The first rule run is on the SEQ_LEN-th reading (window full).
+    """
+    scorer = LiveScorer(
+        tenant_id=TENANT, greenhouse_id=GREENHOUSE, hub=hub,
+        episodes=_StubEpisodes(),  # type: ignore[arg-type]
+    )
+    script = list(verdicts)
+
+    async def evaluate(*_a, **_k) -> RuleDecision:
+        return _decision(script.pop(0) if script else default)
+
+    scorer._enrichment.evaluate_rules = AsyncMock(side_effect=evaluate)
+    return scorer
+
+
+def _lstm_detector() -> MagicMock:
+    """A detector whose forward pass scores every window (finite score)."""
+    import torch
+
+    detector = MagicMock()
+
+    def model_fn(tensor):
+        return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
+    detector.model = MagicMock(side_effect=model_fn)
+    return detector
+
+
+def _anomaly_seqs(entries) -> list[str]:
+    """The ``seq`` of every anomaly event in a Redis stream range."""
+    import json
+
+    return [
+        json.loads(fields[b"data"].decode())["seq"]
+        for _, fields in entries
+        if fields.get(b"type", b"").decode() == "anomaly"
+    ]
 
 
 def _full_channel_reading(
@@ -368,58 +430,12 @@ class TestScoreAttached:
 class TestAnomalyEpisodes:
 
     @pytest.mark.asyncio
-    async def test_threshold_crossing_emits_one_anomaly(self, hub: LiveHub, redis_client: FakeRedis) -> None:
-        """Crossing threshold → exactly one anomaly event published (debounce)."""
-        import torch
-        from src.live.hub import stream_key
-
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,  # Very low threshold so any error triggers
-            profile=LSTM_GATED,
-        )
-
-        detector = MagicMock()
-        # Return zeros → high error for non-zero input
-        # Since data is normalized to [0,1] and we return zeros,
-        # MSE = mean of squared normalized values. With mid-range values ~0.5,
-        # MSE ≈ 0.25, scaled = 0.25/2.0 = 0.125 > threshold 0.1
-        def model_fn(tensor):
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-        detector.model = MagicMock(side_effect=model_fn)
-
-        with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
-            with patch.object(scorer._enrichment, 'spawn'):
-                for i in range(SEQ_LEN + 3):
-                    event = _full_channel_reading(step=i)
-                    await scorer.score(event)
-
-        # Check Redis for anomaly events
-        key = stream_key(TENANT, GREENHOUSE)
-        entries = await redis_client.xrange(key, "-", "+")
-        anomaly_entries = [
-            e for _, fields in entries
-            if (e := fields.get(b"type", b"").decode()) == "anomaly"
-        ]
-        # Should have exactly 1 (debounced — subsequent scores are within-episode)
-        assert len(anomaly_entries) == 1
-
-    @pytest.mark.asyncio
     async def test_reemit_after_reemit_seconds(self, hub: LiveHub, redis_client: FakeRedis) -> None:
         """After REEMIT_SECONDS, a second anomaly is re-emitted."""
-        import torch
         from src.live.hub import stream_key
 
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,  # Low threshold so error triggers
-            profile=LSTM_GATED,
-        )
-
-        detector = MagicMock()
-        def model_fn(tensor):
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-        detector.model = MagicMock(side_effect=model_fn)
+        scorer = _rules_scorer(hub, default=True)  # every rule verdict anomalous
+        detector = _lstm_detector()
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
             with patch.object(scorer._enrichment, 'spawn'):
@@ -449,74 +465,29 @@ class TestAnomalyEpisodes:
         assert anomaly_count >= 2
 
     @pytest.mark.asyncio
-    async def test_episode_ends_below_threshold(self, hub: LiveHub) -> None:
-        """When score drops below threshold, episode ends."""
-        import torch
-
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.5, profile=LSTM_GATED,
-        )
-
-        call_count = [0]
-        def model_fn(tensor):
-            call_count[0] += 1
-            if call_count[0] <= 2:
-                # High error
-                return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-            else:
-                # Low error — return same as input
-                return tensor.clone(), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-
-        detector = MagicMock()
-        detector.model = MagicMock(side_effect=model_fn)
+    async def test_episode_ends_after_quiet_ticks(self, hub: LiveHub) -> None:
+        """The episode ends after RULE_EPISODE_QUIET_TICKS clean rule verdicts."""
+        # Two anomalous verdicts, then clean ones.
+        scorer = _rules_scorer(hub, verdicts=[True, True], default=False)
+        detector = _lstm_detector()
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
             with patch('src.live.enrichment.EnrichmentRunner.spawn'):
-                for i in range(SEQ_LEN + 5):
-                    event = _full_channel_reading(step=i)
-                    await scorer.score(event)
+                step = 0
+                for _ in range(SEQ_LEN + 1):  # the last two get anomalous verdicts
+                    await scorer.score(_full_channel_reading(step=step))
+                    step += 1
+                assert scorer._in_episode
 
-                # After many low-error calls, episode should end
+                for _ in range(RULE_EPISODE_QUIET_TICKS - 1):
+                    await scorer.score(_full_channel_reading(step=step))
+                    step += 1
+                assert scorer._in_episode, "one quiet tick short: still in the episode"
+
+                await scorer.score(_full_channel_reading(step=step))
+
+                # After RULE_EPISODE_QUIET_TICKS clean verdicts, episode should end
                 assert not scorer._in_episode
-
-    @pytest.mark.asyncio
-    async def test_affected_channels_ordering_in_anomaly_event(
-        self, hub: LiveHub, redis_client: FakeRedis
-    ) -> None:
-        """affected_channels in the anomaly event are ordered by contribution."""
-        import json
-        import torch
-        from src.live.hub import stream_key
-
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,
-            profile=LSTM_GATED,
-        )
-
-        detector = MagicMock()
-        # Make temperature (index 0) have much higher error
-        def model_fn(tensor):
-            recon = tensor.clone()
-            recon[:, :, 0] = 0.0  # zero out temperature → high error there
-            return recon, None, None, None
-        detector.model = MagicMock(side_effect=model_fn)
-
-        with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
-            with patch('src.live.enrichment.EnrichmentRunner.spawn'):
-                for i in range(SEQ_LEN + 1):
-                    event = _full_channel_reading(step=i)
-                    await scorer.score(event)
-
-        key = stream_key(TENANT, GREENHOUSE)
-        entries = await redis_client.xrange(key, "-", "+")
-        for _, fields in entries:
-            if fields.get(b"type", b"").decode() == "anomaly":
-                data = json.loads(fields[b"data"].decode())
-                # Temperature should be first since it has highest error
-                assert data["affected_channels"][0] == "temperature"
-                break
 
 
 # ---------------------------------------------------------------------------
@@ -560,57 +531,49 @@ class TestEnrichment:
         self, hub: LiveHub, caplog, close_scorers,
     ) -> None:
         """Enrichment exception is swallowed and logged, doesn't crash scorer."""
-        import torch
-
-        scorer = close_scorers(LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.3,
-            profile=LSTM_GATED,
-        ))
-
-        detector = MagicMock()
-        def model_fn(tensor):
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-        detector.model = MagicMock(side_effect=model_fn)
+        scorer = close_scorers(_rules_scorer(hub, default=True))
+        detector = _lstm_detector()
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
             # Let enrichment run but make it fail
-            with patch(
-                'src.live.enrichment.EnrichmentRunner._run_enrichment',
+            with patch.object(
+                scorer._enrichment, '_run_enrichment',
                 new_callable=AsyncMock,
                 side_effect=RuntimeError("enrichment failed"),
-            ):
-                for i in range(SEQ_LEN + 1):
+            ) as run_enrichment, caplog.at_level(logging.WARNING):
+                for i in range(SEQ_LEN):
                     event = _full_channel_reading(step=i)
                     await scorer.score(event)
+                assert run_enrichment.call_count == 1, "the episode spawned the explain run"
 
                 # Give enrichment task time to complete
                 await asyncio.sleep(0.1)
 
-        # Should not crash — enrichment failure is non-critical
+                # The scorer keeps scoring after the failure.
+                result = await scorer.score(_full_channel_reading(step=SEQ_LEN))
+
+        assert result.anomaly_score is not None
+        assert len(scorer._enrichment.tasks) == 0
+        raised = [
+            r for r in caplog.records
+            if r.levelno == logging.WARNING and "Enrichment task raised" in r.getMessage()
+        ]
+        assert raised and "enrichment failed" in raised[0].getMessage()
 
     @pytest.mark.asyncio
     async def test_enrichment_done_callback_cleans_task(
         self, hub: LiveHub, close_scorers,
     ) -> None:
         """_on_enrichment_done removes task from the set when it finishes."""
-        import torch
-
-        scorer = close_scorers(LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,
-            profile=LSTM_GATED,
-        ))
-
-        detector = MagicMock()
-        def model_fn(tensor):
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-        detector.model = MagicMock(side_effect=model_fn)
+        scorer = close_scorers(_rules_scorer(hub, default=True))
+        detector = _lstm_detector()
+        ran: list[str] = []
 
         # Create enrichment that completes quickly
         async def fast_enrichment(
             window_array, anomaly_seq, noise_clean_windows=None, *, sequence_timestamp=None,
         ):
+            ran.append(anomaly_seq)
             await asyncio.sleep(0.01)
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
@@ -621,26 +584,18 @@ class TestEnrichment:
 
                 # Wait for enrichment to complete
                 await asyncio.sleep(0.1)
+                assert len(ran) == 1, "the episode spawned one enrichment task"
                 # The done callback should have removed the task
                 assert len(scorer._enrichment.tasks) == 0
 
     @pytest.mark.asyncio
     async def test_publish_anomaly_exception_swallowed(self, redis_client: FakeRedis) -> None:
         """If hub.publish raises during anomaly publish, it's caught (no crash)."""
-        import torch
-
         # Create hub that raises on publish
         hub = LiveHub(redis_client=redis_client, block_ms=100)
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,
-            profile=LSTM_GATED,
-        )
-
-        detector = MagicMock()
-        def model_fn(tensor):
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-        detector.model = MagicMock(side_effect=model_fn)
+        scorer = _rules_scorer(hub, default=True)
+        detector = _lstm_detector()
+        failed: list[str] = []
 
         # After warmup, patch hub.publish to fail on anomaly events
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
@@ -649,6 +604,7 @@ class TestEnrichment:
 
                 async def failing_publish(t, g, event_type, payload):
                     if event_type == "anomaly":
+                        failed.append(event_type)
                         raise RuntimeError("publish failed")
                     return await original_publish(t, g, event_type, payload)
 
@@ -658,6 +614,7 @@ class TestEnrichment:
                         result = await scorer.score(event)
                     # Should not crash — the exception is caught
                     assert result.anomaly_score is not None
+        assert failed, "the anomaly publish was attempted"
 
     @pytest.mark.asyncio
     async def test_close_with_no_tasks(self, scorer: LiveScorer) -> None:
@@ -669,18 +626,8 @@ class TestEnrichment:
     @pytest.mark.asyncio
     async def test_close_cancels_inflight_enrichment(self, hub: LiveHub) -> None:
         """close() cancels in-flight enrichment tasks."""
-        import torch
-
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,  # Low threshold
-            profile=LSTM_GATED,
-        )
-
-        detector = MagicMock()
-        def model_fn(tensor):
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-        detector.model = MagicMock(side_effect=model_fn)
+        scorer = _rules_scorer(hub, default=True)
+        detector = _lstm_detector()
 
         # Create a slow enrichment that will be in-flight
         async def slow_enrichment(
@@ -712,102 +659,59 @@ class TestEpisodeIdCorrelation:
     re-emits share the same episode's seq, and anomaly-detail's anomaly_seq
     equals the episode's seq."""
 
+    @staticmethod
+    def _reading(step: int) -> LiveReadingEvent:
+        """A merger-realistic reading: empty seq (the actual production path)."""
+        return LiveReadingEvent(
+            seq="",
+            timestamp=datetime(2026, 7, 18, 12, 0, 0, tzinfo=timezone.utc) + timedelta(seconds=step),
+            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
+            channels={"temperature": 25.0, "humidity": 65.0, "co2": 400.0, "light": 500.0},
+            sources={"temperature": "s", "humidity": "s", "co2": "s", "light": "s"},
+        )
+
     @pytest.mark.asyncio
     async def test_two_episodes_distinct_non_empty_seqs(
         self, hub: LiveHub, redis_client: FakeRedis,
     ) -> None:
         """Two separate anomaly episodes carry distinct non-empty seq values."""
-        import json
-        import torch
         from src.live.hub import stream_key
 
-        call_count = [0]
-
-        def model_fn(tensor):
-            call_count[0] += 1
-            # Call 1 fires on the 20th warmup reading (window just became
-            # full), so it must be normal. Then: calls 2-3 high error
-            # (episode 1), calls 4-6 low error (recovery), calls 7+ high
-            # error (episode 2).
-            if call_count[0] == 1:
-                return tensor.clone(), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-            if call_count[0] <= 3:
-                return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-            if call_count[0] <= 6:
-                return tensor.clone(), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-
-        detector = MagicMock()
-        detector.model = MagicMock(side_effect=model_fn)
-
-        # Use merger-realistic seq="" readings (the actual production path)
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,
-            profile=LSTM_GATED,
-        )
+        # Rule verdicts, one per tick from the SEQ_LEN-th reading (window just
+        # became full): that first one is clean, then two anomalous
+        # (episode 1), RULE_EPISODE_QUIET_TICKS clean (recovery), then
+        # anomalous (episode 2).
+        verdicts = [False] + [True] * 2 + [False] * RULE_EPISODE_QUIET_TICKS
+        scorer = _rules_scorer(hub, verdicts=verdicts, default=True)
+        detector = _lstm_detector()
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
             with patch.object(scorer._enrichment, 'spawn'):
                 step = 0
                 # Warm up window
-                for i in range(SEQ_LEN):
-                    event = LiveReadingEvent(
-                        seq="",  # merger-realistic empty seq
-                        timestamp=datetime(2026, 7, 18, 12, 0, step, tzinfo=timezone.utc),
-                        tenant_id=TENANT,
-                        greenhouse_id=GREENHOUSE,
-                        channels={"temperature": 25.0, "humidity": 65.0, "co2": 400.0, "light": 500.0},
-                        sources={"temperature": "s", "humidity": "s", "co2": "s", "light": "s"},
-                    )
-                    await scorer.score(event)
+                for _ in range(SEQ_LEN):
+                    await scorer.score(self._reading(step))
                     step += 1
 
-                # Episode 1: two anomalous scores
+                # Episode 1: two anomalous verdicts
                 for _ in range(2):
-                    event = LiveReadingEvent(
-                        seq="",
-                        timestamp=datetime(2026, 7, 18, 12, 0, step, tzinfo=timezone.utc),
-                        tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-                        channels={"temperature": 25.0, "humidity": 65.0, "co2": 400.0, "light": 500.0},
-                        sources={"temperature": "s", "humidity": "s", "co2": "s", "light": "s"},
-                    )
-                    await scorer.score(event)
+                    await scorer.score(self._reading(step))
                     step += 1
 
                 # Recovery: episode ends
-                for _ in range(3):
-                    event = LiveReadingEvent(
-                        seq="",
-                        timestamp=datetime(2026, 7, 18, 12, 0, step, tzinfo=timezone.utc),
-                        tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-                        channels={"temperature": 25.0, "humidity": 65.0, "co2": 400.0, "light": 500.0},
-                        sources={"temperature": "s", "humidity": "s", "co2": "s", "light": "s"},
-                    )
-                    await scorer.score(event)
+                for _ in range(RULE_EPISODE_QUIET_TICKS):
+                    await scorer.score(self._reading(step))
                     step += 1
 
                 assert not scorer._in_episode, "Should have ended the first episode"
 
-                # Episode 2: new anomalous scores
+                # Episode 2: new anomalous verdicts
                 for _ in range(2):
-                    event = LiveReadingEvent(
-                        seq="",
-                        timestamp=datetime(2026, 7, 18, 12, 0, step, tzinfo=timezone.utc),
-                        tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-                        channels={"temperature": 25.0, "humidity": 65.0, "co2": 400.0, "light": 500.0},
-                        sources={"temperature": "s", "humidity": "s", "co2": "s", "light": "s"},
-                    )
-                    await scorer.score(event)
+                    await scorer.score(self._reading(step))
                     step += 1
 
         key = stream_key(TENANT, GREENHOUSE)
-        entries = await redis_client.xrange(key, "-", "+")
-        anomaly_seqs = []
-        for _, fields in entries:
-            if fields.get(b"type", b"").decode() == "anomaly":
-                data = json.loads(fields[b"data"].decode())
-                anomaly_seqs.append(data["seq"])
+        anomaly_seqs = _anomaly_seqs(await redis_client.xrange(key, "-", "+"))
 
         assert len(anomaly_seqs) == 2, f"Expected 2 anomaly events, got {len(anomaly_seqs)}"
         # Both must be non-empty
@@ -820,53 +724,23 @@ class TestEpisodeIdCorrelation:
         self, hub: LiveHub, redis_client: FakeRedis,
     ) -> None:
         """Re-emitted anomaly events within one episode share the same seq."""
-        import json
-        import torch
         from src.live.hub import stream_key
 
-        detector = MagicMock()
-
-        def model_fn(tensor):
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-        detector.model = MagicMock(side_effect=model_fn)
-
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,
-            profile=LSTM_GATED,
-        )
+        scorer = _rules_scorer(hub, default=True)  # every rule verdict anomalous
+        detector = _lstm_detector()
 
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
             with patch.object(scorer._enrichment, 'spawn'):
                 for i in range(SEQ_LEN + 1):
-                    event = LiveReadingEvent(
-                        seq="",
-                        timestamp=datetime(2026, 7, 18, 12, 0, i, tzinfo=timezone.utc),
-                        tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-                        channels={"temperature": 25.0, "humidity": 65.0, "co2": 400.0, "light": 500.0},
-                        sources={"temperature": "s", "humidity": "s", "co2": "s", "light": "s"},
-                    )
-                    await scorer.score(event)
+                    await scorer.score(self._reading(i))
 
                 # Force re-emit by advancing the last_anomaly_emit time
                 scorer._last_anomaly_emit = time.monotonic() - LIVE_ANOMALY_REEMIT_SECONDS - 1
 
-                event = LiveReadingEvent(
-                    seq="",
-                    timestamp=datetime(2026, 7, 18, 12, 0, SEQ_LEN + 1, tzinfo=timezone.utc),
-                    tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-                    channels={"temperature": 25.0, "humidity": 65.0, "co2": 400.0, "light": 500.0},
-                    sources={"temperature": "s", "humidity": "s", "co2": "s", "light": "s"},
-                )
-                await scorer.score(event)
+                await scorer.score(self._reading(SEQ_LEN + 1))
 
         key = stream_key(TENANT, GREENHOUSE)
-        entries = await redis_client.xrange(key, "-", "+")
-        anomaly_seqs = []
-        for _, fields in entries:
-            if fields.get(b"type", b"").decode() == "anomaly":
-                data = json.loads(fields[b"data"].decode())
-                anomaly_seqs.append(data["seq"])
+        anomaly_seqs = _anomaly_seqs(await redis_client.xrange(key, "-", "+"))
 
         assert len(anomaly_seqs) == 2, f"Expected 2 anomaly events (initial + re-emit), got {len(anomaly_seqs)}"
         # Same episode → same seq
@@ -876,21 +750,10 @@ class TestEpisodeIdCorrelation:
     @pytest.mark.asyncio
     async def test_detail_anomaly_seq_matches_episode(self, hub: LiveHub, redis_client: FakeRedis) -> None:
         """AnomalyDetailEvent.anomaly_seq equals the episode's seq."""
-        import json
-        import torch
         from src.live.hub import stream_key
 
-        detector = MagicMock()
-
-        def model_fn(tensor):
-            return torch.zeros_like(tensor), torch.zeros(len(tensor), 8), torch.zeros(len(tensor), 8), None
-        detector.model = MagicMock(side_effect=model_fn)
-
-        scorer = LiveScorer(
-            tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-            hub=hub, threshold=0.1,
-            profile=LSTM_GATED,
-        )
+        scorer = _rules_scorer(hub, default=True)  # every rule verdict anomalous
+        detector = _lstm_detector()
 
         # Capture the anomaly_seq passed to enrichment
         episode_ids_passed: list[str] = []
@@ -901,25 +764,13 @@ class TestEpisodeIdCorrelation:
         with patch.object(scorer._resolver, 'resolve', new_callable=AsyncMock, return_value=detector):
             with patch.object(scorer._enrichment, 'spawn', capture_spawn):
                 for i in range(SEQ_LEN + 1):
-                    event = LiveReadingEvent(
-                        seq="",
-                        timestamp=datetime(2026, 7, 18, 12, 0, i, tzinfo=timezone.utc),
-                        tenant_id=TENANT, greenhouse_id=GREENHOUSE,
-                        channels={"temperature": 25.0, "humidity": 65.0, "co2": 400.0, "light": 500.0},
-                        sources={"temperature": "s", "humidity": "s", "co2": "s", "light": "s"},
-                    )
-                    await scorer.score(event)
+                    await scorer.score(self._reading(i))
 
-        # The anomaly_seq passed to _spawn_enrichment should match the
-        # anomaly event's seq in Redis
+        # The anomaly_seq passed to spawn should match the anomaly event's
+        # seq in Redis
         key = stream_key(TENANT, GREENHOUSE)
-        entries = await redis_client.xrange(key, "-", "+")
-        anomaly_seq_from_event = None
-        for _, fields in entries:
-            if fields.get(b"type", b"").decode() == "anomaly":
-                data = json.loads(fields[b"data"].decode())
-                anomaly_seq_from_event = data["seq"]
-                break
+        anomaly_seqs = _anomaly_seqs(await redis_client.xrange(key, "-", "+"))
+        anomaly_seq_from_event = anomaly_seqs[0] if anomaly_seqs else None
 
         assert len(episode_ids_passed) == 1
         assert episode_ids_passed[0] != ""
@@ -1042,3 +893,12 @@ async def test_enrichment_passes_explicit_pipeline_profile() -> None:
             sequence_timestamp=datetime(2026, 7, 2, 12, 0, tzinfo=timezone.utc),
         )
     assert pipeline_cls.call_args.kwargs["profile"] is cp.PIPELINE_PROFILE
+
+
+def test_lstm_gated_profile_is_rejected() -> None:
+    """ADR-106: the LSTM-gated live mode was removed; asking for it raises."""
+    with pytest.raises(ValueError, match="LSTM-gated live mode"):
+        LiveScorer(
+            tenant_id=TENANT, greenhouse_id=GREENHOUSE, hub=MagicMock(spec=LiveHub),
+            profile=replace(STREAM_PROFILE, legacy_rules_behind_lstm=True),
+        )
