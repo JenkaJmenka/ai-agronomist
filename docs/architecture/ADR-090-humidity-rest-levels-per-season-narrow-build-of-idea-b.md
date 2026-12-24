@@ -1334,3 +1334,102 @@ What is agreed here, for both threads:
 7. The onset check writes booleans about the tenant's readings at 50 scheduled moments (for example "the value at
    this moment is near a rest level"). No value and no level is written. If that is already too much for the
    repository, `HI-16` must not be run.
+
+### 9.7 Review notes N1 and N2 of `HI-17`: the cap on the timer path, and a gap in a rest (2026-12-24)
+
+Written by the architect with Read and Grep only. **Nothing was run, no tenant data was read, no task is changed.**
+Read: `docs/review/agent-HI-17.md` (N1, N2), ADR-110, and in the worktree of `agent/HI-17`:
+`src/models/site_detection/stuck_tolerant.py:278-362, 365-396, 452-545, 679-686, 1044-1052`,
+`src/api/services/site_detection_runner.py:875-960`, `src/api/services/site_detection_timer.py:1-20, 109-130`,
+`src/config.py:3166`. Line numbers below are of that worktree.
+
+#### 9.7.1 Question 1 (N1, §9.6.8 item 4): the cap on timer runs
+
+**Read in the code.**
+
+- A timer tick detects over `[evaluated_to, newest row]` (`site_detection_timer.py:111-129`) on a frame that starts
+  `lookback_hours` earlier (`site_detection_runner.py:924`). For `stuck_tolerant` that is 12 h, the top of
+  `STUCK_TOLERANT_MIN_HOURS_GRID` (`stuck_tolerant.py:1048`, `config.py:3166`).
+- The rest so far is measured inside the frame only (`stuck_tolerant.py:331-333`, `:354`, `:461-476`). So it is never
+  longer than 12 h plus the length of the tick's span. **A level whose cap is at or above that is never flagged on
+  that tick.** A level with a shorter cap is flagged, late and with a shortened onset.
+- A cap is never shorter than the binding's `min_hours`: it runs from the window start of the run's first flagged
+  sample (`:534-544`). So for a binding calibrated to `min_hours` 12, every cap is at least the lookback, and on a
+  short tick fix A acts on **none** of its levels.
+- An upload, the first tick of a scope (up to 7 days) and a tick after a long stop have long spans. There the cap acts.
+- The three Mac checks (`CS-11`, `HI-6R2`, `HI-10R2`) run uploads. **Whatever they read says nothing about the timer
+  path.**
+
+**Not known to me:** how many of the humidity levels (8 winter and 2 summer in the harness, M4; more in production)
+have a cap above the frame, and which `min_hours` the humidity bindings got. I did not read tenant data.
+**What would show it,** in counts only: per humidity binding and season, the number of levels, the number whose
+`max_rest_hours` is above the detector's `lookback_hours`, and whether `min_hours` equals `lookback_hours`. The
+source is the stored params after the `prepare` of the after arm on the Mac, or `site_detectors.params` in
+production after the recalibration. No value, level or cap is written.
+
+**The options.**
+
+| Option | Eugene's alerts | Real faults | Cost |
+|---|---|---|---|
+| (a) Accept for now | No change. Humidity `stuck` is in shadow and stays there (ADR-101 §9 item 3), so it sends no alert on any path | On live data a probe frozen at a season rest level with a long cap is not recorded, in shadow, however long it lasts. Today's `main` (no rest levels per season) does record it in shadow. An upload of the same data finds it. The error goes one way: nothing false is added | None now. The shadow record of the live path looks better than the rule is: fewer false episodes and fewer found freezes than an upload gives. Nobody may read it as evidence for alerting |
+| (b) The timer frame reaches back at least the longest cap of the scope | No change while in shadow | Found on the timer path too, once the rest passes the cap. Does not touch N2 | Not small once read. Backend-engineer: `site_detection_runner.py` (`_run`, `:906-927`) and `tests/api/test_site_detection_runner_season_rest.py`. The runner must learn the longest cap: either it reads `dwell_values_by_season` of one detector's params itself (coupling), or the detector says it through a new contract member (ml-engineer: `stuck_tolerant.py`, `contracts.py`; a second task and owner). The frame is **one for all detectors and channels** (`:919-927`), so every tick loads up to a week where it loads 12 h (a cap is measured inside one rest week), and every other site detector sees a longer frame, which can move its onsets on the timer path. That is unmeasured and the Mac checks cannot measure it. It also edits the file that `main` changed (§9.6.6 item 4) before the join |
+| (c) Keep the rest clock between ticks (per binding and level: resting since when) | No change while in shadow | Found on the timer path with no long frame, and the same clock answers N2 | A larger change: stored state (backend-engineer), the detector contract (ml-engineer), a new ADR. It is the general cap of ADR-101 item 20, which §9.6.6 item 2 leaves to the other thread |
+
+**Recommendation: (a), with one condition on record.** Humidity `stuck` is not moved to alerting on any path until
+the timer path can pass a cap, by (c) or, if (c) is refused, by (b). The count named above is taken before that
+decision. Why (a): it changes no alert, it can be changed at any time, (b) widens the frame of every site detector
+to fix a shadow-only rule days before a join, and (c) belongs to a decision Eugene has not made yet.
+
+**What (a) means for the merge, stated plainly.** Real freezes are missed on the live path, in the shadow record
+only. No alert is lost, because none exists. The words of `HI-6R2` and `HI-10R2` describe uploads. `HI-G2` writes
+both sentences in §7.
+
+#### 9.7.2 Question 2 (N2): a data gap restarts the rest clock in detection; calibration measures across it
+
+**Read in the code.** Detection counts a stretch only over samples that are flat, inside the frame, near the level
+and have at least `min_samples` samples in their window (`:354`, `_rest_start` `:679-686`). After a gap long enough
+to leave fewer samples than that, the stretch breaks and the clock starts again. Calibration joins flagged samples
+with no cleared sample between them into one run (`_runs`, `:378-389`), so the cap was measured across such gaps.
+Both differences hide a freeze longer than the cap. A probe whose readings arrive with long gaps more often than the
+cap is never flagged at a rest level, on uploads too. How often live data has such gaps is not known to me. The
+injected faults of `HI-10R2` have none, so that check cannot show it.
+
+| Option | Eugene's alerts | Real faults | Cost |
+|---|---|---|---|
+| Keep today's behaviour, pinned by `HI-18` | No change (shadow) | A freeze with gaps can stay unrecorded past the cap | None. The definition of fix A that `HI-17` passed and the Mac runs measure stays as it is |
+| Bridge undecided samples in detection, as a run does | No change (shadow) | Such freezes are found. A real rest that resumes at the same level after an outage is flagged at once | ml-engineer, `stuck_tolerant.py`. It changes fix A after its verifier PASS and its review, and "undecided" also covers the samples before the frame, which is Question 1 again. How long a gap may be bridged needs a rule with no typed number |
+| Break calibration runs at gaps too | No change (shadow) | Caps get shorter, so more freezes are found and more real rests are flagged | Changes the stored caps and so both reads |
+
+**Recommendation: keep today's behaviour for this merge; decide the gap together with Question 1.** "What is the
+rest clock when the detector does not see every sample" is one question with two faces, the frame edge and the gap.
+Option (c) of §9.7.1 answers both in one place. The condition of §9.7.1 covers this too: no alerting for humidity
+`stuck` before it is decided. `HI-18` keeps the asymmetry a tested property, so a later change must alter that test
+on purpose (ADR-110 §4).
+
+#### 9.7.3 Must Eugene be asked
+
+**No separate card, and no work waits.** Both recommendations change no alert and can be reversed, so they are
+taken by Eugene's standing rule of 23 December (take the recommended option, record it) and recorded here. He can
+overrule either.
+
+One limit of that reading, said clearly: under both, **real freezes go unrecorded in shadow** (Question 1 on the
+live path, Question 2 with gaps). I read "a real fault is missed" as "an alert is lost", and none is. If the
+orchestrator reads it more strictly, the place is the merge card of `HI-G2`, which Eugene answers anyway
+(§6: the merge is his explicit decision). ADR-110 §5 item 1 makes `HI-G2` stop without an answer to §9.6.8 item 4
+in its `--decision`: the orchestrator passes "item 4: option (a), by the standing rule of 23 December, ADR-090
+§9.7", or Eugene's own words if he gives them.
+
+**A real question for Eugene comes later:** before humidity `stuck` goes to alerting, the choice between (b) and (c)
+is a larger change and is his.
+
+For the merge card, Question 1 in plain Ukrainian:
+
+- (a) «Залишити як є. Сповіщень про завислу вологість зараз немає, тож для вас нічого не змінюється. Але на живих
+  даних довге зависання датчика на звичному рівні система не запише навіть у тіньовому режимі.»
+- (b) «Змінити запуск за таймером, щоб він бачив довший проміжок. Такі зависання знаходитимуться й на живих даних.
+  Але зміна зачіпає всі детектори, і її треба окремо перевірити.»
+- (c) «Запам'ятовувати між запусками, скільки вже триває спокій. Це найнадійніше і закриває також питання пропусків
+  у даних. Це більша робота, її слід зробити до ввімкнення сповіщень про вологість.»
+
+Question 2: «Залишити як є: якщо дані надходять із пропусками, зависання може довше лишатися непоміченим у тіньовому
+режимі; сповіщення не змінюються. Вирішуємо разом із питанням 1, до ввімкнення сповіщень про вологість.»
