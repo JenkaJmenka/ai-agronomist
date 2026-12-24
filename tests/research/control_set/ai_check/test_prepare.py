@@ -95,6 +95,7 @@ def _eid(e: dict[str, Any]) -> str:
 
 EPISODE_IDS = [_eid(e) for e in REAL]
 REAL_MAKE_EPISODES = prepare.make_episodes
+REAL_MAKE_CARDS = prepare.make_cards
 
 
 class Env:
@@ -312,6 +313,18 @@ def test_bound_and_expected_are_computed_from_the_run_1_meta(env, capsys, tmp_pa
     assert "at 3 / 15 per million tokens" in text
     assert "measured output of 500.0 tokens per call" in text
 
+    # (c) a meta that lacks a key, or has a price of 0: refused, no summary written
+    del other["tokens"]["output"]
+    meta_path.write_text(json.dumps(other), encoding="utf-8")
+    code, lines = run(env.argv("20"), capsys)
+    assert code == 2 and lines[-1].startswith("refused: run 1's meta") and "tokens.output" in lines[-1]
+    assert not (env.out / "prepare_summary.json").exists()
+    other["tokens"]["output"], other["price_input"] = 5000, 0
+    meta_path.write_text(json.dumps(other), encoding="utf-8")
+    code, lines = run(env.argv("20"), capsys)
+    assert code == 2 and lines[-1].startswith("refused: run 1's meta") and "not above 0" in lines[-1]
+    assert not (env.out / "prepare_summary.json").exists()
+
 
 def test_refuses_when_the_selection_bound_is_above_the_ceiling(env, capsys):
     code, _ = run(env.argv("20"), capsys)
@@ -366,6 +379,9 @@ def test_ceiling_is_required_and_at_most_the_constant(env, capsys, bad):
     with pytest.raises(SystemExit) as missing_check:
         prepare.main(["--check-summary", "--out-dir", str(env.out)])
     assert missing_check.value.code == 2
+    with pytest.raises(SystemExit) as no_dir:
+        prepare.main(["--out-dir", str(env.out), "--ceiling-usd", "12"])
+    assert no_dir.value.code == 2
     with pytest.raises(SystemExit) as wrong:
         prepare.main(env.argv(bad))
     assert wrong.value.code == 2
@@ -408,14 +424,16 @@ def test_blocked_lists_every_problem_at_once(env, capsys, monkeypatch):
     empty = env.cs_dir.parent / "empty_control_set"
     empty.mkdir()
     inside = REPO_ROOT / "tests" / "pc5_out_never_created"
-    code, lines = run(["--control-set-dir", str(empty), "--out-dir", str(inside), "--ceiling-usd", "12"], capsys)
+    code, lines = run(["--control-set-dir", str(empty), "--out-dir", str(inside), "--ceiling-usd", "12",
+                       "--cases", str(empty / "no_cases.json")], capsys)
     assert code == 3
     assert all(ln.startswith("blocked: ") for ln in lines)
     text = "\n".join(lines)
     for needle in ("AI_REVIEW_EVAL_LIVE", "LLM_AI_REVIEW_ENABLED", "SITE_DETECTOR_ALERTING_FORCE_OFF",
-                   "PASS1_TENANT_CSV", "episodes_today.json", "control_set_score.json", "inside the repository"):
+                   "PASS1_TENANT_CSV", "episodes_today.json", "control_set_score.json", "inside the repository",
+                   "--cases"):
         assert needle in text, needle
-    assert len(lines) == 7
+    assert len(lines) == 8
     assert called == [] and env.card_calls == []
     assert not inside.exists()
 
@@ -522,9 +540,30 @@ def test_check_summary_refuses_changed_cards_another_ceiling_or_another_arm(env,
     code, lines = run(env.check_argv(), capsys)
     assert code == 2 and "dry_run" in lines[0]
 
+    # a PASS summary without its plan: refused, not a crash
+    summary["dry_run"] = "PASS"
+    del summary["plan"]
+    (env.out / "prepare_summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    code, lines = run(env.check_argv(), capsys)
+    assert code == 2 and lines[0].startswith("refused: ") and "plan" in lines[0]
+
+    # a card file that is gone: its hash cannot match
+    cards.unlink()
+    (env.out / "prepare_summary.json").write_text("not json", encoding="utf-8")
+    code, lines = run(env.check_argv(), capsys)
+    assert code == 2 and "missing or not JSON" in lines[0]
+
     (env.out / "prepare_summary.json").unlink()
     code, lines = run(env.check_argv(), capsys)
     assert code == 2 and lines[0].startswith("refused: ") and "missing" in lines[0]
+
+
+def test_check_summary_refuses_a_missing_card_file(env, capsys):
+    code, _ = run(env.argv(), capsys)
+    assert code == 0
+    (env.out / "cards.json").unlink()
+    code, lines = run(env.check_argv(), capsys)
+    assert code == 2 and "cards_sha256" in lines[0] and "episodes_sha256" not in lines[0]
 
 
 def test_a_blocked_step_stops_the_command_with_its_code(env, capsys, monkeypatch):
@@ -551,6 +590,38 @@ def test_a_blocked_step_stops_the_command_with_its_code(env, capsys, monkeypatch
     assert env.card_calls == [] and not (env.out / "prepare_summary.json").exists()
     doc["cases"][0]["matched"] = 3
     score.write_text(json.dumps(doc), encoding="utf-8")
+
+    # step (1) raises: exit 1, the class only, never the text
+    def raising_episodes(argv: list[str]) -> int:
+        raise ValueError("2026-10-02T01:00:00+00:00 must never be printed")
+
+    monkeypatch.setattr(prepare, "make_episodes", raising_episodes)
+    code, lines = run(env.argv(), capsys)
+    assert code == 1 and lines == ["error: ValueError; in the episode step"]
+    assert env.card_calls == []
+    monkeypatch.setattr(prepare, "make_episodes", REAL_MAKE_EPISODES)
+
+    # step (2) real: the stand-in tenant file has another sha256 than the episode file names -> its blocked line
+    monkeypatch.setattr(prepare, "make_cards", REAL_MAKE_CARDS)
+    code, lines = run(env.argv(), capsys)
+    assert code == 3
+    assert len(lines) == 1 and lines[0].startswith("blocked: the tenant file's sha256")
+    assert not (env.out / "cards.json").exists() and not (env.out / "prepare_summary.json").exists()
+
+    # step (2) leaves an episode without a card: the dry run refuses (load_inputs), no summary
+    def short_cards(argv: list[str]) -> int:
+        fake_cards(env)(argv)
+        flags = dict(zip(argv[::2], argv[1::2]))
+        doc = json.loads(Path(flags["--out"]).read_text(encoding="utf-8"))
+        doc["cards"].pop(EPISODE_IDS[0])
+        Path(flags["--out"]).write_text(json.dumps(doc), encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(prepare, "make_cards", short_cards)
+    code, lines = run(env.argv(), capsys)
+    assert code == 2 and len(lines) == 1 and lines[0].startswith("refused: ") and "has no card" in lines[0]
+    assert EPISODE_IDS[0] not in lines[0] and not TIMESTAMP.search(lines[0])
+    assert not (env.out / "prepare_summary.json").exists()
 
     # step (2) ends with an error: exit 1, the class-only line, no summary
     import sys

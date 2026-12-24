@@ -240,14 +240,21 @@ def build_summary(
     """The summary of section 4.3 (dry_run still unset), the selection's bound and M."""
     pin, pout, m = read_run1_meta(meta_path)
     episodes_path, cards_path = out_dir / EPISODES_OUT, out_dir / CARDS_OUT
-    inputs, plan = runner.load_inputs(argparse.Namespace(episodes=episodes_path, cards=cards_path))
+    ep_doc = _read_json(episodes_path)
+    try:
+        inputs, plan = runner.load_inputs(argparse.Namespace(episodes=episodes_path, cards=cards_path))
+    except runner.Refused as exc:
+        # The runner's text can name an episode id (it holds a timestamp); stdout holds counts only.
+        text = str(exc)
+        for e in ep_doc.get("episodes", []):
+            text = text.replace(str(e.get("episode_id")), "an episode")
+        raise runner.Refused(text) from None
     by_arm = runner.estimate_by_arm(plan, inputs, pin, pout)
     bound = sum((by_arm[a]["_bound"] for a in selection), Fraction(0))
     calls = sum(by_arm[a]["calls"] for a in selection)
     input_tokens = sum(by_arm[a]["input_tokens"] for a in selection)
     expected = (input_tokens * pin + calls * m * pout) / runner.MILLION
 
-    ep_doc = _read_json(episodes_path)
     card_doc = _read_json(cards_path)
     cards = card_doc.get("cards") if isinstance(card_doc, dict) else None
     facts_doc = _read_json(out_dir / FACTS_OUT)
