@@ -1116,6 +1116,116 @@ facts (both mean steps positive and below 0.5 and 1.0, humidity maximum below 98
 plan's window, not the work. `.agents/README.md` counts only FAILs caused by the work, so the orchestrator
 resets `T-PV-1` to `status: todo`, `attempts: 0` before the re-dispatch.
 
+#### 11.5.6 Amendment of 2026-12-24: the limits check goes in first, then rules 3 and 4 are removed
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-limits-first-brief-2026-12-24.md`. Decision source:
+the coordinator's go-ahead of 2026-12-24 on Eugene's standing rule ("keep the alarms"); **not Eugene's own words on
+this case**. This subsection replaces, without editing them: the first bullet of §11.2 ("no alert on live or on the
+API" between 45 and 80 °C and between −40 and 5 °C), C1 and C2 of §8.4 as consequences of `T-PV-2`, the `T-PV-2`
+and `T-PV-3` rows of §11.3 where they name four fault-map entries, the `T-PV-2` bullet of "Expected" in §11.5.4,
+and the `--decision` exception of the loss rule (§11.5.4 Decision 3) **for `T-PV-2`**.
+
+**Finding (from the brief; the architect did not read PR 416 or its table).** The draft of `T-PV-2` (PR 416)
+printed `LOST` for `co2_low`, `co2_high` (rule 3), `cold_house` and `hot_house` (rule 4), and the golden case
+`heat_excursion` went quiet on live and `/comprehensive`. No detector votes on these windows: on the live tick and
+the API run rules 3 and 4 are the only guard. `co_rise_slow_band_breach` was `gained` when rule 5 went, as
+expected. §11.5.4 predicted exactly this loss and planned to put it to Eugene; the decision now is not to lose it.
+
+**Why the out-of-bounds limits do not already cover it (read in the code).** There are three tables with three
+meanings, and the numbers of rules 3 and 4 are in none of them:
+
+| Table | Where | Temperature | CO2 | What it is |
+|---|---|---|---|---|
+| `SENSOR_RANGES` | `data_utils.py:21-26` from `config.py:344-354` | 20 to 30 °C | 300 to 500 ppm | Normalisation of the model input. Not a limit: an alarm at 31 °C would be wrong |
+| `OOB_LIMITS` | `config.py:1637-1646` | −40 to 80 °C | 0 to 5000 ppm | Hardware limits. Any reading outside gates the window as `out_of_bounds` (`votes.py:391-410`, `comprehensive_pipeline.py:1074-1084`); on upload it marks and clamps |
+| rules 3 and 4 | `physics_validator.py:57-63`, private | 5 to 45 °C, any reading | 200 to 2000 ppm, window mean | Greenhouse limits of the live tick and the API run |
+
+So 55 °C or a CO2 mean of 150 ppm passes the out-of-bounds gate and was caught by the validator only.
+
+**Decision 1: one limits check, its numbers in one table of `src/config.py`.** A new table
+`PLAUSIBILITY_LIMITS` (`temperature` 5 to 45, `co2` 200 to 2000) stands directly below `OOB_LIMITS`, with a
+comment that tells the three tables apart. A new pure function `check_physical_limits(window)` in
+`src/models/physical_limits.py` reads it and returns `co2_out_of_range`, `temperature_out_of_range` or nothing,
+with the exact tests of rules 3 and 4: CO2 first, on the plain window mean; temperature on any reading; strict
+comparisons; the same shape guard; the same answer on NaN. While the validator still exists it reads the same
+table (its four private numbers become names unpacked from it), so the two cannot drift apart for the two PRs in
+which both are alive. A test asserts that the table lies inside `OOB_LIMITS` and contains the normalisation
+ranges.
+
+**Decision 2: the pipeline calls it in `_run_physics_check` and feeds the existing confirm path.** One call,
+after the validator's and before the `measured_hd` overlay, taken when the validator did not confirm
+(`comprehensive_pipeline.py:1963-2015`). The reason strings are the ones rules 3 and 4 return, so everything
+downstream is the code that runs today: the fault map (`:204-214`), the channels (`:218-224`), `apply_rule_votes`
+with `physics_confirmed` (`:1371-1376`, `:1685-1690`; `precedence.py:381-405`), the reasoning text (`:1732-1737`)
+and the key `physics_validation`. Live needs no edit: the tick and the explain run call `run_rules` and `run` of
+this pipeline (`enrichment.py:140`, `:221`).
+
+| Option | For | Against |
+|---|---|---|
+| **A. Own function, same reason strings, existing confirm path (chosen)** | The five cases come out record for record as today: the table says `same`, not only "not lost". Two small PRs with no behaviour change, then the removal | The odd names stay (below). A second limit table beside `OOB_LIMITS` |
+| B. Narrow `OOB_LIMITS` to 5 to 45 and 200 to 2000 | One table | Changes upload (marks and clamps there, `stream_stages.py:158-203`), ingestion validation (`vendors/base.py:222-250`) and the inventory's share (`site_inventory.py:158-161`); the fault type becomes `out_of_bounds` with severity critical; CO2 would be judged per reading, not on the mean. Not "the same outcome" |
+| C. A new rule vote (`limits`) in `votes.py` | The clean end state: one evidence format, a detector id | The `detectors` list, the fault type, the precedence and the band trust gate (`:1756-1795`) of the five cases all change; needs a profile in `RULE_VOTE_PROFILES` and Eugene's word on the names |
+| D. Keep rules 3 and 4 in the validator, remove only rule 5 | No new code | `T-PV-3b` could never delete the module; the limits stay hidden behind rules 1 and 2 in a file named for something else |
+
+**Said plainly: what is identical, and what is not.**
+
+- **Identical on the five cases** (by construction; not measured): `is_anomaly`, fault type, affected sensors,
+  detectors, `physics_validation`, root cause and reasoning, on `run_rules` and on `run`. `T-PV-2b` proves it
+  before any rule is removed (validator patched to neutral, records equal to the committed snapshot), and
+  `T-PV-2` proves it after (rows `same`, `lost: 0`, `heat_excursion` equal in the golden snapshot).
+- **Names that stay wrong on purpose**, because changing one is a `changed` row and the brief asks for the same
+  outcome: a CO2 limit breach is labelled `calibration_drift` and a temperature breach `spike_fault`; the reasoning
+  reads `Physics validator: co2_out_of_range` after the module is gone; the result key is `physics_validation`.
+  Renaming them is a later, separate change with Eugene's word (option C is its natural home).
+- **One real difference, after `T-PV-3`, outside the five cases:** a window on which rule 1 or rule 2 fired *and*
+  a limit is breached was labelled by rule 1 or 2 (`spike_fault`). With those rules gone the limit labels it: the
+  same for temperature, `calibration_drift` for CO2. It stays an alert.
+- **No new alarm:** while rules 3 and 4 exist the check fires only where they fire; after `T-PV-2` it fires
+  where they fired. The numbers are not changed and no site limit (item 23) is built.
+
+**The tasks.**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-PV-2a` (new) | ml-engineer | `PLAUSIBILITY_LIMITS` in `src/config.py`, `src/models/physical_limits.py`, the validator reads the table; unit tests with mutation checks | none: nothing calls the function |
+| `T-PV-2b` (new) | backend-engineer | The call in `_run_physics_check`; a test that the four limit cases alert with the validator patched neutral | none: snapshots byte-identical, table all `same` |
+| `T-PV-2` (reworked) | ml-engineer | Remove rules 3, 4 and 5 | **C5 only** (rule 5). The limit cases `same`; `lost: 0` with no exception |
+| `T-PV-3` (edited) | backend-engineer | As before, but the limits call and its two map entries stay; only the entries of rules 1 and 2 go | C3, C4 |
+| `T-PV-3b` (edited) | ml-engineer | As before; STEP 0 checks that the limits module does not import the validator | none |
+| `T-PV-4b` (edited) | backend-engineer | Removes the `measured_hd` overlay and its suppression **only**; the first plan removed `_run_physics_check` and both maps whole, which would now remove the limits | C6. Still held for item 19 |
+
+Two tasks, not one, because the function is under `src/models/` and `src/config.py` (ml-engineer) and the call
+under `src/api/` (backend-engineer). `src/live/` is not edited. **No ownership row is missing:** every edit point
+is in a row of the table.
+
+**Dependencies.** `T-PV-2a` ← `T-PV-1`. `T-PV-2b` ← `T-PV-1`, `T-PV-2a`. `T-PV-2` ← `T-PV-1`, `T-PV-2a`,
+`T-PV-2b`. `T-PV-3` ← `T-PV-2`, `T-PV-2b`. `T-PV-3b` ← `T-PV-3`, `T-PV-2a`. `T-PV-4b` ← `T-PV-3`, `T-PV-3b`,
+`T-PV-2b`. `T-PV-4` and `T-PV-4c` are unchanged. Three merges to `main` before a rule 5 window changes; each of
+the first two deploys with no alert change.
+
+**PR 416 and the branch `agent/T-PV-2`: re-dispatch, do not reuse.** The branch was cut before the limits check
+existed. Its two snapshots record the limit cases and `heat_excursion` as quiet, and its parity tables expect
+`heat_excursion` quiet: the opposite of the reworked spec. `dispatch.sh` reuses a worktree or local branch of
+that name (`dispatch.sh:241-252`), so the orchestrator removes both, closes PR 416 unmerged and sets `T-PV-2`
+back to `todo` (the draft got no verdict; no attempt is spent). The new worker may copy the unit-test edits of
+`tests/unit/test_scada_detectors.py` and the three rule deletions from the old commit if it is kept under
+another name; every snapshot is regenerated. Deleting the remote branch is the orchestrator's step with Eugene's
+word.
+
+**The loss rule after this.** For `T-PV-2a`, `T-PV-2b` and `T-PV-2` a `LOST` row is a FAIL that no decision line
+lifts: it would mean the check does not cover a case, and an architect pass re-plans. The exception by Eugene's
+words stays as written for `T-PV-4b` and `T-PV-4c` (item 19) and for `T-PV-3` (no loss expected there).
+
+**Not verified (no shell, nothing run).** The architect's checkout held `.agents/tasks.json` with `T-PV-1` done
+but **not** the files of `T-PV-1` (`tests/parity/` had five files; no snapshot, no table tool), so it was behind
+`origin/main` or on another branch: the snapshot, its test module, the tool, PR 416 and its table were not read.
+Not measured: that the check reproduces the five records (the argument is that it returns the same strings into
+the same code); that the golden snapshot does not move in `T-PV-2`; whether a test of the three API test files
+feeds a window outside the limits under its neutral validator patch (`T-PV-2b` may then extend that patch, and
+names each test); that `physics_validator.py` can import `src.config` without a cycle. Line numbers in this
+subsection and in `T-PV-2a` and `T-PV-2b` are of the checkout of 2026-12-24; those in the older `T-PV-*` specs
+are of 2026-12-23.
+
 ### 11.6 Limits of this plan
 
 - Nothing was run. Which strict `xfail` rows of `tests/parity/test_scoring_parity.py` flip, and what the two
