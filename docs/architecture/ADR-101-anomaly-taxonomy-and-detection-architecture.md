@@ -1071,6 +1071,51 @@ read; that a mismatch gives `humidity_fault` (`:210`); `origin/main` (this check
 The line numbers in the `T-PV-*` specs are of the checkout of 2026-12-23 and have moved since (the S2 removals);
 workers find places by content.
 
+#### 11.5.5 Amendment of 2026-12-24: the `co_rise_slow_day` window gets a +15 point humidity ramp
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-t1-window-fix-brief-2026-12-24.md`. Only the
+spec, acceptance and notes of `T-PV-1` changed. The case table of §11.5.4 is **not** edited: it names no ramp
+size, and the case ids, the `situation` sentences and the labels stand (`co_rise_slow_day` stays `quiet`).
+
+**Finding (measured by the first worker of `T-PV-1` on `origin/main` `2a6583ca`, 2026-12-24).** The window as
+first specified (`clean_day` + 2 °C, + 5 RH points) gives validator reason `''`, not
+`normal_diurnal_variation`. The humidity of `clean_day` itself falls 11.48 points over the window (69.35 →
+57.87, mean step −0.6042). With +5 it still falls (mean step −0.3411) while temperature rises (+0.2458), so
+rule 5's same-direction condition is false. `co_rise_slow_band_breach` is the same window, so rule 5 hid
+nothing there either. The worker stopped by the stop rule and wrote no file. The other nine cases gave the
+expected validator reason.
+
+**Decision: keep `clean_day` and the +2 °C ramp; raise the humidity ramp to +15 points.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. `clean_day`, +2 °C, +15 RH points (chosen)** | Every condition of rule 5 follows from numbers already measured (below); the same base window and hour (12:00 UTC) as `diurnal_opposed_day`, so the two cases differ only in the sign of the humidity ramp; `co_rise_slow_band_breach` keeps a day window, like the saved-band test it copies | A larger ramp: humidity may reach about 90 % early in the window (bound, not measured) |
+| B. `clean_night` as the base, +2 °C | Humidity already rises there (+4.06) | Its temperature and humidity ranges and its net temperature step were not measured; the window ends at 02:00 UTC, inside rule 2's night hours, so the case would also depend on the fixture's light staying at or below 50; the band-breach case would run on a night band, which no existing test seeds |
+
+**Numbers relied on.** Measured (the worker's run above): `clean_day` humidity ends 69.35 and 57.87; with
++2 °C the temperature mean step is +0.2458 and temperature is 21.82 to 27.01 °C; humidity is 52.87 to 72.68 on
+the −5 window and 62.87 to 75.32 on the +5 window; rules 1 to 4 are silent on `clean_day` + 2 °C. Derived by
+the architect, **not measured**: humidity mean step with +15 = (15 − 11.48) / 19 = **+0.1853** (the mean of the
+steps is last minus first over 19); humidity stays within **52.87 to 90.32 %** (the base lies between the −5
+and the +5 window, the ramp adds at most 15), so below rule 5's 98 % ceiling; both steps are positive and
+below rule 1's 0.5 and 1.0. So rule 5 is expected to fire. **Not measured at all:** the validator on the +15
+window, its exact humidity range, every pipeline layer, and which saved band the window breaches.
+
+**Also corrected in the spec.** A saved band is seeded with `OperationalConfigStore.set_overrides(tenant, gh,
+{'setpoints': {...}})` as `tests/api/test_band_promotion_saved_setpoints.py:56` does;
+`tests/api/test_band_breach_default_profile.py`, which the spec named, seeds none. The worker chooses the band
+from the measured window; the neutral comparison of `test_band_breach_is_hidden_by_rule_5_today` proves the
+breach.
+
+**Guard against a repeat.** `test_each_case_hits_the_rule_it_is_named_for` now also asserts the four window
+facts (both mean steps positive and below 0.5 and 1.0, humidity maximum below 98, temperature maximum below
+40), and the verifier rebuilds the window and checks them. The stop rule is unchanged: another reason on
+`origin/main` is reported, never tuned.
+
+**Attempts.** The verifier FAIL of 2026-12-24 judged an empty branch of a blocked worker; the cause was this
+plan's window, not the work. `.agents/README.md` counts only FAILs caused by the work, so the orchestrator
+resets `T-PV-1` to `status: todo`, `attempts: 0` before the re-dispatch.
+
 ### 11.6 Limits of this plan
 
 - Nothing was run. Which strict `xfail` rows of `tests/parity/test_scoring_parity.py` flip, and what the two
