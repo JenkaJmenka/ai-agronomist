@@ -464,6 +464,40 @@ def test_band_breach_is_hidden_by_rule_5_today(
     assert plain["is_anomaly"] is False, plain
 
 
+LIMIT_CASES: tuple[str, ...] = ("co2_low", "co2_high", "cold_house", "hot_house")
+
+
+def test_limit_cases_alert_without_rules_3_and_4(
+    cases_by_id: dict[str, PhysicsCase], tmp_path: Path
+) -> None:
+    """The limits check alone gives the alarm rules 3 and 4 gave (ADR-101 section 11.5.6).
+
+    PhysicsValidator is patched to the neutral outcome, as in the band test, so
+    rules 3 and 4 cannot fire; check_physical_limits is NOT patched. The real
+    run_rules (as the live tick calls it) and run must then reproduce the
+    committed rules_only and api records of co2_low, co2_high, cold_house and
+    hot_house (the golden heat_excursion window) field for field. On
+    diurnal_opposed_day, a normal day, both layers also equal their committed
+    records: the check adds no alarm. T-PV-2 removes the patch together with
+    rules 3 and 4.
+    """
+    committed = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["cases"]
+    for case_id in (*LIMIT_CASES, "diurnal_opposed_day"):
+        case = cases_by_id[case_id]
+        with patch("src.api.services.comprehensive_pipeline.PhysicsValidator", _NeutralValidator):
+            rules = rules_only_record(
+                pipeline_result(case, tmp_path / f"{case_id}-rules.db", layer="rules_only")
+            )
+            api = api_record(pipeline_result(case, tmp_path / f"{case_id}-api.db", layer="api"))
+        assert rules == committed[case_id]["rules_only"], (case_id, rules)
+        assert api == committed[case_id]["api"], (case_id, api)
+        if case_id in LIMIT_CASES:
+            assert rules["is_anomaly"] is True and api["is_anomaly"] is True, case_id
+            assert rules["physics_validation"] == _EXPECTED_VALIDATOR[case_id][2], (case_id, rules)
+        else:
+            assert rules["is_anomaly"] is False and api["is_anomaly"] is False, case_id
+
+
 def test_measured_hd_cases_reach_the_overlay_today(snapshot: dict[str, Any]) -> None:
     """The validate_row overlay that T-PV-4b removes: mismatch alerts, agreement is recorded."""
     mismatch = snapshot["cases"]["hd_mismatch_api"]
