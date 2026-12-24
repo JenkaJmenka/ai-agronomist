@@ -23,6 +23,15 @@ FROZEN_DEFAULT = ("frozen/product_frame/default_table", "frozen/two_season/defau
 EMPTY = tuple(n for n in snapshot.SCENARIOS if n.endswith("/empty_table"))
 
 
+# The module fixture `runs` builds the full snapshot twice through
+# snapshot.main, and its setup counts toward the time limit of the first test
+# that uses it. CI's default of 300 s per test (research-tests.yml,
+# --timeout=300) was not enough on the CI runner (PR 418, run 51609329011).
+# 900 s is a bound for this file only, below the job's 30-minute cut, not a
+# measured duration. ADR-114.
+pytestmark = pytest.mark.timeout(900)
+
+
 @pytest.fixture(scope="module")
 def runs(tmp_path_factory):
     out = tmp_path_factory.mktemp("season_rest_snapshot")
