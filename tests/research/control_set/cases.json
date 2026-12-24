@@ -1,5 +1,5 @@
 {
-  "set_version": 2,
+  "set_version": 3,
   "timezone": "UTC",
   "generated_seed": 0,
   "sources": {
@@ -39,11 +39,11 @@
         "tolerance_start_hours": 6,
         "tolerance_end_hours": 1
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "F",
-      "note": "cause open",
+      "note": "cause open. Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "humidity"
@@ -86,11 +86,11 @@
         "tolerance_start_hours": 48,
         "tolerance_end_hours": 24
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "F",
-      "note": "cause open",
+      "note": "cause open. Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
@@ -137,11 +137,11 @@
         "tolerance_start_hours": 0,
         "tolerance_end_hours": 0
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "F",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
@@ -183,11 +183,11 @@
         "tolerance_start_hours": 0.5,
         "tolerance_end_hours": 1
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "F",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "humidity"
@@ -231,11 +231,11 @@
         "tolerance_start_hours": 0,
         "tolerance_end_hours": 0
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "F",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "measured_pipe_1_temp",
@@ -276,11 +276,11 @@
         "tolerance_start_hours": 0,
         "tolerance_end_hours": 0
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "F",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "measured_hd"
@@ -322,11 +322,11 @@
         "tolerance_start_hours": 0,
         "tolerance_end_hours": 0
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "F",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "measured_hd"
@@ -369,11 +369,11 @@
         "tolerance_start_hours": 2,
         "tolerance_end_hours": 2
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "RR",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
@@ -414,11 +414,11 @@
         "tolerance_start_hours": 2,
         "tolerance_end_hours": 2
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "RR",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
@@ -459,11 +459,11 @@
         "tolerance_start_hours": 2,
         "tolerance_end_hours": 2
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "RR",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
@@ -513,11 +513,11 @@
         "tolerance_start_hours": 0,
         "tolerance_end_hours": 0
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "W",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
@@ -574,11 +574,11 @@
         "tolerance_start_hours": 0,
         "tolerance_end_hours": 0
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "W",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
@@ -635,11 +635,11 @@
         "tolerance_start_hours": 0,
         "tolerance_end_hours": 0
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "W",
-      "note": "",
+      "note": "Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
@@ -689,11 +689,11 @@
         "tolerance_start_hours": 48,
         "tolerance_end_hours": 48
       },
-      "label_status": "proposed",
-      "confirmed_by": null,
-      "confirmed_at": null,
+      "label_status": "confirmed_by_eugene",
+      "confirmed_by": "eugene",
+      "confirmed_at": "2026-12-24",
       "source_ref": "E",
-      "note": "cause open; target behaviour: no detector on the upload path compares the air with its setpoint today, so the first score reads this case as missed",
+      "note": "cause open; target behaviour: no detector on the upload path compares the air with its setpoint today, so the first score reads this case as missed. Confirmed signal or silence only; period limits not confirmed.",
       "chart_panels": [
         [
           "temperature",
