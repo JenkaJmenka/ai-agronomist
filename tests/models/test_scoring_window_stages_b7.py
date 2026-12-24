@@ -1,15 +1,17 @@
 """ADR-014 B7: the upload window-rule stages (``window_stages``).
 
-Two properties, on the December demo fixture (it has the climate columns the
-setpoint rules read, and enough days for a diurnal profile):
+Three properties, on the December demo fixture (it has the climate columns
+the setpoint rules read):
 
 * each stage, switched on alone, gives the same hits whether the file is
   one portion, small sync portions (carries passed in memory) or async-style
   portions (tail rebuilt from the overlap rows, every carry through JSON);
-  for the four rules that have a window vote, every hit also equals that
-  vote on the window ending at the row;
+  every hit also equals that rule's window vote on the window ending at
+  the row;
 * with ``BATCH_PROFILE`` only the noise stage runs (user decision
-  2026-11-30) and the carried state serialises exactly as before B7.
+  2026-11-30) and the carried state serialises exactly as before B7;
+* a stored state that still has the carry key of the removed upload diurnal
+  stage (ADR-106) is read as if the key were absent.
 """
 
 from __future__ import annotations
@@ -116,8 +118,6 @@ def test_stage_is_chunk_and_async_invariant(rule: str) -> None:
     assert {h.rule for h in whole} == {rule}
     assert _stream(profile, SYNC_SIZE, async_hop=False) == whole
     assert _stream(profile, ASYNC_SIZE, async_hop=True) == whole
-    if rule == ws.DIURNAL_RULE:
-        return  # its window vote reads a database profile; no like-for-like vote
     # Every VOTE_STRIDE-th row: the stage equals the window vote on that row.
     frame, raw = next(_portions(DEC_CSV, WHOLE))
     raw_by = {}
@@ -141,8 +141,8 @@ def test_stage_is_chunk_and_async_invariant(rule: str) -> None:
 def test_batch_profile_runs_only_the_noise_stage() -> None:
     """BATCH_PROFILE runs only the noise stage (user decision 2026-11-30).
 
-    The other four B7 flags stay off: only noise hits, no diurnal carry, the
-    stream state serialises exactly as before B7.
+    The other three B7 stages stay off: only noise hits, and the stream
+    state serialises exactly as before B7.
     """
     assert BATCH_PROFILE.legacy_noise_rule_enabled
     assert not any(getattr(BATCH_PROFILE, f"legacy_{rule}_rule_enabled")
@@ -152,8 +152,20 @@ def test_batch_profile_runs_only_the_noise_stage() -> None:
     for frame, raw in _portions(DEC_CSV, ASYNC_SIZE):
         out, state = score_upload_stream(frame, raw, state, ctx, BATCH_PROFILE)
         assert {hit.rule for hit in out.window_rule_hits} <= {ws.NOISE_RULE}
-        assert state.diurnal is None
         assert set(state.to_dict()) == {"rolling_z", "spike_tail", "stuck"}
+
+
+def test_stream_state_ignores_a_stale_diurnal_key() -> None:
+    """A stored state with the removed upload diurnal stage's key still loads.
+
+    States written before ADR-106 may hold a ``"diurnal"`` key; reading one
+    must not fail and must give the same state as without that key.
+    """
+    clean = json.loads(json.dumps(UploadStreamState.initial(SEQ_LEN).to_dict()))
+    stale = {**clean, "diurnal": {"days": [], "open_date": "2026-12-01",
+                                  "open_hours": [0], "open_values": {"temperature": [21.0]}}}
+    assert UploadStreamState.from_dict(stale) == UploadStreamState.from_dict(clean)
+    assert set(UploadStreamState.from_dict(stale).to_dict()) == set(clean)
 
 
 @pytest.mark.parametrize(
@@ -177,7 +189,7 @@ def test_setpoint_stage_over_heating_needs_a_ventilation_setpoint(extra: dict, f
     raw = [{"timestamp": ts.isoformat(), "calculated_heating_temp": 18.0, "outdoor_temp": 15.0,
             "light": 0.0, **extra} for ts in stamps]
     profile = _profile(ws.SETPOINT_RULE)
-    hits, _ = ws.window_rule_stages(frame, raw, (), {}, SEQ_LEN - 1, None, _ctx(profile), profile)
+    hits = ws.window_rule_stages(frame, raw, (), {}, SEQ_LEN - 1, _ctx(profile), profile)
     over = [h for h in hits if h.vote_key == "over_heating"]
     assert len(over) == (n - SEQ_LEN + 1 if fires else 0)
     assert not [h for h in hits if h.vote_key == "under_heating"]

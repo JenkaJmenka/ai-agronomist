@@ -2849,9 +2849,10 @@ LEGACY_CHANGE_POINT_RULE_ENABLED: Dict[str, bool] = {
     "api": True,
 }
 
-# §1 row 12. Hourly z-score of each row against a diurnal profile. On upload
-# the profile is built from the file's own previous complete days (carried
-# across portions), not from the database.
+# §1 row 12. Hourly z-score of each row against a diurnal profile. The
+# upload diurnal stage was removed (ADR-106): this dict is a record with no
+# reader (the profile field it fills is read by nothing) until the B7 flags
+# are decided together.
 LEGACY_DIURNAL_RULE_ENABLED: Dict[str, bool] = {
     "batch": False,
     "stream": True,
@@ -2876,13 +2877,6 @@ LEGACY_SETPOINT_RULE_ENABLED: Dict[str, bool] = {
     "stream": True,
     "api": True,
 }
-
-# B7 upload diurnal stage: the hourly profile builder's two guards, the same
-# values as src/api/services/diurnal_profile_service.py (an hour bin needs
-# this many samples; its std is floored here so a z-score never divides by
-# zero). The core cannot import the api module, so they are restated here.
-UPLOAD_DIURNAL_MIN_SAMPLES_PER_HOUR: int = 5
-UPLOAD_DIURNAL_STD_EPS: float = 1e-6
 
 # B7 upload window stages: windows scored per vectorised block. Memory bound
 # only (a block of BOCPD run-length posteriors is rows x seq_len floats); the
