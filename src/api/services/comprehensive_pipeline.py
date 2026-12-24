@@ -113,6 +113,7 @@ from src.api.services.scoring_history import (
 )
 from src.models.operational_config_store import get_operational_config_store
 from src.models.pattern_detector import PatternDetector
+from src.models.physical_limits import check_physical_limits
 from src.models.physics_validator import PhysicsValidator
 from src.models.psychrometric_validator import (
     calculate_humidity_deficit,
@@ -200,7 +201,9 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-# Map PhysicsValidator reason strings to fault type values.
+# Map physics reason strings to fault type values. co2_out_of_range and
+# temperature_out_of_range now come from the limits check
+# (check_physical_limits, ADR-101 section 11.5.6), the rest from PhysicsValidator.
 _PHYSICS_REASON_TO_FAULT: Dict[str, str] = {
     "psychrometric_impossibility": "spike_fault",
     # humidity_fault is the documented psychrometric label (BACKLOG-20).
@@ -215,6 +218,8 @@ _PHYSICS_REASON_TO_FAULT: Dict[str, str] = {
 
 # Channels each confirming physics rule looks at. The rules-only result (no
 # LSTM, so no attribution) reports these for a physics-only verdict.
+# co2_out_of_range and temperature_out_of_range now come from the limits
+# check (check_physical_limits, ADR-101 section 11.5.6).
 _PHYSICS_REASON_TO_CHANNELS: Dict[str, tuple[str, ...]] = {
     "psychrometric_impossibility": ("temperature", "humidity"),
     "psychrometric_inconsistency": ("temperature", "humidity"),
@@ -1968,6 +1973,14 @@ class ComprehensiveInferencePipeline:
     ) -> Any:
         """Denormalize sequence and run PhysicsValidator.validate().
 
+        When the validator does not confirm, the window is checked against the
+        greenhouse plausibility limits by
+        :func:`~src.models.physical_limits.check_physical_limits`; a reason
+        (``co2_out_of_range`` or ``temperature_out_of_range``, which now come
+        from the limits check, ADR-101 section 11.5.6) gives
+        ``confirmed=True`` with that reason. A rule 1 or rule 2 confirmation
+        wins over a limit; a limit wins over a suppression.
+
         When *climate_context* carries a ``measured_hd`` value, the last
         timestep's denormalized temperature and humidity are cross-checked
         against the measured humidity deficit via
@@ -1979,6 +1992,16 @@ class ComprehensiveInferencePipeline:
 
         denormed = _denormalize_sequence(seq_array)
         result = PhysicsValidator.validate(denormed, now)
+
+        # --- Plausibility limits (ADR-101 section 11.5.6) --------------------
+        if not result.confirmed:
+            limit_reason = check_physical_limits(denormed)
+            if limit_reason is not None:
+                result = _VR(
+                    suppressed=False,
+                    confirmed=True,
+                    reason=limit_reason,
+                )
 
         # --- Psychrometric cross-check (opt-in, requires measured_hd) --------
         if climate_context:

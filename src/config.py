@@ -1645,6 +1645,21 @@ OOB_LIMITS: Dict[str, Tuple[float, float]] = {
     "light": (0.0, 2000.0),
 }
 
+# Plausibility limits — greenhouse limits of the live tick and the API run
+# (ADR-101 §11.5.6).  Three tables with three meanings; do NOT merge them:
+#   * SENSOR_RANGES (TEMP_RANGE, CO2_RANGE and the others above) are the
+#     normalisation ranges of the model input — no limit; an alarm at their
+#     edge would be wrong.
+#   * OOB_LIMITS are the hardware limits: any reading outside gates the window
+#     as ``out_of_bounds`` on every path.
+#   * PLAUSIBILITY_LIMITS lie inside OOB_LIMITS: CO2 is judged on the window
+#     mean, temperature on any reading (the numbers of rules 3 and 4 of the
+#     old physics validator).
+PLAUSIBILITY_LIMITS: Dict[str, Tuple[float, float]] = {
+    "temperature": (5.0, 45.0),
+    "co2": (200.0, 2000.0),
+}
+
 # Stuck-at — 1-D series epsilon for the document-aligned detector.
 STUCK_EPSILON: float = float(os.environ.get("STUCK_EPSILON", "1e-4"))
 

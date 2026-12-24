@@ -6,9 +6,13 @@
   **Amended again 2026-12-23** by Eugene's third goal of that day: generated case G09 (a humidity freeze at the one
   onset where the fault check of the humidity rest-level rule lost its faults), G08 moved to another week to make
   room for it, 23 cases, `set_version` 2, task `CS-9`. The record is §10; the text below is the amended plan.
+  **Amended 2026-12-24**: Eugene confirmed signal or silence for the 14 real cases R01 to R14 (not their period
+  limits); `set_version` 3 marks the label state; task `CS-12`. The record is §11. D2, L4, §5 and §8 are updated;
+  the examples of §4 still show version 2.
 - Date: 2026-12-23
 - Deciders: Eugene (goal, labels); architect (design, tasks)
-- Tasks: `CS-1` .. `CS-9` in `.agents/tasks.json`, all qa-engineer, all under `tests/research/control_set/`
+- Tasks: `CS-1` .. `CS-9` and `CS-12` in `.agents/tasks.json`, all qa-engineer, all under
+  `tests/research/control_set/` (`CS-10` belongs to the relation-discovery thread and is not a task of this ADR)
 - Touches no file under `src/`, `web/`, `alembic/`, no production flag, no paid call.
 - Number: this ADR was written as ADR-101. The number 101 now belongs to
   `ADR-101-anomaly-taxonomy-and-detection-architecture` (another thread). Every "ADR-101" in this file means that
@@ -103,13 +107,19 @@ file is read (`corpus.py:6-8`); the file is 2025 data shifted into 2026.
 a `confirmed_at` date; `proposed` has both null. The validator rejects every other combination. **All 23 cases
 start `proposed`, the generated ones too**: the fault is known by construction, but whether "one or more episodes
 within one hour" is the right expectation is Eugene's call. No agent sets `confirmed_by_eugene` without a message
-of Eugene that names the case ids; that edit is a later task, not planned here.
+of Eugene that names the case ids; that edit is a later task, not planned here. **(Amendment of §11, 2026-12-24:
+that message exists for R01 to R14, and CS-12 is the task. `confirmed_by_eugene` on these 14 means "signal or
+silence confirmed", nothing more; the note of each case says so. G01 to G09 stay `proposed`.)**
 
-`set_version` is 2 (it was 1 until CS-9). A change of any `expected` block, or a case added or removed, raises
-it. Confirming a label without changing `expected` does not. Every score prints `set_version` and the sha256 of
-`cases.json`: two scores are comparable only when both match. (The amendment of §9 kept version 1: no file and no
-score existed yet. The amendment of §10 raises it: a file with version 1 is on `origin/main` since CS-1, and CS-9
-adds a case and moves another. No score of version 1 exists, so nothing is lost.)
+`set_version` is 2 (it was 1 until CS-9) **and becomes 3 with CS-12 (§11)**. A change of any `expected` block, a
+case added or removed, **or a change of the label state** raises it. (Until §11 the rule was "confirming a label
+without changing `expected` does not raise it". It is reversed: a score file must tell which label state it was
+taken on, and the version is the field a person reads; the hash alone says "different", not "what".) Every score
+prints `set_version` and the sha256 of `cases.json`: two scores are comparable only when both match, **with the
+exceptions the table of §11.3 lists by version** (2 and 3 are comparable in everything but the `confirmed`
+block). (The amendment of §9 kept version 1: no file and no score existed yet. The amendment of §10 raises it: a
+file with version 1 is on `origin/main` since CS-1, and CS-9 adds a case and moves another. No score of version 1
+exists, so nothing is lost.)
 
 **`note` and "cause open" (amendment).** `note` is free text without a digit. Eugene does not know what the
 greenhouse did from 12 Nov to 25 Dec (empty, cold, or controls frozen). The cases of that time, R01, R02 and R14,
@@ -352,7 +362,9 @@ The 23 expectations are judged only on the Mac. No acceptance criterion holds a 
 - L3. Twenty-three cases are a ratchet, not an accuracy estimate. One case is 4.3 points.
 - L4. Proposed labels are the architect's reading of the two source files, which are themselves an AI reading
   ("NOT a human label"), and for R14 of Eugene's words in the goal. Until Eugene confirms, the score says "agrees
-  with the proposal".
+  with the proposal". (Amendment of §11: since 2026-12-24 signal or silence of R01 to R14 is Eugene's. Periods,
+  tolerances, "exactly one" against "one or more", count types and channels are still the proposal, so a
+  confirmed case can fail on a part Eugene did not confirm; §11.4 says how to read such a line.)
 - L5. Leave-one-out by filter is not causal (D6).
 - L6. Cases overlap in time on purpose: R01, R05 and R07 lie inside the weeks of R02 and R14 and count other
   channels or types; R02 and R14 are the same condition on the same channel. The rule, tested by CS-1
@@ -447,7 +459,10 @@ Every entry of `types` has exactly the keys `name` and `target` (the table of D8
 `silent_by_source` count the silent hits of D4 (0 and `{}` for a case without silent channels). The numbers above
 are an example of the form, not a measurement.
 
-## 5. The cases (all `proposed`)
+## 5. The cases (R01 to R14: signal or silence confirmed by Eugene on 2026-12-24, §11; G01 to G09 `proposed`)
+
+The `note` column below shows the notes as CS-1 wrote them. CS-12 appends to each of the 14 the sentence
+`Confirmed signal or silence only; period limits not confirmed.` (§11.2). No other cell changes.
 
 Real, 14. Times UTC. "ct" = `count_types`; tolerance in hours start/end; "silent" = `expected.silent_channels`
 (empty where not shown).
@@ -635,6 +650,7 @@ with `matched_by_source`, are compared. Both scores must carry the same `set_ver
 | CS-7 | `run_all.py` + tests | CS-6 | agent/CS-6 |
 | CS-8 | the run on Eugene's Mac; commit two counts-only files | CS-7, CS-9 | origin/main |
 | CS-9 | G09 added and G08 moved in `cases.json`; `test_schema.py` follows | CS-1 | origin/main |
+| CS-12 | Labels of R01 to R14 set to `confirmed_by_eugene`, the note sentence, `set_version` 3 (§11) | CS-9 (merged only after the gate `CS-BASELINE-G` has passed, §11.2 (d)) | origin/main |
 
 CS-9 (amendment of §10) touches `cases.json` and `test_schema.py` only, files no task of the stack CS-5 -> CS-6 ->
 CS-7 edits, so it runs beside that stack. CS-8 waits for it: the first score must be of the set with 23 cases.
@@ -734,3 +750,142 @@ spec and acceptance keep "22" and "14 8": they are the record of what was verifi
 What the amendment costs: one more point in the score (4.3 instead of 4.5 per case); a generated case with its
 own count types; G08 on another date than every earlier text; and a case whose variant rests on an inference
 until CS-9's STEP 0 has read the report.
+
+## 11. Amendment of 2026-12-24: Eugene confirmed signal or silence for R01 to R14 (CS-12)
+
+State when written (read in the main checkout; the architect has no shell, so nothing was run and `origin/main`
+was not read): `cases.json` holds 23 cases, `set_version` 2, all `proposed`. The two score files of the first run
+are committed (`tests/research/results/control_set_score.json` and `control_set_leave_one_out.json`:
+`set_version` 2, `cases_sha256` beginning `7aa5f6fe7718`, total 9 of 23, confirmed 0 of 0, run of
+2026-12-24T03:07Z on commit `f58d1fbb239e`).
+
+### 11.1 What Eugene confirmed, and what he did not
+
+As the orchestrator's goal of 2026-12-24 reports it (the architect did not see the message itself): Eugene was
+shown a list that proposed, for each of the 14 real cases, "signal expected (an episode is shown)" or "silence
+expected", with a short description of each case and four charts (R01, R02, R03, R10). He answered "Згоден"
+("I agree") on 2026-12-24.
+
+| Confirmed as | Cases | `expected.episodes` in `cases.json` today |
+|---|---|---|
+| signal | R01, R02, R04, R14 | `1` |
+| signal | R08, R09, R10 | `1+` |
+| silence | R03, R05, R06, R07, R11, R12, R13 | `0` |
+
+The list equals the file: no expectation changes. R10: the AI agronomist's reading was "unclear"; Eugene
+confirmed it as a signal all the same, and his word is the label (D2).
+
+**Not confirmed.** He did not see the exact periods or the tolerances. So the confirmation covers signal or
+silence per case and nothing else. Still the architect's proposal for every one of the 14: `expected.period`,
+both tolerances, whether a signal is "exactly one" (`1`) or "one or more" (`1+`), `count_types`, the channels,
+the type key. The generated cases G01 to G09 were not in the list and stay `proposed`.
+
+D2's condition ("a message of Eugene that names the case ids") is met by a list of the 14 ids and one word of
+agreement to the whole list. He did not answer case by case; that is said here so that nobody reads more into it.
+
+### 11.2 Decisions
+
+**(a) One label field, with the limit of the confirmation in the note.** `label_status` becomes
+`confirmed_by_eugene`, `confirmed_by` `eugene`, `confirmed_at` `2026-12-24` for R01 to R14. Each of the 14 notes
+gains the sentence `Confirmed signal or silence only; period limits not confirmed.` (no digit, as the validator
+demands). Rule for the text: an empty note becomes the sentence; a note with text keeps its text and gets
+`. ` and the sentence after it. So R01, R02 and R14 still begin with `cause open`, and the validator's link
+(`schema.py:256-257`: a `cause open` note expects exactly `1`) still holds and is still tested.
+
+| Option | Cost | Taken |
+|---|---|---|
+| **`confirmed_by_eugene` + the sentence in `note`** | The label word is stronger than what was confirmed; a reader of the score's `confirmed` line must know §11.4. The limit lives in free text, which no code reads | **yes** (Eugene's goal) |
+| A third status (`confirmed_signal_or_silence`) or a new key (`confirmed_scope`) | Exact, but it changes `schema.py`, `score.py`, `charts.py` and the three `ai_check` modules that know two statuses (`ai_check/score.py:71`), and their tests: six files and a second owner-sized task for one sentence | no |
+| Wait until the periods are confirmed too | The 14 answers Eugene gave would stay unrecorded, and the score's `confirmed` line would stay 0 of 0 | no |
+
+**(b) `set_version` 3, although no expectation changed.** D2 said a confirmation does not raise the version.
+Reversed for this and every later label change (D2 now says so): the committed baseline files carry version 2
+and the hash of the version-2 file; any edit of `cases.json` changes the hash anyway, and a hash says only
+"different". The version is what tells a reader that a score was taken on the confirmed labels. Cost: "a new
+version" no longer means "the expectations moved"; §11.3 is the table that says which versions compare.
+
+**(c) Tests: adapt, do not pin.** `test_schema.py` says in its docstring that no test demands a committed case
+is `proposed` (`test_schema.py:4`). Read on 2026-12-24: none of its tests counts labels, so the expected outcome
+is that the file is **not edited at all**. CS-12 may change an assertion only when it fails on the confirmed
+file because of a label count, and adds no test that demands a `label_status`, a confirmer, a date or a
+`set_version`: Eugene's next answer would break it. Cost: nothing in CI stops a later task from setting the 14
+back to `proposed`; the guard for that is `check-tasks` and review, not a test.
+
+**(d) CS-12 is merged only after the gate `CS-BASELINE-G` has passed; the orchestrator holds that order.** The
+gate checks on `origin/main` that the committed score has the `set_version` and the `cases_sha256` of the
+`cases.json` beside it (ADR-111 §9.5). After CS-12 they differ (3 against 2, and another hash), so a gate whose
+verifier had not passed yet could not pass without a new run on the Mac. ADR-111 §9.6 in this checkout already
+holds the gate's raw output (run on `5f0c9331`, 2026-12-24); whether its verifier has passed was not read.
+
+| Option | Cost | Taken |
+|---|---|---|
+| `depends_on: CS-BASELINE-G` | Mechanical, but the task list of this checkout shows the gate `todo` with `passes` false and there is no local branch `agent/CS-BASELINE-G`; `dispatch.sh:137-147` would refuse CS-12 on a state that looks stale, and Eugene's 14 answers would wait on bookkeeping | no |
+| **A line for the orchestrator in the task's notes: gate PASS before CS-12 is merged** | A rule a person keeps, not a script | **yes** |
+
+### 11.3 Which scores compare
+
+| `set_version` | What it is | Compared with the version before |
+|---|---|---|
+| 1 | 22 cases (CS-1) | no score exists |
+| 2 | G09 added, G08 moved (CS-9). **The run-1 baseline is of this version** | not comparable: a case more, an expectation moved |
+| 3 | The labels of R01 to R14 and their notes (CS-12). **The labels changed, not the expectations** | **comparable** in `total`, `by_type` and every per-case line: every `expected` block, period, tolerance, channel, type, id and the order of the cases are equal, and CS-12's acceptance proves it by comparing the two files key by key. **Not comparable:** the `confirmed` block (0 of 0 on version 2; of 14 cases on version 3) |
+
+So the run-1 baseline counts (9 of 23, and each case's line) stay the figures a later run is compared with. The
+rule of ADR-111 §9.1 ("if Eugene corrects a label, the baseline and every change merged since are scored again")
+does not apply: nothing was corrected. The two committed score files are **not edited** and stay the record of
+version 2; ADR-111 §9.2 and §9.6 stay true for the commit they name.
+
+What the `confirmed` line of the first version-3 run will read is not known and is not briefed. Reading the
+version-2 per-case lines against the new labels by hand is possible (the lines are the same), but the number is
+a run's to give.
+
+### 11.4 How to read a confirmed case that fails
+
+`score.py:210` counts a case in the `confirmed` block by its `label_status` and judges it by its whole
+`expected` block. Eugene confirmed one part of that block. For a `confirmed_by_eugene` case of R01 to R14:
+
+| Line of the case | Against what |
+|---|---|
+| signal case, `matched: 0` (reason `count`) | **Eugene's label**: he expects an episode and there is none |
+| silence case, `matched` above 0 | **Eugene's label**: he expects none |
+| signal case with `matched` 1 or more that fails (`count` on a `1` case with several pieces, `start_out_of_tolerance`, `end_out_of_tolerance`, `silent_channel_episode`) | the **proposal** (pieces, period limits, the silent channel), not yet Eugene's |
+| `error` | neither; the case could not be judged |
+
+`matched` counts only episodes of the case's `count_types` on its channels inside its window, so the first two
+rows also rest on the unconfirmed window and types: R14 reads "missed" while no `setpoint_not_reached` detector
+exists, whatever else fires on the air. No code makes this split; it is a reading rule. If the split should be
+a number (a "signal or silence only" score beside the full one), that is a change of `score.py` and a new task.
+
+### 11.5 What changes, and where
+
+| # | Change | Where in this ADR | Tasks |
+|---|---|---|---|
+| 1 | R01 to R14: `confirmed_by_eugene`, `eugene`, `2026-12-24`; the note sentence | header, D2, L4, §5 heading, §11 | new CS-12 |
+| 2 | `set_version` 2 -> 3; the version now also marks the label state | D2, §11.2 (b), §11.3 | CS-12 |
+| 3 | `test_schema.py` only if a count fails; no test of a label | §11.2 (c) | CS-12 |
+
+Not changed: any `expected` value, period, tolerance, channel, type or id; `types.json`; `schema.py`; the two
+score files; every other task. CS-12 edits `cases.json` and at most `test_schema.py`, both `tests/`
+(qa-engineer's row).
+
+What the amendment costs:
+
+- The word `confirmed_by_eugene` now stands on cases whose periods he has not seen (§11.2 (a), §11.4).
+- After CS-12 the committed score files no longer match the committed `cases.json`. Tools that pair a score with
+  the cases file refuse on a hash mismatch (`leave_one_out.py:337-338`; `ai_check/episodes.py:120-122`, the
+  preparation of the paid check of ADR-113). Until a version-3 run exists they work only on a score and a cases
+  file of the same version. **A new run on the Mac is not planned here**; say if it should be a task.
+- The examples of §4.1 and §4.4 still show `"set_version": 2` and `proposed`: they are examples of the form.
+
+### 11.6 Open questions after the confirmation
+
+- Question 4 (R08 to R10, a rule's "true" the engineer doubted) is answered: all three are kept, as signals.
+- Question 9 (R01: one episode, or silence at a rest level) is answered in half: R01 is a signal, so silence
+  reads as missed by Eugene's label. Whether it must be exactly one episode is open.
+- Questions 6 (the end of the cold condition, 16 or 24 Dec), 7 (`stuck_at_physical_limit` for R01) and 12 stay
+  open: they are about periods, types and count types.
+- 13. (New) The period limits and tolerances of the 14, and "exactly one" for R01, R02, R04 and R14, need
+  Eugene's eye on charts that show the shaded period (D7). He saw four charts. When he confirms them, the
+  sentence leaves the notes and the version rises again; that is a later task.
+- 14. (New) G01 to G09: the fault is known by construction, the expectation "one or more within one hour" is
+  still the architect's (D2). Not asked on 2026-12-24.
