@@ -26,7 +26,6 @@ from src.api.services.drift_watch_service import run_drift_watch_shadow
 from src.api.services.lstm_switch import lstm_enabled
 from src.api.services.cold_run_upload import (
     build_anomaly_metadata_by_timestamp,
-    build_anomaly_scores_by_timestamp,
     build_trigger_data_by_timestamp,
     build_upload_score_dicts,
 )
