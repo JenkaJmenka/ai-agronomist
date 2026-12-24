@@ -975,6 +975,102 @@ $ git diff f58d1fbb239e18775fae20edf736aceaf877513f 28c0cd607ddcb6f05ab479ca526d
 exit=0
 ```
 
+#### 11.5.4 Amendment of 2026-12-24: before/after on synthetic fixture windows, not on the control set
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-before-after-brief-2026-12-24.md`. Decision source:
+the orchestrator, on Eugene's standing rule of 2026-12-23 as relayed by the coordinator on 2026-12-24 ("show
+before/after per case; if a real situation or true alarm is lost, leave the PR open for Eugene"). This subsection
+replaces, without editing them: the `T-PV-1b` row and point 1 of §11.3, the paragraph "Before and after, in every
+task that changes behaviour" of §11.3, and every "control-set comparison command of section 11.5" step. It settles
+the recommendation of §11.5.1 (open point 1 of the last architect report).
+
+**Why.** §11.5.1 found that the control set scores the upload path only and needs the tenant file on the Mac.
+`PhysicsValidator` runs on the live tick and in the API run. So no control-set case can show a before/after of
+its removal, and `T-PV-1b` could not be built.
+
+**Decision 1: `T-PV-1b` is removed from `.agents/tasks.json`** (it was `todo`, never dispatched) and from
+`T-PV-2.depends_on`. Its situations become named windows of `T-PV-1`.
+
+**Decision 2: one fixture set, one snapshot file, one table tool.** `T-PV-1` (qa-engineer) builds named 20-row
+windows from committed fixtures (no tenant data; CI runs them) and records each at three levels: the validator,
+the live tick (`run_rules`), the API run (`run`). The committed file
+`tests/fixtures/physics_validator_snapshot.json` on today's code is the **BEFORE** snapshot. `T-PV-1` also lands
+`tests/parity/_physics_before_after.py`: it reads two versions of that file and prints the per-case table (what
+fired before, what fires after) with one verdict word per row.
+
+| Case | Situation | Fires today (read in `physics_validator.py`, not measured) | Label `expect` |
+|---|---|---|---|
+| `diurnal_opposed_day` | Normal day: temperature up, humidity down | no rule | quiet |
+| `co_rise_slow_day` | Misting, slow: T and RH rise together | rule 5 (suppresses) | quiet |
+| `co_rise_fast_day` | Misting, fast | rule 1 | quiet |
+| `night_lamp` | Lamp light at 02:00 UTC | rule 2 | quiet |
+| `co2_low` | CO2 window mean 150 ppm | rule 3, low side | alarm |
+| `co2_high` | CO2 window mean 2500 ppm | rule 3, high side | alarm |
+| `cold_house` | Air down to 3 °C | rule 4, low side | alarm |
+| `hot_house` (new) | Air about 55 °C for the whole window (the golden `heat_excursion` window) | rule 4, high side | alarm |
+| `co_rise_slow_band_breach` | Slow joint rise that breaches the operator's saved band | rule 5 hides the breach | alarm |
+| `hd_mismatch_api` (new) | API caller sends a measured humidity deficit that disagrees with the computed one | no validator rule; the `validate_row` overlay (item 19) | alarm |
+| `hd_agree_api` (new) | The same with a deficit that agrees | no validator rule; the overlay reports `psychrometric_consistent` | quiet |
+
+- `hot_house` is added because the brief asks for every case where a rule fires today, and rule 4 has two sides.
+- The two `hd_*` cases are added because `T-PV-4b` must show its before/after "from the same fixtures", and no
+  other case sends `measured_hd`. They are not `PhysicsValidator` rules.
+- **The labels are the architect's proposal**, read from §3.5.4 and §8.4: "alarm" means a grower should hear
+  about this situation, whatever detector says it. They are **not Eugene's confirmation**. Only an architect pass
+  on Eugene's word changes a label; a worker that edits a label, a window or the tool fails its task.
+
+**Decision 3: the loss rule, the same in `T-PV-2`, `T-PV-3`, `T-PV-3b`, `T-PV-4b` and `T-PV-4c`.** Each task
+regenerates the snapshot and reports the table of the tool between `origin/main` (before) and its HEAD (after).
+A row is `LOST` when its case has `expect: alarm`, the layer (`rules_only` or `api`) was an anomaly before and is
+not one after. A change of fault type or of the physics reason alone is `changed`, not lost. An alert that stops
+on an `expect: quiet` case is `quieted`. **Any `LOST` row = verdict FAIL for the removal, and the PR is left open
+for Eugene.** The worker repairs nothing (no replacement rule, no tuned window): the loss is a product decision.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Labels in the fixture, a tool that prints the table and exits 3 on a loss (chosen)** | The verifier runs one command and needs none of this reasoning; the same table in every PR | The labels are a proposal; a wrong label gives a wrong FAIL or a wrong PASS until Eugene corrects it |
+| B. The verifier judges "real situation" from the diff | No labels to maintain | Not a runnable check; two verifiers can disagree |
+| C. Keep the control-set step as a Mac run by the orchestrator | Real data | Cannot see the change at all (upload path only) |
+
+**What a FAIL on the loss rule means for the loop (the addition of this pass; the brief does not say it).**
+`T-PV-3` can start only after `T-PV-2` has `passes: true`. So each loss line reads: FAIL, **unless** the brief
+carries `Orchestrator brief: decision by Eugene:` with words that accept the loss of each `LOST` case by its id.
+The orchestrator does not re-dispatch the worker on such a FAIL (there is nothing to fix). It shows Eugene the
+table, leaves the PR open, and with his words re-dispatches the **verifier** with `--decision`. The first FAIL
+spends one attempt. Rejected: a silent PASS with a note (a lost alarm would merge unread); a permanent FAIL (the
+chain would stop for good even after Eugene accepts).
+
+**Expected, by reasoning from §8.4 and the golden snapshot; nothing was run.**
+
+- `T-PV-2`: `cold_house`, `hot_house`, `co2_low` and `co2_high` are anomalies today only through rules 3 and 4,
+  so they are expected `LOST` unless another detector votes (C1, C2). **Expect the first verdict of `T-PV-2` to
+  be FAIL and the PR to wait for Eugene.** §11.2 and item 18 of §9 already told him of this loss; the table now
+  shows it per case. `co_rise_slow_band_breach` is expected `gained`.
+- `T-PV-3`: `co_rise_fast_day` and `night_lamp` are expected `quieted` (C3, C4). No loss expected.
+- `T-PV-3b`: every row `same`; any other word is a FAIL.
+- `T-PV-4b`: `hd_mismatch_api` is expected `LOST` (C6). The task is still held for Eugene's word on item 19.
+- `T-PV-4c`: the three levels do not reach upload, so its fixture table must be all `same` (it shows that live
+  and API did not move). Its upload before/after is the table of its two named upload tests, with the same
+  verdict words: a disagreeing deficit that had a `psychrometric_inconsistency` row before and has **no alert of
+  any method** at that timestamp after is `LOST` (C7). Still held for item 19.
+
+**Dependencies.** `T-PV-1` ← `PV-G0`. `T-PV-2` ← `T-PV-1`. `T-PV-3` ← `T-PV-2`. `T-PV-3b` ← `T-PV-3`.
+`T-PV-4b` ← `T-PV-3`, `T-PV-3b` (new: both edit the snapshot file and its test module, so they run in order).
+`T-PV-4c` ← `PV-G0`, `T-PV-1` (new: it needs the snapshot and the tool). `T-PV-4` is unchanged.
+
+**Ownership.** Unchanged: qa-engineer owns `tests/` and builds the fixtures and the tool; each removal task
+lists the test files of its own change in `files_scope` (CLAUDE.md, File ownership).
+
+**The control set after this.** `PV-G0` stays what §11.5.1 made it: an ordering rule. No `T-PV-*` task runs the
+control set. Only `T-PV-4c` changes the upload path; where Eugene wants the score beside that PR, the
+orchestrator asks for a Mac run, as for the S2 PRs.
+
+**Not verified (no shell, nothing run):** every expected verdict above; that `run` accepts
+`climate_context={"measured_hd": …}` on a scratch database as `comprehensive_pipeline.py:752-800` and `:1963-2015`
+read; that a mismatch gives `humidity_fault` (`:210`); `origin/main` (this checkout was not compared with it).
+The line numbers in the `T-PV-*` specs are of the checkout of 2026-12-23 and have moved since (the S2 removals);
+workers find places by content.
+
 ### 11.6 Limits of this plan
 
 - Nothing was run. Which strict `xfail` rows of `tests/parity/test_scoring_parity.py` flip, and what the two
