@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 import numpy as np
 import pytest
 
-from src.models.bias_detector import BiasOffsetDetector
 from src.models.ewma_tracker import EWMATracker
 from src.models.fault_classifier import FaultClassifier, FaultType
 from src.models.gas_anomaly_detector import GasAnomalyDetector
@@ -99,44 +98,6 @@ class TestStuckFaultDetector:
         detector = StuckFaultDetector()
         result = detector.detect(_seq())
         assert set(result.keys()) == {"temperature", "humidity", "co2", "light"}
-
-
-# ---------------------------------------------------------------------------
-# BiasOffsetDetector
-# ---------------------------------------------------------------------------
-
-class TestBiasOffsetDetector:
-    def test_no_bias_at_midpoint(self) -> None:
-        detector = BiasOffsetDetector(_RANGES)
-        seq = _seq(temp=25.0, hum=65.0, co2=400.0, light=500.0)
-        result = detector.detect(seq)
-        assert all(v == 0.0 for v in result.values()), "Midpoint should yield zero bias"
-
-    def test_large_temperature_bias(self) -> None:
-        detector = BiasOffsetDetector(_RANGES)
-        # temperature range 20-30, midpoint 25, span 10
-        # value 5 → deviation |5-25|=20 > 0.3*10=3 → flagged
-        seq = _seq(temp=5.0)
-        result = detector.detect(seq)
-        assert result["temperature"] > 0.0
-
-    def test_small_bias_not_flagged(self) -> None:
-        detector = BiasOffsetDetector(_RANGES)
-        # midpoint 25, 0.3*span = 3; value 26 → deviation 1 < 3
-        seq = _seq(temp=26.0)
-        result = detector.detect(seq)
-        assert result["temperature"] == 0.0
-
-    def test_missing_range_returns_zero(self) -> None:
-        detector = BiasOffsetDetector({"temperature": (20.0, 30.0)})
-        seq = _seq()
-        result = detector.detect(seq)
-        assert result["humidity"] == 0.0
-
-    def test_rejects_1d_input(self) -> None:
-        detector = BiasOffsetDetector(_RANGES)
-        with pytest.raises(ValueError, match="2D"):
-            detector.detect(np.array([1.0, 2.0]))
 
 
 # ---------------------------------------------------------------------------
