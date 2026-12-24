@@ -1,12 +1,10 @@
-"""Detector contract tests: CUSUM/EMA guard, noise baseline, Mahalanobis.
+"""Detector contract tests: CUSUM/EMA guard, noise baseline.
 
 B.  _install_saved_cusum_ema: legacy state installs neither; physical state
     installs both; filled cache slot is not replaced.
 D.  resolve_noise_baseline: never below fixed floor; ignores non-finite input.
     CUSUMDriftDetector.update_and_reset: returns True on alarm, clears accumulators.
     EMABaselineEstimator.from_dict: absent min_std_by_sensor restores empty.
-    MultivariateMahalanobisDetector.score_last_against_history: returns False
-    with insufficient history.
 """
 
 from __future__ import annotations
@@ -17,7 +15,6 @@ import numpy as np
 import pytest
 
 from src.models.cusum_drift_detector import CUSUMDriftDetector, EMABaselineEstimator
-from src.models.multivariate_mahalanobis_detector import MultivariateMahalanobisDetector
 from src.config import NOISE_CALIBRATED_FLOOR_VARIANCE
 from src.models.noise_detector import NOISE_BASELINE_VARIANCE, resolve_noise_baseline
 
@@ -209,43 +206,3 @@ class TestEMAFromDict:
         restored = EMABaselineEstimator.from_dict(payload)
         assert restored._min_std_by_sensor == ema_physical._min_std_by_sensor
         assert len(restored._min_std_by_sensor) > 0
-
-
-# ---------------------------------------------------------------------------
-# D — MultivariateMahalanobisDetector.score_last_against_history
-# ---------------------------------------------------------------------------
-
-class TestMahalanobisInsufficientHistory:
-    """Returns False when fewer than 2*n_sensors finite history rows."""
-
-    def test_too_few_history_rows(self):
-        det = MultivariateMahalanobisDetector()
-        window = np.array([[22.0, 60.0, 400.0, 500.0]])  # 1 row, 4 sensors
-        # Need at least 2*4=8 finite rows. Provide only 5.
-        history = np.random.default_rng(42).normal(
-            loc=[22, 60, 400, 500], scale=[1, 2, 10, 50], size=(5, 4)
-        )
-        assert det.score_last_against_history(window, history) is False
-
-    def test_sufficient_history_does_not_return_false_for_normal(self):
-        det = MultivariateMahalanobisDetector()
-        rng = np.random.default_rng(42)
-        history = rng.normal(
-            loc=[22, 60, 400, 500], scale=[1, 2, 10, 50], size=(20, 4)
-        )
-        # A normal window drawn from the same distribution should not alarm.
-        window = rng.normal(
-            loc=[22, 60, 400, 500], scale=[1, 2, 10, 50], size=(1, 4)
-        )
-        result = det.score_last_against_history(window, history)
-        # We only check it does NOT crash and returns a bool (not necessarily False).
-        assert isinstance(result, bool)
-
-    def test_non_finite_in_history_reduces_effective_rows(self):
-        det = MultivariateMahalanobisDetector()
-        window = np.array([[22.0, 60.0, 400.0, 500.0]])
-        # 10 rows, but inject NaN in rows 0-5 so only 4 finite rows remain
-        # (below the 2*4=8 threshold).
-        history = np.full((10, 4), [22.0, 60.0, 400.0, 500.0])
-        history[:6, 0] = float("nan")
-        assert det.score_last_against_history(window, history) is False

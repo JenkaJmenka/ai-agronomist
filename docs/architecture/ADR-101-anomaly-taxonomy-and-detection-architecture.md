@@ -1,0 +1,1239 @@
+# ADR-101: Target anomaly taxonomy and detection architecture — one type, one owner, one chain
+
+- Status: **Proposed, 2026-12-23, amended the same day (amendment 1, see the update note below).** Reference
+  document; plan only. No task is added or changed in `.agents/tasks.json` (both goals forbid it). Nothing here
+  changes `src/`, a switch, a flag or a Railway variable.
+  **Decision 1 recorded 2026-12-23 (third pass, §9.1 and §11):** Eugene decided item 18 of §9 (replace the five
+  `PhysicsValidator` rules by the relations of §3.5). That pass adds the gated tasks `PV-G0` and `T-PV-*` to
+  `.agents/tasks.json`; nothing else of §9 is decided, and this ADR still changes no code, switch or variable.
+- Date: 2026-12-23
+- Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
+- Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
+  model layer), §5 the chain, §6 the rules against duplicates and contradictions, §7 the paused work, §8 the list
+  of code to compare (§8.4 the changes of behaviour, kept apart from simplification), §9 the open decisions.
+- Related: ADR-014 (one scoring path, §1 inventory, §8 outcome), ADR-016 (detection from available sensors, budget),
+  ADR-029 / ADR-033 (relation residual), ADR-030 (site-detector layer, gates PR-G1 … PR-G4), ADR-047 / ADR-061
+  (real-file check), ADR-055 (LSTM switch, heating rest), ADR-064 (relation graph: stop), ADR-065 / ADR-090 (humidity
+  rest levels), ADR-072 / ADR-085 / ADR-096 (KB, AI review), ADR-092 (relation discovery), ADR-099 (evidence card,
+  difference chart).
+- Hard limits of both passes: no paid run, no production flag, no Mac run, no code change. Nothing was run.
+
+## Update 2026-12-23 (amendment 1)
+
+Eugene corrected the taxonomy, and two model reviews (ML and backend views,
+`/mnt/project-files/analysis/detection-refactor/independent-reviews-2026-12-23.md`, cited as **[R]**; model
+output, not a human review) found errors in the first draft. This pass changes the ADR in place.
+
+**The correction.** `OutOfBoundsDetector` and `PhysicsValidator` are two different things. The first draft put
+both in one row (`out_of_range`). Now:
+
+- `out_of_range` (type 2): a hard limit on **one value**. One table, one detector, a site may override a limit.
+- `physics_inconsistency` (new type 10): a check of **behaviour** against a physical identity or a simple model
+  of how the sensors relate. Its relations are the register of §3.5. This is what a "physics validator" should be.
+- Today's `PhysicsValidator` is neither: two of its five rules are limits with other numbers, three are trend or
+  clock heuristics that contradict physics or the site (§3.5.4). All five are removed; §8.4 lists what changes.
+
+**One fact of the goal was not confirmed.** The goal says `PhysicsValidator` runs only in the API pipeline, not
+on upload and not on live. Read in the code: it has one call (`comprehensive_pipeline.py:2132`), but that method
+is reached from the **live tick on every reading** (`src/live/enrichment.py:140` → `run_rules` →
+`_rules_only_result`, `comprehensive_pipeline.py:1785`) and from the live explain run (`enrichment.py:221`). So
+it runs on **API and live**, not on upload. ADR-014 §1 row 16 says the same. Removing its rules therefore changes
+live alerts (§8.4).
+
+**Errors of the first draft, fixed here** (source: [R], each checked against the code where a line is given):
+
+| # | Was | Now | Where |
+|---|---|---|---|
+| 1 | §8.3 said many modules have no product caller | They have callers; the list is split by who imports them | §8.3 |
+| 2 | `stuck_fault_detector.py:49` called "upload only" | `:49` is `StuckFaultDetector`, the sample-indexed rule of the API pipeline and the ensemble (`ensemble_detector.py:346`); upload uses `WallclockStuckDetector` (`:916`, `stream_stages.py:295`) | §3.1 row 6, §8.1 |
+| 3 | "setpoint rules on for live" | The switch is on, but live passes no climate context, so `under_heating`, `over_heating` and `thermal_divergence` cannot fire live; the humidity risk rules need only T and RH and do fire | §8.2, §9 item 10 |
+| 4 | `pair_air_canopy` "shadow at tenant_1" | Its kind switch is **on** (`config.py:3046-3050`, gate PR-G3). [R] reports it alerting in production | §3.5, §4, §9 item 17 |
+| 5 | `noise` "alert-eligible" on evidence | Clean p90 5.8 is above the budget of 3; it alerts by Eugene's recorded exception, not by evidence | §3.1 row 5 |
+| 6 | No type for a value held at a physical limit | New type 11 `pinned_at_limit` | §3.1, §6 R7 |
+| 7 | R7: an excuse with no time limit | Every excuse has a duration cap | §6 R7 |
+| 8 | `level_shift` listed as if a detector existed | No detector exists; the noise rule sees only the edge of a step | §3.1 row 4 |
+| 9 | R4: one detector with three labels | Withdrawn; `spike_mad` and `noise` stay, one relabel step is added | §6 R4 |
+| 10 | §5.2 confidence table; §9 item 11 (one runner for all types) | Both cut from the architecture; §9 item 15 goes with §5.2 | §5, §9 |
+
+## Коротко (українською)
+
+**Оновлення 23.12.2026.** Виправлено таксономію за зауваженням Євгена і помилки, які знайшли два рев'ю.
+
+1. **Один тип аномалії — один власник.** Сьогодні один і той самий випадок ловлять 2–4 детектори. Таблиця §3.1
+   призначає кожному типу рівно один підхід. LLM лише пояснює і сортує, не виявляє.
+2. **«Вихід за межі» і «фізика» — тепер два різні типи.**
+   - `out_of_range`: жорстка межа для **одного значення** (вологість 0–100 %, температура в межах датчика). Одна
+     таблиця меж, один детектор, сайт може змінити межу.
+   - `physics_inconsistency` (новий): перевірка **поведінки** за фізичною тотожністю або простою моделлю (§3.5).
+3. **Сьогоднішній `PhysicsValidator` не є фізичною моделлю — усі п'ять правил прибрати.** Правила 3 і 4 — це межі
+   з іншими числами (CO2 200–2000, температура 5–45 °C проти −40…80 у таблиці меж). Правило 1 називає поломкою
+   одночасне зростання температури і вологості. Правило 2 вважає ніч за годинами UTC (22–04) і поріг у люксах для
+   каналу у Вт/м²: досвітлювання або інший часовий пояс стає «поломкою». Правило 5 **перевернуте**: воно гасить
+   аномалію, коли температура і вологість повільно йдуть в один бік, хоча у звичайний день вони йдуть у різні.
+   Воно нічого не виявляє, тільки ховає. Валідатор працює **і в live** (на кожному зчитуванні), не лише в API.
+4. **Фізична модель — кілька простих зв'язків (§3.5).** Чесно обіцяти: дефіцит вологості, порахований з
+   температури і вологості, проти виміряного (тотожність); точка роси не вища за температуру повітря (тотожність);
+   температура рослини йде за повітрям (r 0,77; смуга з чистих тижнів); сонце гріє повітря і рослину (слабка
+   ознака, r 0,44 / 0,41 — лише контекст); відкрита фрамуга знижує вологість, коли надворі сухіше (r −0,34,
+   лише тінь). **Не обіцяти:** труба → повітря, зовнішня температура → повітря, уставка → труба, вітер, екрани,
+   зсув вологості з одним датчиком: на наших даних відхилено або сплутано з керуванням.
+5. **Дефіцит вологості сьогодні перевіряють у чотирьох місцях — залишити одне** (`pair_psychrometric`), три
+   прибрати (§3.5.3). На tenant_1 дефіцит порахований з того самого датчика, тому перевірка там неактивна.
+6. **Немає ознаки, яку можна перевірити на графіку або фізикою, — немає алерту.** НЕ виявляємо: «втрачений
+   зв'язок», зсув вологості без другого датчика, поломку обладнання без сигналу «запит», типові межі культури,
+   загальний «статистичний» алерт.
+7. **`pair_air_canopy` перевіряє різницю «рослина − повітря» проти звичної смуги для години**, а не чи ряди
+   рухаються разом (§4). Його перемикач алерту **увімкнено** в коді; рішення за Євгеном — вимкнути до тіні (§9
+   п. 17).
+8. **Новий тип `pinned_at_limit`:** значення стоїть на фізичній межі (0 або 100 %) надто довго. Сьогодні місяць
+   зі 100 % вологості невидимий, бо «спокій на межі» не має обмеження часу. Кожне виправдання отримує межу
+   тривалості (R7).
+9. **LSTM-VAE: лише тінь; не власник жодного типу; не видаляти остаточно** (§3.4).
+10. **Ланцюг (§5)** — порядок етапів, спільний для upload і live. Таблицю «впевненості» і перенесення всього на
+    один запускач прибрано з архітектури.
+11. **Зміни поведінки — окремий список §8.4**, щоб не плутати їх зі спрощенням коду.
+12. **Рішення за Євгеном — §9** (пункти 11 і 15 зняті; додано 17–23). Найважливіші нові: 17 (перевести
+    `pair_air_canopy` у тінь), 18 (прибрати п'ять правил `PhysicsValidator`), 19 (один власник перевірки
+    дефіциту вологості).
+13. **Рішення 23.12.2026, 16:44 (картка, відповідь «Замінити»): пункт 18 вирішено.** П'ять правил
+    `PhysicsValidator` замінюємо простими фізичними зв'язками §3.5: старі правила прибрати. Це змінює алерти на
+    live-даних. Робити **лише після** того, як контрольний набір (ADR-102, `tests/research/control_set/`) існує
+    і дав базову лінію. Відповідь стосується тільки цієї заміни, не інших видалень. Запис: §9.1; план і задачі:
+    §11. Нового детектора заміна не додає: PH-1 і PH-3 уже є в коді (`pair_psychrometric`, `pair_air_canopy`),
+    решта зв'язків §3.5.1 лишаються неактивними або контекстом. Після заміни повітря 45–80 °C чи −40…5 °C на
+    live вже не буде алертом (§8.4 C1), доки немає межі сайту (п. 23, не вирішено).
+
+## 0. What was read, what was not
+
+Read on 2026-12-23 (Read, Grep and Glob only; the architect has no shell):
+
+- `/mnt/project-files/analysis/detector-types-generated-vs-real-2026-12-23.md` and
+  `/mnt/project-files/analysis/lstm-rag-analysis-2026-12-22.md` (both in full; not repeated here, cited as **[A1]**
+  and **[A2]**).
+- `tests/research/results/`: `baseline_rules.md`, `lstm_recall.md`, `lstm_hour_input.md`, `product_stuck.md`,
+  `product_pairs.md`, `real_data_check.md`, `real_data_recheck_deficit_min_duration.md` (first 120 lines),
+  `relation_graph.md` (first 80 lines), `relation_graph_breaks.md`, `relation_spike_v2.md` (first 120 lines),
+  `humidity_ideas_report.md` (first 120 lines), `heating_rest_check.md` (first 60 lines),
+  `ai_review_run1_report.md` (first 90 lines).
+- Code: `src/models/site_detection/pair_checks.py`, `residual_rule.py`, `registry.py` (all);
+  `src/models/scoring/precedence.py`, `profiles.py` (all); `src/config.py:2576-2942`, `:3020-3055` and the Grep
+  lines cited; class lists of the detector modules under `src/models/` (Grep);
+  `src/models/setpoint_scada_detector.py` (Grep lines); `src/api/services/site_detection_alerts.py` (Grep lines).
+- ADRs: 014 §1 to §2 and §8; 030 §0 to §3, §9 to §12; 055 §3; 065 §0 to §1; 085 header and §1; 090 §0 to §1, §6 to
+  §9.2; 092 header to §2; 099 header to D4; 064 (status and §14 headings).
+- `.agents/rules/common.md`, `lessons.md`, `progress.md` (all eight entries), `README.md`.
+
+Not run: any command, test or git command. Not read: `origin/main` (the checkout was not compared with it);
+`drift_watch.py`, `confidence_scorer.py`, `active_learner.py`, `stuck_tolerant.py`, the window and stream stages,
+the live scorer, `web/`. Statements about those come from the ADRs named beside them and are marked so.
+**ADR number:** Glob shows ADR-100 as the highest here; remote branches were not listed. The orchestrator checks
+that no branch holds an `ADR-101*` before the commit.
+
+**The agent file asks for tasks; the goal forbids them. The goal wins:** `tasks.json` is untouched.
+
+**Read for amendment 1** (Read, Grep and Glob only; nothing run):
+
+- In full: `src/models/out_of_bounds_detector.py`, `physics_validator.py`, `psychrometric_validator.py`,
+  `site_detection/pair_checks.py`, `site_detection/registry.py`;
+  `/mnt/project-files/relations/relation-sources-vs-measured.md` (cited as **[S]**; its own header says the
+  sources were read as abstracts and excerpts only, and that no agronomist reviewed it); [R];
+  `tests/research/results/relation_graph.md`, `product_pairs.md`.
+- By line: `comprehensive_pipeline.py:205-230`, `:236-249`, `:392-396`, `:839-888`, `:1375-1424`, `:1515-1549`,
+  `:1767-1837`, `:2114-2166`; `src/live/enrichment.py:140-256`; `upload_portions.py:235-317`;
+  `config.py:350-368`, `:1378-1380`, `:1636-1646`, `:2840-2878`, `:3030-3055`, `:3180-3204`;
+  `stuck_fault_detector.py:1-70`; `stuck_tolerant.py:25-49`, `:485-519`; `setpoint_scada_detector.py:84-116`,
+  `:150-362`; `scoring/precedence.py:404-440`; `scoring/profiles.py:108-161`; `bootstrap.py:486-499`;
+  `drift_watch.py:477-487`.
+- Grep over `src/` for every importer of the modules of §8.3 and for every call of `PhysicsValidator`,
+  `validate_row`, `calculate_humidity_deficit` and `OOB_LIMITS`.
+- Not read: `_rule_stage` in full, `stream_stages.py`, `window_stages.py`, `relation_graph_breaks.md` again, the
+  production state of any site, `origin/main`.
+
+## 1. The three tests every choice below passes
+
+A type enters the taxonomy only when all three hold. A type that fails one is in §3.3 (not detected).
+
+1. **A sign a person can check without an agronomist**: on a chart, by physics, or by standard documentation.
+2. **Sensors the site is known to have.** Bound by inventory role and quantity (ADR-016 §2, ADR-030 §0.1), never
+   by a column name. A missing sensor makes the type **inactive with a reason**; nothing is imputed.
+3. **Measured evidence in `tests/research/results/`**: found on injected faults (hits above clean coincidence) and
+   quiet on clean weeks (budget of ADR-016 §4.4: median ≤ 1, p90 ≤ 3 episodes per clean week). A type without the
+   measurement is **shadow**, whatever its code does today.
+
+The main limit stays the one [A1] and [A2] name: **there is no human-labelled real fault.** "True" and "false" on
+the tenant file are our own rules S2 / S3 / S6 (ADR-047 D4). Every real-file figure below is a rule's verdict.
+
+Sensors assumed, from the one real inventory we have (ADR-092 §1 item 3):
+
+| Tier | Channels (quantity) | Assumed at |
+|---|---|---|
+| Core | air temperature, relative humidity | every site |
+| Common | light / radiation, outdoor temperature, CO2, wind | most sites |
+| Site-specific | canopy temperature, humidity deficit, pipe temperatures, vent and screen position, heating setpoint, a second probe of one quantity | only where the inventory lists them |
+
+## 2. Approaches (exactly one owns each type)
+
+- **P: physical rule.** No learning from data except a per-site margin. Three forms, never mixed in one detector:
+  - **limit**: a fixed bound on one value, from physics or the sensor's documentation (type 2);
+  - **relation**: a physical identity or a simple model between two or three readings (type 10, §3.5). An
+    identity needs only a tolerance. A relation that holds only on average needs a band from the site's clean
+    weeks; the relation is chosen by physics, its width by statistics;
+  - **setpoint**: a reference the site itself sends (type 8).
+- **S: statistical method.** A statistic of the site's own clean data with a level `k` calibrated on clean weeks
+  only (the pattern of `residual_rule.calibrate_k`, `residual_rule.py:197-228`).
+- **L: LLM reasoning.** Explains and triages an episode from its evidence. **Never detects, never opens, closes,
+  mutes or relabels an episode** (§5 stage 6, §6 R6). L owns no type.
+
+## 3. Part 1: the taxonomy
+
+### 3.1 Types we detect
+
+Status words: **alert-eligible** = evidence of §1 test 3 exists; **shadow** = runs and stores episodes, never an
+alert; **inactive** = sensors missing. "Today" names the code that sees the type now; several names = a duplicate.
+
+| # | Type id | Meaning in plain words | Checkable sign | Sensors; when missing | Owner | Evidence | Target status | Today (duplicates) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `gap` | Readings stopped arriving | Chart: no points for longer than a few sample intervals | Any channel. Never inactive | **P** | None on the harness ([A1]: live input never tested). Deterministic | alert-eligible as a data-quality episode; masks stages 3+ for its span | `DropoutDetector` (API only); upload drops NaN rows; live forward-fills (ADR-014 §1 row 3) |
+| 2 | `out_of_range` | **One value** is outside the hard limit of its quantity | Documentation: RH outside 0–100 %, negative light or CO2, temperature outside the sensor's range | Any channel whose quantity has a limit in the one table. No limit for a quantity: inactive for it | **P** (limit). The **only** limit detector: one table keyed by quantity (today `OOB_LIMITS`, keyed by four column names, `config.py:1637-1646`); a site may override a limit | None on the harness. Deterministic | alert-eligible; masks stages 3+ for the sample | `OutOfBoundsDetector` (`out_of_bounds_detector.py:17`, called at `scoring/votes.py:404`); `PhysicsValidator` rules 3 and 4, the same idea with **other numbers** (CO2 200–2000 ppm on the window mean, temperature 5–45 °C: `physics_validator.py:58-63`, `:125-142`; against CO2 0–5000 and temperature −40…80 in `OOB_LIMITS`); OOB handled three ways by path (ADR-014 §1 row 2) |
+| 3 | `spike` | One to three samples jump away and come back | Chart: isolated point(s) far from both neighbours | One channel. Core | **S** (rolling MAD) | 24/24, 0 clean coincidence (`baseline_rules.md`). Budget kept. Temperature only on upload | alert-eligible (temperature); humidity shadow until measured on upload | `spike_mad` **and** `noise` both fire: on 50 events noise 50, spike_mad 47 (`baseline_rules.md:23`) |
+| 4 | `level_shift` | The level jumps and stays | Chart: a step; mean after differs from mean before, and holds | One channel. Core | **S**. **No detector of its own exists or is built.** A detection of the `noise` owner is relabelled `level_shift` when the mean after differs from the mean before and holds (§6 R4) | A +3 °C temperature step: 24/24, 0 clean, but **through the noise rule** ("noise 50, spike_mad 1", `baseline_rules.md:56`), which sees only the edge of the step inside its 20-row window ([R]). `pair_air_canopy` also 24/24 (`product_pairs.md:84`). Humidity: not measured | Temperature: alert-eligible as a label of type 5. Humidity: **shadow** ([R] names a 100 → 30 % step on 25 Dec as the case to measure; not checked here) | `noise` (mislabels it `accuracy_decline`), `change_point` (BOCPD; live and API only; 18 / 37.6 episodes per clean week on upload, ADR-014 §8 B7), `pair_air_canopy`, rolling z |
+| 5 | `noise` | The reading jitters much more than usual around the same level | Chart: fast up-down for 20+ samples; variance ratio against the clean noise floor | One channel. Core | **S** (variance ratio) | 24/24, 0 clean; median delay 22.5 min. Clean p90 5.8 per week on the tenant year (ADR-014 §8 B7): **above the budget of 3** (§1 test 3) | **Alerts by exception, not by evidence**: Eugene accepted the 5.8 on 2026-11-30. The exception is for tenant_1; another site needs its own budget read | `noise`, `spike_mad` (23 of 50) |
+| 6 | `stuck` | The reading stops moving although the quantity normally moves | Chart: flat line longer than the site's learned minimum, **and not a known rest state** (saturation, heating at rest, controlled level); every rest state is bounded in time (§6 R7) | One channel whose flat line is not normal (§3.2). Core for air temperature | **S** (`stuck_tolerant`: per-site tolerance and duration; rest explanations are part of this owner) | Temperature: 24/24, 2 clean; real file 9 true, 0 false. Humidity: 18/24; real file 8 true, 136 false, 11 unclear. Pipes: 14/24 and 11/24; real file 7 true / 4 false and 11 / 21 after heating rest (`product_stuck.md`, `real_data_check.md`, `heating_rest_check.md`, ADR-065 §1) | air and canopy temperature: alert-eligible. Humidity, pipes: **shadow**. Derived, actuator and setpoint channels: not scored (§3.2) | Four classes, three ideas: `WallclockStuckDetector` (upload: `stuck_fault_detector.py:916`, `stream_stages.py:295`); `StuckFaultDetector` (`stuck_fault_detector.py:49`: sample-indexed, the API pipeline and the ensemble pre-check, `ensemble_detector.py:346`; **not** upload); `sensor_flatline` (live and API, 20 samples); `stuck_tolerant` |
+| 7 | `pair_divergence` | Two probes of the **same quantity** at one location differ by more than usual, and stay so | Chart of the **difference** against its clean band (ADR-099 D5) | Two channels of one quantity at one location. No second probe: inactive with the reason | **S** (shared persistent-residual rule). No physics is needed: the two should read the same | 0 episodes; inactive at tenant_1 (`product_pairs.md:15`). Never measured on a fault | shadow until a site has the sensors and its own go | `pair_redundant` (`pair_checks.py:591`), `BiasDualSensorDetector`, `BiasOffsetDetector` (dead). Amendment 1: canopy against air, and the humidity deficit, moved to type 10 |
+| 8 | `setpoint_not_reached` | The climate stays on the wrong side of a setpoint the site itself sends | Chart: measured line against the setpoint line, gap above a margin for longer than a set time | The measured quantity **and its own setpoint channel**. No setpoint channel: inactive. tenant_1 has one (heating) | **P** (margin and duration; one-sided where the setpoint is a threshold) | No injected family. As built: 25 / 34.4 episodes per clean week on upload (ADR-014 §8 B7). `heating_setpoint_lifts_air` rejected as unstable, r 0.374 (`relation_graph.md:21`) | **shadow** | `under_heating`, `over_heating`: off for upload; the switch is on for live, but live passes no setpoint, so they **cannot fire there** (§8.2); in practice API only, when the caller sends `climate_context` |
+| 9 | `drift` | A slow change over days or weeks | Chart of daily means of a **difference** (type 7 pair) or of a relation residual (type 10) trending away | A witness: a pair of type 7 or a relation of type 10. No witness: not detected (§3.3) | **S** (`drift_watch`, hourly means, weeks scale) | None on the harness ([A1]: CUSUM never tested). Not read in this pass | **shadow / review-first** (ADR-088), as today | `drift_watch`; two classes named `CUSUMDriftDetector` (`cusum_drift_detector.py:43`, `drift_detector.py:106`); `DriftDetector`; EMA (non-voting) |
+| 10 | `physics_inconsistency` (new) | Readings that physics ties together stop agreeing: a check of **behaviour**, never of one value | Per relation (§3.5.1): the two lines, or their difference, against the identity or the band | Per relation, by role and quantity. A missing partner, or one computed from the other: that relation is inactive with the reason | **P** (relation). One implementation per relation of §3.5.1 and no other. An identity needs a tolerance only; a band relation is calibrated on clean weeks | Per relation, §3.5.1. PH-3 (canopy − air): canopy +2 °C 23/24, 1 clean; clean budget median 1, p90 2; real file 41 true / 19 false / 58 unclear, and with day window and season map 23 / 3 / 36, losing 20 of the 41 (`product_pairs.md`, `real_data_check.md`, `real_data_recheck_deficit_min_duration.md`). PH-1: 0 episodes, inactive at tenant_1 | PH-1, PH-2: alert-eligible by physics where the sensors exist (at no site today). PH-3: alert-eligible by kind; its switch is on today (§9 item 17). PH-4, PH-5: context only. PH-6: shadow | PH-3: `pair_air_canopy` **and** `thermal_divergence` (fixed 5 °C). PH-1: four places (§3.5.3). `PhysicsValidator` rules 1, 2 and 5 carry the name "physics" but are not relations (§3.5.4) |
+| 11 | `pinned_at_limit` (new) | A value sits at a physical limit (0 or 100 %) for longer than this site ever does when healthy | Chart: a flat line exactly at the limit, for days. The episode says "at the limit for N days"; it does not say whether the air or the probe is the cause | A channel whose limit can be a rest level: relative humidity, humidity deficit (`config.py:3194`). Core for RH | **P** (limit plus a duration cap; the cap is the per-site margin: the longest rest at the limit in the site's clean weeks) | None. [R]: a month at 100 % RH is invisible today, because the limit rest clears every sample with no time limit (`stuck_tolerant.py:37-40`, `:501-508`) | **shadow**, a data-quality episode, until the cap is measured on clean weeks and an injected family exists | None: it is the gap the unlimited `stuck` excuse leaves |
+
+Where the goal's list lands: spike 3; noise 5; dropout/gap 1; stuck/flat 6; level shift 4, drift 9;
+out-of-physical-range 2; held at a physical limit 11; sensor bias against a redundant sensor 7; canopy against
+air and the humidity deficit identity 10; lost relation → §3.3 and §4; setpoint not reached 8; equipment fault
+through pipes and valves → 8 when a pipe setpoint exists, else §3.3; humidity offset → 7, or 10 (PH-1) when an
+independent deficit sensor exists, else §3.3.
+
+### 3.2 Which channels `stuck` may score
+
+A flat line is a sign only where the quantity normally moves.
+
+| Channel kind | Decision | Why |
+|---|---|---|
+| Air temperature, canopy temperature | score, alert-eligible | 24/24 and 19/24 found; 9 true, 0 false on the real file for air temperature |
+| Relative humidity | score, **shadow** | Humidity rests at controlled levels: 136 of 144 judged episodes are false by our rules. Rest levels (ADR-090) clear 77 of the 136 and leave 59 false against 8 true |
+| Pipe temperature | score, **shadow** | Recall 46–58 %, clean coincidence 12–54 % (`product_stuck.md`); a pipe rests whenever heating is not demanded |
+| A channel computed from others (derived test: `pair_checks.py:427-433`) | **not scored** | It repeats its source: every long `measured_hd` episode starts within 15 minutes of a humidity episode (`real_data_check.md`) |
+| Actuator positions, setpoints | **not scored** | Flat is their normal state |
+
+### 3.3 Types we do NOT detect
+
+| Type | Why not | What would change it |
+|---|---|---|
+| **Lost relation** (two series stop moving together: canopy and air, light → temperature, vent → humidity) | Not enough signal. The relation graph has **0 powered links of 4** at its k; it read all 155 humidity episodes `not_testable` and found 0/24 in every injected family (`relation_graph_breaks.md`). The driver is still in 59–67 % of windows for `canopy_follows_air`; control loops hide or reverse the others (ADR-092 §1 item 2). Rules find `decouple_light_down` 0/24. A stopped response is `stuck` (6); a shifted one is `physics_inconsistency` PH-3 (10). The weak links stay as context (§3.5.1 PH-4, PH-5) | A site where the driver moves and no controller answers it; then the test of §3.4 |
+| **Humidity offset with one humidity probe** | The sign is not checkable: nothing independent says what the humidity should be. At tenant_1 the humidity deficit is computed from the same probe. A model that predicts humidity from other channels cannot tell a sensor offset from a real climate change. Rules 1/24; `pair_air_canopy` 0/24 | A second RH probe → type 7; an independently measured deficit → type 10 (PH-1). Or the test of §3.4 passing, as a **review item**, not an alert |
+| **Equipment fault through pipes or valves, without a demand signal** | No measured link: `heating_setpoint_drives_pipe` rejected (r 0.163, 0.128), `pipe_heats_air` rejected, `pipe_dries_air` rejected (`relation_graph.md`). Without "heat was asked for", a cold pipe is not a sign | A pipe setpoint or valve position channel → type 8 on the pipe |
+| **Slow drift of a single channel** | Not separable from the season without a witness | A pair or a relation → type 9 |
+| **"Temperature and humidity moved the wrong way together"** (`PhysicsValidator` rules 1 and 5) | Not a physical law in a greenhouse. At fixed water content warmer air has lower RH, but venting, misting and transpiration change the water content: measured `air_temperature_lowers_rh` r −0.204, rejected as weak (`relation_graph.md:35`; [S] line 8). Neither "both rise" nor "they oppose" is a sign of a fault or of health | An independent deficit or dew point sensor → PH-1 or PH-2, which test the same physics as an identity |
+| **Breach of default crop bands** | 113 / 136.8 episodes per clean week (ADR-014 §8 B7); the limits are not the grower's (ADR-015) | The grower's own saved limits → type 8 |
+| **"Unusual for this hour / for the last day"** (`diurnal`, rolling z `statistical`) | No type and no sign. Diurnal: 10 / 24 per clean week. Rolling z: 309 of the 413 clean-year alerts, 293 of them on humidity deficit, pipes and canopy temperature, never checked against a fault ([A1]; `baseline_rules.md:174`). Its one measured use (jittered humidity freeze, found after 1450 min) is covered by `stuck_tolerant` at 115 min | Nothing planned |
+| **Joint implausibility** (Mahalanobis, ensemble, isolation forest), **LSTM score as an alert** | Non-voting today; no sign a person can check; no channel named | §3.4 for the LSTM |
+| **Climate risk states** (`dehumidification_failure`, `humidity_saturation_risk`) | An agronomic judgement, not a data fault; no agronomist is available. Today they **do fire on live**: they need only T and RH (`setpoint_scada_detector.py:290-335`), §8.2 | A separate advisory product, outside this chain |
+| **CO2 and wind faults beyond `gap`, `out_of_range`** | Never measured ([A1]) | An injected family |
+
+### 3.4 Decision on the LSTM-VAE
+
+**Decision: shadow only, outside the product chain. Owner of no type. Not retired for good.**
+
+Evidence (figures in `lstm_recall.md`, `lstm_hour_input.md`; reading in [A2], not repeated):
+
+1. **As configured in production it carries no signal.** Arm A (production objective; a stand-in, not the
+   production artifact): KL about 5e-5, 0 active latent units. At the shipped live level 0.05 its hits equal its
+   clean coincidence in every family (for example spike 6/24 with 6 clean). ADR-014 B2 measured the live LSTM
+   flagging 77 % and 99 % of ticks.
+2. **It owns nothing the rules own.** Arm B (fixed objective): spike 0–1/24, noise 1/24, temperature stuck 5–7/24,
+   against 24, 24 and 22–24 for the rules.
+3. **It has one measured advantage, on a type §3.3 does not alert on.** Arm B, the one seed that kept the budget on
+   test weeks (seed 1): humidity −10 %RH for 12 h, 13/24 (Wilson 35–72 %) with 2 clean, against 0/24 for the
+   relation residual (upper bound 14 %) and 1/24 for the rules. On +10 %RH for 12 h it is **not** separated: 19/24
+   (60–91 %) against the relation residual's 12/24 (31–69 %). `decouple_light_down` f 0.25: 8–9/24; f 0.5: 0.
+4. **The measurement is not honest enough to promote it:** the budget is exceeded on test weeks in 2 of 3 seeds;
+   the models trained on the test weeks; a hit counts on any channel, so the model cannot say which sensor; four
+   channels only; the hour-of-day input made every family worse (`lstm_hour_input.md`).
+
+Consequences: the score is not an alert (already so, `config.py:2803-2807`), is not shown to the operator as if it
+meant something, and the product does not depend on it (ADR-055 gives the switch `LSTM_VAE_ENABLED`; setting it is
+Eugene's, §9 item 6). Checkpoints and training code stay. This closes gate PR-G2 of ADR-030 §12 as "shadow, not
+score in the product" if Eugene agrees.
+
+**The cheapest test that would change the decision** (CPU only, no paid call, the existing RR-1 / RR-6 harness;
+it needs the tenant file, which exists only on Eugene's Mac, so it is **not run under this goal's limits**):
+
+- Families: `humidity_offset` (four variants), `rh_offset`, `decouple_light_down` only.
+- Three arms on the same events: (1) LSTM-VAE, `elbo_sum`, three seeds, **trained on the calibration weeks only**;
+  (2) the relation residual `boosted_trees:S-roles:12h` as it is; (3) a trivial baseline: humidity minus its
+  per-hour clean median through `residual_rule`, no model.
+- A hit is counted only when the alert names the faulty channel (for the LSTM: the largest per-channel
+  reconstruction error in the window).
+- Threshold from calibration weeks; the budget must hold on the test weeks for all three seeds.
+- **Rule, fixed here:** the LSTM becomes a candidate owner of a shadow type "humidity deviation" only if, on the
+  test weeks and for every seed, the lower Wilson bound of its recall in at least one family is above the upper
+  bound of both other arms and above the upper bound of its own clean coincidence. Otherwise: retire, with the
+  plan ADR-030 §11 asks for. If arm (3) matches arm (2), the relation residual is retired with it.
+
+Not answerable here: whether the production checkpoint (activated 2026-11-29) is collapsed like its stand-in. That
+is one read of its KL per latent unit, and it needs production access.
+
+Amendment 1, from [R] (ML view; accepted, the rule above is unchanged):
+
+- 24 events per family give an interval of about ±20 points, so the test as written can **retire** the LSTM but
+  can hardly promote it. Either inject about 72 events per family, or read the result as a retire test only.
+- Arm (3), the trivial baseline, is built on **dew point** (computed from T and RH) minus its per-hour clean
+  median, not on RH: RH moves with every change of temperature, dew point does not.
+- `LSTM_VAE_ENABLED` defaults to True, and switching it off also stops the live explain run: no `Incident`, so
+  no root cause or reasoning on "Top anomalies" ([R], backend view). §9 item 6 names this loss.
+
+### 3.5 The physical model layer (what "physics validator" means from now on)
+
+Type 10 is a **register of a few simple relations**. A relation enters the register only with all five: the
+equation or rule; the sensors by role and quantity; the sign a person can check on a chart; a published source;
+our own measurement. Each relation has one implementation. Two kinds:
+
+- **identity**: true by definition or by thermodynamics at every sample. No learning. Alert-eligible by physics
+  as soon as the sensors exist; the only number is a tolerance for sensor accuracy.
+- **band**: true on average, with a spread that depends on the site. Needs calibration on the site's clean weeks.
+  **Shadow until measured** on injected faults and clean weeks (§1 test 3).
+
+Sources are those of [S]. **No source was read in full**: [S] was built from abstracts and excerpts, and no
+agronomist reviewed it. Our measurement is one greenhouse, one year (RG-8, `relation_graph.md`): `r` is the
+correlation at the listed lag, "confirmed" means right sign, above the day-shift null and stable on test weeks.
+
+#### 3.5.1 Honest to promise
+
+| Id | Relation: equation or rule | Sensors (role, quantity); when missing | Sign on a chart | Published source | Our measurement | Kind → status | Implementation |
+|---|---|---|---|---|---|---|---|
+| PH-1 | **Humidity deficit identity.** `HD = 2167 · e_s(T) · (1 − RH/100) / (T + 273.15)` g/m³, `e_s(T) = 0.61078 · exp(17.27·T / (T + 237.3))` kPa (`psychrometric_validator.py:54`, `:82-87`). Rule: measured HD − computed HD stays within a tolerance | Indoor air temperature, relative humidity and an **independently measured** humidity deficit, one location, deficit in g/m³. No deficit channel: inactive "missing". Deficit computed from the same probes: inactive "derived" (`pair_checks.py:427-433`). Deficit in another unit (kPa): inactive until converted | The measured and the computed deficit lie on one line; their difference is flat near zero | WUR-GH, psychrometrics; strength S. Paper not read in full | As a relation: **confirmed** as an identity, RH → HD r −0.910, T → HD r 0.478 (`relation_graph.md:22`, `:36`). As a fault check: **not tested where it can work**. At tenant_1 the deficit is computed from the same probes, so the check is inactive and a +1 / +2 g/m³ deficit offset was found 0/24 (`product_pairs.md:13`, `:63-71`) | **Identity** → alert-eligible by physics at a site with an independent deficit sensor; tolerance from that site's clean residual. Inactive at tenant_1 | `pair_psychrometric` (§3.5.3) |
+| PH-2 | **Dew point is never above air temperature.** `T_dew ≤ T_air` | A **measured** dew point channel and air temperature, one location. No dew point channel: inactive (tenant_1 has none; `src/` has no dew point quantity). A dew point computed from T and RH adds nothing: the check is then "RH ≤ 100 %", which type 2 owns | The dew point line never crosses above the air temperature line | WUR-GH, psychrometrics; strength S. Paper not read in full | **Not tested**: no channel in the file | **Identity** → alert-eligible by physics where the channel exists; tolerance = the two sensors' stated accuracy. Inactive at every site today | None. Not built until a site has the channel |
+| PH-3 | **Canopy temperature tracks air temperature.** Rule: `T_canopy − T_air` stays inside its clean band for the hour (`pair_checks.py:583-588`) | Canopy temperature and air temperature, one location. No canopy sensor: inactive "missing" | The **difference** chart stays in its band (ADR-099 D5). Published guide: unstressed leaves within about 2 °C of air | LEAF, CAN; strength S. Papers not read in full; the 2 °C is the source's figure, **not ours** | **Confirmed**, r 0.769 at lag 0, stable on test weeks (`relation_graph.md:38`): the strongest link in the file. As a check: canopy +2 °C found 23/24 with 1 clean; clean budget median 1, p90 2 (`product_pairs.md:33`, `:44`). Real file 41 true / 19 false / 58 unclear by our rules (`real_data_check.md`). The width of the tenant_1 band in °C was not read here | **Band** → measured; alert-eligible by kind. Finds a shifted difference, not a lost co-movement (§4) | `pair_air_canopy` |
+| PH-4 | **Radiation raises air temperature** (weak sign) | A light or radiation channel and air temperature. No light channel: inactive | On a bright day air temperature rises after the radiation rises | VAN, GL, WUR-GH; strength S. Not read in full | **Confirmed** as a sign, r 0.436 at lag 0 (`relation_graph.md:25`). r² 0.19: radiation explains about a fifth of the variation. As a break check 0/24 in every injected family, 0 of 4 links powered (`relation_graph_breaks.md`, first pass) | **Band, weak** → **context only**: shown as a fact beside another episode. Not a detector, not an alert | None as a detector |
+| PH-5 | **Radiation raises canopy temperature** (weak sign) | A light or radiation channel and canopy temperature. Either missing: inactive | On a bright day canopy temperature rises with the radiation | VAN, WUR-LT, LEAF; strength S. Not read in full | **Confirmed** as a sign, r 0.410 at lag 0 (`relation_graph.md:23`). r² 0.17. Break check as PH-4 | **Band, weak** → **context only** | None as a detector |
+| PH-6 | **Opening the vent lowers RH when the outside air is drier** | Vent position, indoor RH, and for the condition outdoor temperature **and** outdoor humidity. No vent channel: inactive. No outdoor humidity: the condition cannot be checked (tenant_1: [S] line 12) | RH falls within about 10 minutes of the vent opening | HUM1, HUM2, HUM3; strength P ("holds when outside is drier"). Fact sheets and one dissertation, not read in full | **Confirmed** without the condition, r −0.337 at lag 10 min, stable on test weeks (`relation_graph.md:26`). The reverse link is as strong (humidity → vent r −0.325 at lag 0, `:80`): the controller opens the vent **because** of humidity, so cause and control are not separated | **Band, control-confounded** → **shadow**; no alert until a site with outdoor humidity gives a measurement | None |
+
+Not a relation, listed so nobody builds it twice: **RH within 0–100 %** is a limit on one value. Type 2 owns it.
+
+What can be promised to a customer today, in one sentence: *we check the difference between canopy and air
+temperature against this site's own band; where a site has an independent humidity deficit or dew point sensor
+we check it against the physics; everything else in this table is a fact shown as context.*
+
+#### 3.5.2 Not honest to promise
+
+Rejected or control-confounded on our data. **A rejected link is not a wrong law**: the climate controller hides
+it ([S] summary). It is still not honest to sell a check built on it.
+
+| Relation | Published | Our measurement | Why not |
+|---|---|---|---|
+| Pipe temperature → air temperature | VAN, GL; S | **Rejected** on both pipes: r −0.047 wrong sign, r 0.113 below null (`relation_graph.md:29`, `:31`) | The pipe is a control output: it is hot when the house is cold |
+| Pipe temperature → RH | HUM1, HUM2; P | **Rejected**, r −0.130 and −0.193, weak (`:28`, `:30`) | Same |
+| Outdoor temperature → air temperature | VAN, GL; S | **Rejected**, r 0.171, below null (`:34`) | Heating and venting hide it |
+| Heating setpoint → pipe temperature | VAN (control); P | **Rejected**, r 0.163 and 0.128 (`:19-20`) | A control rule of the site's controller, not physics |
+| Heating setpoint → air temperature | VAN (control); P | **Rejected**, r 0.374, unstable (`:21`) | Same. `setpoint_not_reached` (type 8) compares the two lines directly and does not need this link |
+| Wind → air temperature | WIND1 … WIND3; P | **Rejected**, r −0.107, below null, wrong sign on test (`:39`) | The sources also say the effect is weak |
+| Vent → air temperature | WIND1, WIND2, VAN; S | **Rejected, wrong sign**, r +0.404 (`:27`) | Vents open when it is hot: control wins |
+| Screen → air temperature at night; screen → canopy temperature by day | SCR1, SCR2, SHADE; S and P | **Rejected**: r 0.185 below null; r 0.097 wrong sign (`:33`, `:32`) | One screen channel, small night subset; the sources disagree on the sign by screen type |
+| Air temperature → RH (opposite directions) | WUR-GH; S | **Rejected**, r −0.204, weak (`:35`) | True only at fixed water content. This is the "physics" behind `PhysicsValidator` rules 1 and 5 |
+| Humidity offset with one humidity probe | none | Rules 1/24; pair checks 0/24 in all five variants (`product_pairs.md:101`, `:111-130`) | Nothing independent says what the humidity should be (§3.3) |
+| Outdoor RH → indoor RH; vent → CO2; radiation → CO2; screen → indoor light; outdoor light → indoor light | VAN, WUR-GH, SHADE | **Not tested**: the file has no such channel ([S] lines 12, 19, 23–25) | No data. Not promised, not rejected |
+
+#### 3.5.3 The humidity deficit is checked in four places today: keep one
+
+| # | Place | What it does | Decision | Reason |
+|---|---|---|---|---|
+| 1 | `pair_psychrometric` (`pair_checks.py:408-433`, registered at `registry.py:18`) | Residual measured − computed deficit, per location, bound by quantity; declares itself unusable when the deficit is derived; inactive with a reason when a sensor is missing | **Keep. The one implementation of PH-1.** It moves from type 7 to type 10; nothing else changes | The only one that asks whether the deficit is an independent measurement, is bound by inventory and not by column name, and runs on stored rows for upload and live alike |
+| 2 | `validate_row` (`psychrometric_validator.py:90-119`) with the fixed `PSYCHROMETRIC_HD_TOLERANCE` 0.5 g/m³ (`config.py:1379`), called in the API pipeline when the caller sends `measured_hd` (`comprehensive_pipeline.py:2134-2164`) | A failure is a confirmed fault `humidity_fault`; a pass marks the window `psychrometric_consistent`, which then **suppresses** a humidity-implicated model anomaly (`:1537-1549`) | **Remove** the check and both of its effects | One fixed tolerance for every site; no derived test, so at a site like tenant_1 a "pass" proves nothing and still suppresses. Live never sends `measured_hd` (`enrichment.py:140-148`, `:221-228`), so the paths already differ |
+| 3 | Upload statistical-pair suppression (`upload_portions.py:246-317`) | When rolling-z alerts on temperature and RH share a timestamp and `validate_row` passes, **both are dropped**; when it fails a `psychrometric_inconsistency` row is added | **Remove** | Same fixed tolerance and no derived test: with a derived deficit it drops every paired temperature-and-RH alert, whatever the cause. It hangs on rolling z, which §9 item 1 stops |
+| 4 | `PhysicsValidator` rule 1 `psychrometric_impossibility` (`physics_validator.py:101-112`) | Not a deficit check at all: a trend heuristic on T and RH | **Remove** (§3.5.4) | No physical law says it (§3.5.2, air temperature → RH) |
+
+The equation stays in one place: `calculate_saturation_vapor_pressure` and `calculate_humidity_deficit`
+(`psychrometric_validator.py:37-87`). Its other callers compute a value and check nothing, and are not touched
+by this decision (`pair_checks.py:118`, `setpoint_scada_detector.py:296`, `scoring/window_stages.py:843`,
+`live/derived.py`, `band_breach_detector.py`, `bootstrap.py:494`). Found by reading and left for the prune pass:
+`drift_watch.py:479-487` holds a **second copy** of the equation.
+
+#### 3.5.4 Today's `PhysicsValidator`, rule by rule
+
+Verified in `physics_validator.py` (all 183 lines). Shared defects: constants are module literals (`:21-24`,
+`:46-63`), not site values; the columns are fixed as `[temperature, humidity, co2, light]` (`:70`, `:96`); there
+is no inventory, no site model and no "inactive" state; the first matching rule wins. A confirmed result is an
+anomaly by itself (`comprehensive_pipeline.py:1792-1801`). Where it runs: API and live, not upload (see the
+update note).
+
+| Rule | What the code does | Finding | Decision |
+|---|---|---|---|
+| 1 `psychrometric_impossibility` (`:101-112`) | Confirms a fault when the mean per-step change of T is above 0.5 °C **and** of RH above 1.0 % (`:46`, `:49`). The mean of the steps equals (last − first) / (n − 1): only the two end rows count. For the 20-row window (`config.py:206`) it needs +9.5 °C and +19 RH points across the window | Not an impossibility. Temperature and RH rise together when water is added (misting, transpiration after sunrise) or humid air comes in. The name claims a law that §3.5.2 shows we could not even confirm as a tendency. Labelled `spike_fault` (`comprehensive_pipeline.py:212`) | **Remove.** No replacement by a trend rule. The correct form of this physics is PH-1 / PH-2 |
+| 2 `nocturnal_light` (`:114-123`) | Confirms a fault when the window's maximum light is above 50 and the hour is in {22 … 04} (`:52`, `:55`). `utc_offset_hours` defaults to 0 (`:77`) and the only caller passes none (`comprehensive_pipeline.py:2132`): the hours are always **UTC** | Three errors. (a) Lamps: assimilation lighting at night is normal and is called a fault. (b) Clock: any site whose night is not 22–04 UTC, and any summer dawn before 05:00 UTC, is called a fault. (c) Unit: the constant is documented as **lux** (`:51`), the light channel is **W/m²** (`config.py:354-357`; denormalised with `LIGHT_RANGE`, `comprehensive_pipeline.py:246-249`). By `LIGHT_LUX_TO_W_PER_M2 = 1/120` (`config.py:364`) 50 lux is 0.42 W/m²; the rule in fact tests 50 W/m², about 6000 lux. It has already produced false votes: 222 → 0 once the clock was the row's own (ADR-014 §8 B1) | **Remove.** A correct relation exists only for an **outdoor** radiation sensor: "dark while the sun is below the horizon", which needs the site's coordinates. `src/` holds no site coordinates. It is a candidate PH-7, **not built and not tested**; for an indoor light sensor there is no such relation |
+| 3 `co2_out_of_range` (`:125-132`) | Window mean of CO2 outside 200–2000 ppm → fault, labelled `calibration_drift` | A plain limit with other numbers than `OOB_LIMITS` (0–5000) and a misleading label | **Remove** as a duplicate of type 2. A site that wants a tighter CO2 limit overrides the one table |
+| 4 `temperature_out_of_range` (`:134-142`) | Any row below 5 °C or above 45 °C → fault, labelled `spike_fault` | A plain limit against −40…80 in `OOB_LIMITS`. The two detectors disagree on every reading between −40 and 5 °C and between 45 and 80 °C. 5–45 °C is a guess about a heated crop, not a sensor limit | **Remove** as a duplicate of type 2. "Too cold for this crop" is type 8 or the grower's own band, never a sensor fault |
+| 5 `normal_diurnal_variation` (`:144-178`) | **Suppresses** when T and RH change in the **same** direction, both means non-zero, both below the rule 1 thresholds, T within 10–40 °C and RH within 20–98 % | **Inverted against its own name.** In a normal day air temperature up means RH down. The rule never fires on that; it fires on the slow form of what rule 1 calls impossible. So "same direction" is a fault when fast and normal when slow. "Slow" still allows 9.5 °C and 19 RH points per window, and a float mean is almost never exactly zero, so about every in-envelope window whose end points moved the same way qualifies (by reasoning; the rate was not measured) | **Remove. Nothing is lost in detection: the rule only suppresses.** What it hides today, §8.4 |
+
+What rule 5 can hide (read in the code): with no rule vote it returns a quiet result before anything else
+(`comprehensive_pipeline.py:1397-1413`, `:1788-1791`), and it blocks the promotion of a breach of the operator's
+own saved band (`precedence.py:429-436`). A rule vote survives it (`:1398-1404`). So it hides (a) on the live
+tick, a breach of the operator's saved band; (b) in the API and the live explain run, the model-path result of
+the window with its attribution and root cause. The pattern it calls normal, RH creeping up while temperature
+rises, is also what a drifting humidity probe looks like on a warming morning.
+
+#### 3.5.5 Rules of the layer
+
+- No relation is typed into code without a row in §3.5.1. A new row needs the five items and Eugene's go.
+- The register stays short. A relation of §3.5.2 returns only with a new measurement at a site where the
+  controller does not hide it.
+- An identity never becomes a band to make it quieter, and a band never alerts "by physics".
+- The file `physics_validator.py` has no rule left after §3.5.4. Whether the name is reused for the register is a
+  naming choice for the prune pass, not an architecture decision.
+
+## 4. Finding to verify against the code: `pair_air_canopy`
+
+**Claim:** it tests a steady canopy-minus-air residual against a per-hour band, not whether the two series move
+together; and rule-based detection finds almost no lost relation.
+
+**Verified by reading:**
+
+- The residual is the plain difference: `canopy.to_numpy() - air.to_numpy()` (`pair_checks.py:583-588`).
+- It is standardised by a centre and scale per UTC hour of day from clean weeks:
+  `z = (residual - centre[hour]) / scale[hour]` (`residual_rule.py:126-136`; scale built at `:63-90`, or one spread
+  per day and night regime at `:93-123`).
+- An alert needs `|z| >= k` in a share of the trailing window (`residual_rule.py:160-186`). No correlation, gain or
+  lag is computed anywhere on this path. The detector's own text says "canopy temperature − air temperature"
+  (`pair_checks.py:464`).
+- So two series that move perfectly together but one degree further apart alert; two series that stop moving
+  together while their difference stays inside the hourly band do not.
+- What it finds agrees with that reading: a canopy offset (23/24), an air temperature step (24/24), a slow air
+  temperature ramp only when large (+2 °C 4/24, +4 °C 20/24) (`product_pairs.md`).
+- "Finds almost no lost relation": §3.3 row 1. The one module that does compute co-movement,
+  `CorrelationBreakdownDetector` (rolling Pearson, `correlation_breakdown_detector.py:68`), runs only on the API
+  path when the caller sends `sensor_pairs` (ADR-014 §1 row 11) and has no measurement.
+
+**Decision (amended):** the check is relation PH-3 of type `physics_inconsistency` (§3.5.1): a **band on the
+difference**, not a test of co-movement and not "lost relation". UI text, evidence and LLM prompts say
+"difference outside its usual band for this hour". On the real file 58 of 118 episodes are unclear because the
+band was learned before a crop changeover (`real_data_check.md`): the band, not the plant, may have moved. Its
+evidence must therefore always carry the calibration span.
+
+**Production state (amended).** The first draft said "shadow at tenant_1". That was not verified and is
+withdrawn. The kind switch is **on**: `SITE_DETECTOR_ALERTING_ENABLED["pair_air_canopy"] = True`
+(`config.py:3046-3050`, gate PR-G3, 2026-12-10), and a site alerts while it meets its own out-of-fold budget.
+[R] reports it alerting in production now. `product_pairs.md:14` shows "shadow" only because it was measured
+before the gate. With 19 false and 58 unclear against 41 true on the one real file, an alert is ahead of the
+evidence: §9 item 17.
+
+## 5. Part 2: one chain from data to alert
+
+The same eight stages, in this order, for upload and live. "Same" means: one owner per type, the same parameters
+and the same switch value on both paths (§6 R8).
+
+**Amendment 1: two things are cut from the architecture** ([R], ML view; accepted). (a) The confidence grade
+(former stage 6 and §5.2): there are no labels to check a grade against, so it would be a second opinion nobody
+can verify. (b) The migration of every type to one runner on stored rows (former §9 item 11): the site-detector
+kinds already run that way (ADR-030 §3.1); the window and stream rules keep their runners until they are pruned.
+Moving them is refactoring with a product cost (alert delay) and no measured gain.
+
+| # | Stage | What it does | Rule |
+|---|---|---|---|
+| 1 | **Ingest** | The vendor adapter parses, converts units, stamps each row with its own time and stores it in `raw_readings`. The inventory gives each channel a role, quantity and status | Detection reads stored rows only (ADR-030 §3.1). No wall clock (ADR-014 B1) |
+| 2 | **Cleaning** | Finds `gap` and `out_of_range`; marks derived channels; drops duplicate timestamps. Output: the rows plus a **mask** | Later stages never score a masked sample or a derived channel. A cleaning episode is a data-quality episode and wins any overlap (§6 R3) |
+| 3 | **Per-type detector** | One registered kind per type, with the protocol of ADR-030 §4: `plan` from the inventory (bound or inactive with a reason), `calibrate` on clean weeks only, `detect` on a frame | One type, one owner (§6 R1). Levels come from clean data only |
+| 4 | **Episode** | Runs of detections of one type on one subject, merged at 60 minutes (`SITE_DETECTOR_EPISODE_GAP_MINUTES`), keyed by (site, type, subject, onset) | A second run over the same rows writes nothing new. Every episode has a `mode`: shadow or alert |
+| 5 | **Evidence** | One format for every type (§5.1), aggregates only, stored with the episode | The only thing stages 6 and 7 and the UI read. No stage re-derives a number |
+| 6 | **LLM explanation** | Explains the episode from the evidence pack and gives a triage word (`plausible_fault`, `likely_false_alarm`, `cannot_tell`) | Advice only. It changes no state (§6 R6). Off by default (ADR-085) |
+| 7 | **Operator feedback** | The operator marks the episode true, false or unclear | The only source of real labels. It may mute a binding (ADR-081) and it feeds the next gate read. It does not retune a level by itself (§9 item 12) |
+| 8 | **Alert gating** | Decides shadow or alert when the episode is written | All must hold: the type's kind switch is on with a recorded gate; the binding meets the site's own clean-week budget; no cleaning episode covers it; it is the winner of its overlap (§6 R3); not muted |
+
+Stage 2 holds types 1, 2 and 11 (limits on one value). Stage 3 holds the rest; type 10 runs there after the
+single-channel types, because a relation is read only on samples that passed cleaning.
+
+Trigger: unchanged from today. Site-detector kinds (types 6, 7, 10) run after an upload has persisted and on the
+900 s timer (ADR-030 §3.1); the window and stream rules run where they run now.
+
+### 5.1 The shared evidence format
+
+Every detector writes the same top-level fields; a type adds its own scalars under `facts`. This is the shape
+ADR-099 D3 already reads (`pair`, `facts`), made the contract.
+
+| Field | Content |
+|---|---|
+| `type`, `owner` | The taxonomy id of §3.1 and the detector id |
+| `subject` | The channel(s) by key, with role and quantity. A pair lists both and says it cannot name the faulty one |
+| `onset`, `detected`, `end`, `ongoing`, `duration_hours`, `coverage` | Times and the share of finite samples |
+| `observed`, `expected`, `deviation` | What was measured; the band, limit or setpoint it was judged against; the distance in units and in clean spreads |
+| `calibration` | Clean weeks used, their span, `k`, window, season and regime if any |
+| `sign` | One sentence from a template: what to look at on which chart |
+| `context` | Facts that excuse or support: rest state, repeats of the level (ADR-085), a witness |
+| `also_seen` | Other types that detected the same subject and period and lost (§6 R3) |
+
+A type 10 episode also names its relation id (PH-1 … PH-6) and, for a band relation, the calibration span.
+
+Lists hold at most 8 items and never a series (`config.py:3030`; ADR-090 D3 lifts it for one named list only).
+
+### 5.2 Confidence: cut (amendment 1)
+
+The grade table of the first draft is withdrawn (reason: §5 above). The facts it was built from stay where they
+already are: a witness in `also_seen`, an excuse in `context`, the distance in `deviation`. The operator reads
+them; nothing computes a grade from them.
+
+## 6. Rules against duplicates and contradictions
+
+- **R1. One type, one owner.** The table of §3.1 is the register. A new detector names the type it owns; if the
+  type has an owner, the new one replaces it or is not built.
+- **R2. No type, no alert.** A detector that cannot name a type of §3.1 and its sign writes no alert: LSTM score,
+  rolling z, Mahalanobis, ensemble, diurnal.
+- **R3. One subject, one period, one episode.** When two types detect overlapping periods on the same channel, one
+  episode is written with the winner's type; the others go to `also_seen`. Fixed order, most specific first:
+  `gap` > `out_of_range` > `pinned_at_limit` > `stuck` > `spike` > `level_shift` > `noise` >
+  `setpoint_not_reached` > `pair_divergence` > `physics_inconsistency` > `drift`. A pair or relation episode is
+  written by itself only when no single-channel type fired on any of its channels; otherwise it is listed in
+  that episode's `also_seen` as its witness. Today only one such rule exists: `stuck_tolerant` yields to an
+  overlapping `stuck_fault` row (`site_detection_alerts.py:23-24`).
+- **R4 (amended: simplified). `spike_mad` and `noise` stay as they are; one relabel step is added.** The first
+  draft merged spike, level shift and noise into one detector with three labels; that is withdrawn as
+  over-engineered ([R]). Instead: a `noise` detection whose mean after differs from its mean before, and holds,
+  is relabelled `level_shift`. When `spike_mad` and `noise` fire on the same samples, the order of R3 picks
+  `spike`. This ends the mislabel of a step as `accuracy_decline` (`precedence.py:131-136`) and "noise 50,
+  spike_mad 47" on the same 50 events, with no new detector.
+- **R5. A derived channel is never a subject.** It may appear in `context`.
+- **R6. The detector decides, the LLM explains.** If the explanation contradicts the detector, the episode stands
+  and the triage word is shown beside it. Measured reason: with repeat facts on the card the AI review called 53 of
+  68 false episodes false alarms, and also 3 of the 4 true ones; it called none of the true ones a plausible fault
+  in any arm (`ai_review_run1_report.md`). With the knowledge base it answered `cannot_tell` 95 times of 95 ([A2]).
+- **R7 (amended). An excuse lives inside the owner, and every excuse has a duration cap.** Heating rest, limit
+  rest and rest levels are parts of `stuck`, not detectors that argue with it. The episode is not written, or is
+  written with the excuse in `context`. No excuse clears a flat line for an unlimited time: beyond the cap the
+  excuse stops applying. Today the limit rest has no cap (`"always": True`, `stuck_tolerant.py:37-40`,
+  `:501-508`; `config.py:3194`), which is how a month at 100 % RH stays invisible ([R]). The cap is taken from
+  the site's clean weeks (the longest rest of that kind seen there), never typed in; past it the episode is
+  type 11 at a limit, type 6 elsewhere. The same holds for a suppression rule anywhere: one that only hides and
+  has no bound is removed (`PhysicsValidator` rule 5, §3.5.4).
+- **R8. One switch value for both paths.** A type is on for upload and live, or off for both. No per-path
+  `LEGACY_*` value survives for a type's on/off.
+- **R9. One vocabulary.** The type ids of §3.1 replace the fault-type labels of the two label tables (ADR-030
+  §9.3). `unknown` is not a type.
+- **R10. Promotion needs a dated measurement.** Shadow to alert: the type's injected-fault report and clean budget,
+  then the site's own budget, then Eugene's recorded go (ADR-030 §9).
+- **R11 (new). A limit and a relation are never one detector.** A check of one value against a bound is type 2
+  and reads the one limit table. A check of two or more readings against each other is type 10 and has a row in
+  §3.5.1. A module that does both is split or removed.
+
+### 6.1 Left out on purpose
+
+No voting or weighting between detectors; no ensemble; no confidence grade, learned or tabled; no migration of
+the window and stream rules to one runner; no trend heuristics under the name "physics"; no relation outside
+§3.5.1; no relation graph in the product; no
+second explainer; no new episode table (the `mode` column of `site_detector_episodes` already separates shadow from
+alert); no per-tenant model; no automatic threshold retuning from feedback; no knowledge-base retrieval in the
+chain until a 2 × 2 test of [A2] shows it helps.
+
+## 7. Paused and unmerged work
+
+| Work | Decision | Reason and what changes |
+|---|---|---|
+| **PR 362: evidence card and difference chart** (ADR-099) | **Keep.** | It is stage 5 of the chain, and the difference chart is the checkable sign of types 7 and 10. Its endpoint already reads evidence by shape, not by detector id. Follow-ups, not blockers: the card names the check in the words of §4 ("difference outside its usual band") and shows the calibration span; the `pair` / `facts` shape becomes the contract of §5.1 |
+| **Humidity rest levels** (`agent/HI-*`, ADR-065, ADR-090) | **Keep, with a changed meaning.** | It is an excuse inside the `stuck` owner (R7), the right place and form; like every excuse it needs a duration cap (R7 as amended), which the branch does not have by this ADR's reading of ADR-090. But it does not make humidity `stuck` alert-eligible: after clearing 77 of 136, 59 false episodes remain against 8 true, by rules that are partly circular. The merge rule of ADR-090 §6 and §9 stands; the merge changes shadow episodes only. Its fault check needs a Mac run, so it waits |
+| **Relation discovery** (ADR-092, `SRD-*`) | **Drop from the architecture; park the branch.** | Lost relation is not a detected type (§3.3). ADR-064 showed the obstacle is power, not the number of known links: 6 links confirmed, 0 powered. More links do not move that. The run needs the Mac. Nothing in `src/` depends on it. Revive only if §9 item 9 is answered "yes, as research" |
+| **Relation residual, humidity only, shadow** (ADR-033, gate PR-G1; PR-G4 open) | **Hold; decide by the test of §3.4.** | It is the only budget-keeping detector of a humidity offset (+10 %RH 72 h: 23/24, 3 clean; −10 %RH 12 h: 0/24). It competes with the LSTM for a type §3.3 does not alert on. `relation_residual` is not in the registry today (`registry.py:16-21`) |
+| **Knowledge base, AI review** (ADR-072, ADR-085, ADR-096) | **Keep the flag off.** | Stage 7 is advice. No further paid run is planned here |
+
+## 8. Compare the code against this (prune list)
+
+Found by reading; each line is a place where today's code differs from §3 to §6. Nothing is changed by this ADR.
+
+### 8.1 Duplicates: several detectors for one type
+
+| Type | Detectors today | Where |
+|---|---|---|
+| `out_of_range` | two, with different limits | `OutOfBoundsDetector` on `OOB_LIMITS` (`out_of_bounds_detector.py:17`, `config.py:1637-1646`); `PhysicsValidator` rules 3 and 4 (`physics_validator.py:125-142`): CO2 200–2000 against 0–5000, temperature 5–45 against −40…80. One says fault where the other says fine |
+| `stuck` | four classes | `WallclockStuckDetector` (`stuck_fault_detector.py:916`: upload, `stream_stages.py:295`, `config.py:2685-2689`); `StuckFaultDetector` (`stuck_fault_detector.py:49`: sample-indexed, API pipeline and the ensemble pre-check, `ensemble_detector.py:346`; the first draft wrongly called it upload); `sensor_flatline` (`precedence.py:165-171`); `stuck_tolerant` (`registry.py:17`) |
+| `physics_inconsistency` PH-3 | two, with different limits | `pair_air_canopy` (`pair_checks.py:451`); `thermal_divergence`, fixed 5 °C (`setpoint_scada_detector.py:337-359`, `config.py:1227`). One can alert while the other is silent. `thermal_divergence` needs `t_plant` in the climate context, which live does not send (§8.2): API only |
+| `physics_inconsistency` PH-1 | four places, three of them without a derived test | §3.5.3: `pair_psychrometric` (`pair_checks.py:408-433`); `validate_row` at a fixed 0.5 g/m³ (`psychrometric_validator.py:90`, `config.py:1379`) in the API pipeline (`comprehensive_pipeline.py:2147`); upload stat-pair suppression (`upload_portions.py:285`); `PhysicsValidator` rule 1, which only carries the name |
+| "physics" that is not a relation | three rules | `PhysicsValidator` rules 1, 2 and 5 (`physics_validator.py:101-123`, `:144-178`), §3.5.4. Rule 1 and rule 5 judge the same pattern in opposite ways by its speed |
+| `pair_divergence` | three | `pair_redundant` (`pair_checks.py:591`); `BiasDualSensorDetector` (`bias_dual_sensor_detector.py:19`); `BiasOffsetDetector` (`bias_detector.py:27`, dead: ADR-014 §1 row 10) |
+| `level_shift`, `drift` | six, none of them a level-shift detector | `noise` rule (in practice, the step's edge only); `BOCPDDetector` (`bocpd_detector.py:35`); two `CUSUMDriftDetector` classes; `DriftDetector` (`drift_detector.py:29`); `drift_watch` |
+| `spike` / `noise` | two fire together | `baseline_rules.md:23`, `:45` |
+| "per hour of day" statistics | four | `DiurnalProfileDetector`, `HourOfDayResidualDetector`, rolling z (`ColdRunStatisticalDetector`), `residual_rule.hour_scale` |
+| LSTM decision | three policies for a score that may not alert | `profiles.py:115-121`, `:136-138`, `:153-155`; `config.py:2803-2807` |
+
+### 8.2 Contradictions between upload and live
+
+Per `config.py`: change point (`:2846-2850`), diurnal (`:2855-2859`), band (`:2865-2869`) and setpoint rules
+(`:2874-2878`) are **on for live and the API, off for upload**. On upload they were measured at 18 / 37.6,
+10 / 24, 113 / 136.8 and 25 / 34.4 episodes per clean week (median / p90, ADR-014 §8 B7) and left off for that
+reason. Rolling z and duration stuck are the reverse: upload only (`:2675-2689`). Spike covers humidity on live
+and not on upload (ADR-014 §2.3). The same greenhouse therefore gets different alerts by path. The live rates were
+not measured in the files read.
+
+**Amendment 1, what "on for live" really gives** (read in the code; [R], backend view, says the same):
+
+- The setpoint switch covers four rule groups in one detector (`setpoint_scada_detector.py:217-220`). The live
+  tick and the live explain run call the pipeline **without a climate context** (`enrichment.py:140-148`,
+  `:221-228`). `under_heating` and `over_heating` need a setpoint from that context (`:234-255`) and
+  `thermal_divergence` needs `t_plant` (`:340-341`): on live they **cannot fire**. So type 8 has no live
+  detector today, whatever the switch says. (`_rule_stage` was not read in full; if it fills the context from
+  another source this line is wrong, and the prune pass checks it first.)
+- The humidity risk rules need only T and RH (`:290-335`): `humidity_saturation_risk` fires on live at every
+  window at or above the critical RH, and `dehumidification_failure` with it. These are the climate risk states
+  §3.3 says are not data faults.
+- `PhysicsValidator` runs on the live tick and on the API, not on upload (update note). Upload has no temperature
+  5–45 rule and no night-light rule (`tests/parity/test_scoring_parity.py:66-72` records both as known
+  differences).
+
+### 8.3 Code outside the chain (amended: it is not dead code)
+
+The first draft said "no product caller found". **That was wrong** for most of the list ([R]). Importers found by
+Grep over `src/` in this pass:
+
+| Module | Imported by | So removing it |
+|---|---|---|
+| `ensemble_detector.py`, `pattern_detector.py`, `fault_classifier.py`, `root_cause_analyzer.py` (+ `root_cause_reasoning.py`), `recommendation_engine.py`, `multivariate_mahalanobis_detector.py` | `comprehensive_pipeline.py:60-131`: the API route and the live explain run | changes the API response and the "Top anomalies" explain fields. `FaultType` is also read by the incident schema and the episode services (`schemas/incidents.py:14`, `anomaly_episode_service.py:120`, `anomaly_episode_writer.py:50`) and `FaultClassifier` by `src/dashboard/services/diagnosis_enricher.py:13` (no standing owner) |
+| `correlation_breakdown_detector.py` | `scoring/window_rules.py:22` | changes an API rule that runs when the caller sends `sensor_pairs` |
+| `gas_anomaly_detector.py` | `api/routes/gas_anomalies.py:26`, `cold_run_detector.py:24` | removes a route; touches the upload detector's imports |
+| `src/models/network/` | `api/routes/network_anomalies.py:38-43`, `api/services/network_detector_registry.py:18-22` | removes routes |
+| `online_learner.py`, `catastrophic_forgetting.py` | `api/routes/learning.py:40`, `workers/training_consumer.py:27`, the feedback route (`feedback_integrated.py:39`), the pipeline (`comprehensive_pipeline.py:514`) | changes feedback-driven learning (§9 item 12) |
+| `transfer_learner.py` | `training_pipeline.py:21`, `workers/retrain_consumer.py:34` | changes training; **not** a prune candidate of this ADR |
+| `site_detection/relation_catalogue.py` | `api/services/llm/relations.py:35-37` | changes the LLM relation feature |
+| `site_detection/relation_breaks.py`, `relation_validation.py` | each other only; constants in `config.py:3230-3251` | no importer outside the pair found in `src/` |
+| `site_detection/response.py` | none found by the Grep of this pass | to confirm in the prune pass |
+
+"Outside the chain" therefore means: **owns no type of §3.1**. It does not mean unused. [R] sorts the removal
+into three groups, which this ADR adopts as the reading order for the prune pass: A, no product effect; A', API
+only with no web caller, needs Eugene's yes; B, changes what the user sees. Nothing in group A' or B is removed
+as "simplification".
+
+### 8.4 Changes of behaviour (kept apart from simplification)
+
+Simplification removes code and the operator sees nothing. **Every line below changes what someone sees.** None
+is taken by this ADR; each is a decision of §9. "Loses" is what stops; "gains" is what starts.
+
+| # | Change | Path | Loses | Gains | §9 |
+|---|---|---|---|---|---|
+| C1 | Remove `PhysicsValidator` rule 4 (temperature 5–45 °C) | live, API | A `spike_fault` anomaly for air below 5 °C or above 45 °C. Readings between −40 and 5 °C and between 45 and 80 °C stop being a fault unless the site overrides the limit table | One answer to "is this value possible" | 18 |
+| C2 | Remove rule 3 (CO2 window mean 200–2000 ppm) | live, API | A `calibration_drift` anomaly for CO2 means of 0–200 and 2000–5000 ppm | Same | 18 |
+| C3 | Remove rule 1 (`psychrometric_impossibility`) | live, API | A `spike_fault` anomaly when T rises more than 9.5 °C and RH more than 19 points across one 20-row window. Likely rare; not counted | No fault claimed on a pattern physics allows | 18 |
+| C4 | Remove rule 2 (`nocturnal_light`) | live, API | A `spike_fault` anomaly for light above 50 W/m² at 22–04 UTC. A real fault of an outdoor radiation sensor at night is then seen only by type 2 (negative or above 2000 W/m²) | No false fault for lamps, for a site outside UTC, or at summer dawn | 18 |
+| C5 | Remove rule 5 (`normal_diurnal_variation`) | live, API | Nothing detected is lost: it only suppresses | Windows it used to quiet are judged like any other: a breach of the operator's own saved band can be promoted in them (live tick), and the API and explain run return their model-path result instead of "suppressed". **More** results, not fewer; the count was not measured | 18 |
+| C6 | Remove `validate_row` in the API pipeline | API | The `humidity_fault` anomaly on a deficit mismatch above 0.5 g/m³, and the suppression of humidity-implicated anomalies when the deficit agrees | PH-1 through `pair_psychrometric` only, inactive where the deficit is derived | 19 |
+| C7 | Remove the upload stat-pair suppression | upload | The `psychrometric_inconsistency` row; the silencing of paired T-and-RH rolling-z alerts. If rolling z is still on (item 1 not taken), **more** rolling-z alerts appear | One owner of the deficit check | 19, 1 |
+| C8 | `pair_air_canopy` to shadow | upload, live | Its alerts (on today) | Episodes still stored and shown as shadow | 17 |
+| C9 | Cap the limit rest; add `pinned_at_limit` | upload, live | The silence over a long stay at 0 or 100 % | A shadow data-quality episode after the cap | 20 |
+| C10 | Relabel a step from `accuracy_decline` to `level_shift`; humidity level shift shadow | all | The label `accuracy_decline` on a step | A label that matches the chart | 21 |
+| C11 | Live: switch off the humidity risk rules together with change point, diurnal and band | live | `humidity_saturation_risk` and `dehumidification_failure` on live | Live and upload agree | 10 |
+| C12 | The earlier items that change behaviour, unchanged: stop rolling z (1), stuck scope (2, 3, 4), fixed `thermal_divergence` (5), LSTM switch (6) | as listed | as listed in §9 | | 1–6 |
+
+Simplification proper, with no line above: [R] group A (orphan modules, Mahalanobis, the dead bias detector, the
+CUSUM and EMA parts that are computed and never act, the upload window stages that are off for batch). That list
+is [R]'s and was not re-verified here.
+
+## 9. Open decisions for Eugene
+
+Each changes what the operator sees. The recommendation is the architect's; none is taken, except an item
+marked **DECIDED** in its row and recorded in §9.1.
+
+| # | Decision | Recommendation | What the product loses |
+|---|---|---|---|
+| 1 | Stop rolling-z `statistical` alerts | Yes | 309 of 413 clean-year upload alerts; the late catch of a jittered 24 h humidity freeze, which `stuck_tolerant` covers |
+| 2 | `stuck`: do not score derived, actuator and setpoint channels; pipes to shadow | Yes | Pipe and humidity-deficit stuck alerts (by our rules 7 + 11 true against 4 + 21 false on pipes after heating rest) |
+| 3 | Humidity `stuck` stays shadow, also after the rest-level build | Yes, until an operator has labelled episodes | Humidity stuck alerts (8 true of 155 by our rules) |
+| 4 | Retire the exact `stuck_fault` rule and `sensor_flatline` in favour of `stuck_tolerant` | Yes, after `stuck_tolerant` is shown to find every exact freeze the old rule finds | Stuck on preview uploads; live stuck within 20 samples becomes stuck after the learned duration plus the timer |
+| 5 | Remove fixed `thermal_divergence` (5 °C). (The `validate_row` half of this item moved to item 19) | Yes | A fixed limit that needs no calibration at a new site. On live it cannot fire today (§8.2), so the loss is on the API only |
+| 6 | LSTM-VAE: accept "shadow only" (closes PR-G2); set `LSTM_VAE_ENABLED=false` in production and remove the score from operator views | Yes to both; the variable is yours to set | The live score line; "sequences processed" on the upload panel reads 0 (ADR-055 §3.3). **Also** ([R]): the live explain run stops, so "Top anomalies" loses root cause and reasoning. Decide with that in view |
+| 7 | Run the test of §3.4 (CPU, on the Mac) | Yes, once; it decides the LSTM and the relation residual together | Nothing |
+| 8 | Accept that a humidity offset is not detected at a site with one humidity probe | Yes | A fault class the rules never found (1/24) |
+| 9 | Accept that a lost relation is not detected; rename `pair_air_canopy` in every text; park ADR-092 | Yes | The claim "we detect broken sensor relations" |
+| 10 | Live: switch off change point, diurnal, band and the setpoint group, as on upload (§8.2). Amended: of the setpoint group only the **humidity risk rules** and the 20-sample flatline fire on live today; the setpoint rules proper cannot | Yes, or measure the live rates first if you prefer | Change point, diurnal and band alerts; `humidity_saturation_risk` and `dehumidification_failure`; `sensor_flatline` (item 4); default-band alerts at sites with no saved limits |
+| 11 | ~~All types run on stored rows through one runner~~ | **Withdrawn (amendment 1)**: cut from the architecture, §5 | — |
+| 12 | Feedback does not retune thresholds or weights by itself | Yes: freeze it until labelled episodes exist in number (ADR-055 §3.1 says the active learner does this today; not read here) | Automatic adaptation, unmeasured |
+| 13 | `setpoint_not_reached`: build the measurement or leave it shadow with no work. Amended: [R] names weeks of air at 7–11 °C on the real file as this type, and asks to measure on that file now. Such readings pass every limit (type 2) and every relation, so type 8 is the only type that can see them, and on live it has no detector (§8.2) | Measure on the real file first (it needs the Mac, so not under this goal's limits); stay shadow until then | Nothing now |
+| 14 | `spike` on humidity for upload: measure, or keep temperature only | Keep temperature only | Nothing now |
+| 15 | ~~May a `low` confidence episode alert?~~ | **Withdrawn (amendment 1)**: there is no confidence grade, §5.2 | — |
+| 16 | Who labels: operator feedback as the only real labels; a target count before any promotion of a shadow type | Yes; name the count | Nothing; it is the main risk [A2] names |
+| 17 | `pair_air_canopy` (PH-3) alerts today (switch on, `config.py:3046-3050`). Force it to shadow now, with `SITE_DETECTOR_ALERTING_FORCE_OFF` on the api **and** the worker service, until an operator has labelled its episodes | Yes. The variable is yours to set; this ADR sets nothing | Its alerts (41 true / 19 false / 58 unclear by our rules on the one real file). Episodes stay visible as shadow |
+| 18 | **DECIDED 2026-12-23: replace (§9.1, D1). Gated on the control-set baseline (§11.1).** Remove all five `PhysicsValidator` rules (§3.5.4). Limits live in the one table of type 2; relations live in §3.5.1 | Yes, as one decision: rules 3 and 4 are duplicates, 1 and 2 claim faults physics does not support, 5 only hides | §8.4 C1 … C5. If "air below 5 °C" matters to you as an alert, say so: it becomes a site limit or a setpoint check, not a physics rule |
+| 19 | One owner of the humidity deficit check: keep `pair_psychrometric`, remove `validate_row` as a check and the upload stat-pair suppression (§3.5.3). **Still open as its own item**; planned as `T-PV-4b` and `T-PV-4c` because the goal of the third pass asks for it, and held for Eugene's word (§9.1 scope note) | Yes | §8.4 C6, C7. At tenant_1 the kept check is inactive (derived deficit), so after this **nothing** checks the deficit there. That is the honest state: today's checks compare a number with itself |
+| 20 | New type `pinned_at_limit` and a duration cap on every excuse (R7) | Yes, shadow first; the cap is measured on clean weeks, not typed in | The silence over long stays at 0 or 100 % |
+| 21 | `level_shift` is a relabel of a `noise` detection, not a detector (R4); humidity level shift is shadow | Yes | The label `accuracy_decline` on a step |
+| 22 | `noise` alerts above the budget by your exception of 2026-11-30 (p90 5.8 against 3). Keep the exception, or put `noise` in shadow until it meets the budget | Keep for tenant_1, recorded as an exception; no other site inherits it | Nothing now |
+| 23 | Limits of type 2: re-key the one table from four column names to quantities and allow a per-site override | Yes | Nothing; it is what lets items 18 C1 and C2 be answered per site |
+
+### 9.1 Decisions taken
+
+| # | Item of §9 | Decision | Who, when | Words | Scope | Gate |
+|---|---|---|---|---|---|---|
+| D1 | 18 | **Replace**: the five `PhysicsValidator` rules are replaced by the few simple physical relations of §3.5. The old rules are removed; the relations of §3.5.1 are what "physics" means from then on | Eugene, 2026-12-23 16:44 | Card option: «Замінити» | Only the `PhysicsValidator` replacement. It changes alerts on live data (§8.4 C1 … C5) and Eugene decided it knowing that. It is **not** a go for any other removal of §8 or §9 | Nothing is built before the control set (ADR-102, `tests/research/control_set/`, built in another thread) exists on `origin/main` and has given a baseline (§11.1) |
+
+**Scope note on item 19 (the architect's reading, not Eugene's words).** The goal of this pass lists, as part of
+the replacement, "PH-1 stays `pair_psychrometric`: remove the three other deficit checks (`validate_row` use,
+upload stat-pair suppression)". One of the three is `PhysicsValidator` rule 1 and is inside D1. The other two
+are item 19 (§8.4 C6 and C7): they are not rules of `PhysicsValidator`, C7 changes **upload** alerts, not live
+ones, and the card answer as relayed names only the five rules. They are planned (`T-PV-4b`, `T-PV-4c`) because
+§3.5.3 is part of §3.5 and the goal asks for them, but item 19 is **not** marked decided here. The orchestrator
+asks Eugene one question before either task is dispatched: "Does «Замінити» also remove the fixed-tolerance
+deficit check of the API pipeline and the upload pair suppression (item 19)?" and passes his words with
+`--decision`. `T-PV-1` … `T-PV-4` do not depend on the answer.
+
+## 10. Limits of this ADR
+
+- One site, one vendor, one year; the figures are from 2026-12-09 to 2026-12-16 runs and predate some later fixes.
+- "True" and "false" on the real file are rule verdicts, partly circular (ADR-065 §1 finding 4).
+- Types 1, 2 and 9 have no harness measurement; their status rests on determinism (1, 2) or on ADRs not re-read (9).
+- Type 10: PH-1 and PH-2 are "alert-eligible by physics" with **no site that can exercise them**; that status is
+  a statement about the law, not a measurement of the detector. PH-4 … PH-6 rest on correlations of 0.34 to 0.44
+  from one site.
+- Every published source in §3.5 comes through [S], which read abstracts and excerpts only and was reviewed by no
+  agronomist. No paper was opened in this pass.
+- How often each `PhysicsValidator` rule fires in production was not measured; §8.4 says "likely rare" and "not
+  measured" where that is so. The dawn and time-zone cases of rule 2 are reasoning, not counts.
+- [R] is model output. Its claims were taken where a line of code confirmed them (update note, items 1–8); its
+  group A / A' / B sizes and its statement about production alerting were not re-verified.
+- Type 11 and the duration cap of R7 are designs without a measurement.
+- §8 lists what was found by reading the named files; it is not a complete audit of `src/models/`.
+- No number here is a target. A later task that cites one re-measures it on `origin/main` first.
+
+## 11. Plan for decision D1: the `PhysicsValidator` replacement (third pass, 2026-12-23)
+
+Plan only. Read for this pass (Read, Grep, Glob; the architect has no shell, nothing was run):
+`physics_validator.py` (all), `comprehensive_pipeline.py:204-231`, `:1318-1557`, `:1764-1865`, `:2110-2229`,
+`upload_portions.py:120-317`, `:636-649`, `scoring/precedence.py:378-440`, `live/enrichment.py:128-232`,
+`psychrometric_validator.py:86-119`, `pair_checks.py:1-40`, `:400-489`, `scripts/agents/dispatch.sh:1-170`,
+`scripts/agents/tasktool.py:28-167`, `tests/parity/test_scoring_parity.py:1-305`, `tests/parity/test_clock_b1.py:55-88`,
+`tests/unit/test_scada_detectors.py:222-370`, `tests/api/test_comprehensive_pipeline_sprint_a.py:120-159`,
+`:550-617`, `tests/fixtures/scoring_parity_snapshot.json:100-169`, and Grep over `src/` and `tests/` for every
+name the tasks cite. **Not read:** `origin/main` (the checkout was not compared with it), ADR-102 and
+`tests/research/control_set/` (neither is in this checkout), `tests/parity/_golden_corpus.py` beyond its names,
+`_rule_stage`, `tests/api/test_psychrometric_suppression.py` beyond its test names.
+
+### 11.1 The gate, and how it is enforced
+
+- **Fact.** This checkout holds no `ADR-102*`, no `tests/research/control_set/` and no task whose text names
+  the control set (Glob and Grep, 2026-12-23). So no control-set task id exists to depend on.
+- **Fact.** `dispatch.sh` starts a worker whatever the task's `status` is. It refuses on two things only: the
+  retry count, and a `depends_on` entry that has not passed or whose branch is not merged into the base
+  (`dispatch.sh:124-148`). The schema has no "blocked" status (`tasktool.py:49-51`). A status that
+  `dispatch.sh` will not start therefore does not exist.
+- **Decision.** One gate task, `PV-G0` (the `HI-G1` / `KB-G1` pattern, assignee architect): it records in §11.5
+  that the control set and its baseline are on `origin/main`, with the path, the command and the commit, and
+  writes `blocked` when they are not. Every `T-PV-*` task depends on it, directly or through its chain, and
+  says "blocked until the ADR-102 control set baseline is merged" in its notes.
+- **Trade-off.** One more task and one more small PR (the record). Against it: a note in a description stops
+  nobody, and a `depends_on` on a gate is the only block the script enforces. Rejected: `status: failed` or
+  `escalated` as a parking state (they mean something else to `report.sh` and to the orchestrator's rule 6, and
+  `dispatch.sh` does not refuse them either).
+- **If a control-set task id is on `origin/main`** (the orchestrator checks with
+  `git show origin/main:.agents/tasks.json`): a short architect pass adds that id to `PV-G0.depends_on`.
+  Nothing else changes.
+- **If the baseline can be reproduced only on Eugene's Mac:** `PV-G0` records that and writes `blocked`; the
+  control-set lines of the acceptance criteria below then need a new architect pass.
+
+### 11.2 What "replace" builds, honestly
+
+D1 adds **no new detector**. Of the relations of §3.5.1: PH-1 is `pair_psychrometric` and PH-3 is
+`pair_air_canopy`, both in the code; PH-2 has no channel at any site and is not built; PH-4 and PH-5 are
+context, and no mechanism that shows a relation as context is decided or planned here; PH-6 is shadow with no
+implementation. So the replacement is: remove the five rules, name the two existing checks as PH-1 and PH-3 in
+their own text, and nothing else. The alerting switches of the two kinds (`config.py:3046-3050`) are not
+touched: `pair_psychrometric` stays off, `pair_air_canopy` stays on (item 17, open).
+
+Consequences Eugene should hear with the plan, each already in §8.4:
+
+- After `T-PV-2`, a window of air temperature between 45 and 80 °C, or between −40 and 5 °C, is **no alert on
+  live or on the API**. The golden case `heat_excursion` (about 55 °C for a whole window) is an anomaly today
+  only through rule 4 (`scoring_parity_snapshot.json:109-163`: no detector voted). Item 23 (a site limit) is
+  not decided and not built, so nothing takes the rule's place.
+- After `T-PV-3`, light at night is no alert on live or on the API (`night_light` golden case).
+- After `T-PV-2`, windows that rule 5 quieted are judged like any other (C5): more results, not fewer.
+
+### 11.3 The tasks
+
+One owner per task (CLAUDE.md table). The goal's suggested split is kept, with three changes that the
+ownership table and the code force:
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `PV-G0` | architect | Gate record (§11.1, §11.5) | none |
+| `T-PV-1` | qa-engineer | Before-snapshot of today's `PhysicsValidator` on named fixture windows, three layers: the validator, the live tick (`run_rules`), the API run | none (tests only) |
+| `T-PV-1b` | qa-engineer | Control-set cases: night lamp light, T and RH rising together (misting), normal diurnal cycle; their baseline on today's code | none (tests only) |
+| `T-PV-2` | ml-engineer | Remove rules 3, 4 and 5 from `physics_validator.py` | **C1, C2, C5** (live, API) |
+| `T-PV-3` | backend-engineer | The pipeline stops calling `PhysicsValidator`: rules 1 and 2 stop acting; the confirm and suppress paths fed by it and the four fault-map entries go | **C3, C4** (live, API) |
+| `T-PV-3b` | ml-engineer | Delete `src/models/physics_validator.py` (no importer left) | none: snapshots byte-identical |
+| `T-PV-4` | ml-engineer | Text only: `pair_checks.py` names its two checks PH-1 and PH-3 of §3.5.1 | none |
+| `T-PV-4b` | backend-engineer | Remove the `validate_row` overlay of the API pipeline and its suppression | **C6** (API). Held: §9.1 scope note |
+| `T-PV-4c` | backend-engineer | Remove the upload stat-pair suppression | **C7** (upload). Held: §9.1 scope note |
+
+1. **`T-PV-1` is two tasks.** The snapshot can be specified to the file today. The control-set cases cannot:
+   the set's format is in a thread this pass could not read. Two tasks keep the unknown out of the known one.
+2. **`T-PV-3` (ml + backend in the goal) is two tasks, backend first.** A task never spans two owners. Order
+   chosen: the backend removes the call (this is where rules 1 and 2 stop acting), then the ml-engineer deletes
+   a module nobody imports, which must leave every snapshot byte-identical. The other order (ml empties the
+   rules, backend removes dead code) leaves an empty class alive for one PR and needs a fifth ml task.
+3. **`T-PV-4` (ml in the goal) is three tasks, two of them the backend's.** The two deficit checks to remove
+   are in `src/api/` (`comprehensive_pipeline.py:2134-2164`, `:1533-1551`; `upload_portions.py:246-317`,
+   `:647-649`), which the table gives to the backend-engineer. The ml part is text in `pair_checks.py`.
+
+**Before and after, in every task that changes behaviour.** `T-PV-1` commits
+`tests/fixtures/physics_validator_snapshot.json`. `T-PV-2` and `T-PV-3` regenerate it and
+`tests/fixtures/scoring_parity_snapshot.json`; the diff of the two files **is** the before/after comparison,
+and each task's acceptance names the cases that may change and says every other case is byte-identical.
+`T-PV-4b` and `T-PV-4c` each land a named test that fails on the base and passes at the head.
+
+**Order and deployment.** Every task is based on `origin/main` and starts after its dependency is merged
+(`dispatch.sh` checks). A merge to `main` deploys (Railway), so the live behaviour changes in two steps
+(`T-PV-2`, then `T-PV-3`), each small enough to revert by itself. Trade-off: two production changes instead of
+one; chosen because each then has its own snapshot diff and its own revert.
+
+**"Rename in text" is read narrowly.** `detector_id` values are stored with episodes and read by the web
+client and the LLM layer (`web/features/anomalies/components/DetectorEpisodeCard.tsx:12-13`,
+`src/api/services/llm/site_detectors.py:19`); `residual_formula` is shown to the operator. None of them is
+renamed. UI text and LLM prompts are item 9 of §9, which is open, and are not planned here.
+
+### 11.4 Left for the prune pass (found while planning, not planned)
+
+- `apply_rule_votes(physics_confirmed=…)` and `band_promotion(physics_suppressed=…)` (`precedence.py:381-439`,
+  ml-engineer) keep their parameters; after `T-PV-4b` the pipeline passes `False` to both. Removing a parameter
+  needs the caller's owner in the same change.
+- The `psychro_context` carry of the upload path (`upload_portions.py:135-140`, `scoring/stream_stages.py:377-532`,
+  `workers/upload_consumer.py:105-223`, `:495-617`, `mq/schemas.py:21-26`) is collected and no longer read
+  after `T-PV-4c`. It is part of a versioned queue payload, so it is not removed in passing.
+- `validate_row` and `PSYCHROMETRIC_HD_TOLERANCE` (`psychrometric_validator.py:90-119`, `config.py:1378-1380`)
+  have no caller in `src/` after `T-PV-4b` and `T-PV-4c`; their own tests keep them green.
+- The response key `physics_validation` stays in the pipeline result (the API schema and stored payloads carry
+  it); after `T-PV-4b` its value is the empty string on the normal path.
+- `humidity_fault` stays an allowed fault type (`schemas/incidents.py:43`, migration 029): old rows carry it.
+- `tests/parity/test_clock_b1.py` uses rule 2 as its probe that the live explain run got the data's own time
+  (`:82`). `T-PV-3` gives it another probe (the recorded sequence timestamp); the clock guarantee itself
+  (ADR-014 B1) must stay tested.
+
+### 11.5 Gate record (PV-G0)
+
+**No `T-PV-*` task is dispatched before a row stands in §11.5.2.**
+
+#### 11.5.1 Amendment of 2026-12-24: the gate is run by qa-engineer and points at ADR-111 §9
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-g0-brief-2026-12-24.md`. This subsection replaces,
+without editing them: "assignee architect" and the two "If ..." bullets of §11.1, the owner cell of the `PV-G0`
+row of §11.3, and the row form this section had (it asked for a comparison command run by the task).
+
+**Why.** As planned on 2026-12-23 the gate could not be met by anyone:
+
+- An architect session has Read, Grep, Glob, Edit and Write only. The task's STEP 0 and its acceptance are git
+  commands on `origin/main`. `CS-BASELINE-G` had the same fault and ended `blocked` with nothing run (ADR-111
+  §9.5).
+- The task had to reproduce the baseline or write `blocked`. The control set is scored on the tenant file only:
+  `run.py:269-272` exits 3 when `PASS1_TENANT_CSV` names no file, and ADR-102 D10 says CI has no tenant file.
+- The task had to name a control-set case that reaches `run_rules` or the API run, or write `blocked`. There is
+  none: the runner makes one `run_cold_run_upload` call per file (ADR-102 D3), and Grep finds neither `run_rules`
+  nor `comprehensive` under `tests/research/control_set/`. `PhysicsValidator` does not run on upload (the update
+  note at the top of this ADR).
+
+**Decision 1: `PV-G0` is assigned to qa-engineer** (`claude-opus-5-5`, `.claude/agents/qa-engineer.md:11`; Bash
+in its tool list, `:4-10`). Same options and same choice as ADR-111 §9.5 (A: qa-engineer runs it; B: the
+architect is given a shell; C: no task, the orchestrator runs the commands). Same ownership exception: the one
+file is in the architect's row, it is in the task's `files_scope` by the brief, for this record only; the
+PreToolUse hook enforces `files_scope`, not the role (`.claude/hooks/pre_tool_use.py:116-121`). Whether
+`CLAUDE.md` needs a boundary line for gate records is still the orchestrator's open point (ADR-111 §9.5); this
+is the second such record.
+
+**Decision 2: the gate's evidence is the record of ADR-111 §9 (`CS-BASELINE-G`).** `PV-G0` is met when, on one
+named commit C of `origin/main`:
+
+- (a) `tests/research/results/control_set_score.json`, `tests/research/results/control_set_leave_one_out.json`
+  and `tests/research/control_set/cases.json` exist;
+- (b) ADR-111 holds exactly one row `| CS-BASELINE-G | met | ...`, exactly one line `Checked on origin/main
+  <commit> on <date>: ...` and exactly one line `Run by: qa-engineer ...` (its §9.2 and §9.6 as the task
+  `CS-BASELINE-G` leaves them);
+- (c) the commit cell of that row is `meta.commit` of the score file at C (the record is of this file).
+
+It runs nothing of the control set, needs no tenant file and no Mac, and names no case.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Point at ADR-111 §9 (chosen; the brief)** | One baseline, one record of it, checked once with raw output; the gate can be run in any checkout with git | The gate no longer shows that the control set can see a `PhysicsValidator` change (it cannot, below) |
+| B. Keep the reproduction and the "reaches `run_rules`" check | The gate as Eugene's decision D1 was first read | Cannot be met: tenant file on the Mac only, runner on the upload path only. Every `T-PV-*` task stays blocked with no date |
+| C. Remove the gate | One task fewer | `depends_on` is the only block `dispatch.sh` enforces (§11.1); the ordering rule "baseline on main first" would be a sentence nobody checks |
+
+**What the gate is after this, and what it is not.**
+
+- It is an **ordering rule**: no `T-PV-*` task starts before the working baseline is on `origin/main`. ADR-111
+  §9.2 says the same of its pipeline and live tasks.
+- It is **not the proof** of a `T-PV-*` change. The control set measures the upload path; the five rules act on
+  the live tick and the API run. A removal of all five rules is expected to leave the score at the same cases
+  (reasoning from ADR-102 D3, not measured). The before-and-after proof is the snapshot of `T-PV-1`
+  (`tests/fixtures/physics_validator_snapshot.json`, three layers, synthetic windows) and
+  `tests/fixtures/scoring_parity_snapshot.json`, both run by CI (§11.3).
+- The baseline is the **working** baseline: every label is a proposal. Decision source: Eugene's standing rule
+  of 2026-12-23, relayed by the coordinator on 2026-12-24; **not a confirmation of the labels by Eugene**
+  (ADR-111 §9.1, with the rule for a label corrected later).
+
+**Reported, not a condition** (the brief limits the gate to "the files and the record exist"): whether
+`cases.json` at C still has the sha256 the score carries, and what changed under `src/` since the run. Both go
+into the `Checked` line of §11.5.2. A case set that differs means the score is of an older set: the orchestrator
+then asks for a new Mac run before a task compares against it.
+
+**Facts, and who read them.**
+
+| Fact | Source | Read by the architect? |
+|---|---|---|
+| The baseline files are on `origin/main` (PR 394) | the brief | No (no shell). This checkout (not compared with `origin/main`) holds both: `set_version` 2, `cases_sha256` beginning `7aa5f6fe7718`, 9 of 23, confirmed 0 of 0, `meta.commit` `f58d1fbb239e18775fae20edf736aceaf877513f`, `tracked_changes_at_run` false (`control_set_score.json:2-10`, `:380-385`) |
+| `CS-BASELINE-G` is recorded in ADR-111 §9 with raw output (PR 404, done) | the brief; `.agents/tasks.json` has the task `done`, `passes: true` | Partly. In this checkout ADR-111 §9.6 still reads `No output recorded yet` and §9.2 `Check on origin/main: not done yet`. So the checkout is behind `origin/main`, or the record is not there; check (b) of the task decides, and writes `blocked` when it is not |
+| Mac runs before and after the merged PRs 390, 391, 392, 398, 406 and 409: 9 of 23 each | the brief | No. No file of these runs was named or read |
+| The control set needs the tenant file and reaches the upload path only | `run.py:193-205`, `:269-272`; ADR-102 D3, D10; Grep | Yes |
+
+**The other `T-PV-*` tasks, as the brief asked (only the notes of `T-PV-1` and `T-PV-1b` were edited).**
+
+- `T-PV-1` needs no tenant file and no Mac: its windows come from `build_corpus()`
+  (`tests/parity/_golden_corpus.py:57-59`, `:154`: `tests/fixtures/native_july_clearsky.csv` and the checkpoint
+  `tests/fixtures/epoch_0072_trained_baseline.pt`, both in this checkout). It can be dispatched after `PV-G0`.
+- **`T-PV-1b` cannot be done as written, in CI or anywhere.** Its STEP 0 (c) needs a runner that reaches
+  `run_rules` (none). Its cases must be "in the control set's own case format", which has two kinds, `real` and
+  `generated` (`schema.py:40`), both scored on the tenant file. Its acceptance lines 2 and 5 run the comparison
+  command, which is the Mac command of ADR-102 D9. And a case added to `cases.json` raises `set_version` (ADR-102
+  D2), so the working baseline of ADR-111 §9 stops being comparable until a new Mac run. Its notes now say so and
+  say: do not dispatch.
+- Its four situations are already in `T-PV-1` on synthetic windows through `run_rules` and the API run:
+  `night_lamp`, `co_rise_slow_day`, `co_rise_fast_day`, `diurnal_opposed_day`. **Recommendation:** an architect
+  pass withdraws `T-PV-1b`, takes it out of `T-PV-2.depends_on` and removes the "control-set comparison command
+  of section 11.5" steps from `T-PV-2`, `T-PV-3`, `T-PV-4b` and `T-PV-4c` (each is a Mac run that the worker
+  cannot make; where Eugene wants the score beside a change, the orchestrator asks for a Mac run as for the S2
+  PRs). Not done here: the brief allows edits of `PV-G0` and of two notes only. Until that pass `T-PV-2` cannot
+  start (`dispatch.sh:131-148`), and with it `T-PV-3`, `T-PV-3b` and `T-PV-4b`.
+- What a PASS of `PV-G0` makes dispatchable: `T-PV-1` (tests only), `T-PV-4` (text only) and `T-PV-4c`.
+  `T-PV-4c` changes upload alerts and is still held for Eugene's word on item 19 by its own first spec sentence
+  and first acceptance line (§9.1); `dispatch.sh` does not enforce that hold. It is also the one `T-PV-*` task
+  whose change the control set can see, and its control-set step is a Mac run.
+
+**Not verified (no shell):** every command of the task and of its acceptance list; `origin/main`; that
+`sha256sum` exists where the worker runs (the task allows `shasum -a 256`); whether a worktree or a branch
+`agent/PV-G0` exists (Glob found no `.claude/worktrees/PV-G0`; `dispatch.sh:241-252` reuses an old one, whose base
+would lack this amendment, and the worker then stops at its STEP 1).
+
+#### 11.5.2 Record
+
+| Gate | Word | Date | Control set | Baseline file | Commit of origin/main | Evidence | Where the score runs |
+|---|---|---|---|---|---|---|---|
+| PV-G0 | met | 2026-12-24 | tests/research/control_set/ | tests/research/results/control_set_score.json | 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 | ADR-111 section 9 (CS-BASELINE-G) | Eugene's Mac: the tenant file is outside the repository; not run by this task |
+
+Row form: `| PV-G0 | met | <YYYY-MM-DD> | tests/research/control_set/ | tests/research/results/control_set_score.json | <the 40 characters of C> | ADR-111 section 9 (CS-BASELINE-G) | Eugene's Mac: the tenant file is outside the repository; not run by this task |`
+under the header `| Gate | Word | Date | Control set | Baseline file | Commit of origin/main | Evidence | Where the score runs |`.
+A gate that is not met has no row: the worker writes `blocked` and changes nothing.
+
+Checked on origin/main 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 on 2026-12-24: the three files and the record of ADR-111 section 9 are there. cases.json since the run: same sha256. src/ since the run: src/api/services/comprehensive_pipeline.py, src/config.py, src/db/learning_state_store.py, src/live/enrichment.py, src/live/scope_pipelines.py, src/live/scoring.py, src/models/bias_detector.py, src/models/drift_detector.py, src/models/mahalanobis_calibration.py, src/models/multivariate_mahalanobis_detector.py, src/models/scoring/__init__.py, src/models/scoring/precedence.py, src/models/scoring/stream_stages.py, src/models/scoring/window_stages.py, src/workers/upload_consumer.py.
+
+Line form: `Checked on origin/main <the 40 characters of C> on <YYYY-MM-DD>: the three files and the record of ADR-111 section 9 are there. cases.json since the run: <same sha256 | differs>. src/ since the run: <no change | file names, separated by commas>.`
+
+#### 11.5.3 Raw output of the check on origin/main (written by the worker of `PV-G0`)
+
+Run by: qa-engineer (claude-opus-5-5), task PV-G0, 2026-12-24, on 28c0cd607ddcb6f05ab479ca526db3eab61a26c1.
+
+```
+$ git rev-parse origin/main
+28c0cd607ddcb6f05ab479ca526db3eab61a26c1
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_score.json
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_leave_one_out.json
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/control_set/cases.json
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^[|] CS-BASELINE-G [|] met [|]'
+| CS-BASELINE-G | met | 2026-12-24 | tests/research/results/control_set_score.json | f58d1fbb239e18775fae20edf736aceaf877513f | 2 | 7aa5f6fe7718 | Orchestrator, by Eugene's standing rule of 2026-12-23 ("on the decisions select the recommended one, focus on the outcome quality"), relayed by the coordinator on 2026-12-24; not a confirmation of the labels by Eugene |
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^Checked on origin/main [0-9a-f]{40} on 20[0-9]{2}-[0-9]{2}-[0-9]{2}: '
+Checked on origin/main 5f0c9331853818ab733154b3d09f3227732d6e98 on 2026-12-24: (a), (b) and (c) hold. src/ between the run and this commit: src/api/services/comprehensive_pipeline.py, src/config.py, src/db/learning_state_store.py, src/live/enrichment.py, src/live/scope_pipelines.py, src/live/scoring.py, src/models/drift_detector.py, src/models/mahalanobis_calibration.py, src/models/multivariate_mahalanobis_detector.py, src/models/scoring/__init__.py, src/models/scoring/precedence.py, src/models/scoring/stream_stages.py, src/models/scoring/window_stages.py, src/workers/upload_consumer.py.
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^Run by: qa-engineer '
+Run by: qa-engineer (claude-opus-5-5), task CS-BASELINE-G, 2026-12-24, on 5f0c9331853818ab733154b3d09f3227732d6e98.
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_score.json | grep -E '^ +.(commit|cases_sha256|set_version).: '
+ "set_version": 2,
+ "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+  "set_version": 2,
+  "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+  "commit": "f58d1fbb239e18775fae20edf736aceaf877513f",
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/control_set/cases.json | sha256sum
+7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd  -
+exit=0
+$ git diff f58d1fbb239e18775fae20edf736aceaf877513f 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 --stat -- src/
+ src/api/services/comprehensive_pipeline.py      | 159 +--------------
+ src/config.py                                   |  75 +------
+ src/db/learning_state_store.py                  |  30 ---
+ src/live/enrichment.py                          |   2 +-
+ src/live/scope_pipelines.py                     |   2 +-
+ src/live/scoring.py                             | 173 ++++------------
+ src/models/bias_detector.py                     | 127 ------------
+ src/models/drift_detector.py                    | 123 +-----------
+ src/models/mahalanobis_calibration.py           | 199 -------------------
+ src/models/multivariate_mahalanobis_detector.py | 228 ---------------------
+ src/models/scoring/__init__.py                  |   4 +-
+ src/models/scoring/precedence.py                |   4 +-
+ src/models/scoring/stream_stages.py             |  38 ++--
+ src/models/scoring/window_stages.py             | 250 ++----------------------
+ src/workers/upload_consumer.py                  |   1 -
+ 15 files changed, 78 insertions(+), 1337 deletions(-)
+exit=0
+```
+
+#### 11.5.4 Amendment of 2026-12-24: before/after on synthetic fixture windows, not on the control set
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-before-after-brief-2026-12-24.md`. Decision source:
+the orchestrator, on Eugene's standing rule of 2026-12-23 as relayed by the coordinator on 2026-12-24 ("show
+before/after per case; if a real situation or true alarm is lost, leave the PR open for Eugene"). This subsection
+replaces, without editing them: the `T-PV-1b` row and point 1 of §11.3, the paragraph "Before and after, in every
+task that changes behaviour" of §11.3, and every "control-set comparison command of section 11.5" step. It settles
+the recommendation of §11.5.1 (open point 1 of the last architect report).
+
+**Why.** §11.5.1 found that the control set scores the upload path only and needs the tenant file on the Mac.
+`PhysicsValidator` runs on the live tick and in the API run. So no control-set case can show a before/after of
+its removal, and `T-PV-1b` could not be built.
+
+**Decision 1: `T-PV-1b` is removed from `.agents/tasks.json`** (it was `todo`, never dispatched) and from
+`T-PV-2.depends_on`. Its situations become named windows of `T-PV-1`.
+
+**Decision 2: one fixture set, one snapshot file, one table tool.** `T-PV-1` (qa-engineer) builds named 20-row
+windows from committed fixtures (no tenant data; CI runs them) and records each at three levels: the validator,
+the live tick (`run_rules`), the API run (`run`). The committed file
+`tests/fixtures/physics_validator_snapshot.json` on today's code is the **BEFORE** snapshot. `T-PV-1` also lands
+`tests/parity/_physics_before_after.py`: it reads two versions of that file and prints the per-case table (what
+fired before, what fires after) with one verdict word per row.
+
+| Case | Situation | Fires today (read in `physics_validator.py`, not measured) | Label `expect` |
+|---|---|---|---|
+| `diurnal_opposed_day` | Normal day: temperature up, humidity down | no rule | quiet |
+| `co_rise_slow_day` | Misting, slow: T and RH rise together | rule 5 (suppresses) | quiet |
+| `co_rise_fast_day` | Misting, fast | rule 1 | quiet |
+| `night_lamp` | Lamp light at 02:00 UTC | rule 2 | quiet |
+| `co2_low` | CO2 window mean 150 ppm | rule 3, low side | alarm |
+| `co2_high` | CO2 window mean 2500 ppm | rule 3, high side | alarm |
+| `cold_house` | Air down to 3 °C | rule 4, low side | alarm |
+| `hot_house` (new) | Air about 55 °C for the whole window (the golden `heat_excursion` window) | rule 4, high side | alarm |
+| `co_rise_slow_band_breach` | Slow joint rise that breaches the operator's saved band | rule 5 hides the breach | alarm |
+| `hd_mismatch_api` (new) | API caller sends a measured humidity deficit that disagrees with the computed one | no validator rule; the `validate_row` overlay (item 19) | alarm |
+| `hd_agree_api` (new) | The same with a deficit that agrees | no validator rule; the overlay reports `psychrometric_consistent` | quiet |
+
+- `hot_house` is added because the brief asks for every case where a rule fires today, and rule 4 has two sides.
+- The two `hd_*` cases are added because `T-PV-4b` must show its before/after "from the same fixtures", and no
+  other case sends `measured_hd`. They are not `PhysicsValidator` rules.
+- **The labels are the architect's proposal**, read from §3.5.4 and §8.4: "alarm" means a grower should hear
+  about this situation, whatever detector says it. They are **not Eugene's confirmation**. Only an architect pass
+  on Eugene's word changes a label; a worker that edits a label, a window or the tool fails its task.
+
+**Decision 3: the loss rule, the same in `T-PV-2`, `T-PV-3`, `T-PV-3b`, `T-PV-4b` and `T-PV-4c`.** Each task
+regenerates the snapshot and reports the table of the tool between `origin/main` (before) and its HEAD (after).
+A row is `LOST` when its case has `expect: alarm`, the layer (`rules_only` or `api`) was an anomaly before and is
+not one after. A change of fault type or of the physics reason alone is `changed`, not lost. An alert that stops
+on an `expect: quiet` case is `quieted`. **Any `LOST` row = verdict FAIL for the removal, and the PR is left open
+for Eugene.** The worker repairs nothing (no replacement rule, no tuned window): the loss is a product decision.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Labels in the fixture, a tool that prints the table and exits 3 on a loss (chosen)** | The verifier runs one command and needs none of this reasoning; the same table in every PR | The labels are a proposal; a wrong label gives a wrong FAIL or a wrong PASS until Eugene corrects it |
+| B. The verifier judges "real situation" from the diff | No labels to maintain | Not a runnable check; two verifiers can disagree |
+| C. Keep the control-set step as a Mac run by the orchestrator | Real data | Cannot see the change at all (upload path only) |
+
+**What a FAIL on the loss rule means for the loop (the addition of this pass; the brief does not say it).**
+`T-PV-3` can start only after `T-PV-2` has `passes: true`. So each loss line reads: FAIL, **unless** the brief
+carries `Orchestrator brief: decision by Eugene:` with words that accept the loss of each `LOST` case by its id.
+The orchestrator does not re-dispatch the worker on such a FAIL (there is nothing to fix). It shows Eugene the
+table, leaves the PR open, and with his words re-dispatches the **verifier** with `--decision`. The first FAIL
+spends one attempt. Rejected: a silent PASS with a note (a lost alarm would merge unread); a permanent FAIL (the
+chain would stop for good even after Eugene accepts).
+
+**Expected, by reasoning from §8.4 and the golden snapshot; nothing was run.**
+
+- `T-PV-2`: `cold_house`, `hot_house`, `co2_low` and `co2_high` are anomalies today only through rules 3 and 4,
+  so they are expected `LOST` unless another detector votes (C1, C2). **Expect the first verdict of `T-PV-2` to
+  be FAIL and the PR to wait for Eugene.** §11.2 and item 18 of §9 already told him of this loss; the table now
+  shows it per case. `co_rise_slow_band_breach` is expected `gained`.
+- `T-PV-3`: `co_rise_fast_day` and `night_lamp` are expected `quieted` (C3, C4). No loss expected.
+- `T-PV-3b`: every row `same`; any other word is a FAIL.
+- `T-PV-4b`: `hd_mismatch_api` is expected `LOST` (C6). The task is still held for Eugene's word on item 19.
+- `T-PV-4c`: the three levels do not reach upload, so its fixture table must be all `same` (it shows that live
+  and API did not move). Its upload before/after is the table of its two named upload tests, with the same
+  verdict words: a disagreeing deficit that had a `psychrometric_inconsistency` row before and has **no alert of
+  any method** at that timestamp after is `LOST` (C7). Still held for item 19.
+
+**Dependencies.** `T-PV-1` ← `PV-G0`. `T-PV-2` ← `T-PV-1`. `T-PV-3` ← `T-PV-2`. `T-PV-3b` ← `T-PV-3`.
+`T-PV-4b` ← `T-PV-3`, `T-PV-3b` (new: both edit the snapshot file and its test module, so they run in order).
+`T-PV-4c` ← `PV-G0`, `T-PV-1` (new: it needs the snapshot and the tool). `T-PV-4` is unchanged.
+
+**Ownership.** Unchanged: qa-engineer owns `tests/` and builds the fixtures and the tool; each removal task
+lists the test files of its own change in `files_scope` (CLAUDE.md, File ownership).
+
+**The control set after this.** `PV-G0` stays what §11.5.1 made it: an ordering rule. No `T-PV-*` task runs the
+control set. Only `T-PV-4c` changes the upload path; where Eugene wants the score beside that PR, the
+orchestrator asks for a Mac run, as for the S2 PRs.
+
+**Not verified (no shell, nothing run):** every expected verdict above; that `run` accepts
+`climate_context={"measured_hd": …}` on a scratch database as `comprehensive_pipeline.py:752-800` and `:1963-2015`
+read; that a mismatch gives `humidity_fault` (`:210`); `origin/main` (this checkout was not compared with it).
+The line numbers in the `T-PV-*` specs are of the checkout of 2026-12-23 and have moved since (the S2 removals);
+workers find places by content.
+
+#### 11.5.5 Amendment of 2026-12-24: the `co_rise_slow_day` window gets a +15 point humidity ramp
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-t1-window-fix-brief-2026-12-24.md`. Only the
+spec, acceptance and notes of `T-PV-1` changed. The case table of §11.5.4 is **not** edited: it names no ramp
+size, and the case ids, the `situation` sentences and the labels stand (`co_rise_slow_day` stays `quiet`).
+
+**Finding (measured by the first worker of `T-PV-1` on `origin/main` `2a6583ca`, 2026-12-24).** The window as
+first specified (`clean_day` + 2 °C, + 5 RH points) gives validator reason `''`, not
+`normal_diurnal_variation`. The humidity of `clean_day` itself falls 11.48 points over the window (69.35 →
+57.87, mean step −0.6042). With +5 it still falls (mean step −0.3411) while temperature rises (+0.2458), so
+rule 5's same-direction condition is false. `co_rise_slow_band_breach` is the same window, so rule 5 hid
+nothing there either. The worker stopped by the stop rule and wrote no file. The other nine cases gave the
+expected validator reason.
+
+**Decision: keep `clean_day` and the +2 °C ramp; raise the humidity ramp to +15 points.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. `clean_day`, +2 °C, +15 RH points (chosen)** | Every condition of rule 5 follows from numbers already measured (below); the same base window and hour (12:00 UTC) as `diurnal_opposed_day`, so the two cases differ only in the sign of the humidity ramp; `co_rise_slow_band_breach` keeps a day window, like the saved-band test it copies | A larger ramp: humidity may reach about 90 % early in the window (bound, not measured) |
+| B. `clean_night` as the base, +2 °C | Humidity already rises there (+4.06) | Its temperature and humidity ranges and its net temperature step were not measured; the window ends at 02:00 UTC, inside rule 2's night hours, so the case would also depend on the fixture's light staying at or below 50; the band-breach case would run on a night band, which no existing test seeds |
+
+**Numbers relied on.** Measured (the worker's run above): `clean_day` humidity ends 69.35 and 57.87; with
++2 °C the temperature mean step is +0.2458 and temperature is 21.82 to 27.01 °C; humidity is 52.87 to 72.68 on
+the −5 window and 62.87 to 75.32 on the +5 window; rules 1 to 4 are silent on `clean_day` + 2 °C. Derived by
+the architect, **not measured**: humidity mean step with +15 = (15 − 11.48) / 19 = **+0.1853** (the mean of the
+steps is last minus first over 19); humidity stays within **52.87 to 90.32 %** (the base lies between the −5
+and the +5 window, the ramp adds at most 15), so below rule 5's 98 % ceiling; both steps are positive and
+below rule 1's 0.5 and 1.0. So rule 5 is expected to fire. **Not measured at all:** the validator on the +15
+window, its exact humidity range, every pipeline layer, and which saved band the window breaches.
+
+**Also corrected in the spec.** A saved band is seeded with `OperationalConfigStore.set_overrides(tenant, gh,
+{'setpoints': {...}})` as `tests/api/test_band_promotion_saved_setpoints.py:56` does;
+`tests/api/test_band_breach_default_profile.py`, which the spec named, seeds none. The worker chooses the band
+from the measured window; the neutral comparison of `test_band_breach_is_hidden_by_rule_5_today` proves the
+breach.
+
+**Guard against a repeat.** `test_each_case_hits_the_rule_it_is_named_for` now also asserts the four window
+facts (both mean steps positive and below 0.5 and 1.0, humidity maximum below 98, temperature maximum below
+40), and the verifier rebuilds the window and checks them. The stop rule is unchanged: another reason on
+`origin/main` is reported, never tuned.
+
+**Attempts.** The verifier FAIL of 2026-12-24 judged an empty branch of a blocked worker; the cause was this
+plan's window, not the work. `.agents/README.md` counts only FAILs caused by the work, so the orchestrator
+resets `T-PV-1` to `status: todo`, `attempts: 0` before the re-dispatch.
+
+#### 11.5.6 Amendment of 2026-12-24: the limits check goes in first, then rules 3 and 4 are removed
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-limits-first-brief-2026-12-24.md`. Decision source:
+the coordinator's go-ahead of 2026-12-24 on Eugene's standing rule ("keep the alarms"); **not Eugene's own words on
+this case**. This subsection replaces, without editing them: the first bullet of §11.2 ("no alert on live or on the
+API" between 45 and 80 °C and between −40 and 5 °C), C1 and C2 of §8.4 as consequences of `T-PV-2`, the `T-PV-2`
+and `T-PV-3` rows of §11.3 where they name four fault-map entries, the `T-PV-2` bullet of "Expected" in §11.5.4,
+and the `--decision` exception of the loss rule (§11.5.4 Decision 3) **for `T-PV-2`**.
+
+**Finding (from the brief; the architect did not read PR 416 or its table).** The draft of `T-PV-2` (PR 416)
+printed `LOST` for `co2_low`, `co2_high` (rule 3), `cold_house` and `hot_house` (rule 4), and the golden case
+`heat_excursion` went quiet on live and `/comprehensive`. No detector votes on these windows: on the live tick and
+the API run rules 3 and 4 are the only guard. `co_rise_slow_band_breach` was `gained` when rule 5 went, as
+expected. §11.5.4 predicted exactly this loss and planned to put it to Eugene; the decision now is not to lose it.
+
+**Why the out-of-bounds limits do not already cover it (read in the code).** There are three tables with three
+meanings, and the numbers of rules 3 and 4 are in none of them:
+
+| Table | Where | Temperature | CO2 | What it is |
+|---|---|---|---|---|
+| `SENSOR_RANGES` | `data_utils.py:21-26` from `config.py:344-354` | 20 to 30 °C | 300 to 500 ppm | Normalisation of the model input. Not a limit: an alarm at 31 °C would be wrong |
+| `OOB_LIMITS` | `config.py:1637-1646` | −40 to 80 °C | 0 to 5000 ppm | Hardware limits. Any reading outside gates the window as `out_of_bounds` (`votes.py:391-410`, `comprehensive_pipeline.py:1074-1084`); on upload it marks and clamps |
+| rules 3 and 4 | `physics_validator.py:57-63`, private | 5 to 45 °C, any reading | 200 to 2000 ppm, window mean | Greenhouse limits of the live tick and the API run |
+
+So 55 °C or a CO2 mean of 150 ppm passes the out-of-bounds gate and was caught by the validator only.
+
+**Decision 1: one limits check, its numbers in one table of `src/config.py`.** A new table
+`PLAUSIBILITY_LIMITS` (`temperature` 5 to 45, `co2` 200 to 2000) stands directly below `OOB_LIMITS`, with a
+comment that tells the three tables apart. A new pure function `check_physical_limits(window)` in
+`src/models/physical_limits.py` reads it and returns `co2_out_of_range`, `temperature_out_of_range` or nothing,
+with the exact tests of rules 3 and 4: CO2 first, on the plain window mean; temperature on any reading; strict
+comparisons; the same shape guard; the same answer on NaN. While the validator still exists it reads the same
+table (its four private numbers become names unpacked from it), so the two cannot drift apart for the two PRs in
+which both are alive. A test asserts that the table lies inside `OOB_LIMITS` and contains the normalisation
+ranges.
+
+**Decision 2: the pipeline calls it in `_run_physics_check` and feeds the existing confirm path.** One call,
+after the validator's and before the `measured_hd` overlay, taken when the validator did not confirm
+(`comprehensive_pipeline.py:1963-2015`). The reason strings are the ones rules 3 and 4 return, so everything
+downstream is the code that runs today: the fault map (`:204-214`), the channels (`:218-224`), `apply_rule_votes`
+with `physics_confirmed` (`:1371-1376`, `:1685-1690`; `precedence.py:381-405`), the reasoning text (`:1732-1737`)
+and the key `physics_validation`. Live needs no edit: the tick and the explain run call `run_rules` and `run` of
+this pipeline (`enrichment.py:140`, `:221`).
+
+| Option | For | Against |
+|---|---|---|
+| **A. Own function, same reason strings, existing confirm path (chosen)** | The five cases come out record for record as today: the table says `same`, not only "not lost". Two small PRs with no behaviour change, then the removal | The odd names stay (below). A second limit table beside `OOB_LIMITS` |
+| B. Narrow `OOB_LIMITS` to 5 to 45 and 200 to 2000 | One table | Changes upload (marks and clamps there, `stream_stages.py:158-203`), ingestion validation (`vendors/base.py:222-250`) and the inventory's share (`site_inventory.py:158-161`); the fault type becomes `out_of_bounds` with severity critical; CO2 would be judged per reading, not on the mean. Not "the same outcome" |
+| C. A new rule vote (`limits`) in `votes.py` | The clean end state: one evidence format, a detector id | The `detectors` list, the fault type, the precedence and the band trust gate (`:1756-1795`) of the five cases all change; needs a profile in `RULE_VOTE_PROFILES` and Eugene's word on the names |
+| D. Keep rules 3 and 4 in the validator, remove only rule 5 | No new code | `T-PV-3b` could never delete the module; the limits stay hidden behind rules 1 and 2 in a file named for something else |
+
+**Said plainly: what is identical, and what is not.**
+
+- **Identical on the five cases** (by construction; not measured): `is_anomaly`, fault type, affected sensors,
+  detectors, `physics_validation`, root cause and reasoning, on `run_rules` and on `run`. `T-PV-2b` proves it
+  before any rule is removed (validator patched to neutral, records equal to the committed snapshot), and
+  `T-PV-2` proves it after (rows `same`, `lost: 0`, `heat_excursion` equal in the golden snapshot).
+- **Names that stay wrong on purpose**, because changing one is a `changed` row and the brief asks for the same
+  outcome: a CO2 limit breach is labelled `calibration_drift` and a temperature breach `spike_fault`; the reasoning
+  reads `Physics validator: co2_out_of_range` after the module is gone; the result key is `physics_validation`.
+  Renaming them is a later, separate change with Eugene's word (option C is its natural home).
+- **One real difference, after `T-PV-3`, outside the five cases:** a window on which rule 1 or rule 2 fired *and*
+  a limit is breached was labelled by rule 1 or 2 (`spike_fault`). With those rules gone the limit labels it: the
+  same for temperature, `calibration_drift` for CO2. It stays an alert.
+- **No new alarm:** while rules 3 and 4 exist the check fires only where they fire; after `T-PV-2` it fires
+  where they fired. The numbers are not changed and no site limit (item 23) is built.
+
+**The tasks.**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-PV-2a` (new) | ml-engineer | `PLAUSIBILITY_LIMITS` in `src/config.py`, `src/models/physical_limits.py`, the validator reads the table; unit tests with mutation checks | none: nothing calls the function |
+| `T-PV-2b` (new) | backend-engineer | The call in `_run_physics_check`; a test that the four limit cases alert with the validator patched neutral | none: snapshots byte-identical, table all `same` |
+| `T-PV-2` (reworked) | ml-engineer | Remove rules 3, 4 and 5 | **C5 only** (rule 5). The limit cases `same`; `lost: 0` with no exception |
+| `T-PV-3` (edited) | backend-engineer | As before, but the limits call and its two map entries stay; only the entries of rules 1 and 2 go | C3, C4 |
+| `T-PV-3b` (edited) | ml-engineer | As before; STEP 0 checks that the limits module does not import the validator | none |
+| `T-PV-4b` (edited) | backend-engineer | Removes the `measured_hd` overlay and its suppression **only**; the first plan removed `_run_physics_check` and both maps whole, which would now remove the limits | C6. Still held for item 19 |
+
+Two tasks, not one, because the function is under `src/models/` and `src/config.py` (ml-engineer) and the call
+under `src/api/` (backend-engineer). `src/live/` is not edited. **No ownership row is missing:** every edit point
+is in a row of the table.
+
+**Dependencies.** `T-PV-2a` ← `T-PV-1`. `T-PV-2b` ← `T-PV-1`, `T-PV-2a`. `T-PV-2` ← `T-PV-1`, `T-PV-2a`,
+`T-PV-2b`. `T-PV-3` ← `T-PV-2`, `T-PV-2b`. `T-PV-3b` ← `T-PV-3`, `T-PV-2a`. `T-PV-4b` ← `T-PV-3`, `T-PV-3b`,
+`T-PV-2b`. `T-PV-4` and `T-PV-4c` are unchanged. Three merges to `main` before a rule 5 window changes; each of
+the first two deploys with no alert change.
+
+**PR 416 and the branch `agent/T-PV-2`: re-dispatch, do not reuse.** The branch was cut before the limits check
+existed. Its two snapshots record the limit cases and `heat_excursion` as quiet, and its parity tables expect
+`heat_excursion` quiet: the opposite of the reworked spec. `dispatch.sh` reuses a worktree or local branch of
+that name (`dispatch.sh:241-252`), so the orchestrator removes both, closes PR 416 unmerged and sets `T-PV-2`
+back to `todo` (the draft got no verdict; no attempt is spent). The new worker may copy the unit-test edits of
+`tests/unit/test_scada_detectors.py` and the three rule deletions from the old commit if it is kept under
+another name; every snapshot is regenerated. Deleting the remote branch is the orchestrator's step with Eugene's
+word.
+
+**The loss rule after this.** For `T-PV-2a`, `T-PV-2b` and `T-PV-2` a `LOST` row is a FAIL that no decision line
+lifts: it would mean the check does not cover a case, and an architect pass re-plans. The exception by Eugene's
+words stays as written for `T-PV-4b` and `T-PV-4c` (item 19) and for `T-PV-3` (no loss expected there).
+
+**Not verified (no shell, nothing run).** The architect's checkout held `.agents/tasks.json` with `T-PV-1` done
+but **not** the files of `T-PV-1` (`tests/parity/` had five files; no snapshot, no table tool), so it was behind
+`origin/main` or on another branch: the snapshot, its test module, the tool, PR 416 and its table were not read.
+Not measured: that the check reproduces the five records (the argument is that it returns the same strings into
+the same code); that the golden snapshot does not move in `T-PV-2`; whether a test of the three API test files
+feeds a window outside the limits under its neutral validator patch (`T-PV-2b` may then extend that patch, and
+names each test); that `physics_validator.py` can import `src.config` without a cycle. Line numbers in this
+subsection and in `T-PV-2a` and `T-PV-2b` are of the checkout of 2026-12-24; those in the older `T-PV-*` specs
+are of 2026-12-23.
+
+### 11.6 Limits of this plan
+
+- Nothing was run. Which strict `xfail` rows of `tests/parity/test_scoring_parity.py` flip, and what the two
+  golden cases return after each removal, is reasoning from the snapshot and the code; the workers measure it
+  and report the difference.
+- The reasons the before-snapshot cases are expected to give (`T-PV-1`) are read from
+  `physics_validator.py:101-178`, not measured. A case that gives another reason on `origin/main` is a finding
+  to report, not a value to tune.
+- How often any of the five rules fires on a real site is still unmeasured (§10). The control set is what
+  bounds the change; this plan does not know its size or its cases.
+- The line numbers are of this checkout on 2026-12-23. Workers find places by content.

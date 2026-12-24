@@ -1771,19 +1771,6 @@ NOISE_CALIBRATED_RATIO_BY_SENSOR: Dict[str, float] = {
 # production uses a longer window and a tighter threshold (3x more sensitive).
 BIAS_DUAL_WINDOW: int = int(os.environ.get("BIAS_DUAL_WINDOW", "10"))
 BIAS_DUAL_THRESHOLD: float = float(os.environ.get("BIAS_DUAL_THRESHOLD", "0.5"))
-# Single-sensor EMA fallback.
-BIAS_EMA_SPAN: int = int(os.environ.get("BIAS_EMA_SPAN", "288"))
-BIAS_EMA_THRESHOLD: float = float(os.environ.get("BIAS_EMA_THRESHOLD", "2.0"))
-# Per-sensor absolute deviation limits for the EMA bias check. A single
-# absolute threshold cannot serve sensors whose scales differ by orders of
-# magnitude: 2 W/m² of light jitter is measurement noise, while a 2°C
-# temperature offset is a real calibration fault.
-BIAS_EMA_THRESHOLD_BY_SENSOR: Dict[str, float] = {
-    "temperature": 2.0,   # °C
-    "humidity": 5.0,      # %
-    "co2": 50.0,          # ppm
-    "light": 100.0,       # W/m²
-}
 
 # Spatial Correlation Breakdown — rolling Pearson pair detector.
 # spec ref: w=5, theta_corr=0.70 (docs/anomaly_framework_spec.md §7);
@@ -1841,54 +1828,6 @@ HOUR_RESIDUAL_PERSISTENCE_HOURS: int = int(
 # Other calendar days required at that clock hour before a center exists.
 HOUR_RESIDUAL_MIN_OTHER_DAYS: int = int(
     os.environ.get("HOUR_RESIDUAL_MIN_OTHER_DAYS", "3")
-)
-
-# Multivariate joint-implausibility check (rolling-window Mahalanobis).
-# 18.47 = chi-square df=4 at p=0.999 — flags only strong joint outliers.
-# Fallback for score_last_against_history when history is too short to
-# calibrate an empirical cutoff (below 2 rows per sensor, or a singular fit).
-MAHALANOBIS_CHI2_THRESHOLD: float = float(
-    os.environ.get("MAHALANOBIS_CHI2_THRESHOLD", "18.47")
-)
-
-# Quantile of in-sample squared Mahalanobis distances on the fitted history.
-# Not a chi-square table value. Measured 2026-11-16 on
-# tests/fixtures/native_july_clearsky.csv: physical windows, seq_len 20,
-# stride 6, second-half evaluation (167). History is earlier calendar days
-# inside +/- MAHALANOBIS_HOUR_WINDOW, scored day left out of the fit.
-#   chi-square 18.47:                         19/167 clean flags
-#   in-sample quantile 0.999:                 35/167 clean flags,
-#                                             joint fault caught 158/167
-#   same distances at 0.9995 (one step):      35/167 clean flags,
-#                                             joint fault caught 157/167
-# 0.9995 sits on the same sample maximum (108-216 rows per band), so it
-# does not move the flag count. Leave-one-out at 0.999 was 31/167 clean
-# (fault 155/167); a 10% trimmed refit was 18/167 clean (fault 136/167).
-# No variant is at or under ~3/167. 0.999 stays the default because the
-# only allowed step did not reduce clean flags and dropped a fault catch.
-# This constant does not re-arm the pipeline vote. The joint fault is the
-# last sample shifted by +5 C and -15 %RH together, other channels kept.
-MAHALANOBIS_DISTANCE_QUANTILE: float = float(
-    os.environ.get("MAHALANOBIS_DISTANCE_QUANTILE", "0.999")
-)
-
-# Half-width, in clock hours, of the history band around the scored sample.
-# 1 keeps the reference hour and its two neighbours, wrapping midnight.
-# The hour is the timestamp's own wall clock; nothing is timezone-shifted.
-MAHALANOBIS_HOUR_WINDOW: int = int(
-    os.environ.get("MAHALANOBIS_HOUR_WINDOW", "1")
-)
-
-# Minimum sample count for the Mahalanobis self-fit path (detect()).
-# Chi-square calibration assumes i.i.d. samples.  A 20-step sensor
-# window has strong auto-correlation (diurnal ramp), so the effective
-# degrees of freedom are far below the row count and the test over-fires.
-# Measured 2026-11-15: detect() on 20-step July clear-sky windows flagged
-# 26/167 clean windows (16 % FPR at p=0.001); disabling the self-fit path
-# eliminated all 26.  score_last_against_history (external history) is
-# unaffected.  Override via MAHALANOBIS_DETECT_MIN_SAMPLES env var.
-MAHALANOBIS_DETECT_MIN_SAMPLES: int = int(
-    os.environ.get("MAHALANOBIS_DETECT_MIN_SAMPLES", "50")
 )
 
 # Bayesian online change-point detection (level shifts beside CUSUM).

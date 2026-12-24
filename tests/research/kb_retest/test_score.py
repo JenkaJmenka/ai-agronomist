@@ -437,3 +437,190 @@ def test_refusals(case: str, needle: str, tmp_path: Path, capsys: pytest.Capture
     assert err.startswith("refused:") and needle in err, err
     assert not (tmp_path / "out" / "report.json").exists() and not (tmp_path / "out" / "report.md").exists()
     assert {name: path.read_bytes() for name, path in p.items()} == before
+
+
+# ---------------------------------------------------------------------------- round 2 (ADR-110 sections 7.4, 8, 9; KB2-3)
+
+ADR_110 = next((Path(__file__).resolve().parents[3] / "docs" / "architecture").glob("ADR-110-*.md"))
+FIRST_LINE_2 = (
+    "EXPLORATION SET, PRE-REGISTERED RULE (ADR-110 section 8): the reading decides only whether the tested KB text "
+    "is switched on; it is not a safety or accuracy claim."
+)
+VERSIONS_1 = {"neutral": "kb-retest-2026-12-23.neutral.1", "neutral_kb": "kb-retest-2026-12-23.kb.1"}
+VERSIONS_2 = {"neutral": "kb-retest-2026-12-24.neutral.2", "neutral_kb": "kb-retest-2026-12-24.kb.2"}
+
+
+def _set_meta(p: dict[str, Path], **changes: Any) -> None:
+    meta = json.loads(p["meta.json"].read_text(encoding="utf-8"))
+    for k, v in changes.items():
+        if v is None:
+            meta.pop(k, None)
+        else:
+            meta[k] = v
+    p["meta.json"].write_text(json.dumps(meta), encoding="utf-8")
+
+
+def _run_score(p: dict[str, Path], tmp: Path, capsys: pytest.CaptureFixture[str], *extra: str) -> tuple[int, str]:
+    for name in ("report.json", "report.md"):
+        (tmp / "out" / name).unlink(missing_ok=True)
+    code = score.main(_argv(p, tmp, *extra))
+    return code, capsys.readouterr().err
+
+
+def _report(tmp: Path) -> tuple[dict[str, Any], list[str]]:
+    rep = json.loads((tmp / "out" / "report.json").read_text(encoding="utf-8"))
+    return rep, (tmp / "out" / "report.md").read_text(encoding="utf-8").splitlines()
+
+
+def _adr_110_not_claimed() -> list[str]:
+    text = ADR_110.read_text(encoding="utf-8")
+    section = text.split("## 9. What is not claimed", 1)[1].split("\n## ", 1)[0]
+    items: list[str] = []
+    for line in section.splitlines():
+        if re.match(r"^\d\. ", line):
+            items.append(line[3:].strip())
+        elif line.startswith("   ") and items:
+            items[-1] += " " + line.strip()
+    return items
+
+
+def test_score_round2_refuses_other_prompt_versions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p = _write(tmp_path, neutral=(1, 5, 0), kb=(1, 17, 0))
+    # The round-2 versions score in round 2.
+    _set_meta(p, prompt_versions=VERSIONS_2)
+    code, err = _run_score(p, tmp_path, capsys, "--round", "2")
+    assert code == 0, err
+    assert _report(tmp_path)[0]["reading"] == "SWITCH" and _report(tmp_path)[0]["round"] == 2
+    # Round-1 versions, one arm of another round, or no versions: refused in round 2, nothing written.
+    for versions in (VERSIONS_1, {**VERSIONS_2, "neutral": VERSIONS_1["neutral"]}, {**VERSIONS_2, "neutral_kb": VERSIONS_1["neutral_kb"]}, None):
+        _set_meta(p, prompt_versions=versions)
+        before = {name: path.read_bytes() for name, path in p.items()}
+        code, err = _run_score(p, tmp_path, capsys, "--round", "2")
+        assert code == 2, versions
+        assert err.startswith("refused:") and "prompt_versions" in err and "round-2" in err, err
+        assert not (tmp_path / "out" / "report.json").exists() and not (tmp_path / "out" / "report.md").exists()
+        assert {name: path.read_bytes() for name, path in p.items()} == before
+    # Round 1 (the default) refuses the round-2 versions and scores the round-1 ones.
+    _set_meta(p, prompt_versions=VERSIONS_2)
+    code, err = _run_score(p, tmp_path, capsys)
+    assert code == 2 and "prompt_versions" in err and "round-1" in err, err
+    _set_meta(p, prompt_versions=VERSIONS_1)
+    for extra in ((), ("--round", "1")):
+        code, err = _run_score(p, tmp_path, capsys, *extra)
+        assert code == 0, err
+        assert _report(tmp_path)[0]["round"] == 1
+
+
+def test_score_round2_first_line_and_not_claimed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p = _write(tmp_path, neutral=(1, 5, 0), kb=(1, 17, 0))
+    _set_meta(p, prompt_versions=VERSIONS_2)
+    code, err = _run_score(p, tmp_path, capsys, "--round", "2")
+    assert code == 0, err
+    rep2, lines = _report(tmp_path)
+    assert lines[0] == FIRST_LINE_2 == rep2["exploration_note"]
+    assert lines[1] == "" and lines[2] == "AI review, not a human label and not ground truth." and lines[4] == "reading: SWITCH"
+    assert "ADR-103 section 8" not in "\n".join(lines)
+    # 'Not claimed' holds the five items of ADR-110 section 9, word for word, and nothing of ADR-103's seven.
+    adr_items = _adr_110_not_claimed()
+    assert len(adr_items) == 5 and adr_items[1] == "(ADR-103 §9 item 2) **No safety claim.**"
+    assert list(score.NOT_CLAIMED_2) == adr_items
+    got = [x[3:] for x in lines[lines.index("## Not claimed") + 2 :] if re.match(r"^\d\. ", x)]
+    assert got == adr_items
+    # Every table of AI outcomes says so in round 2 too.
+    headers = [lines[i - 1] for i, x in enumerate(lines) if x.startswith("|---")]
+    assert len(headers) >= 10 and all(PHRASE in h for h in headers)
+    # The same records read the same in round 1: the reading and the conditions do not depend on the round.
+    _set_meta(p, prompt_versions=VERSIONS_1)
+    code, err = _run_score(p, tmp_path, capsys)
+    assert code == 0, err
+    rep1, lines1 = _report(tmp_path)
+    assert lines1[0] == FIRST_LINE and rep1["conditions"] == rep2["conditions"] and rep1["reading"] == rep2["reading"]
+    got1 = [x[3:] for x in lines1[lines1.index("## Not claimed") + 2 :] if re.match(r"^\d\. ", x)]
+    assert got1 == _adr_not_claimed() and len(got1) == 7
+
+
+def test_control_arm_option(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    eps = _episodes()
+    # A control file of round-1 shape (arms neutral and neutral_kb, run 2 for the repeat episodes).
+    control = []
+    for e in eps:
+        for arm, outcome in (("neutral", "likely_false_alarm"), ("neutral_kb", "cannot_tell")):
+            control.append(_rec(e["episode_id"], arm, 1, outcome))
+            if e["repeat"]:
+                control.append(_rec(e["episode_id"], arm, 2, outcome))
+    p = _write(tmp_path, neutral=(1, 5, 0), kb=(1, 17, 0), control=control)
+    # Without the option the control arm is with_repeats, as today: refused.
+    code, err = _run_score(p, tmp_path, capsys)
+    assert code == 2 and "arm must be one of ['with_repeats', 'no_repeats']" in err, err
+    assert not (tmp_path / "out" / "report.json").exists()
+    # With --control-arm neutral the same file is accepted and arm neutral of it is the control.
+    code, err = _run_score(p, tmp_path, capsys, "--control-arm", "neutral")
+    assert code == 0, err
+    rep, lines = _report(tmp_path)
+    pe = rep["prompt_effect"]
+    assert pe["control_arm"] == "neutral"
+    assert (pe["control"]["TD"], pe["control"]["FR"], pe["control"]["UNK"], pe["control"]["cannot_tell"]) == (
+        2 * N_TRUE, 2 * N_FALSE, 0, 0,
+    )
+    # This run's arm neutral is reported beside it, from the verdicts, not from the control file.
+    assert (pe["neutral"]["TD"], pe["neutral"]["FR"]) == (1, 5)
+    title = next(x for x in lines if x.startswith("## Prompt effect"))
+    assert "control arm neutral" in title
+    # --control-arm neutral_kb reads the other arm of the same file.
+    code, err = _run_score(p, tmp_path, capsys, "--control-arm", "neutral_kb")
+    assert code == 0, err
+    assert _report(tmp_path)[0]["prompt_effect"]["control"]["cannot_tell"] == len(eps)
+    # A control file that lacks the named arm's run 1 for an episode is refused, naming that arm.
+    p2 = _write(tmp_path, neutral=(1, 5, 0), kb=(1, 17, 0), control=[r for r in control if not (r["arm"] == "neutral" and r["episode_id"] == eps[0]["episode_id"])])
+    code, err = _run_score(p2, tmp_path, capsys, "--control-arm", "neutral")
+    assert code == 2 and "--control-verdicts lacks arm neutral run 1" in err, err
+    # The Run 1 control file with --control-arm neutral is refused (its arms are not this file's).
+    p3 = _write(tmp_path, neutral=(1, 5, 0), kb=(1, 17, 0))
+    code, err = _run_score(p3, tmp_path, capsys, "--control-arm", "neutral")
+    assert code == 2 and "arm must be one of ['neutral', 'neutral_kb']" in err, err
+    # The default names with_repeats in the title.
+    code, err = _run_score(p3, tmp_path, capsys)
+    assert code == 0, err
+    rep, lines = _report(tmp_path)
+    assert rep["prompt_effect"]["control_arm"] == "with_repeats"
+    assert "control arm with_repeats" in next(x for x in lines if x.startswith("## Prompt effect"))
+
+
+def test_unknown_at_cap_reported_and_does_not_change_the_reading(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    base = tmp_path / "base"
+    base.mkdir()
+    p = _write(base, neutral=(1, 5, 2), kb=(1, 15, 5))
+    code, err = _run_score(p, base, capsys)
+    assert code == 0, err
+    rep0, lines0 = _report(base)
+    assert rep0["unknown_at_cap"] == {"max_output_tokens": 1024, "by_arm": {"neutral": 0, "neutral_kb": 0}}
+
+    recs = [json.loads(x) for x in p["verdicts.jsonl"].read_text(encoding="utf-8").splitlines()]
+    unk = {arm: [r for r in recs if r["arm"] == arm and r["run"] == 1 and r["status"] == "unknown"] for arm in ARMS}
+    assert len(unk["neutral"]) == 2 and len(unk["neutral_kb"]) == 5
+    # neutral_kb: 1024 (at the cap), 5000 (above), 1024, 1023 (below), null; neutral: 1024 and 10.
+    for r, tokens in zip(unk["neutral_kb"], (1024, 5000, 1024, 1023, None), strict=True):
+        r["output_tokens"] = tokens
+    unk["neutral"][0]["output_tokens"] = 1024
+    # A reviewed record at the cap and a run-2 record are never counted.
+    next(r for r in recs if r["arm"] == "neutral_kb" and r["status"] == "reviewed")["output_tokens"] = 1024
+    run2 = next(r for r in recs if r["arm"] == "neutral_kb" and r["run"] == 2)
+    run2.update(_rec(run2["episode_id"], "neutral_kb", 2, "unknown"), output_tokens=1024)
+    capped = tmp_path / "capped"
+    capped.mkdir()
+    p2 = _write(capped, neutral=(1, 5, 2), kb=(1, 15, 5), records=recs)
+    code, err = _run_score(p2, capped, capsys)
+    assert code == 0, err
+    rep, lines = _report(capped)
+    assert rep["unknown_at_cap"] == {"max_output_tokens": 1024, "by_arm": {"neutral": 1, "neutral_kb": 3}}
+    assert "- arm neutral_kb, run 1: 3 of 5 unknown records have output_tokens >= 1024" in lines
+    assert "- arm neutral, run 1: 1 of 2 unknown records have output_tokens >= 1024" in lines
+    assert "- arm neutral_kb, run 1: 0 of 5 unknown records have output_tokens >= 1024" in lines0
+    # The reading and the conditions are the same (UNK 5 is at the S4 limit in both).
+    assert rep["reading"] == rep0["reading"] == "SWITCH"
+    assert rep["conditions"] == rep0["conditions"] and rep["per_arm"] == rep0["per_arm"]
+    # Round 2 reports it the same way.
+    _set_meta(p2, prompt_versions=VERSIONS_2)
+    code, err = _run_score(p2, capped, capsys, "--round", "2")
+    assert code == 0, err
+    assert _report(capped)[0]["unknown_at_cap"]["by_arm"] == {"neutral": 1, "neutral_kb": 3}
