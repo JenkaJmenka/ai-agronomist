@@ -33,7 +33,7 @@ class RegimePeriodItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    kind: str
+    kind: Literal["empty", "no_crop"]
     start_date: datetime.date
     end_date: Optional[datetime.date] = None
     created_at: datetime.datetime

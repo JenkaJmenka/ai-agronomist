@@ -18,10 +18,12 @@ from src.models.site_detection.contracts import (
     assert_json_value,
 )
 from src.models.site_detection.site_context import (
+    active_regime_kinds,
     build_site_context,
     calibrate_by_season,
     context_signature,
     detect_by_season,
+    detects_with_context,
     in_regime,
     is_day,
     regime_at,
@@ -345,3 +347,70 @@ def test_in_regime_filters_by_kind():
     assert not in_regime(None, idx).any()
     # A naive index is UTC.
     assert in_regime(ctx, idx.tz_localize(None), kinds=("empty",)).tolist() == only_empty.tolist()
+
+
+# ---------------------------------------------------------------------------
+# kind declarations read from the class (ADR-109 D5, D6)
+# ---------------------------------------------------------------------------
+
+
+def test_detects_with_context_is_read_from_the_class_and_only_exactly_true():
+    class Declares:
+        detects_with_context = True
+
+    class Truthy:
+        detects_with_context = 1
+
+    class StringTrue:
+        detects_with_context = "True"
+
+    class Absent:
+        pass
+
+    class InstanceOnly:
+        def __init__(self) -> None:
+            self.detects_with_context = True
+
+    class ClassFalseInstanceTrue:
+        detects_with_context = False
+
+        def __init__(self) -> None:
+            self.detects_with_context = True
+
+    assert detects_with_context(Declares()) is True
+    assert detects_with_context(Truthy()) is False
+    assert detects_with_context(StringTrue()) is False
+    assert detects_with_context(Absent()) is False
+    instance_only = InstanceOnly()
+    assert instance_only.detects_with_context is True
+    assert detects_with_context(instance_only) is False
+    assert detects_with_context(ClassFalseInstanceTrue()) is False
+
+
+def test_active_regime_kinds_is_a_class_tuple_of_known_kinds_or_none():
+    class Absent:
+        pass
+
+    class AList:
+        active_only_in_regimes = ["empty"]
+
+    class Unknown:
+        active_only_in_regimes = ("empty", "harvest")
+
+    class EmptyTuple:
+        active_only_in_regimes = ()
+
+    class InstanceOnly:
+        def __init__(self) -> None:
+            self.active_only_in_regimes = ("empty",)
+
+    class Empty:
+        active_only_in_regimes = ("empty",)
+
+    class Both:
+        active_only_in_regimes = ("empty", "no_crop")
+
+    for kind in (Absent(), AList(), Unknown(), EmptyTuple(), InstanceOnly()):
+        assert active_regime_kinds(kind) is None, type(kind).__name__
+    assert active_regime_kinds(Empty()) == ("empty",)
+    assert active_regime_kinds(Both()) == ("empty", "no_crop")

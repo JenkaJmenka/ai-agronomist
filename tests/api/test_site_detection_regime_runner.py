@@ -15,18 +15,19 @@ from __future__ import annotations
 
 import datetime as dt
 import math
-from typing import Any, Callable, Optional
+from dataclasses import replace
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 import pandas as pd
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src.api.services.site_detection_runner import calibrate_site_detectors, run_site_detectors
 from src.api.services.site_detector_store import upsert_episodes
 from src.config import SITE_DETECTOR_ALERTING_ENABLED, SITE_DETECTOR_MIN_CLEAN_WEEKS
 from src.db.models import GreenhouseRegimePeriod, RawReading, SiteDetector, SiteDetectorEpisode
 from src.models.site_detection import site_context
-from src.models.site_detection.contracts import Bound, Episode, SiteContext
+from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, PlanEntry, SiteContext
 
 UTC = dt.timezone.utc
 TENANT, GH, GH2 = "t_regime", "gh_regime", "gh_regime_2"
@@ -79,14 +80,14 @@ class RegimeFake:
         self.cal_weeks: list[frozenset] = []
         self.detect_contexts: list[Any] = []
 
-    def plan(self, bindings):
+    def plan(self, bindings: Sequence[ChannelBinding]) -> list[PlanEntry]:
         return [Bound("a", ("a",))]
 
-    def calibrate(self, bound, clean_frames_by_week):
+    def calibrate(self, bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame]) -> dict[str, Any]:
         self.cal_weeks.append(frozenset(pd.Timestamp(k).to_pydatetime() for k in clean_frames_by_week))
         return {"weeks": len(clean_frames_by_week)}
 
-    def detect(self, bound, frame, params):
+    def detect(self, bound: Bound, frame: pd.DataFrame, params: Any) -> list[Episode]:
         return self._episodes(bound, frame)
 
 
@@ -120,7 +121,7 @@ class ContextFake(RegimeFake):
 
     detects_with_context = True
 
-    def detect(self, bound, frame, params, context=_UNSET):
+    def detect(self, bound: Bound, frame: pd.DataFrame, params: Any, context: Any = _UNSET) -> list[Episode]:
         self.detect_contexts.append(context)
         return self._episodes(bound, frame)
 
@@ -140,7 +141,12 @@ class AcceptingFake(RegimeFake):
         super().__init__(*a, **kw)
         self.contexts: list[Optional[SiteContext]] = []
 
-    def calibrate(self, bound, clean_frames_by_week, context=None):
+    def calibrate(
+        self,
+        bound: Bound,
+        clean_frames_by_week: Mapping[Any, pd.DataFrame],
+        context: Optional[SiteContext] = None,
+    ) -> dict[str, Any]:
         self.contexts.append(context)
         return super().calibrate(bound, clean_frames_by_week)
 
@@ -153,6 +159,26 @@ class ContinuingFake(RegimeFake):
 class TruthyContinuingFake(RegimeFake):
     continues_episodes = 1
     episode_gap_hours = 72.0
+
+
+class RewritingContinuingFake(ContinuingFake):
+    """A continuing kind with ``continued_from``: records its arguments, changes one evidence value."""
+
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self.continued_calls: list[tuple[pd.Timestamp, pd.Timestamp]] = []
+
+    def continued_from(self, episode: Episode, onset: pd.Timestamp) -> Episode:
+        self.continued_calls.append((episode.onset, onset))
+        return replace(episode, onset=onset, evidence={**episode.evidence, "n": 2})
+
+
+class InstanceContextFake(RegimeFake):
+    """Sets ``detects_with_context = True`` on the instance only; its detect takes three arguments."""
+
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self.detects_with_context = True
 
 
 # --------------------------------------------------------------------------- #
@@ -488,3 +514,101 @@ async def test_a_non_continuing_kind_keeps_its_own_onset(db_session):
             (stored[0], stored[1], "shadow"),
             (new_onset, new_end, "shadow"),
         ], det_id
+
+
+async def _set_updated_at(db, det: str, onset: dt.datetime, updated_at: dt.datetime, *, key: str = "a") -> None:
+    await db.execute(
+        update(SiteDetectorEpisode)
+        .where(
+            SiteDetectorEpisode.tenant_id == TENANT,
+            SiteDetectorEpisode.greenhouse_id == GH,
+            SiteDetectorEpisode.detector_id == det,
+            SiteDetectorEpisode.binding_key == key,
+            SiteDetectorEpisode.onset_ts == onset,
+        )
+        .values(updated_at=updated_at)
+    )
+    await db.commit()
+
+
+async def _ongoing_flags(db, det: str, key: str = "a") -> list[bool]:
+    rows = await db.execute(
+        select(SiteDetectorEpisode.is_ongoing)
+        .where(
+            SiteDetectorEpisode.tenant_id == TENANT,
+            SiteDetectorEpisode.greenhouse_id == GH,
+            SiteDetectorEpisode.detector_id == det,
+            SiteDetectorEpisode.binding_key == key,
+        )
+        .order_by(SiteDetectorEpisode.onset_ts)
+    )
+    return [bool(v) for v in rows.scalars().all()]
+
+
+async def test_a_continuing_kind_extends_a_stored_ongoing_episode_of_the_same_binding_written_within_its_gap(
+    db_session,
+):
+    await _seed_weeks(db_session, W[:7])
+    stored_onset = SPAN_START - 100 * HOUR
+    await _store_episode(db_session, "cont_fake", stored_onset, None)  # ongoing, no end
+    new_onset, new_end = SPAN_START + HOUR, SPAN_START + 3 * HOUR
+    # Last written 10 h before the new onset: within the 72 h gap.
+    await _set_updated_at(db_session, "cont_fake", stored_onset, new_onset - 10 * HOUR)
+    det = ContinuingFake("cont_fake", episodes=at(new_onset, end=new_end))
+    await _run(db_session, [det])
+
+    assert await _episodes(db_session, "cont_fake") == [(stored_onset, new_end, "shadow")]
+
+
+async def test_a_continuing_kind_opens_a_new_episode_when_the_stored_ongoing_episode_was_last_written_longer_ago_than_its_gap(
+    db_session,
+):
+    await _seed_weeks(db_session, W[:7])
+    stored_onset = SPAN_START - 100 * HOUR
+    await _store_episode(db_session, "cont_fake", stored_onset, None)  # ongoing, no end
+    new_onset, new_end = SPAN_START + HOUR, SPAN_START + 3 * HOUR
+    # Last written 80 h before the new onset: longer ago than the 72 h gap.
+    await _set_updated_at(db_session, "cont_fake", stored_onset, new_onset - 80 * HOUR)
+    det = ContinuingFake("cont_fake", episodes=at(new_onset, end=new_end))
+    await _run(db_session, [det])
+
+    assert await _episodes(db_session, "cont_fake") == [
+        (stored_onset, None, "shadow"),
+        (new_onset, new_end, "shadow"),
+    ]
+    assert await _ongoing_flags(db_session, "cont_fake") == [True, False]
+
+
+async def test_a_continued_episode_is_rewritten_by_the_kinds_continued_from(db_session):
+    await _seed_weeks(db_session, W[:7])
+    stored = (SPAN_START - 30 * HOUR, SPAN_START - 20 * HOUR)
+    await _store_episode(db_session, "rewrite_fake", *stored)
+    new_onset, new_end = SPAN_START + HOUR, SPAN_START + 3 * HOUR
+    det = RewritingContinuingFake("rewrite_fake", episodes=at(new_onset, end=new_end))
+    await _run(db_session, [det])
+
+    assert det.continued_calls == [(pd.Timestamp(new_onset), pd.Timestamp(stored[0]))]
+    assert await _episodes(db_session, "rewrite_fake") == [(stored[0], new_end, "shadow")]
+    evidence = (
+        await db_session.execute(
+            select(SiteDetectorEpisode.evidence).where(
+                SiteDetectorEpisode.tenant_id == TENANT,
+                SiteDetectorEpisode.greenhouse_id == GH,
+                SiteDetectorEpisode.detector_id == "rewrite_fake",
+            )
+        )
+    ).scalar_one()
+    # The detector wrote {"n": 1}; the stored row holds what continued_from returned.
+    assert evidence == {"n": 2}
+
+
+async def test_a_kind_that_sets_detects_with_context_on_the_instance_only_is_called_without_the_context(
+    db_session,
+):
+    await _seed_weeks(db_session, W[:7])
+    # Its detect takes three arguments: a context argument would raise TypeError (raise_on_error=True).
+    det = InstanceContextFake("instance_ctx_fake", episodes=at(T_EP))
+    assert det.detects_with_context is True
+    await _run(db_session, [det])
+
+    assert [o for o, _, _ in await _episodes(db_session, "instance_ctx_fake")] == [T_EP]

@@ -109,7 +109,9 @@ class Episode:
 
 # Kinds of a marked regime period (ADR-107 D4): the house is empty, or it has
 # no crop. A vocabulary, not a tuned value.
-REGIME_KINDS: Tuple[str, ...] = ("empty", "no_crop")
+REGIME_EMPTY = "empty"
+REGIME_NO_CROP = "no_crop"
+REGIME_KINDS: Tuple[str, ...] = (REGIME_EMPTY, REGIME_NO_CROP)
 
 
 @dataclass(frozen=True)
@@ -124,8 +126,8 @@ class RegimePeriod:
 
     period_id: str
     kind: str
-    start: Any
-    end: Any = None
+    start: pd.Timestamp
+    end: Optional[pd.Timestamp] = None
 
 
 @dataclass(frozen=True)

@@ -13,11 +13,13 @@ the declarations are class attributes, as the runner reads them.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
-from typing import Any, Optional
+from typing import Any, Mapping, Optional, Sequence
 
-from sqlalchemy import select
+import pandas as pd
+from sqlalchemy import event, select
 
 from src.api.services import regime_apply
 from src.api.services.regime_apply import (
@@ -31,7 +33,7 @@ from src.db.models import (
     RawReading,
     SiteDetectorEpisode,
 )
-from src.models.site_detection.contracts import Bound
+from src.models.site_detection.contracts import Bound, ChannelBinding, Episode, PlanEntry, SiteContext
 
 UTC = dt.timezone.utc
 TENANT, GH, GH2 = "t_regime_apply", "gh_regime_apply", "gh_regime_apply_2"
@@ -56,13 +58,13 @@ class PlainKind:
         self.detector_id = detector_id
         self.lookback_hours = 0.0
 
-    def plan(self, bindings):
+    def plan(self, bindings: Sequence[ChannelBinding]) -> list[PlanEntry]:
         return [Bound("a", ("a",))]
 
-    def calibrate(self, bound, clean_frames_by_week):
+    def calibrate(self, bound: Bound, clean_frames_by_week: Mapping[Any, pd.DataFrame]) -> dict[str, Any]:
         return {}
 
-    def detect(self, bound, frame, params):
+    def detect(self, bound: Bound, frame: pd.DataFrame, params: Any) -> list[Episode]:
         return []
 
 
@@ -76,15 +78,36 @@ class CropKind(PlainKind):
 
 
 class ActivityKind(PlainKind):
-    """``detects_with_context = True`` as a class attribute: the activity rule applies."""
+    """Declares ``active_only_in_regimes = ('empty',)`` as a class attribute: the activity rule applies."""
 
     detects_with_context = True
+    active_only_in_regimes = ("empty",)
 
-    def detect(self, bound, frame, params, context=None):
+    def detect(
+        self, bound: Bound, frame: pd.DataFrame, params: Any, context: Optional[SiteContext] = None
+    ) -> list[Episode]:
         return []
 
 
+class ContextOnlyKind(PlainKind):
+    """Takes the context in ``detect`` but declares no regime kind: rule (b) never applies."""
+
+    detects_with_context = True
+
+    def detect(
+        self, bound: Bound, frame: pd.DataFrame, params: Any, context: Optional[SiteContext] = None
+    ) -> list[Episode]:
+        return []
+
+
+class NoCropOnlyKind(PlainKind):
+    """Declares ``active_only_in_regimes = ('no_crop',)``: active in no_crop periods only."""
+
+    active_only_in_regimes = ("no_crop",)
+
+
 CROP, PLAIN, ACTIVITY = "crop_kind", "plain_kind", "activity_kind"
+CONTEXT_ONLY, NO_CROP_ONLY, CROP2 = "context_only_kind", "no_crop_only_kind", "crop_kind_2"
 
 
 def _register(monkeypatch, *kinds) -> None:
@@ -297,6 +320,79 @@ async def test_removes_an_activity_episode_when_its_period_changed_to_no_crop(db
     assert await _anomaly_ids(db_session) == set()
 
 
+async def test_keeps_an_episode_of_a_kind_that_detects_with_the_context_but_declares_no_regime(
+    db_session, monkeypatch
+):
+    _register(monkeypatch, ContextOnlyKind(CONTEXT_ONLY), ActivityKind(ACTIVITY))
+    await _mark(db_session, "empty")
+    _anomaly(db_session, "ae-ctx", CONTEXT_ONLY, OUTSIDE)
+    kept = _site_episode(db_session, CONTEXT_ONLY, OUTSIDE, anomaly_id="ae-ctx")
+    # Control: an episode of the declaring kind at the same onset (outside every period) goes.
+    gone = _site_episode(db_session, ACTIVITY, OUTSIDE)
+    await db_session.commit()
+
+    assert await _reconcile(db_session) == 1
+    ids = await _site_ids(db_session)
+    assert ids == {kept.id} and gone.id not in ids
+    assert await _anomaly_ids(db_session) == {"ae-ctx"}
+
+
+async def test_a_kind_active_only_in_no_crop_keeps_its_episode_there_and_loses_it_in_an_empty_period(
+    db_session, monkeypatch
+):
+    _register(monkeypatch, NoCropOnlyKind(NO_CROP_ONLY))
+    await _mark(db_session, "no_crop")  # 2026-04-06 .. 2026-04-10, holds IN_PERIOD
+    await _mark(db_session, "empty", dt.date(2026, 4, 18), dt.date(2026, 4, 22))  # holds OUTSIDE
+    kept = _site_episode(db_session, NO_CROP_ONLY, IN_PERIOD)
+    gone = _site_episode(db_session, NO_CROP_ONLY, OUTSIDE)
+    # Outside both periods: goes too.
+    gone_outside = _site_episode(db_session, NO_CROP_ONLY, dt.datetime(2026, 4, 14, 12, tzinfo=UTC))
+    await db_session.commit()
+
+    assert await _reconcile(db_session) == 2
+    ids = await _site_ids(db_session)
+    assert ids == {kept.id}
+    assert gone.id not in ids and gone_outside.id not in ids
+
+
+async def test_reconcile_deletes_the_linked_anomaly_rows_in_one_statement(db_session, monkeypatch):
+    _register(monkeypatch, CropKind(CROP), CropKind(CROP2))
+    # Three doomed episodes of two detectors, each linked to a row of its own detector.
+    for ae_id, det, onset in (
+        ("ae-c1", CROP, IN_PERIOD),
+        ("ae-c2", CROP, IN_PERIOD + 2 * HOUR),
+        ("ae-c3", CROP2, IN_PERIOD),
+    ):
+        _anomaly(db_session, ae_id, det, onset)
+        _site_episode(db_session, det, onset, anomaly_id=ae_id)
+    await db_session.commit()
+    await _mark(db_session, "no_crop")
+    # A doomed CROP2 episode whose link names a CROP row: that row is not its row and stays.
+    _anomaly(db_session, "ae-cross", CROP, IN_PERIOD + HOUR)
+    _site_episode(db_session, CROP2, IN_PERIOD + HOUR, anomaly_id="ae-cross")
+    # An unlinked row of another detector stays.
+    _anomaly(db_session, "ae-other", "stuck_fault", IN_PERIOD)
+    await db_session.commit()
+
+    deletes: list[str] = []
+
+    def listener(conn: Any, cursor: Any, statement: str, *rest: Any) -> None:
+        text = " ".join(statement.split()).lower()
+        if text.startswith("delete from anomaly_episodes"):
+            deletes.append(statement)
+
+    engine = db_session.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        assert await _reconcile(db_session) == 4
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+
+    assert len(deletes) == 1, deletes
+    assert await _site_ids(db_session) == set()
+    assert await _anomaly_ids(db_session) == {"ae-cross", "ae-other"}
+
+
 # --------------------------------------------------------------------------- #
 # apply: recalibrate and re-run
 # --------------------------------------------------------------------------- #
@@ -479,3 +575,110 @@ async def test_the_background_wrapper_commits_after_a_pass(monkeypatch):
     await run_regime_change_in_background(TENANT, GH, dt.datetime(2026, 4, 6, tzinfo=UTC), None)
 
     assert _Session.committed is True
+
+
+# --------------------------------------------------------------------------- #
+# the background wrapper: passes of one greenhouse are serialised (ADR-109 D3)
+# --------------------------------------------------------------------------- #
+
+
+TENANT2 = "t_regime_apply_2"
+
+
+def _recording_session(log: list[str]) -> type:
+    """A fake ``AsyncSessionLocal`` that logs ``open`` and ``commit`` and yields to the loop at each."""
+
+    class _Session:
+        async def __aenter__(self) -> "_Session":
+            log.append("open")
+            await asyncio.sleep(0)
+            return self
+
+        async def __aexit__(self, *exc: Any) -> bool:
+            return False
+
+        async def commit(self) -> None:
+            await asyncio.sleep(0)
+            log.append("commit")
+
+    return _Session
+
+
+async def test_two_overlapping_passes_of_one_greenhouse_run_one_after_the_other(monkeypatch):
+    monkeypatch.setattr(regime_apply, "_SCOPE_LOCKS", {})
+    log: list[str] = []
+
+    async def slow_pass(db: Any, **kw: Any) -> None:
+        log.append("enter")
+        for _ in range(3):
+            await asyncio.sleep(0)
+        log.append("exit")
+
+    monkeypatch.setattr(regime_apply, "AsyncSessionLocal", _recording_session(log))
+    monkeypatch.setattr(regime_apply, "apply_regime_change", slow_pass)
+    start = dt.datetime(2026, 4, 6, tzinfo=UTC)
+
+    await asyncio.wait_for(
+        asyncio.gather(
+            run_regime_change_in_background(TENANT, GH, start, None),
+            run_regime_change_in_background(TENANT, GH, start, None),
+        ),
+        timeout=5,
+    )
+
+    assert log == ["open", "enter", "exit", "commit", "open", "enter", "exit", "commit"]
+
+
+async def test_passes_of_two_greenhouses_are_not_serialised(monkeypatch):
+    start = dt.datetime(2026, 4, 6, tzinfo=UTC)
+    # One pair differs in the greenhouse, one pair in the tenant.
+    for first, second in (((TENANT, GH), (TENANT, GH2)), ((TENANT, GH), (TENANT2, GH))):
+        monkeypatch.setattr(regime_apply, "_SCOPE_LOCKS", {})
+        log: list[str] = []
+        released = asyncio.Event()
+        done: list[tuple[str, str]] = []
+
+        async def waiting_pass(db: Any, *, tenant_id: str, greenhouse_id: str, **kw: Any) -> None:
+            # The first pass can only finish after the second one ran: a shared lock deadlocks.
+            if (tenant_id, greenhouse_id) == first:
+                await released.wait()
+            else:
+                released.set()
+            done.append((tenant_id, greenhouse_id))
+
+        monkeypatch.setattr(regime_apply, "AsyncSessionLocal", _recording_session(log))
+        monkeypatch.setattr(regime_apply, "apply_regime_change", waiting_pass)
+
+        await asyncio.wait_for(
+            asyncio.gather(
+                run_regime_change_in_background(*first, start, None),
+                run_regime_change_in_background(*second, start, None),
+            ),
+            timeout=5,
+        )
+
+        assert done == [second, first]
+        assert log.count("commit") == 2
+
+
+async def test_a_failed_pass_releases_its_greenhouse_for_the_next_pass(monkeypatch):
+    monkeypatch.setattr(regime_apply, "_SCOPE_LOCKS", {})
+    log: list[str] = []
+    calls: list[str] = []
+
+    async def fails_once(db: Any, **kw: Any) -> None:
+        calls.append("pass")
+        if len(calls) == 1:
+            raise RuntimeError("pass failed")
+
+    monkeypatch.setattr(regime_apply, "AsyncSessionLocal", _recording_session(log))
+    monkeypatch.setattr(regime_apply, "apply_regime_change", fails_once)
+    start = dt.datetime(2026, 4, 6, tzinfo=UTC)
+
+    await asyncio.wait_for(run_regime_change_in_background(TENANT, GH, start, None), timeout=5)  # swallowed
+    assert regime_apply._SCOPE_LOCKS[(TENANT, GH)].locked() is False
+    await asyncio.wait_for(run_regime_change_in_background(TENANT, GH, start, None), timeout=5)
+
+    assert calls == ["pass", "pass"]
+    # The failed pass did not commit; the next one did.
+    assert log == ["open", "open", "commit"]

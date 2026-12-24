@@ -38,6 +38,9 @@ router = APIRouter(prefix="/api/greenhouses", tags=["Regime periods"])
 # Bounded like greenhouse_regime_periods.greenhouse_id (String(255)): a longer
 # id is a 422, not a database error.
 GreenhouseId = Annotated[str, Path(min_length=1, max_length=255)]
+# Bounded like greenhouse_regime_periods.id (String(36)): a longer id is a
+# 422, not a lookup.
+PeriodId = Annotated[str, Path(min_length=1, max_length=36)]
 
 _NOT_FOUND = "Regime period not found"
 
@@ -128,7 +131,7 @@ async def post_regime_period(
 )
 async def put_regime_period(
     greenhouse_id: GreenhouseId,
-    period_id: str,
+    period_id: PeriodId,
     body: RegimePeriodBody,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
@@ -174,7 +177,7 @@ async def put_regime_period(
 @router.delete("/{greenhouse_id}/regime-periods/{period_id}", status_code=204)
 async def delete_regime_period(
     greenhouse_id: GreenhouseId,
-    period_id: str,
+    period_id: PeriodId,
     background_tasks: BackgroundTasks,
     tenant_id: str = Query(..., min_length=1),
     db: AsyncSession = Depends(get_db),

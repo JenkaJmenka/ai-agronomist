@@ -8275,6 +8275,8 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
               "title": "Period Id"
             }
           },
@@ -8369,6 +8371,8 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
               "title": "Period Id"
             }
           },
@@ -14690,6 +14694,10 @@
           },
           "kind": {
             "type": "string",
+            "enum": [
+              "empty",
+              "no_crop"
+            ],
             "title": "Kind"
           },
           "start_date": {
