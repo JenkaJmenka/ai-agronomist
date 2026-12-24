@@ -113,7 +113,7 @@ from src.api.services.scoring_history import (
 )
 from src.models.operational_config_store import get_operational_config_store
 from src.models.pattern_detector import PatternDetector
-from src.models.physics_validator import PhysicsValidator
+from src.models.physical_limits import check_physical_limits
 from src.models.psychrometric_validator import (
     calculate_humidity_deficit,
     validate_row as psychrometric_validate_row,
@@ -200,28 +200,48 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-# Map PhysicsValidator reason strings to fault type values.
+# Map physics reason strings to fault type values. co2_out_of_range and
+# temperature_out_of_range come from the limits check (check_physical_limits,
+# ADR-101 section 11.5.6); psychrometric_inconsistency comes from the
+# measured-HD overlay of _run_physics_check.
 _PHYSICS_REASON_TO_FAULT: Dict[str, str] = {
-    "psychrometric_impossibility": "spike_fault",
     # humidity_fault is the documented psychrometric label (BACKLOG-20).
     # It is allowed by ck_incidents_fault_type as of migration 029.
     # FaultType in src/models/fault_classifier.py now lists HUMIDITY_FAULT;
     # the incident API also includes it in its union for compatibility.
     "psychrometric_inconsistency": "humidity_fault",
-    "nocturnal_light": "spike_fault",
     "co2_out_of_range": "calibration_drift",
     "temperature_out_of_range": "spike_fault",
 }
 
-# Channels each confirming physics rule looks at. The rules-only result (no
+# Channels each confirming physics check looks at. The rules-only result (no
 # LSTM, so no attribution) reports these for a physics-only verdict.
+# co2_out_of_range and temperature_out_of_range come from the limits check
+# (check_physical_limits, ADR-101 section 11.5.6); psychrometric_inconsistency
+# comes from the measured-HD overlay.
 _PHYSICS_REASON_TO_CHANNELS: Dict[str, tuple[str, ...]] = {
-    "psychrometric_impossibility": ("temperature", "humidity"),
     "psychrometric_inconsistency": ("temperature", "humidity"),
-    "nocturnal_light": ("light",),
     "co2_out_of_range": ("co2",),
     "temperature_out_of_range": ("temperature",),
 }
+
+@dataclass(frozen=True)
+class _PhysicsOutcome:
+    """Outcome of ``_run_physics_check``.
+
+    Attributes:
+        suppressed: Always False: neither the limits check nor the
+            measured-HD overlay suppresses. Kept for the band-promotion seam.
+        confirmed: True when a limit or the overlay confirms a fault.
+        reason: Machine-readable tag (``co2_out_of_range``,
+            ``temperature_out_of_range``, ``psychrometric_inconsistency``,
+            ``psychrometric_consistent``), or ``""`` when nothing matched.
+    """
+
+    suppressed: bool
+    confirmed: bool
+    reason: str
+
 
 # Rule-vote precedence, vote profiles and band promotion live in the scoring
 # core (src/models/scoring/precedence.py, ADR-014 A4b). These aliases keep the
@@ -1279,30 +1299,12 @@ class ComprehensiveInferencePipeline:
                 cusum_alarmed_sensors,
             )
 
-        # 2. Physics validation — may short-circuit the pipeline. Suppression
-        # only quiets the model signal: a fired rule detector is direct
-        # evidence of a sensor fault, so rule votes survive suppression
-        # (pre-fusion, gates returned before physics ever ran).
+        # 2. Physics check — the plausibility limits (check_physical_limits)
+        # and, when the caller sends measured_hd, the psychrometric overlay.
+        # Neither suppresses; a confirmation sets the fault type below.
         physics_result = self._run_physics_check(
             seq_array, _as_utc(seq_ts), climate_context
         )
-        if physics_result.suppressed:
-            if rule_votes:
-                logger.info(
-                    "Physics suppression (%s) overridden by rule votes %s for tenant %s",
-                    physics_result.reason,
-                    sorted(rule_votes),
-                    customer_id,
-                )
-            else:
-                logger.info(
-                    "Physically suppressed anomaly for tenant %s: %s",
-                    customer_id,
-                    physics_result.reason,
-                )
-                return self._suppressed_result(
-                    anomaly_score=anomaly_score, reason=physics_result.reason
-                )
         if physics_result.confirmed:
             logger.info(
                 "Physics confirmed anomaly for tenant %s: %s -> %s",
@@ -1421,7 +1423,7 @@ class ComprehensiveInferencePipeline:
         # 5d. Psychrometric consistency suppression — when the measured HD
         # cross-checks cleanly and the ML anomaly's primary implicated
         # channel is humidity, downgrade to suppressed (same seam as
-        # PhysicsValidator diurnal suppression). Rule votes survive.
+        # the measured-HD overlay of _run_physics_check). Rule votes survive.
         if (
             physics_result.reason == "psychrometric_consistent"
             and is_anomaly
@@ -1666,17 +1668,13 @@ class ComprehensiveInferencePipeline:
     ) -> "PipelineResult":
         """The rule decision of one window (ADR-014 B4); no LSTM, no persistence.
 
-        Same order as the full run: physics check (a suppression with no rule
-        vote is a quiet window), then precedence, the sensor-trust gate and
-        band promotion. The model fields of the result are neutral.
+        Same order as the full run: physics check (limits and measured-HD
+        overlay; it never suppresses), then precedence, the sensor-trust gate
+        and band promotion. The model fields of the result are neutral.
         """
         physics_result = self._run_physics_check(
             seq_array, _as_utc(seq_ts), climate_context
         )
-        if physics_result.suppressed and not rule_votes:
-            return self._suppressed_result(
-                anomaly_score=0.0, reason=physics_result.reason
-            )
         physics_fault: Optional[str] = (
             _PHYSICS_REASON_TO_FAULT.get(physics_result.reason, "spike_fault")
             if physics_result.confirmed
@@ -1965,20 +1963,36 @@ class ComprehensiveInferencePipeline:
         seq_array: np.ndarray,
         now: datetime,
         climate_context: Optional[Dict[str, Any]] = None,
-    ) -> Any:
-        """Denormalize sequence and run PhysicsValidator.validate().
+    ) -> "_PhysicsOutcome":
+        """Denormalize the sequence and run the physics checks.
+
+        The outcome starts neutral. The window is checked against the
+        greenhouse plausibility limits by
+        :func:`~src.models.physical_limits.check_physical_limits`; a reason
+        (``co2_out_of_range`` or ``temperature_out_of_range``, ADR-101
+        section 11.5.6) gives ``confirmed=True`` with that reason. No check
+        suppresses: ``suppressed`` is always False.
 
         When *climate_context* carries a ``measured_hd`` value, the last
         timestep's denormalized temperature and humidity are cross-checked
         against the measured humidity deficit via
         :func:`~src.models.psychrometric_validator.validate_row`.
-        A ``FAILED_PSYCHROMETRIC_LIMIT`` result overrides any trend-based
+        A ``FAILED_PSYCHROMETRIC_LIMIT`` result overrides the limits
         outcome with ``confirmed=True, reason='psychrometric_inconsistency'``.
-        """
-        from src.models.physics_validator import ValidationResult as _VR
 
+        *now* is kept in the signature for callers; no check reads the clock.
+        """
         denormed = _denormalize_sequence(seq_array)
-        result = PhysicsValidator.validate(denormed, now)
+        result = _PhysicsOutcome(suppressed=False, confirmed=False, reason="")
+
+        # --- Plausibility limits (ADR-101 section 11.5.6) --------------------
+        limit_reason = check_physical_limits(denormed)
+        if limit_reason is not None:
+            result = _PhysicsOutcome(
+                suppressed=False,
+                confirmed=True,
+                reason=limit_reason,
+            )
 
         # --- Psychrometric cross-check (opt-in, requires measured_hd) --------
         if climate_context:
@@ -1998,7 +2012,7 @@ class ComprehensiveInferencePipeline:
                         # Unphysical inputs — skip psychrometric overlay.
                         status = "OK"
                     if status == "FAILED_PSYCHROMETRIC_LIMIT":
-                        return _VR(
+                        return _PhysicsOutcome(
                             suppressed=False,
                             confirmed=True,
                             reason="psychrometric_inconsistency",
@@ -2006,7 +2020,7 @@ class ComprehensiveInferencePipeline:
                     # Consistent HD is recorded on the result so the caller
                     # can suppress humidity-implicated ML anomalies later.
                     if not result.confirmed and not result.suppressed:
-                        return _VR(
+                        return _PhysicsOutcome(
                             suppressed=False,
                             confirmed=False,
                             reason="psychrometric_consistent",

@@ -120,7 +120,7 @@ async def test_physics_only_verdict_carries_the_channels_physics_found(session_f
     from tests.parity._golden_corpus import CHECKPOINT, build_corpus
 
     detector = get_cached_detector(str(CHECKPOINT))
-    expected = {"night_light": ["light"], "heat_excursion": ["temperature"]}
+    expected = {"heat_excursion": ["temperature"]}
     async with session_factory() as session:
         for case in build_corpus():
             if case.case_id not in expected:

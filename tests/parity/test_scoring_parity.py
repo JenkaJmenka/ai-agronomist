@@ -63,13 +63,12 @@ CASE_IDS: tuple[str, ...] = (
 _ROW1 = "ADR-014 §1 row 1 (normalisation: upload file-adaptive ranges, live/API fixed SENSOR_RANGES)"
 _ROW1_16 = (
     "ADR-014 §1 rows 1 and 16 (upload adaptive ranges absorb the excursion into the file "
-    "threshold; upload has no PhysicsValidator temperature rule)"
+    "threshold; upload has no physical-limits temperature check)"
 )
 _ROW2_GATE = "ADR-014 §1 row 2 (pipeline OOB gate returns early with anomaly_score sentinel 1.0)"
 _ROW5_OQ6 = (
     "ADR-014 §1 rows 5 and 21, OQ6 (/api/inference is LSTM-only at fixed 0.8 and returns no fault_type)"
 )
-_ROW16_UPLOAD = "ADR-014 §1 row 16 (upload has no PhysicsValidator nocturnal-light rule)"
 _ROW20 = "ADR-014 §1 rows 20 and 21 (two precedence models: upload anomaly_rank_key picks spike_mad over out_of_bounds)"
 _ROW21 = "ADR-014 §1 row 21 (/api/inference carries no fault_type; live/comprehensive label from physics)"
 _ROW8_DAYLIGHT = (
@@ -103,6 +102,12 @@ _ROW8_DAYLIGHT = (
 # still flag it as accuracy_decline. This is the accepted recall cost measured
 # in #202 (daylight level shifts 7/12 with the flag off). The noise case still
 # fires on upload.
+#
+# T-PV-3 (ADR-101 D1, 8.4 C4, 2026-12-24): the pipeline no longer calls
+# PhysicsValidator, so night_light (02:00 window with light on) is quiet on
+# live and /comprehensive as on upload and /api/inference. Its four strict
+# xfails (row 16 on upload=comprehensive and upload=live, rows 5/21 on
+# inference=comprehensive and live=inference) XPASSed and are plain assertions.
 EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
     "score:live=inference": {},
     "score:comprehensive=inference": {"oob": _ROW2_GATE},
@@ -110,24 +115,22 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
     "verdict:live=comprehensive": {},
     "verdict:upload=comprehensive": {
         "oob": _ROW20,
-        "night_light": _ROW16_UPLOAD,
         "heat_excursion": _ROW1_16,
         "level_shift": _ROW8_DAYLIGHT,
     },
     "verdict:upload=live": {
         "oob": _ROW20,
-        "night_light": _ROW16_UPLOAD,
         "heat_excursion": _ROW1_16,
         "level_shift": _ROW8_DAYLIGHT,
     },
     "verdict:inference=comprehensive": {
         case: _ROW5_OQ6
-        for case in ("spike", "noise", "level_shift", "oob", "stuck", "night_light", "heat_excursion")
+        for case in ("spike", "noise", "level_shift", "oob", "stuck", "heat_excursion")
     },
     "verdict:live=inference": {
         **{
             case: _ROW5_OQ6
-            for case in ("spike", "noise", "level_shift", "oob", "stuck", "night_light")
+            for case in ("spike", "noise", "level_shift", "oob", "stuck")
         },
         "heat_excursion": _ROW21,
     },
@@ -135,9 +138,10 @@ EXPECTED_DIVERGENCE: dict[str, dict[str, str]] = {
 
 # Clock checks only apply where the path did the clock-reading work.
 # Live enrichment (the explain run) starts with a live episode, which since
-# ADR-014 B4 is the rule verdict: every case but the two clean windows.
+# ADR-014 B4 is the rule verdict: every case but the two clean windows and,
+# since T-PV-3 removed the nocturnal-light rule, night_light.
 _LIVE_ENRICHED: tuple[str, ...] = (
-    "spike", "noise", "level_shift", "oob", "stuck", "night_light", "heat_excursion",
+    "spike", "noise", "level_shift", "oob", "stuck", "heat_excursion",
 )
 # /api/inference emits high_anomalies only above ANOMALY_THRESHOLD.
 _INFERENCE_FLAGGED: tuple[str, ...] = ("heat_excursion",)
@@ -288,14 +292,16 @@ def test_wall_clock_is_frozen_and_sequence_time_fixed(harness: dict[str, Any]) -
     heat = harness["cases"]["heat_excursion"]
     ts = heat["paths"]["inference"]["high_anomaly_timestamp"]
     assert ts.replace("Z", "+00:00") == heat["window_end"] != FROZEN_NOW.isoformat()
-    # The same night window with light on: live enrichment now gets the window
-    # end (02:00), so it confirms nocturnal light like /comprehensive, with the
-    # clock frozen at noon (ADR-014 B1, rows 12, 16, 26).
+    # The night window with light on (02:00) is quiet on both pipeline paths
+    # and carries no physics reason: the nocturnal-light rule is gone (T-PV-3,
+    # ADR-101 8.4 C4), so no live episode starts the explain run.
     night = harness["cases"]["night_light"]["paths"]
     assert harness["cases"]["night_light"]["window_end"].startswith("2026-07-03T02:00")
-    assert night["comprehensive"]["physics"] == "nocturnal_light"
-    assert night["live"]["enrichment"]["ran"] is True
-    assert night["live"]["enrichment"]["physics"] == "nocturnal_light"
+    for path in ("comprehensive", "live"):
+        assert night[path]["is_anomaly"] is False, (path, night[path])
+        assert night[path]["fault_type"] is None, (path, night[path])
+        assert night[path]["physics"] in (None, ""), (path, night[path])
+    assert night["live"]["enrichment"]["ran"] is False
 
 
 def test_comprehensive_response_carries_fault_type(harness: dict[str, Any]) -> None:

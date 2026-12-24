@@ -25,7 +25,6 @@ from src.config import INPUT_DIM, LATENT_DIM, MODEL_CONFIG, RANDOM_SEED, SEQ_LEN
 from src.db.models import Base
 from src.models.inference import AnomalyDetector
 from src.models.lstm_vae import LSTMVAE
-from src.models.physics_validator import ValidationResult
 from src.api.services import upload_portions
 from src.api.services.upload_portions import PortionScores, UploadStreamState, finalize_scores
 from src.models.scoring import API_PROFILE, BATCH_PROFILE, STREAM_PROFILE
@@ -83,13 +82,9 @@ async def test_lstm_above_threshold_alone_is_not_an_alert(
         path,
     )
     pipeline = ComprehensiveInferencePipeline(detector=AnomalyDetector(checkpoint_path=path))
-    neutral = ValidationResult(suppressed=False, confirmed=False, reason="")
     with patch(
         "src.models.inference.AnomalyDetector.predict_batch_enriched",
         side_effect=_high_scores,
-    ), patch(
-        "src.api.services.comprehensive_pipeline.PhysicsValidator.validate",
-        return_value=neutral,
     ), patch(
         "src.api.services.comprehensive_pipeline.BandBreachDetector.detect",
         return_value=[],

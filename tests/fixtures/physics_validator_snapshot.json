@@ -23,11 +23,6 @@
     "root_cause": "normal"
    },
    "situation": "CO2 window mean 2500 ppm",
-   "validator": {
-    "confirmed": true,
-    "reason": "co2_out_of_range",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "co2_low": {
@@ -52,76 +47,60 @@
     "root_cause": "normal"
    },
    "situation": "CO2 window mean 150 ppm",
-   "validator": {
-    "confirmed": true,
-    "reason": "co2_out_of_range",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "co_rise_fast_day": {
    "api": {
-    "fault_type": "spike_fault",
-    "is_anomaly": true,
-    "physics_validation": "psychrometric_impossibility",
-    "root_cause": "humidity_limit_exceeded"
+    "fault_type": null,
+    "is_anomaly": false,
+    "physics_validation": "",
+    "root_cause": "normal"
    },
    "api_climate_context": null,
    "expect": "quiet",
    "note": "clean_day + linspace(0, 8.0) C on temperature and linspace(0, 32.0) points on humidity",
    "rules_only": {
-    "affected_sensors": [
-     "temperature",
-     "humidity"
-    ],
+    "affected_sensors": [],
     "detectors": [],
-    "fault_type": "spike_fault",
-    "is_anomaly": true,
-    "physics_validation": "psychrometric_impossibility",
-    "reasoning": "Physics validator: psychrometric_impossibility",
+    "fault_type": null,
+    "is_anomaly": false,
+    "physics_validation": "",
+    "reasoning": "",
     "root_cause": "normal"
    },
    "situation": "Misting, fast",
-   "validator": {
-    "confirmed": true,
-    "reason": "psychrometric_impossibility",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "co_rise_slow_band_breach": {
    "api": {
-    "fault_type": null,
-    "is_anomaly": false,
-    "physics_validation": "normal_diurnal_variation",
-    "root_cause": "physically_suppressed"
+    "fault_type": "humidity_band_high",
+    "is_anomaly": true,
+    "physics_validation": "",
+    "root_cause": "crop_setpoint_band_breach"
    },
    "api_climate_context": null,
    "expect": "alarm",
    "note": "window of co_rise_slow_day (clean_day + linspace(0, 2.0) C on temperature and linspace(0, 15.0) points on humidity (ADR-101 11.5.5)); tenant pv-snapshot-co_rise_slow_band_breach has the saved band humidity day [60.0, 70.0] %RH, night none, seeded with set_overrides for every pipeline call of the case",
    "rules_only": {
-    "affected_sensors": [],
+    "affected_sensors": [
+     "humidity"
+    ],
     "detectors": [],
-    "fault_type": null,
-    "is_anomaly": false,
-    "physics_validation": "normal_diurnal_variation",
-    "reasoning": "Suppressed by physics validator: normal_diurnal_variation",
-    "root_cause": "physically_suppressed"
+    "fault_type": "humidity_band_high",
+    "is_anomaly": true,
+    "physics_validation": "",
+    "reasoning": "humidity day mean 74.7 exceeds configured max 70",
+    "root_cause": "crop_setpoint_band_breach"
    },
    "situation": "Slow joint rise that breaches the operator's saved band",
-   "validator": {
-    "confirmed": false,
-    "reason": "normal_diurnal_variation",
-    "suppressed": true
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "co_rise_slow_day": {
    "api": {
     "fault_type": null,
     "is_anomaly": false,
-    "physics_validation": "normal_diurnal_variation",
-    "root_cause": "physically_suppressed"
+    "physics_validation": "",
+    "root_cause": "normal"
    },
    "api_climate_context": null,
    "expect": "quiet",
@@ -131,16 +110,11 @@
     "detectors": [],
     "fault_type": null,
     "is_anomaly": false,
-    "physics_validation": "normal_diurnal_variation",
-    "reasoning": "Suppressed by physics validator: normal_diurnal_variation",
-    "root_cause": "physically_suppressed"
+    "physics_validation": "",
+    "reasoning": "",
+    "root_cause": "normal"
    },
    "situation": "Misting, slow: T and RH rise together",
-   "validator": {
-    "confirmed": false,
-    "reason": "normal_diurnal_variation",
-    "suppressed": true
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "cold_house": {
@@ -165,11 +139,6 @@
     "root_cause": "normal"
    },
    "situation": "Air down to 3 \u00b0C",
-   "validator": {
-    "confirmed": true,
-    "reason": "temperature_out_of_range",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "diurnal_opposed_day": {
@@ -192,11 +161,6 @@
     "root_cause": "normal"
    },
    "situation": "Normal day: temperature up, humidity down",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "hd_agree_api": {
@@ -221,11 +185,6 @@
     "root_cause": "normal"
    },
    "situation": "The same with a deficit that agrees",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "hd_mismatch_api": {
@@ -250,11 +209,6 @@
     "root_cause": "normal"
    },
    "situation": "API caller sends a measured humidity deficit that disagrees with the computed one",
-   "validator": {
-    "confirmed": false,
-    "reason": "",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "hot_house": {
@@ -279,40 +233,28 @@
     "root_cause": "normal"
    },
    "situation": "Air about 55 \u00b0C for the whole window (the golden `heat_excursion` window)",
-   "validator": {
-    "confirmed": true,
-    "reason": "temperature_out_of_range",
-    "suppressed": false
-   },
    "window_end": "2026-07-02T12:00:00+00:00"
   },
   "night_lamp": {
    "api": {
-    "fault_type": "spike_fault",
-    "is_anomaly": true,
-    "physics_validation": "nocturnal_light",
-    "root_cause": "humidity_limit_exceeded"
+    "fault_type": null,
+    "is_anomaly": false,
+    "physics_validation": "",
+    "root_cause": "normal"
    },
    "api_climate_context": null,
    "expect": "quiet",
    "note": "golden night_light: 02:00 window with light 300.0 W/m2 (nocturnal-light rule)",
    "rules_only": {
-    "affected_sensors": [
-     "light"
-    ],
+    "affected_sensors": [],
     "detectors": [],
-    "fault_type": "spike_fault",
-    "is_anomaly": true,
-    "physics_validation": "nocturnal_light",
-    "reasoning": "Physics validator: nocturnal_light",
+    "fault_type": null,
+    "is_anomaly": false,
+    "physics_validation": "",
+    "reasoning": "",
     "root_cause": "normal"
    },
    "situation": "Lamp light at 02:00 UTC",
-   "validator": {
-    "confirmed": true,
-    "reason": "nocturnal_light",
-    "suppressed": false
-   },
    "window_end": "2026-07-03T02:00:00+00:00"
   }
  }
