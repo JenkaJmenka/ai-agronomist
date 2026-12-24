@@ -9979,8 +9979,8 @@
       "notes": "Effort: S for the person (two commands, one read, one commit); each arm is two uploads of the tenant year; the wall time is not known and is reported. Planned 2026-12-24 (ADR-102 section 11.3, ADR-090 section 9.6.7 step 7). OWNER OF THE FILES: tests/research/results/ is qa-engineer's; THE RUNNER IS A PERSON ON THE MAC. THE BASE IS agent/HI-17 AFTER THE JOIN: the orchestrator merges origin/main (which then holds CS-10 and the control set) into agent/HI-17 after HI-17's verifier PASS, pushes it, and waits for a green CI full suite (ADR-090 section 9.6.6 items 4 and 5); dispatch.sh then finds both dependencies as ancestors of the base. If that merge conflicts, the orchestrator stops and reports to Eugene; this task does not start. WHAT THE RUN CAN AND CANNOT SAY (ADR-102 L8, section 11.3): the upload calibrates itself on the file that holds the faults and takes its rest weeks itself, so G09 can be found here and lost in the fault check, or the reverse; R01 (a month at saturation) is read as a count, not as a verdict on the rule (ADR-102 open question 9); neither arm is 'today's score' of CS-8, because both store a season map. KNOWN WAYS IT CAN COME OUT, none a surprise: the rule inert in an upload (no humidity binding usable, or no level in two weeks of a season); equal lines in both arms; G09 found in both, lost in both, or in one. Each is a result for Eugene. NOT KNOWN TO THE ARCHITECT: the interpreter the control set uses on the Mac is taken from CS-8's command ($HOME/Projects/grovsen-sn-venv); if it lacks a dependency of the joined branch, the command says so and the person reports it. ALERTING STAYS OFF: the runner refuses to start when SITE_DETECTOR_ALERTING_FORCE_OFF is set, and sets nothing. Not run by the architect: any command.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -10014,8 +10014,8 @@
       "notes": "Effort: S for the person (one run, three quick commands, one comparison, one commit). Planned 2026-12-24 (ADR-090 section 9.6.7, step 8); it follows HI-6R's spec step for step. What differs from HI-6R: the run worktree is at the joined origin/agent/HI-17 and the branch starts from origin/agent/CS-11; the eight files already exist on the line (HI-6R's) and are replaced; STEP 1 checks the mark of the fix; STEP 4 compares with HI-6R on origin/agent/HI-10R and splits the differing episodes into humidity stuck_tolerant and anything else; equality with the earlier run is NOT expected. What does not differ: the runner, its arguments, the three summary commands, the eight file names, the read of section 6 and its pass rule. OWNER OF THE FILES: tests/research/results/ is qa-engineer's; THE RUNNER IS A PERSON ON THE MAC. THE PASS RULE IS FIXED IN ADR-090 SECTION 6 AND IN HI-5'S CODE: met is necessary for the merge, not sufficient; the fault check (HI-10R2) is the other necessary word; the merge is Eugene's at HI-G2. THE TASK PASSES ON A COMPLETE AND REPRODUCIBLE REPORT WHATEVER THE WORD. HI-6R's figures are not briefed as values: the architect did not read its files; the comparison reads both committed files. origin/agent/HI-10R and origin/agent/HI-6 are not merged, rebased or deleted. A humidity binding may read alerting because the runner unsets the force-off for the run; report it first. NOT VERIFIED BY THE ARCHITECT (no shell): that run_real_data_recheck and the three summary tools run unchanged on the joined branch (main's regime-period code is in the runner they call); a failure there is reported with its last lines, not repaired on the Mac. DATES (ADR-090 section 4): the tenant file is 2025 data shifted into 2026 on purpose. ALERTING STAYS OFF in production. Not run by the architect: any command.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
@@ -10045,8 +10045,8 @@
       "notes": "Effort: S for the person: two harness runs (each one clean run plus eight injected runs of the product path) and one quick read. Planned 2026-12-24 (ADR-090 section 9.6.7, step 9); it follows HI-10R's spec step for step. What differs from HI-10R: the arms run at the joined origin/agent/HI-17; the four files exist on the line (HI-10R's) and are replaced; STEP 1 checks the mark of the fix and that the read, the arm runner and the fault specs are byte for byte those of HI-10R; STEP 4 compares with HI-10R. What does not differ: the commands of the arms and of the read, the exit codes, the four file names, and every part of the pass rule of section 9.3 (d). UNLIKE HI-10R IT DOES NOT WAIT FOR 'EQUAL NUMBERS' of the re-measure: HI-6R2 is not expected to equal HI-6R; this run needs only that HI-6R2 is committed. OWNER OF THE FILES: tests/research/results/ is qa-engineer's; THE RUNNER IS A PERSON ON THE MAC. Its word is necessary for the merge, as is the word of section 6; neither is sufficient; the merge is Eugene's at HI-G2. WHAT THE CHECK CAN AND CANNOT SAY (sections 9.3 (b) and 9.6.5): levels and caps come from the 13 calibration weeks only, so it is a lower bound for production's loss; the fix was designed after the lost onset was known and the same 24 onsets are run again, so a met here is weaker evidence than a met before the fix would have been; the eight variants of one onset are one event seen eight times. The values 0.1, 35 and seed 0 in the acceptance are the rule's own constants as committed on origin/agent/HI-10R (2026-12-23), not targets. HI-10R's counts are not briefed as values to reach; the comparison reads both committed files. ALERTING STAYS OFF in production. Not run by the architect: any command.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     }
   ]
