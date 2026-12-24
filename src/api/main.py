@@ -59,6 +59,7 @@ from src.api.routes import (
     monitoring,
     operational_config,
     readings,
+    regime_periods,
     review_queue,
     seasonal_baselines,
     site_channels,
@@ -457,6 +458,7 @@ app.include_router(seasonal_baselines.router)
 app.include_router(backfill.router)
 app.include_router(drift_watch.router)
 app.include_router(site_channels.router)
+app.include_router(regime_periods.router)
 app.include_router(channel_mapping.router)
 
 

@@ -11,6 +11,7 @@ import {
   SetpointsEditor,
   useConfigDraft,
 } from "@/features/configuration/components/ConfigEditors";
+import { RegimePeriodsSection } from "@/features/configuration/components/RegimePeriodsSection";
 import { useOperationalConfig } from "@/features/configuration/hooks/useOperationalConfig";
 import { useScope } from "@/lib/useScope";
 
@@ -168,6 +169,8 @@ function ConfigurationBody() {
           onChange={(season_map) => setDraft((prev) => (prev ? { ...prev, season_map } : prev))}
         />
       </Card>
+
+      <RegimePeriodsSection />
     </div>
   );
 }

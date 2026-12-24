@@ -465,7 +465,13 @@ class AirCanopyPairCheck(_PairCheck):
     accepts_site_context = True
     # The runner selects clean weeks per season only for a kind that declares it (ADR-048 section 9.3).
     calibrates_per_season = True
+    # Canopy against air assumes a crop: every episode (ADR-107 D6).
+    declares_crop_assumption = True
     _QUANTITIES: Tuple[str, ...] = (Q_AIR_T, Q_CANOPY_T)
+
+    def assumes_crop(self, bound: Bound, context: Optional[SiteContext], episode: Episode) -> bool:
+        """True for every episode: a canopy reading needs a crop (ADR-107 D6)."""
+        return True
 
     def context_signature(self, bound: Bound, context: Optional[SiteContext]) -> Optional[str]:
         """Digest of the context parts this check uses; None without context or without either part."""

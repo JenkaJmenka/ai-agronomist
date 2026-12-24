@@ -124,6 +124,17 @@ describe("DetectorEpisodeCard", () => {
     expect(card).not.toContain("0.000");
   });
 
+  it("labels an activity in empty house episode", () => {
+    render(
+      <DetectorEpisodeCard episode={{ ...SITE_EPISODE, detector: "activity_in_empty_house" }} />,
+    );
+    expect(text("detector-episode-detector")).toContain("Activity in a greenhouse marked empty");
+    const why = text("detector-episode-why");
+    expect(why).toContain("Something ran in the greenhouse during a period you marked as empty");
+    expect(why).toContain("The facts are listed; the cause is not known.");
+    expect(why).not.toContain(NEUTRAL_DETECTOR_REASON);
+  });
+
   it("falls back to neutral text for an unknown detector id", () => {
     render(<DetectorEpisodeCard episode={{ ...SITE_EPISODE, detector: "pair_future_kind" }} />);
     expect(text("detector-episode-detector")).toContain("pair future kind");

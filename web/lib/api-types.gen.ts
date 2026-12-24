@@ -1896,6 +1896,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/greenhouses/{greenhouse_id}/regime-periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Regime Periods
+         * @description The regime periods of one greenhouse, newest start first.
+         */
+        get: operations["get_regime_periods_api_greenhouses__greenhouse_id__regime_periods_get"];
+        put?: never;
+        /**
+         * Post Regime Period
+         * @description Mark a period; 409 when it overlaps another period of the greenhouse.
+         *
+         *     After the response, a background pass applies the new period's day range
+         *     to the greenhouse's stored data (ADR-107 D9).
+         */
+        post: operations["post_regime_period_api_greenhouses__greenhouse_id__regime_periods_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/greenhouses/{greenhouse_id}/regime-periods/{period_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Regime Period
+         * @description Replace kind and dates of one period; 404 for a period of another scope.
+         *
+         *     After the response, a background pass applies the change to the
+         *     greenhouse's stored data over the union of the old and the new day range
+         *     (ADR-107 D9).
+         */
+        put: operations["put_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__put"];
+        post?: never;
+        /**
+         * Delete Regime Period
+         * @description Delete one period; 404 for a period of another scope.
+         *
+         *     After the response, a background pass applies the removal to the
+         *     greenhouse's stored data over the old day range, which brings silenced
+         *     episodes back (ADR-107 D9).
+         */
+        delete: operations["delete_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/greenhouses/{greenhouse_id}/channel-mapping/runs": {
         parameters: {
             query?: never;
@@ -4473,6 +4532,71 @@ export interface components {
              * @description Mean minutes to resolve this cause
              */
             avg_time_to_resolve_minutes?: number | null;
+        };
+        /**
+         * RegimePeriodBody
+         * @description Create or replace one regime period.
+         *
+         *     ``end_date`` None is an open period. Any date is accepted, past or future;
+         *     an end before the start is refused (422).
+         */
+        RegimePeriodBody: {
+            /** Tenant Id */
+            tenant_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "empty" | "no_crop";
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** End Date */
+            end_date?: string | null;
+        };
+        /**
+         * RegimePeriodItem
+         * @description One stored regime period; ``end_date`` None is an open period.
+         */
+        RegimePeriodItem: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "empty" | "no_crop";
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** End Date */
+            end_date?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * RegimePeriodsResponse
+         * @description The regime periods of one greenhouse, newest start first.
+         */
+        RegimePeriodsResponse: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Greenhouse Id */
+            greenhouse_id: string;
+            /** Periods */
+            periods: components["schemas"]["RegimePeriodItem"][];
         };
         /**
          * RepeatCountSummary
@@ -8288,6 +8412,154 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ChannelVocabularyResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_regime_periods_api_greenhouses__greenhouse_id__regime_periods_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegimePeriodsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_regime_period_api_greenhouses__greenhouse_id__regime_periods_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegimePeriodBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegimePeriodItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+                period_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegimePeriodBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegimePeriodItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_regime_period_api_greenhouses__greenhouse_id__regime_periods__period_id__delete: {
+        parameters: {
+            query: {
+                tenant_id: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+                "X-Tenant-Id"?: string | null;
+            };
+            path: {
+                greenhouse_id: string;
+                period_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
