@@ -45,14 +45,25 @@ function baseUrl(gh: string): string {
   return `/api/bff/greenhouses/${encodeURIComponent(gh)}/regime-periods`;
 }
 
-/** Throws an Error carrying the server's detail when it is a string (e.g. the 409 overlap text). */
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/**
+ * Throws an Error carrying the server's text (e.g. the 409 overlap text). The API
+ * answers errors as `{ message, request_id }` and the BFF passes the body through,
+ * so `message` is read first; `detail` is a fallback; otherwise the status is given.
+ */
 async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
-  const detail = await res
+  const text = await res
     .json()
-    .then((body: { detail?: unknown }) => body.detail)
+    .then(
+      (body: { message?: unknown; detail?: unknown } | null) =>
+        nonEmptyString(body?.message) ?? nonEmptyString(body?.detail),
+    )
     .catch(() => undefined);
-  throw new Error(typeof detail === "string" ? detail : `Request failed (${res.status})`);
+  throw new Error(text ?? `Request failed (${res.status})`);
 }
 
 function body(tenant: string, input: RegimePeriodInput): string {

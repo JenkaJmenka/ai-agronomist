@@ -22,7 +22,7 @@ async function mockBff(page: Page, initial: Period[]): Promise<Api> {
   const api: Api = { rows: [...initial], writes: [] };
   // Fallback first: Playwright matches the most recently registered route first.
   await page.route("**/api/bff/**", (route) =>
-    route.fulfill({ status: 404, json: { detail: "not mocked" } }),
+    route.fulfill({ status: 404, json: { message: "not mocked", request_id: "e2e" } }),
   );
   await page.route("**/api/bff/config/**", (route) =>
     route.fulfill({
@@ -107,7 +107,7 @@ test("a user adds a past period on the Greenhouse Profile page and sees it in th
   await expect(panel).toHaveCount(0);
   await expect(page).not.toHaveURL(/edit_period=/);
   await expect(section.getByRole("status")).toHaveText(
-    "Saved. The checks are being re-run in the background.",
+    "Saved. The checks are being re-run in the background. If old alerts for these dates are still shown after a few minutes, open the period and save it again.",
   );
   const row = section.getByTestId("regime-period-p-new");
   await expect(row).toContainText("No crop");
