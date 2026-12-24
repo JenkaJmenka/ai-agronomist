@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Optional
-
 import numpy as np
 import pytest
 
@@ -14,7 +11,6 @@ from src.models.physical_limits import (
     TEMPERATURE_OUT_OF_RANGE,
     check_physical_limits,
 )
-from src.models.physics_validator import PhysicsValidator
 
 _ROWS = 20
 
@@ -115,27 +111,3 @@ def test_wrong_shape_gives_no_verdict() -> None:
     three_columns[:, 2] = 2500.0  # CO2 outside
     assert check_physical_limits(three_columns) is None
 
-
-_GRID_CO2_MEANS = [150.0, 200.0, 1000.0, 2000.0, 2500.0]
-_GRID_TEMPERATURES = [4.0, 5.0, 25.0, 45.0, 46.0]
-_NOON_UTC = datetime(2026, 6, 15, 12, 0, tzinfo=timezone.utc)
-
-
-@pytest.mark.parametrize("temperature", _GRID_TEMPERATURES)
-@pytest.mark.parametrize("co2_mean", _GRID_CO2_MEANS)
-def test_agrees_with_rules_3_and_4_of_the_validator(
-    co2_mean: float, temperature: float
-) -> None:
-    """The function returns what rules 3 and 4 of PhysicsValidator return.
-
-    Temperature and humidity are constant and light is 0 at noon UTC, so rules
-    1, 2 and 5 cannot fire. Deleted by T-PV-2 together with rules 3 and 4.
-    """
-    window = _window(temperature=temperature, humidity=65.0, light=0.0)
-    # CO2 alternates +-10 around the mean (the mean stays exact).
-    window[:, 2] = co2_mean + np.where(np.arange(_ROWS) % 2 == 0, 10.0, -10.0)
-    assert float(np.mean(window[:, 2])) == co2_mean
-
-    result: Optional[str] = check_physical_limits(window)
-    reason = PhysicsValidator.validate(window, _NOON_UTC).reason
-    assert reason == (result or "")

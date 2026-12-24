@@ -137,7 +137,7 @@ def _shifted(base: np.ndarray, column: int, delta: float) -> np.ndarray:
 
 
 def mean_step(window: np.ndarray, column: int) -> float:
-    """Mean of the per-row differences of one column (rule 1 and rule 5 read it)."""
+    """Mean of the per-row differences of one column (rule 1 reads it)."""
     return float(np.mean(np.diff(window[:, column])))
 
 
@@ -218,16 +218,6 @@ def build_cases() -> list[PhysicsCase]:
 # --------------------------------------------------------------------------
 # The three layers
 # --------------------------------------------------------------------------
-
-
-class _NeutralValidator:
-    """Stands in for PhysicsValidator in the one neutral comparison of the band test."""
-
-    @staticmethod
-    def validate(sequence: np.ndarray, timestamp: datetime, utc_offset_hours: int = 0) -> Any:
-        from src.models.physics_validator import ValidationResult
-
-        return ValidationResult(suppressed=False, confirmed=False, reason="")
 
 
 def validator_record(case: PhysicsCase) -> dict[str, Any]:
@@ -385,25 +375,35 @@ def test_physics_snapshot_reproduced_exactly(snapshot: dict[str, Any]) -> None:
         )
 
 
+# T-PV-2 (ADR-101 D1, 11.5.6): rules 3, 4 and 5 are gone; only rules 1 and 2
+# name a reason, and nothing is suppressed.
 _EXPECTED_VALIDATOR: dict[str, tuple[bool, bool, str]] = {
     "diurnal_opposed_day": (False, False, ""),
     "hd_mismatch_api": (False, False, ""),
     "hd_agree_api": (False, False, ""),
-    "co_rise_slow_day": (True, False, "normal_diurnal_variation"),
-    "co_rise_slow_band_breach": (True, False, "normal_diurnal_variation"),
+    "co_rise_slow_day": (False, False, ""),
+    "co_rise_slow_band_breach": (False, False, ""),
     "co_rise_fast_day": (False, True, "psychrometric_impossibility"),
     "night_lamp": (False, True, "nocturnal_light"),
-    "co2_low": (False, True, "co2_out_of_range"),
-    "co2_high": (False, True, "co2_out_of_range"),
-    "cold_house": (False, True, "temperature_out_of_range"),
-    "hot_house": (False, True, "temperature_out_of_range"),
+    "co2_low": (False, False, ""),
+    "co2_high": (False, False, ""),
+    "cold_house": (False, False, ""),
+    "hot_house": (False, False, ""),
+}
+
+# The reason src/models/physical_limits.check_physical_limits gives each limit case.
+_EXPECTED_LIMIT_REASON: dict[str, str] = {
+    "co2_low": "co2_out_of_range",
+    "co2_high": "co2_out_of_range",
+    "cold_house": "temperature_out_of_range",
+    "hot_house": "temperature_out_of_range",
 }
 
 
 def test_each_case_hits_the_rule_it_is_named_for(
     snapshot: dict[str, Any], cases_by_id: dict[str, PhysicsCase]
 ) -> None:
-    """Validator layer per case: every rule-naming return of validate, both sides of rules 3 and 4."""
+    """Validator layer per case: rules 1 and 2 still name their reason; the limit and slow cases are neutral."""
     assert set(_EXPECTED_VALIDATOR) == set(CASE_IDS)
     for case_id, (suppressed, confirmed, reason) in _EXPECTED_VALIDATOR.items():
         recorded = snapshot["cases"][case_id]["validator"]
@@ -413,7 +413,7 @@ def test_each_case_hits_the_rule_it_is_named_for(
         # The live call, not only the recorded one.
         assert validator_record(cases_by_id[case_id]) == recorded, case_id
 
-    # Both sides of rule 3 and rule 4 are really on their own side.
+    # The limit cases are really outside PLAUSIBILITY_LIMITS (checked by physical_limits now).
     co2 = {k: float(np.mean(cases_by_id[k].window[:, 2])) for k in ("co2_low", "co2_high")}
     assert co2["co2_low"] < 200.0, co2
     assert co2["co2_high"] > 2000.0, co2
@@ -431,36 +431,32 @@ def test_each_case_hits_the_rule_it_is_named_for(
     assert float(np.max(slow[:, 0])) < 40.0
     np.testing.assert_array_equal(cases_by_id["co_rise_slow_band_breach"].window, slow)
 
-    # co_rise_fast_day stays inside rule 4 and the humidity scale while beating rule 1.
+    # co_rise_fast_day stays inside the temperature limit and the humidity scale while beating rule 1.
     fast = cases_by_id["co_rise_fast_day"].window
     assert mean_step(fast, 0) > 0.5 and mean_step(fast, 1) > 1.0
     assert float(np.max(fast[:, 0])) <= 45.0 and float(np.max(fast[:, 1])) <= 98.0
 
 
-def test_band_breach_is_hidden_by_rule_5_today(
+def test_band_breach_is_promoted_without_rule_5(
     snapshot: dict[str, Any], cases_by_id: dict[str, PhysicsCase], tmp_path: Path
 ) -> None:
-    """Rule 5 suppresses a window that breaches the saved band; neutral physics promotes it."""
-    today = snapshot["cases"]["co_rise_slow_band_breach"]["rules_only"]
-    assert today["is_anomaly"] is False, today
-    assert today["physics_validation"] == "normal_diurnal_variation", today
-    assert today["fault_type"] is None, today
-
+    """Without rule 5 the window that breaches the saved band is promoted by the band, unpatched."""
     case = cases_by_id["co_rise_slow_band_breach"]
     assert case.setpoints == BAND_SETPOINTS
     assert float(case.window[-1, 1]) > BAND_DAY_LIMITS[1]
-    with patch("src.api.services.comprehensive_pipeline.PhysicsValidator", _NeutralValidator):
-        neutral = rules_only_record(pipeline_result(case, tmp_path / "neutral.db", layer="rules_only"))
-    assert neutral["is_anomaly"] is True, neutral
-    assert neutral["physics_validation"] == "", neutral
-    assert neutral["detectors"] == [], neutral  # promoted by the band, not by a rule vote
-    assert BAND_CHANNEL in neutral["affected_sensors"], neutral
-    assert neutral["fault_type"] is not None, neutral
 
-    # The band is what promotes: the same neutral window without the saved band stays quiet.
+    recorded = snapshot["cases"]["co_rise_slow_band_breach"]["rules_only"]
+    live = rules_only_record(pipeline_result(case, tmp_path / "banded.db", layer="rules_only"))
+    assert live == recorded, (live, recorded)
+    assert live["is_anomaly"] is True, live
+    assert live["physics_validation"] == "", live
+    assert live["detectors"] == [], live  # promoted by the band, not by a rule vote
+    assert BAND_CHANNEL in live["affected_sensors"], live
+    assert live["fault_type"] is not None, live
+
+    # The band is what promotes: the same window without the saved band stays quiet.
     unbanded = PhysicsCase(case.case_id, case.window, case.window_end, case.note)
-    with patch("src.api.services.comprehensive_pipeline.PhysicsValidator", _NeutralValidator):
-        plain = rules_only_record(pipeline_result(unbanded, tmp_path / "plain.db", layer="rules_only"))
+    plain = rules_only_record(pipeline_result(unbanded, tmp_path / "plain.db", layer="rules_only"))
     assert plain["is_anomaly"] is False, plain
 
 
@@ -472,28 +468,29 @@ def test_limit_cases_alert_without_rules_3_and_4(
 ) -> None:
     """The limits check alone gives the alarm rules 3 and 4 gave (ADR-101 section 11.5.6).
 
-    PhysicsValidator is patched to the neutral outcome, as in the band test, so
-    rules 3 and 4 cannot fire; check_physical_limits is NOT patched. The real
-    run_rules (as the live tick calls it) and run must then reproduce the
-    committed rules_only and api records of co2_low, co2_high, cold_house and
-    hot_house (the golden heat_excursion window) field for field. On
-    diurnal_opposed_day, a normal day, both layers also equal their committed
-    records: the check adds no alarm. T-PV-2 removes the patch together with
-    rules 3 and 4.
+    Rules 3 and 4 are deleted (T-PV-2); nothing is patched. The real run_rules
+    (as the live tick calls it) and run must reproduce the committed rules_only
+    and api records of co2_low, co2_high, cold_house and hot_house (the golden
+    heat_excursion window) field for field: anomalies with the reason of
+    check_physical_limits and the committed fault type. On diurnal_opposed_day,
+    a normal day, both layers also equal their committed records: the check
+    adds no alarm.
     """
     committed = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["cases"]
     for case_id in (*LIMIT_CASES, "diurnal_opposed_day"):
         case = cases_by_id[case_id]
-        with patch("src.api.services.comprehensive_pipeline.PhysicsValidator", _NeutralValidator):
-            rules = rules_only_record(
-                pipeline_result(case, tmp_path / f"{case_id}-rules.db", layer="rules_only")
-            )
-            api = api_record(pipeline_result(case, tmp_path / f"{case_id}-api.db", layer="api"))
+        rules = rules_only_record(
+            pipeline_result(case, tmp_path / f"{case_id}-rules.db", layer="rules_only")
+        )
+        api = api_record(pipeline_result(case, tmp_path / f"{case_id}-api.db", layer="api"))
         assert rules == committed[case_id]["rules_only"], (case_id, rules)
         assert api == committed[case_id]["api"], (case_id, api)
         if case_id in LIMIT_CASES:
-            assert rules["is_anomaly"] is True and api["is_anomaly"] is True, case_id
-            assert rules["physics_validation"] == _EXPECTED_VALIDATOR[case_id][2], (case_id, rules)
+            reason = _EXPECTED_LIMIT_REASON[case_id]
+            for layer, record in (("rules_only", rules), ("api", api)):
+                assert record["is_anomaly"] is True, (case_id, layer, record)
+                assert record["physics_validation"] == reason, (case_id, layer, record)
+                assert record["fault_type"] is not None, (case_id, layer, record)
         else:
             assert rules["is_anomaly"] is False and api["is_anomaly"] is False, case_id
 
