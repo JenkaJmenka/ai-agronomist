@@ -61,24 +61,21 @@
   },
   "co_rise_fast_day": {
    "api": {
-    "fault_type": "spike_fault",
-    "is_anomaly": true,
-    "physics_validation": "psychrometric_impossibility",
-    "root_cause": "humidity_limit_exceeded"
+    "fault_type": null,
+    "is_anomaly": false,
+    "physics_validation": "",
+    "root_cause": "normal"
    },
    "api_climate_context": null,
    "expect": "quiet",
    "note": "clean_day + linspace(0, 8.0) C on temperature and linspace(0, 32.0) points on humidity",
    "rules_only": {
-    "affected_sensors": [
-     "temperature",
-     "humidity"
-    ],
+    "affected_sensors": [],
     "detectors": [],
-    "fault_type": "spike_fault",
-    "is_anomaly": true,
-    "physics_validation": "psychrometric_impossibility",
-    "reasoning": "Physics validator: psychrometric_impossibility",
+    "fault_type": null,
+    "is_anomaly": false,
+    "physics_validation": "",
+    "reasoning": "",
     "root_cause": "normal"
    },
    "situation": "Misting, fast",
@@ -290,23 +287,21 @@
   },
   "night_lamp": {
    "api": {
-    "fault_type": "spike_fault",
-    "is_anomaly": true,
-    "physics_validation": "nocturnal_light",
-    "root_cause": "humidity_limit_exceeded"
+    "fault_type": null,
+    "is_anomaly": false,
+    "physics_validation": "",
+    "root_cause": "normal"
    },
    "api_climate_context": null,
    "expect": "quiet",
    "note": "golden night_light: 02:00 window with light 300.0 W/m2 (nocturnal-light rule)",
    "rules_only": {
-    "affected_sensors": [
-     "light"
-    ],
+    "affected_sensors": [],
     "detectors": [],
-    "fault_type": "spike_fault",
-    "is_anomaly": true,
-    "physics_validation": "nocturnal_light",
-    "reasoning": "Physics validator: nocturnal_light",
+    "fault_type": null,
+    "is_anomaly": false,
+    "physics_validation": "",
+    "reasoning": "",
     "root_cause": "normal"
    },
    "situation": "Lamp light at 02:00 UTC",

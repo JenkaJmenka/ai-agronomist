@@ -509,6 +509,46 @@ def test_measured_hd_cases_reach_the_overlay_today(snapshot: dict[str, Any]) -> 
     assert mismatch["api_climate_context"]["measured_hd"] > agree["api_climate_context"]["measured_hd"]
 
 
+_PIPELINE_LAYERS: tuple[str, ...] = ("rules_only", "api")
+_OVERLAY_REASON: dict[str, str] = {
+    "hd_mismatch_api": "psychrometric_inconsistency",
+    "hd_agree_api": "psychrometric_consistent",
+}
+_VALIDATOR_ONLY_REASONS: tuple[str, ...] = (
+    "psychrometric_impossibility",
+    "nocturnal_light",
+    "normal_diurnal_variation",
+)
+
+
+def test_only_the_limits_check_and_the_overlay_give_a_physics_reason(
+    snapshot: dict[str, Any],
+) -> None:
+    """T-PV-3 (ADR-101 D1, 8.4 C3/C4): the pipeline no longer calls PhysicsValidator.
+
+    In the rules_only and api layers a physics reason comes only from
+    check_physical_limits (the four limit cases, which still alert) or, in
+    the api layer of the two hd cases, from the measured-HD overlay. Every
+    other case and layer carries no physics reason, and no reason of the
+    validator's rules shows up anywhere in a pipeline layer.
+    """
+    for case_id in CASE_IDS:
+        record = snapshot["cases"][case_id]
+        for layer in _PIPELINE_LAYERS:
+            result = record[layer]
+            reason = result["physics_validation"]
+            if case_id in _EXPECTED_LIMIT_REASON:
+                assert reason == _EXPECTED_LIMIT_REASON[case_id], (case_id, layer, result)
+                assert result["is_anomaly"] is True, (case_id, layer, result)
+            elif layer == "api" and case_id in _OVERLAY_REASON:
+                assert reason == _OVERLAY_REASON[case_id], (case_id, layer, result)
+            else:
+                assert reason in ("", None), (case_id, layer, result)
+            text = json.dumps(result)
+            for forbidden in _VALIDATOR_ONLY_REASONS:
+                assert forbidden not in text, (case_id, layer, forbidden, result)
+
+
 # --------------------------------------------------------------------------
 # Before/after table tool
 # --------------------------------------------------------------------------
