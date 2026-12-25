@@ -18,6 +18,7 @@ from src.api.services.site_detection_data import (
 from src.config import SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE, SYNTHETIC_SOURCE_PREFIX
 from src.db.models import (
     AnomalyEpisodeRecord,
+    CalibrationScreenSpan,
     RawReading,
     SiteChannel,
     SiteChannelEvent,
@@ -95,6 +96,25 @@ def _anomaly(onset: dt.datetime, end: dt.datetime, *, tenant: str = TENANT, ongo
         detected_ts=end,
         severity="warning",
         is_ongoing=ongoing,
+    )
+
+
+def _screen(
+    onset: dt.datetime,
+    end: dt.datetime,
+    *,
+    tenant: str = TENANT,
+    gh: str = GH,
+    channel: str = "measured_pipe_1_temp",
+):
+    """A rolling-z calibration screen row (ADR-101 section 11.7.9)."""
+    return CalibrationScreenSpan(
+        tenant_id=tenant,
+        greenhouse_id=gh,
+        source="rolling_z",
+        channel=channel,
+        onset_ts=onset,
+        end_ts=end,
     )
 
 
@@ -374,6 +394,69 @@ async def test_without_excluded_spans_the_result_is_unchanged(db_session):
     assert await _clean(db_session) == expected
     assert await _clean(db_session, excluded_spans=None) == expected
     assert await _clean(db_session, excluded_spans=[]) == expected
+
+
+# ------------------ calibration screen, condition (e) -------------------- #
+# ADR-101 section 11.7.9: the weeks the upload's rolling-z rule flags are kept
+# as calibration_screen_spans rows and block their weeks as anomaly rows do.
+
+
+async def test_a_screen_span_blocks_its_week(db_session):
+    await _seed_weeks(db_session, 4)
+    assert await _clean(db_session) == [_week(3), _week(2), _week(1), _week(0)]
+    db_session.add(_screen(W[1] + 2 * DAY, W[1] + 2 * DAY + dt.timedelta(minutes=20)))
+    await db_session.commit()
+    assert await _clean(db_session) == [_week(3), _week(2), _week(0)]
+    # Every channel key set and every caller sees it: no kind, no argument.
+    assert await _clean(db_session, keys=["temperature"]) == [_week(3), _week(2), _week(0)]
+
+
+async def test_a_screen_span_of_another_tenant_or_greenhouse_blocks_nothing(db_session):
+    await _seed_weeks(db_session, 4)
+    db_session.add(_screen(W[1] + DAY, W[1] + DAY + dt.timedelta(hours=1), tenant="t2"))
+    db_session.add(_screen(W[2] + DAY, W[2] + DAY + dt.timedelta(hours=1), gh="gh2"))
+    await db_session.commit()
+    assert await _clean(db_session) == [_week(3), _week(2), _week(1), _week(0)]
+
+
+async def test_a_screen_span_blocks_the_same_weeks_as_an_anomaly_row_of_the_same_span(db_session):
+    await _seed_weeks(db_session, 4)
+    nothing = await _clean(db_session)
+    assert nothing == [_week(3), _week(2), _week(1), _week(0)]
+    cases = {
+        "inside one week": (W[1] + 3 * DAY, W[1] + 3 * DAY + dt.timedelta(hours=2)),
+        "crosses a week boundary": (W[2] - dt.timedelta(hours=1), W[2] + dt.timedelta(hours=1)),
+        "ends exactly at a week start": (W[1] + 6 * DAY, W[2]),
+        "ends exactly at the oldest week start": (W[0] - dt.timedelta(hours=2), W[0]),
+    }
+    for name, (onset, end) in cases.items():
+        row = _screen(onset, end)
+        db_session.add(row)
+        await db_session.commit()
+        as_screen = await _clean(db_session)
+        await db_session.delete(row)
+        await db_session.commit()
+
+        row = _anomaly(onset, end)
+        db_session.add(row)
+        await db_session.commit()
+        as_anomaly = await _clean(db_session)
+        await db_session.delete(row)
+        await db_session.commit()
+
+        assert as_screen == as_anomaly, name
+        assert as_screen != nothing, name
+    assert await _clean(db_session) == nothing
+
+
+async def test_a_screen_span_with_its_onset_in_an_excluded_span_blocks_no_week(db_session):
+    await _seed_weeks(db_session, 4)
+    # Onset in week 1, end in week 2.
+    db_session.add(_screen(W[1] + 5 * DAY, W[2] + DAY))
+    await db_session.commit()
+    assert await _clean(db_session) == [_week(3), _week(0)]
+    # Week 1 is marked: it is dropped, and the row (onset inside it) leaves week 2 clean.
+    assert await _clean(db_session, excluded_spans=[(W[1], W[2])]) == [_week(3), _week(2), _week(0)]
 
 
 # ----------------------------- timer -------------------------------------- #

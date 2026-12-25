@@ -5,7 +5,11 @@
 - ``select_clean_weeks``: the UTC weeks (Monday 00:00) a site detector may
   calibrate on. ``excluded_spans`` (the scope's marked regime periods,
   ADR-107 D5) drops every week that overlaps a span, and an episode row whose
-  onset lies inside a span blocks no week.
+  onset lies inside a span blocks no week. Condition (e): a
+  ``calibration_screen_spans`` row of the scope (the weeks the upload's
+  rolling-z rule flags) blocks its week as an ``anomaly_episodes`` row does,
+  so narrowing the rolling-z alerts does not move the calibration weeks
+  (ADR-101 section 11.7.9).
 - ``newest_raw_timestamp`` and ``scopes_with_rows_after``: what the detection
   timer needs to decide which greenhouses have new rows.
 
@@ -28,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE
 from src.db.models import (
     AnomalyEpisodeRecord,
+    CalibrationScreenSpan,
     RawReading,
     SiteChannelEvent,
     SiteDetectorEpisode,
@@ -217,11 +222,18 @@ async def _blocked_weeks(
     weeks: Sequence[tuple[dt.datetime, dt.datetime]],
     excluded_spans: Sequence[tuple[dt.datetime, dt.datetime | None]] | None = None,
 ) -> set[int]:
-    """Indexes of ``weeks`` hit by conditions (b), (c) or (d).
+    """Indexes of ``weeks`` hit by conditions (b), (c), (d) or (e).
 
-    One query per table over the whole span of ``weeks``. An ``anomaly_episodes``
-    or alert-mode ``site_detector_episodes`` row whose onset lies inside one of
-    ``excluded_spans`` blocks no week (ADR-107 D5); None or [] keeps every row.
+    One query per table over the whole span of ``weeks``. An ``anomaly_episodes``,
+    alert-mode ``site_detector_episodes`` or ``calibration_screen_spans`` row
+    whose onset lies inside one of ``excluded_spans`` blocks no week
+    (ADR-107 D5); None or [] keeps every row.
+
+    (e) a ``calibration_screen_spans`` row of the scope blocks the weeks it
+    overlaps, for every detector kind, as (b) does. Those rows are the weeks
+    the upload's rolling-z rule flags on any column; they keep blocking when
+    the rolling-z alerts (and so their ``anomaly_episodes`` rows) are narrowed
+    (ADR-101 section 11.7.9).
     """
     if not weeks:
         return set()
@@ -288,9 +300,25 @@ async def _blocked_weeks(
             ).all()
         ]
 
+    # (e) the rolling-z calibration screen of the scope (ADR-101 section 11.7.9).
+    screen_rows = (
+        await db.execute(
+            select(
+                CalibrationScreenSpan.onset_ts,
+                CalibrationScreenSpan.end_ts,
+            ).where(
+                CalibrationScreenSpan.tenant_id == tenant_id,
+                CalibrationScreenSpan.greenhouse_id == greenhouse_id,
+                CalibrationScreenSpan.onset_ts < span_end,
+                CalibrationScreenSpan.end_ts >= span_start,
+            )
+        )
+    ).all()
+
     if spans:
         anomaly_rows = [r for r in anomaly_rows if not _onset_in_span(r[0], spans)]
         detector_rows = [r for r in detector_rows if not _onset_in_span(r[0], spans)]
+        screen_rows = [r for r in screen_rows if not _onset_in_span(r[0], spans)]
 
     blocked: set[int] = set()
     for i, (ws, we) in enumerate(weeks):
@@ -299,6 +327,8 @@ async def _blocked_weeks(
         elif any(_overlaps(o, e, bool(g), ws, we) for o, e, g in detector_rows):
             blocked.add(i)
         elif any(ws <= t < we for t in event_times):
+            blocked.add(i)
+        elif any(_overlaps(o, e, False, ws, we) for o, e in screen_rows):
             blocked.add(i)
     return blocked
 
@@ -324,7 +354,11 @@ async def select_clean_weeks(
     ``anomaly_episodes`` row of the scope overlaps it; (c) no alert-mode
     ``site_detector_episodes`` row overlaps it (shadow rows do not count);
     (d) no ``site_channel_events`` row of a requested channel with
-    ``new_status='suspect'`` falls in it. At most ``max_weeks`` are returned.
+    ``new_status='suspect'`` falls in it; (e) no ``calibration_screen_spans``
+    row of the scope overlaps it. (e) keeps the weeks the upload's rolling-z
+    rule flags out of the calibration when the rolling-z alerts are narrowed
+    and their ``anomaly_episodes`` rows are no longer written (ADR-101 section
+    11.7.9). At most ``max_weeks`` are returned.
 
     ``week_filter`` (optional, ``(week_start, week_end) -> bool``): a candidate
     week is dropped before the blocked and coverage tests unless the filter
@@ -334,9 +368,9 @@ async def select_clean_weeks(
     ``excluded_spans`` (optional, ``(start, end or None)`` half-open spans, the
     marked regime periods of ADR-107 D5): a candidate week that overlaps a span
     is dropped before the blocked and coverage tests (``max_weeks`` counts the
-    weeks that remain, as with ``week_filter``), and an ``anomaly_episodes`` or
-    alert-mode ``site_detector_episodes`` row whose onset lies inside a span
-    blocks no week. None or []: exactly the behaviour without it.
+    weeks that remain, as with ``week_filter``), and an ``anomaly_episodes``,
+    alert-mode ``site_detector_episodes`` or ``calibration_screen_spans`` row
+    whose onset lies inside a span blocks no week. None or []: exactly the behaviour without it.
     """
     if max_weeks <= 0:
         return []
