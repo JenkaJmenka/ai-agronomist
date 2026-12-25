@@ -1436,9 +1436,12 @@ the exclusions (`cold_run_detector.py:37-59`; `config.py:516-522`, `:2897-2902`)
 |---|---|---|---|
 | `T-ST-1` | qa-engineer | Control set: arm `statistical_narrow`, a counts-only calibration view per arm, one report of three arms (`today`, `statistical_off`, `statistical_narrow`) | none (tests only) |
 | Mac run M1 | a person on Eugene's Mac; dispatched by the orchestrator, not a task | The one command of `T-ST-1`; the counts-only report is committed as `tests/research/results/control_set_statistical_arms.json` (the CS-8 pattern) | none |
-| `T-ST-2` | qa-engineer | Upload-path BEFORE snapshot on synthetic uploads, with labels, and the before/after table tool | none (tests only) |
+| `T-ST-2` | qa-engineer | Upload-path BEFORE snapshot on synthetic uploads, with labels, and the before/after table tool. Base and stop rule amended in §11.7.6 | none (tests only) |
 | `T-ST-3` | ml-engineer | The narrow step: rolling z scores `temperature` and `humidity` only | **P1, P2, P3 end** (upload) |
 | `T-ST-4` | ml-engineer | The full removal by the switch. **Held** | **P4, P5, P6 end** (upload) |
+
+Amended on 2026-12-25 by §11.7.7: M1 took the second branch of the fork below, and `T-ST-3a` (the clean-week
+rule) now comes before `T-ST-3`.
 
 **The fork after M1, fixed here so that nobody decides it under way.** `T-ST-3` reads the committed report in
 its STEP 0:
@@ -1480,3 +1483,230 @@ The live tick path, the pair checks, `PhysicsValidator` (gone), every alerting s
   `set_version` 2; `main` has moved since, and M1 measures again.
 - The test files that pin rolling-z hits on pipe, deficit or canopy columns were found by Grep on names, not by
   a run. `T-ST-3` and `T-ST-4` stop and report when a test outside their scope fails.
+
+#### 11.7.6 Amendment of 2026-12-25: `T-ST-2` builds its own generated base; nine cases stay
+
+Goal: the orchestrator's brief `analysis/detection-refactor/t-st-2-fix-brief-2026-12-25.md`. `T-ST-2` was
+blocked by its worker at the stop rule; nothing was committed. This amendment changes the tasks `T-ST-2` and
+`T-ST-3` and this section only. `T-ST-1` (done, PR open) and `T-ST-4` are not edited. No `src` constant changes.
+
+Plan only. The architect has no shell: nothing was run. Read for this pass: `tasks/done/worker-T-ST-2.json`;
+`src/models/cold_run_detector.py` (all); `src/api/services/upload_portions.py:225-425`, `:630-765`;
+`src/models/scoring/stream_stages.py:359-525`; `src/models/psychrometric_validator.py:57-119`;
+`src/config.py:485-487`, `:1378-1380`; `tests/api/test_psychrometric_suppression.py:1-200`, `:400-445`;
+`tests/research/control_set/cases.json` (ids and titles, and a Grep for `psychrometric`: no match);
+`tests/research/control_set/episodes.py:315-332`; `tests/fixtures/native_july_clearsky.csv:1-4`.
+**Not read:** the code of `T-ST-1` (not in this checkout), the noise and spike stages, `episode_grouper.py`.
+
+**What the worker measured (2026-12-25, its scratch script, not committed; figures are its, not targets).**
+Rolling z compares a value with the mean and spread of the last 288 rows (`cold_run_detector.py:259-273`), so
+the size that fires depends on the daily spread of the base.
+
+| Base | Clean? | Smallest step that fires | Cases reachable |
+|---|---|---|---|
+| July (`native_july_clearsky.csv`, rows 1440-2015; 24 h std of air temperature 4.2-5.2 °C) | yes: no alert on six 576-row slices | air temperature 17-31 °C, canopy 17.5-32 °C, humidity 21-56.5 points | `clean_day`, `humidity_step`, `deficit_midday`, `pipe_cycle`, `pipe_step` |
+| December (`native_dec_stuck_fault.csv`, rows 864-1303) | **no**: humidity is 100.00 on 437 of 440 rows and the slice already fires `stuck_fault` on humidity | air temperature 4.5-11 °C | `air_temp_step`, `canopy_step`, the pipe cases |
+| any committed base | | | **not** `hd_mismatch_pair`, `hd_agree_pair`: July needs a fall of 18 °C or more, December humidity is saturated |
+
+**Decision: one generated base for all nine cases, built inside the test.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. A generated base (chosen)**: closed-formula series written by the test module, no fixture row, no tenant data | One base, so the nine records are comparable. The worker sets the daily spread, so every case is reachable with values inside physical limits (arithmetic below). `clean_day` can be required to be quiet for every detector. Humidity is below 100 and the deficit is computed, so the pair check sees a consistent base | The base is quieter than a real July day. The snapshot then shows **which channels and rules report**, not **how large an event must be**. Sizes are read on the real file (the Mac control set), not here |
+| B. One committed base per case (July for five, December for two) and drop the two pair cases | No generated data | Two bases; the December base is not clean (`stuck_fault` on humidity, and its fault-window suppression acts on humidity hits). The dropped cases are the only before/after of path P6. **The control set does not cover them: none of R01-R14 and G01-G09 is a pair case** (read in `cases.json`), so the Mac read of `T-ST-1` would not stand in |
+| C. The worker's option (a): December temperature, pipe and canopy rows with humidity and deficit derived | Real temperature shape | A hybrid nobody measured; the rows come from a fixture that holds a fault. A fully generated base is simpler to state and to check |
+| D. Widen the pair situations until a committed base reaches them | No new base | Not possible: 18 °C on July; saturated humidity on December |
+
+**Rules of the generated base (the spec of `T-ST-2` carries them):** 5-minute rows; the five columns of
+§11.7.2 in every case; each series a closed formula of the row index (daily cycle plus small jitter), **no
+random generator**, no column constant over consecutive rows; humidity strictly between 0 and 100;
+`measured_hd` = `calculate_humidity_deficit(temperature, humidity)` of the row's written values in every case
+except `hd_mismatch_pair`; `clean_day` gives no alert row and no episode of any detector. The spreads are the
+worker's choice and are written in the builder with the measured 24 h standard deviation.
+
+**Reachability (arithmetic, not measured, not a target).** A daily cycle of amplitude A has a standard deviation
+of about 0.7 A. With an air cycle of 1.5 °C the rule needs about 6 °C from the 24 h mean, so a fall of about
+8 °C fires and stays above 10 °C; with a humidity cycle of 4 points a rise of about 20 points fires and stays
+below 100. The event rows themselves widen the spread only a little while few of them are in the window.
+
+**The nine cases, labels and situations stay. Three clarifications, none changes a label:**
+
+1. **`measured_hd` follows the air.** In every case except `hd_mismatch_pair` the deficit is computed from the
+   case's temperature and humidity, as at tenant_1, where the deficit repeats the humidity probe (§3.2). So
+   `humidity_step`, `air_temp_step` and `hd_agree_pair` may also show a `statistical` row on `measured_hd`
+   today. That row ends with the narrow step (P2). `T-ST-3` therefore accepts `same` **or** `changed` for these
+   three, and `changed` only when every removed entry is on `measured_hd` and nothing is added.
+2. **The pair cases share one event.** `hd_agree_pair` has the same temperature and humidity series as
+   `hd_mismatch_pair`, value for value; only `measured_hd` differs (computed against left on the base course).
+   So the quiet of one and the marker row of the other are the pair check and nothing else. The event may be a
+   short pulse instead of a step: the pair check works per timestamp (`upload_portions.py:273-292`), and after a
+   step the two columns can stop firing at different rows, which leaves unpaired hits.
+3. **`hd_agree_pair` is pinned on the rule, not on silence.** Its record must hold no `statistical` row on
+   temperature or humidity. Whether spike or noise reports the same event is recorded as measured, not required.
+
+**Stop rule, revised.** The worker may change the spreads of the base and the size, row and length of an
+event, inside the described situation. It does not drop a case, change a label, a situation or a `src`
+constant. If a case still cannot be reached, or `clean_day` is not quiet, it stops, commits nothing and reports
+the sweep. No partial set is pre-approved, because of option B's finding: a dropped pair case has no other
+before/after.
+
+**Scope.** `T-ST-2` may add one more test file, `tests/parity/_upload_synthetic_base.py` (qa-engineer's
+`tests/`), if it wants the builder apart from the test module.
+
+**One point found while reading, decided for `T-ST-3` STEP 0.** The marker row of the pair check is a
+`statistical` row with column `psychrometric` (`upload_portions.py:295-303`, `:698-712`). `T-ST-1`'s spec
+reports the narrow arm as `not_narrow` when a `statistical` episode lies on a channel other than temperature
+or humidity. If the tenant file holds a pair mismatch, the arm would say `not_narrow` although the rule was
+narrowed. `T-ST-3` now reads `not_narrow` as `ok` when the arm's `statistical_episodes_by_channel` names only
+`temperature`, `humidity` and `psychrometric`, and says so in its report. Not verified: `T-ST-1`'s code was not
+read, and the episode channel of that row was not traced through `episode_grouper.py`.
+
+**Limits.** Nothing here is measured by the architect. Whether noise, spike or `stuck_fault` stay quiet on a
+smooth generated series is not known; rule "no column constant" and the `clean_day` requirement are there to
+find it out. The labels are still the architect's proposal, not Eugene's.
+
+#### 11.7.7 Amendment of 2026-12-25: M1 confirms H1; the clean-week rule gets a frozen-run test (`T-ST-3a`)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/m1-result-and-coupling-brief-2026-12-25.md`. This
+amendment adds the task `T-ST-3a`, edits `T-ST-3` (dependency, STEP 0, one acceptance line, notes) and this
+section. `T-ST-1`, `T-ST-2` and `T-ST-4` are not edited. `T-ST-4` stays held. No alerting switch, no live tick
+code and no pair check is touched.
+
+Plan only. The architect has no shell: nothing was run. Read for this pass:
+`src/api/services/site_detection_data.py` (all); `src/api/services/site_detection_runner.py:225-770`;
+`src/models/site_detection/stuck_tolerant.py:1-170`, `:380-660`, `:1100-1260`; `src/config.py:1120-1160`,
+`:2953-3012`, `:3135-3145`; `tests/api/test_site_detection_data.py:20-90` and its test names;
+`tests/api/test_site_detection_runner_season_rest.py:166-174`, `:330-339`; `tests/research/control_set/cases.json`
+(R08, R09, R10); the charts `analysis/control-set/charts/R08.png`, `R09.png`, `R10.png`; the baseline note of
+2026-12-24. **Not read:** the M1 report itself (it is on the Mac, not in the repository: only the brief's
+summary is used), the code of `T-ST-1` (not in this checkout), the other `tests/api/test_site_detection_*.py`
+files, `tests/research/product/`.
+
+**M1 (Mac, 2026-12-25, `origin/main` `329ad1c9`, set v3, 23 cases; the brief's figures, not targets).**
+
+| Arm | Passed | Against `today` |
+|---|---|---|
+| `today` | 9 | |
+| `statistical_off` | 10 | gained R05, R06, R07; lost R08, R09 |
+| `statistical_narrow` | 10 | gained R05, R06, R07; lost R08, R09 |
+
+`statistical` episodes today (real / generated): `measured_hd` 26 / 26, pipe 1 11 / 11, pipe 2 10 / 10, canopy
+5 / 5, humidity 3 / 6, temperature 1 / 1. The narrow arm keeps humidity and temperature only.
+
+Coupling of the `stuck_tolerant` temperature binding: R08's week (39, 28 Sep to 4 Oct) is **not** a calibration
+week today and **is** one in both arms; R09's week (40) and R10's week (44) are calibration weeks in all three;
+`tolerance_factor_x100` and `dwell_values_count` differ in the arms; `min_hours` is not named as changed.
+**H1 of §11.7.1 is confirmed.** One correction of H1's wording: R09 is not lost because its own week enters
+the calibration (it is in it today too) but because the week set changed around it.
+
+**What the result says about the week rule (read in the code and the charts).**
+
+1. Week 39 is blocked today only by `statistical` rows on a pipe, deficit or canopy column: the narrow arm,
+   which keeps temperature and humidity, unblocks it too. Nothing about the air temperature keeps it out.
+2. No `stuck_fault` row covers R08, R09 or R10: the exact gate needs 6 h (`config.py:1138-1140`) and the three
+   stretches are 3 h 15, 2 h 55 and 2 h 10 (`cases.json`).
+3. At the first run of a scope no site-detector episode exists yet: calibration comes before detection
+   (`site_detection_runner.py:509-770`). So "any episode of another detector" is condition (b) as it is, and
+   after the narrow step nothing writes a row into week 39. That example of the brief cannot work.
+4. Weeks 40 and 44 hold confirmed flat stretches and are calibration weeks today. **Today's result therefore
+   cannot be reproduced by a rule with a meaning**: such a rule blocks all three weeks or none. R08 and R09
+   pass today because an untyped rule happened to mark one of three like weeks.
+5. `stuck_tolerant` is built to learn normal rests from clean weeks (`_dwell_values`, `stuck_tolerant.py:591-625`;
+   rest levels per season, ADR-090). A test that removes flat weeks removes that material. This is the main
+   cost of the chosen rule and the reason for its fallback and its narrow reach.
+
+**Decision: condition (e), a frozen-run test on the binding's own channels, for the pooled weeks of
+`stuck_tolerant` only.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. Frozen-run test in `select_clean_weeks` (chosen)** | Reads only the raw rows: no rolling z, no upload rule row. Keeps week 39 out for a stated reason (it holds a frozen stretch of the bound channel). Older weeks fill the place, as today. No new number: the duration is the shortest window of the detector's own grid | Also takes weeks 40 and 44 out, so the `today` arm changes too. Removes rest weeks from the pooled calibration (point 5). `stuck_tolerant` alerts in production (`config.py:3000-3001`): other weeks give other parameters there at the next recalibration. Whether R08 to R10 still pass is not known before the Mac run |
+| B. The same test inside `StuckTolerant.calibrate` (ml-engineer) | One file | No refill: 8 weeks minus the frozen ones, and below 4 the binding stops (`stuck_tolerant.py:1191-1192`). The stored `week_counts` would still name the dropped weeks, so the control-set view could not show the rule |
+| C. Any episode of another detector | The brief's first example | Point 3: there is none at a first run |
+| D. Drop the weeks in which the detector, calibrated on the other weeks, finds an episode | Uses the detector's own judgement | The alert budget allows episodes in clean weeks (median 1, p90 3, `config.py:2959-2960`); the rule would empty the calibration of every noisy binding and make the budget always met |
+| E. Keep rolling z as a hidden week marker, passed from the upload to the runner | Today's weeks exactly | Depends on rolling z (the brief excludes it); the timer's later recalibrations would not have it |
+| F. Accept the loss of R08 and R09 | No code. Point 4: the two passes rest on an accident | Two signals Eugene confirmed on 2026-12-24. Only his words can choose it (§11.7.3, the fork). It stays his option if the Mac check of A fails |
+
+**The rule.** `select_clean_weeks(..., exclude_frozen=True)`: a candidate week is not clean when one of the
+requested channels holds a frozen run in it. A frozen run is a row of consecutive samples of that channel,
+all finite and all equal to the first, whose first and last timestamps are at least
+`min(STUCK_TOLERANT_MIN_HOURS_GRID)` hours apart (2 h today, `config.py:3144`: a shorter flat stretch can never
+be an episode, so it cannot matter). A missing or non-finite value ends a run. Equality is exact: no tolerance
+is introduced.
+
+- **Refill.** The search goes on to older weeks until `max_weeks` are found, as for the other conditions.
+- **Fallback.** When fewer than `SITE_DETECTOR_MIN_CLEAN_WEEKS` weeks pass the test, the call returns what it
+  returns today. So no binding goes to `calibrating` because of the rule; a channel that rests flat every week
+  (humidity at saturation, a pipe at rest) keeps today's weeks.
+- **Reach.** The runner asks for it only for the kind `stuck_tolerant` and only for the pooled weeks
+  (`site_detection_runner.py:617-625`). The rest weeks per season (`:671-692`) are chosen as today: they exist
+  to learn rests. Explicit weeks (`:593-594`), the per-season branch and every other kind are unchanged. The
+  default of the new argument is off, so every other caller is unchanged.
+
+**Owner: backend-engineer, one task.** Both edit points are in `src/api/services/`. The rule adds no constant:
+it reads `STUCK_TOLERANT_MIN_HOURS_GRID` and `SITE_DETECTOR_MIN_CLEAN_WEEKS`. The kind is named in a tuple of
+the runner, not by a class attribute on the detector (the usual pattern, `:250-275`), because that attribute
+would be an edit in `src/models/` and a second owner. If the worker finds it needs a new threshold, it stops:
+a threshold is ml-engineer's.
+
+**Weeks that may differ from today (the brief's list; reasoning from the brief, the case list and the charts,
+not measured: the per-arm week lists are in the Mac file only).**
+
+| Weeks | Today | With the rule |
+|---|---|---|
+| 39 (28 Sep to 4 Oct, R08: flat 02:05 to 05:20 on 2 Oct) | out, by a `statistical` row on another channel | out in all three arms, if the stretch is equal sample for sample (it looks so on the chart) |
+| 40 (5 to 11 Oct, R09: flat 01:00 to 03:55 on 10 Oct; the chart shows a second flat night on 10 to 11 Oct) | in | out |
+| 44 (2 to 8 Nov, R10: flat 21:10 to 23:20 on 6 Nov; the chart shows about 3 h flat in the night before) | in | out |
+| Other autumn and winter weeks of the newest 8 | in | out where the air temperature holds one value for 2 h (at a resolution of 0.1 °C the charts show this on nights without a label) |
+| Older weeks | not reached | in, to fill the 8 places; which ones is not known |
+| Weeks blocked today only by `statistical` rows on pipes, deficit or canopy (52 real episodes, weeks not known) | out | in the arms: in, unless frozen or blocked by another row. Unchanged in `today` |
+| The other `stuck_tolerant` bindings (humidity, deficit, pipes, canopy) | newest 8 | weeks without an exact rest of 2 h when at least 4 exist, else today's weeks (fallback) |
+
+**Expected, as reasoning and not as a target.** With no frozen week in the pool, the strictest grid pair finds
+no run there, so the shortest window always meets the budget and no confirmed stretch can be learned as a rest
+from its own week: R08, R09 and R10 should stay. The price is likely more `stuck_tolerant` episodes on quiet
+nights, because fewer rests are learned. R11 to R13 (normal weeks, already failing) would show it.
+
+**The Mac check, pre-registered. It is the orchestrator's merge condition, not a verifier check.** A person
+runs, on the branch of `T-ST-3a` before the merge, the command of `T-ST-1` (`statistical_arms`) and `run_all`
+(ADR-102 D9), and `run_all` on `origin/main`, all with the same `set_version` and `cases_sha256`.
+
+1. R08 and R09 pass in all three arms, and so does R10. Neither arm lists a lost case.
+2. No case that passes in M1's `today` fails in the new `today`.
+3. The coupling block shows the weeks of R08, R09 and R10 outside the calibration of the temperature binding
+   in every arm. If 1 holds and 3 does not, the cases were kept for another reason: Eugene sees it before any
+   merge.
+4. For Eugene, not a gate: the `found` counts of R11, R12 and R13 and the number of `stuck_tolerant` episodes,
+   before and after. A rise is shown to him with the PR.
+
+If 1 or 2 fails, the PR stays open and nothing is tuned: no other duration, no tolerance, no second rule. The
+next step is then Eugene's choice between option F and keeping rolling z as it is. After the merge the same
+`statistical_arms` command is run once on `origin/main`, and that report is the one committed as
+`tests/research/results/control_set_statistical_arms.json`. `T-ST-3` reads it and now also checks that it was
+made on a commit that has the rule.
+
+**Order, replacing the last three rows of the table in §11.7.3.**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-ST-3a` | backend-engineer | The frozen-run test in the clean-week choice of `stuck_tolerant` | **calibration weeks of `stuck_tolerant` change** (upload and timer) |
+| Mac run M2 | a person on Eugene's Mac | The check above, on the branch; then once on `origin/main`, committed | none |
+| `T-ST-3` | ml-engineer | The narrow step. Depends on `T-ST-3a`; its loss rule is unchanged: blocked unless the narrow arm loses no case | **P1, P2, P3 end** (upload) |
+| `T-ST-4` | ml-engineer | The full removal. **Held** for Eugene, as before | **P4, P5, P6 end** (upload) |
+
+**Limits.**
+
+- The rule is designed without the week lists and parameter values of M1. The direction of the tolerance
+  change is the brief's word ("loosens"), not read by the architect.
+- That the three stretches are equal sample for sample is read from charts. A single differing sample inside
+  R08's stretch splits the run; check 3 shows it.
+- Three cases cannot prove a calibration rule. The check says whether the rule keeps them, not whether the
+  calibration is better. Point 4 stands: today's passes of R08 and R09 are partly an accident.
+- How many weeks of the tenant year have no frozen run of the air temperature is not known. If fewer than 4,
+  the fallback gives today's weeks and the arms lose R08 and R09 again.
+- The effect on production parameters appears only at the next recalibration of a binding
+  (`site_detection_runner.py:640-656`), not at deploy.
+- With the test on, the search reads more weeks before it stops; the cost was not measured.
+- Tests that run the real `stuck_tolerant` through the runner on fixtures with flat stretches (in
+  `tests/api/`, `tests/research/control_set/`, `tests/research/product/`) may move. They were not read;
+  `T-ST-3a` stops and reports when one outside its scope fails.
