@@ -48,6 +48,7 @@ from src.mq.topology import LLM_EXPLAIN_QUEUE
 from src.vendors.csv_adapter import CSVAdapter
 from src.workers import llm_explain_consumer
 from src.workers.llm_explain_consumer import handle_llm_explain
+from tests._rolling_z_alert_list import every_scored_column_alerts
 from tests.api._site_detection_helpers import FIXTURE_A
 from tests.api._site_detection_helpers import GH_ID as UPLOAD_GH
 from tests.api._site_detection_helpers import TENANT as UPLOAD_TENANT
@@ -466,11 +467,14 @@ async def test_upload_stuck_alert_offered_with_upload_episodes(upload_factory, m
 
     adapter = CSVAdapter({"filepath": str(FIXTURE_A)})
     adapter.connect()
+    # T-ST-3: fixture A's exact-rule episodes are rolling z off the air
+    # columns, so the upload runs on the path before the allow-list.
     async with factory() as db:
-        response, _ = await run_cold_run_upload(
-            tmp_path=str(FIXTURE_A), adapter=adapter, detector=_mock_detector(),
-            tenant_id=UPLOAD_TENANT, greenhouse_id=UPLOAD_GH, chunk_size=500, persist_db=db,
-        )
+        with every_scored_column_alerts():
+            response, _ = await run_cold_run_upload(
+                tmp_path=str(FIXTURE_A), adapter=adapter, detector=_mock_detector(),
+                tenant_id=UPLOAD_TENANT, greenhouse_id=UPLOAD_GH, chunk_size=500, persist_db=db,
+            )
     assert response.data_persisted is True
     assert len(detector.bound_channels) == 1, f"the plan bound no channel: {detector.bound_channels}"
     (channel,) = detector.bound_channels[0]

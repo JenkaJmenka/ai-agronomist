@@ -49,6 +49,18 @@ from src.models.stuck_fault_detector import StuckCarry, WallclockStuckDetector
 from src.mq.schemas import UploadPortionMessage
 from src.vendors.csv_adapter import CSVAdapter
 from src.workers.upload_consumer import handle_upload_finalize, handle_upload_portion
+from tests._rolling_z_alert_list import every_scored_column_alerts
+
+
+@pytest.fixture(autouse=True)
+def _every_scored_column_alerts():
+    """Module-wide pin (T-ST-3): these mechanism tests read rolling-z rows on
+    columns outside the air allow-list (outdoor_temp, measured_hd, pipes), so
+    they run on the path before it; ``_sync_cache_synth`` is filled on that
+    path only."""
+    with every_scored_column_alerts():
+        yield
+
 
 # ---------------------------------------------------------------------------
 # Constants

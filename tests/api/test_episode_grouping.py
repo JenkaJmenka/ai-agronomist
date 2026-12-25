@@ -52,6 +52,7 @@ from src.models.stuck_fault_detector import (
     StuckCarry,
     WallclockStuckDetector,
 )
+from tests._rolling_z_alert_list import every_scored_column_alerts
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 FIXTURE_A = FIXTURES / "native_dec_stuck_fault.csv"
@@ -161,7 +162,11 @@ class TestFixtureAEpisodes:
     @pytest.fixture(autouse=True)
     def _load_fixture(self):
         assert FIXTURE_A.is_file(), f"Fixture A not found: {FIXTURE_A}"
-        self.response, self.stuck_carry = _run_fixture_through_upload(FIXTURE_A)
+        # T-ST-3: fixture A's statistical rows are on pipe, deficit and canopy
+        # columns; this grouping mechanism test runs on the path before the
+        # rolling-z allow-list.
+        with every_scored_column_alerts():
+            self.response, self.stuck_carry = _run_fixture_through_upload(FIXTURE_A)
         self.episodes = self.response.episodes
         self.stuck_episodes = [
             e for e in self.episodes if e.detector == "stuck_fault"

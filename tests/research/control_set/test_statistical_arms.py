@@ -107,9 +107,10 @@ def test_off_arm_sets_an_empty_allow_list():
 def test_today_arm_sets_nothing(monkeypatch):
     out = _allow(sa.ARM_TODAY)
     assert out["status"] == "ok"
-    # As merged (T-ST-6): None, so every column may alert, and the scoring is as today.
-    assert out["value"] is None
-    assert out["alert"] == {c: True for c in ALERT_PROBE}
+    # Since T-ST-3 (ADR-101 section 11.7.9) the product default is the two air
+    # columns: only temperature and humidity may alert, and the scoring is as today.
+    assert out["is_tuple"] is True and out["value"] == ["temperature", "humidity"]
+    assert out["alert"] == {c: c in ("temperature", "humidity") for c in ALERT_PROBE}
     assert out["pipe_scored"] is True and out["legacy_batch"] is True
     # In this process, on a stand-in config holding a value: arm today leaves it as it is.
     fake = pytypes.ModuleType(sa.CONFIG_MODULE)
