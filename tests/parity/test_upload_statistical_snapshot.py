@@ -37,6 +37,7 @@ Eugene's confirmation; this module does not choose them.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import os
@@ -273,7 +274,7 @@ def test_records_say_what_the_cases_are_named_for(snapshot: dict[str, Any]) -> N
 
 def _longest_run(values: list[float]) -> int:
     longest = run = 1
-    for prev, cur in zip(values, values[1:]):
+    for prev, cur in itertools.pairwise(values):
         run = run + 1 if cur == prev else 1
         longest = max(longest, run)
     return longest
