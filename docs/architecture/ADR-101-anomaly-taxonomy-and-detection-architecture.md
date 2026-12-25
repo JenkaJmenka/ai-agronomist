@@ -2147,3 +2147,201 @@ Not verified (no shell): every failure outside the six measured files; pytest's 
 class-level autouse fixture (the mutation settles it); that the two generated situations give enough
 air-column rows for the new tests; whether `test_leave_one_out.py` fails at all (a child process that cannot
 be pinned: the task gives it an input with an air-column episode instead, assertions unchanged).
+
+### 11.8 Behaviour change 2: ranking after the rolling-z narrowing; the choice is `setpoint_not_reached`, shadow, probe first (2026-12-25)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/next-change-brief-2026-12-25.md`. Decision source: the
+orchestrator, on Eugene's standing rules (no real situation or true alarm lost; one behaviour change per PR;
+before/after on the control set; production flags and alerting untouched; a held item stays held). **No item of §9
+is marked decided by this section.** It ranks, chooses one change, and plans a probe and one build task that
+cannot start before the probe's reading.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; `tests/research/control_set/cases.json`, `score.py`, `types.json` (all),
+`episodes.py:1-330`, `stuck_probe.py:421-490` and its function list; `src/models/stuck_fault_detector.py:916-1171`;
+`src/models/site_detection/stuck_tolerant.py:1-175`, `:566-590`, `:886-1015` and its function list;
+`src/models/site_detection/registry.py`, `contracts.py` (all); `src/api/services/site_detection_runner.py:586-630`
+and Grep lines; `src/config.py:1127-1168`, `:2832-2836`, `:2972-3031`, `:3155-3228`;
+`src/vendors/channel_roles.py:78` (Grep); `web/features/anomalies/components/DetectorEpisodeCard.tsx:8-57`.
+**Not read:** the score file of the run in the brief (its figures are the brief's), the noise and spike stages,
+`pair_checks.py` and `residual_rule.py` beyond their function lists, `selection.py`, `site_detection_data.py`
+(read in earlier passes), any of the 25 test files that name the registry or the alerting switch.
+
+#### 11.8.1 What the eleven failing cases are made of
+
+State from the brief (Mac, `main` `aa7f0d92`, set v3): 12 of 23 pass. Each row below is the brief's count joined
+with what the code and the scoring rule say.
+
+| Case | Expects | Found (brief) | What decides it (read) | Ours to change now? |
+|---|---|---|---|---|
+| R01 humidity 100 % for a month | exactly 1, any type, on `humidity`; start within 6 h, end within 1 h (`cases.json:26-40`) | 20: `stuck_fault` 17, `stuck_tolerant` 2, `noise` 1 | **Finding F1** below | Yes, but three sources must go to one |
+| R02 cold weeks | exactly 1, any type, on `temperature` | 49: `pair_air_canopy` 43, `stuck_tolerant` 5, `statistical` 1 | 43 of 49 pieces are the pair check | **No**: the pair check is Eugene's |
+| R03 steady plant-air offset | 0 of `pair_air_canopy` | 4 | the pair check alone | No: Eugene's |
+| R04 humidity step 100 to 30 | exactly 1, start within 0.5 h | 1 `stuck_fault`, start out of tolerance | Its one match is a piece of the saturation freeze (F1), not a detection of the step. No detector of a humidity step exists (§3.1 row 4). The `statistical` piece it had before PR 444 is gone, so that piece was on `measured_hd` (inference from the two counts, not read) | Not in one change: a new humidity `level_shift` and F1 |
+| R11 normal winter week | 0, any type, six channels | 19: `stuck_tolerant` 11, `pair_air_canopy` 7, `spike_mad` 1 | Three sources | No single change: 7 are the pair check |
+| R12 normal spring week | 0 | 5: `stuck_tolerant` 4, `pair_air_canopy` 1 | Two sources | No single change: 1 is the pair check |
+| R13 normal summer week | 0 | 1 `noise` | The channel and the cause are not readable in code | Probe needed; any fix on one episode is tuning |
+| R14 setpoint flat, air far below | exactly 1 of type `setpoint_not_reached` on `temperature`; start and end within 48 h; none on the setpoint channel alone (`cases.json:674-691`) | 0 | **Finding F4** below | **Yes, additive** |
+| G06 humidity offset, G08 light drops | 1+ | 0 | Types §3.3 says are not detected (one humidity probe; lost relation) | No: a label question for Eugene, not a detector |
+| G09 humidity freeze with jitter, week 35 | 1+ of the stuck types | 0 | The rest-level rule clears it (ADR-102 section 10) | Held with the humidity rest work |
+
+**F1. The 17 `stuck_fault` pieces of R01 are the exact rule doing what it is written to do.**
+`WallclockStuckDetector` opens a freeze at a value, extends it while the next reading is within the channel's
+epsilon (0.01 for humidity, `config.py:1151-1156`), reports it once after 6 h and 12 samples (`:1141-1146`;
+`stuck_fault_detector.py:1150-1171`), and **any one reading outside the epsilon closes it and opens a new one**
+(`:1034-1085`). It has no rest state: 100.00 % is a frozen sensor to it. So a month at saturation with a few
+other readings in it is one alert per stretch of 6 h or more. `stuck_tolerant` leaves the same month alone
+(`"always": True`, `stuck_tolerant.py:57-60`; `config.py:3193`). The two rules give opposite answers on the
+limit, and neither gives the one a grower needs (§3.1 row 11, R7). The 2 `stuck_tolerant` and the 1 `noise`
+piece of R01 are not explained by this reading.
+
+**F2. The control set counts shadow episodes.** Every `site_detector_episodes` row is read, in either mode
+(`episodes.py:224-230`). So item 3 of Eugene's list ("hide `pair_air_canopy` alerts") changes what the grower
+is told and **does not change R02, R03, R11 or R12 in the score**. Whoever puts item 3 to Eugene should say so:
+either the score keeps counting what the product stores, or the set learns to ignore shadow rows, and that is a
+change of the measure (ADR-102), not of a detector.
+
+**F3. The orchestrator's guess, checked.** (a) R02 as "one situation in 49 pieces": true, but 43 are the pair
+check; merging or typing the rest leaves 44. (b) `stuck_tolerant` noise in normal weeks (R11 11, R12 4): real,
+but removing all 15 flips neither case while the pair check's 7 and 1 and one `spike_mad` stand. Gain today: 0
+cases. (c) R01: confirmed as the largest count with a cause read in code (F1), and it needs a chain, §11.8.6.
+
+**F4. R14 has no detector on the upload path, and everything a detector needs is already there.**
+
+- The setpoint rules are off for upload (`LEGACY_SETPOINT_RULE_ENABLED["batch"] = False`, `config.py:2832-2836`),
+  and where they are on they need a climate context no path sends (§8.2).
+- The channel has an inventory role: `calculated_heating_temp` is (`setpoint`, `heating_temperature_setpoint`)
+  (`channel_roles.py:78`). `stuck_tolerant` already finds the air and the setpoint by role for its heating rest
+  and calls the air "below the setpoint" by more than the air channel's clean noise floor
+  (`stuck_tolerant.py:894-940`, `:994-1003`; `config.py:3221-3224`).
+- A new kind is one file and one registry line (`registry.py:1-23`); the runner reads kinds by attribute, not
+  by id (`site_detection_runner.py:255-308`, `:337-343`); a kind whose switch is `False` writes shadow episodes
+  only (`config.py:3005-3023`). The web card names an unknown id by its words (`DetectorEpisodeCard.tsx:35-39`).
+- The score counts for R14 only a source that `types.json` maps to `setpoint_not_reached`; no source is mapped
+  to it today (`types.json:76-85`). One mapping line is needed.
+- **An added episode on `temperature` cannot fail a case that passes today.** The 12 passing cases are `1+`
+  cases (R08 to R10, G01 to G05, G07) or count `statistical` only (R05 to R07) (`cases.json`). It does add one
+  to R02's count (49 to 50; R02 is the same cold weeks, seen by its type at last) and would add to R11 to R13
+  if the rule fired in a normal week, which the probe reads before anything is built.
+
+#### 11.8.2 Ranking: (control set gain) x (low risk of losing a real case)
+
+Gain is in cases that change to pass. "Cause known" means read in code, not guessed.
+
+| Rank | Change | Item of Eugene's eight | Gain | What it could lose or hide | Cause known? | Size |
+|---|---|---|---|---|---|---|
+| **1** | **A shadow kind `setpoint_not_reached` on the air channel** | 8 (half) | **R14, +1**, if the probe's reading holds | **Nothing: it removes and changes no episode.** It adds shadow episodes | Yes (F4). The rule's behaviour on the real year is not: probe first | probe + 1 build PR |
+| 2 | Humidity at its limit: `pinned_at_limit` (additive, shadow), then the exact rule leaves the limit alone, then the two other sources yield | 4, part of 2 | R01, +1, only after the **third** PR; 0 after the first two | Step 2 removes the only thing that reports a probe truly stuck at 100.00 % today; R04 loses its one (wrong) match. Must come after step 1 | F1 yes; the 2 + 1 other pieces, the gaps inside the month and the longest clean rest at the limit: no | probe + 3 PRs |
+| 3 | The `noise` episode of R13 | 22 | R13, +1 | `noise` carries generated cases (G03; the step of G04 by §3.1 row 4). A change fitted to one episode is tuning on the set | No | probe, then unknown |
+| 4 | `stuck_tolerant` noise in normal weeks | 2, 3 of §9 | **0** today (F3) | R08 to R10 rest on the same detector (§11.7.7 to §11.7.9) | No (which channels, which rests) | probe, then unknown |
+| 5 | A humidity `level_shift` for R04 | 8 (other half) | 0 until rank 2 is done | Nothing (additive) | Yes: no detector | new detector |
+| 6 | Live risk rules off; LSTM shadow only | 6, 7 | 0: the set scores the upload path (§11.5.1) | As §8.4 C11, §9 item 6 | Yes | small, but invisible to the set |
+| – | Hide `pair_air_canopy` | 3 | Eugene's. 0 in the score as it counts today (F2) | 41 true episodes by our rules | | |
+| – | Deficit checks | 5 | held (§11.5.7) | | | |
+
+#### 11.8.3 Decision: rank 1
+
+| Option | For | Against |
+|---|---|---|
+| **A. `setpoint_not_reached`, shadow, probe first (chosen)** | The only change that can gain a case in one PR. Additive: the standing rule "nothing lost" holds by construction, so the PR need not wait for Eugene on a loss. It is the type that sees what no limit and no relation can (§9 item 13: weeks of air at 7 to 11 °C). §9 item 13 already recommends "measure on the real file first" | A new kind, not a simplification. One more shadow episode in the list for R02's weeks. Its rule is designed without having seen the year: the probe may say no |
+| B. The R01 chain (rank 2) | The largest count; ends a contradiction between two stuck rules | No case gained before the third PR; its second step is a real hide risk; three unknowns need a probe of their own |
+| C. Probe both A and B in one Mac run | Saves a round later | Two questions in one task and one reading; the brief asks for one. The next pass plans B's probe (§11.8.7) |
+| D. `stuck_tolerant` noise first (the brief's guess) | Many pieces | 0 cases (F3), and the detector that carries R08 to R10 |
+
+Eugene is not asked to decide item 8 or item 13 of §9 by this: the kind is shadow, its switch is `False`, and a
+`True` needs a recorded gate (ADR-030 §9). He is **told** that a new kind of episode appears in the stored list.
+
+#### 11.8.4 The rule, fixed before any run (rule D24)
+
+Type 8 is owned by **P**: a margin and a duration (§3.1 row 8). The site's own clean weeks give the margin; one
+day gives the duration. No number is typed except the day.
+
+- **Channels.** Air = a usable channel of (`indoor_sensor`, `air_temperature`); setpoint = a usable channel of
+  (`setpoint`, `heating_temperature_setpoint`) (`config.py:3221-3224`). The binding is on the **air** channel;
+  the setpoint is a context channel (`Bound.context_channels`). So the episode's subject is the air (R5: a
+  setpoint is never a subject; R14 expects none on the setpoint channel), and a clean week is judged on the air.
+  No setpoint channel: inactive with the reason.
+- **Statistic.** `deficit(t) = setpoint(t) - air(t)` where both are finite. `deficit24(t)` = its mean over the
+  trailing 24 h `(t - 24 h, t]`, defined when the window holds at least half of the samples the clean cadence
+  expects (the "at least half" rule of `stuck_tolerant.py:140-142`). One day, because the setpoint and the sun
+  both have a daily cycle: a morning in which the air lags a raised setpoint, or a cold hour, averages out.
+- **Calibration, clean weeks only.** `noise` = the air channel's clean noise floor, `max(robust std of first
+  differences, smallest step)` (`light_level.noise_floor`; the margin of the heating rest,
+  `stuck_tolerant.py:936-937`). `peak` = the largest `deficit24` in the clean weeks, each week by itself.
+  `threshold = max(peak, noise)`. Not usable when no clean window is defined.
+- **Detection.** A sample is flagged when `deficit24(t) > threshold`. Flagged samples no more than
+  `SITE_DETECTOR_EPISODE_GAP_MINUTES` apart are one episode (`budget.merge_runs`). Onset = the first flagged
+  sample (up to a day after the shortfall began; causal, nothing is back-dated).
+- **Why the budget holds.** By construction no calibration week holds an episode, as with the cap of R7.
+- **What it says.** "The air stayed below its heating setpoint, on the average of a day, by more than in any
+  clean week." It does not say why (heating failed, undersized, switched off, or a wrong setpoint).
+
+Rejected forms: a fixed margin in °C (a typed number; the built rule gave 25 / 34.4 episodes per clean week,
+ADR-014 §8 B7); `residual_rule` on air minus setpoint (two-sided, per hour: a sunny day far above the setpoint
+would be a finding); a per-sample margin with the longest clean run as the duration (a house that hovers at its
+setpoint is "below by more than noise" once an hour all winter).
+
+#### 11.8.5 Tasks, the Mac run M5 and its reading
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-SP-1` | qa-engineer | The probe: rule D24 in test code on the real upload's stored rows, scored against R14, R02, R11, R12, R13; the source mapping in `types.json` | none (tests only) |
+| Mac run M5 | a person on Eugene's Mac; free; one real upload | The probe's one command. The counts-only report is committed as `tests/research/results/control_set_setpoint_probe.json` | none |
+| `T-SP-2` | ml-engineer | The kind `setpoint_not_reached` with rule D24, registered, switch `False`. **Its STEP 0 reads the committed report and stops unless reading 1 holds** | **new shadow episodes** (upload and timer) |
+| Mac run M6 | a person on Eugene's Mac | `run_all` on `origin/main` and on the branch of `T-SP-2`, same `set_version` and `cases_sha256` | none |
+
+**M5, pre-registered.** The report has one verdict word; the first that applies:
+
+| Word | When | Then |
+|---|---|---|
+| `no_binding` | no air or no setpoint channel by role, or the air binding has no stored calibration weeks | blocked; an architect pass |
+| `not_usable` | the threshold cannot be computed on the calibration weeks | architect pass |
+| `missed` | no rule episode overlaps R14's window | The per-week peaks say whether a calibration week holds a cold spell. Architect pass; nothing is tuned |
+| `pieces` | more than one rule episode in R14's window | The gap counts say how the shortfall is interrupted. Architect pass (a merge rule on that evidence, or Eugene's word on "exactly one") |
+| `limits` | exactly one, and its start or end is outside R14's 48 h | The case note says the period limits are not confirmed: Eugene is asked about the label. The rule is not moved toward the label |
+| `normal_week` | R14 would pass, and a rule episode overlaps the window of R11, R12 or R13 | The threshold of the calibration weeks does not hold in another season. Architect pass; nothing is built |
+| **`go`** | R14 would pass and no rule episode overlaps R11, R12 or R13 | `T-SP-2` is built exactly as §11.8.4. Every rule episode outside R14's window is listed (week, duration band) and shown to Eugene with the PR: each is "air below setpoint as never in a clean week", a candidate real situation, not a gate |
+
+Nothing is built on any word but `go`, and no number of §11.8.4 is changed after the run.
+
+**M6, pre-registered, the orchestrator's merge condition (not a verifier check).** R14 passes on the branch; no
+case that passes on `main` fails on the branch; R02's count rises by the episodes on `temperature` in its
+window (expected one). Otherwise the PR stays open and nothing is tuned.
+
+#### 11.8.6 What the change could hide, and what it costs
+
+- **It hides nothing**: no existing rule, episode, alert, switch or production variable is touched. Live tick
+  code is untouched; the kind runs where every site kind runs (after an upload, on the timer).
+- **What it cannot see** (so nobody reads silence as health): a shortfall that also sits in the calibration
+  weeks (the first run calibrates on the file that holds the fault, ADR-102 D5; R14's weeks are outside today's
+  calibration weeks only because other rows block them, §11.7.9); a shortfall shorter than about a day; a site
+  without a setpoint channel; a setpoint that is itself wrong reads as "air below setpoint".
+- **It is shadow.** R14's situation is stored and shown as a shadow episode; no grower is alerted. An alert is
+  a later gate with Eugene (R10).
+- **More episodes in the list.** R02's weeks get one more; R3 (one subject, one period, one episode) is not
+  built, so the pair check's pieces stand beside it.
+- **A period marked empty or without crop** (ADR-107) may be a house with the heating off on purpose. How the
+  runner treats a new kind inside a marked period was not read; `T-SP-2` reports it.
+- **Tests that pin the list of kinds.** 25 test files name the registry or the switch (Grep); none was read.
+  `T-SP-2` has the three under `tests/models/` in scope and stops and reports on any other.
+
+#### 11.8.7 Next in line: the R01 chain (not planned here)
+
+Order fixed now so that no step loses R01's signal: (1) `pinned_at_limit`, shadow, additive; (2) the exact rule
+leaves a rest at the limit alone on upload; (3) the remaining `stuck_tolerant` and `noise` pieces. Its probe
+must read, before any of it: the runs at the limit inside R01's month and the gaps between them; the longest
+rest at the limit in the clean weeks (the cap of R7); the level and the kind of the 2 `stuck_tolerant` pieces
+and the channel of the `noise` piece; and which freeze R04's `stuck_fault` match is.
+
+#### 11.8.8 Limits
+
+- Every count of §11.8.1 is the brief's; the score file was not read. F1 explains why pieces form, not why 17.
+- Rule D24 is designed blind. "The air is 7 to 11 °C against 18" is [R]'s and the case title's, not read.
+- `threshold` is a maximum over at most 8 weeks: one cold clean day raises it. The per-week peaks of the probe
+  show how close other weeks come.
+- One case cannot prove a rule. `go` says the rule keeps R14 and is silent in three normal weeks, no more.
+- That the pooled clean weeks of a kind bound to the air channel are those of `stuck_tolerant` on the same
+  channel is read at `site_detection_runner.py:617-625` (same channels, same call); `stuck_tolerant` has no
+  per-season pooled weeks by the earlier reading (§11.7.7). The probe uses that binding's stored weeks.
+- The probe's rule and the kind are two implementations until `T-SP-2` lands a test that they agree.
+- No score and no test count is briefed.
