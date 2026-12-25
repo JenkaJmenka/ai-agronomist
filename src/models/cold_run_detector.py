@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from src import config as _config
 from src.config import (
     COLD_RUN_BASELINE_FRACTION,
     COLD_RUN_STAT_EXCLUDE_SUBSTRINGS,
@@ -68,6 +69,22 @@ def is_exogenous_weather_column(name: str) -> bool:
     """
     norm = name.strip().lower()
     return any(token in norm for token in ROLLING_Z_EXOGENOUS_SUBSTRINGS)
+
+
+def is_rolling_z_alert_column(name: str) -> bool:
+    """True when a rolling-z hit on column *name* may become a statistical alert.
+
+    Reads ``src.config.ROLLING_Z_ALERT_COLUMNS`` at call time (through the
+    module object, so a later assignment is seen). None: every column may
+    alert. Otherwise the match is exact against the tuple: no strip, no
+    lowering, no substring; an empty tuple allows nothing. The list does not
+    change which columns rolling z scores (``is_cold_run_stat_column``), and
+    the weeks rolling z flags stay a calibration screen (ADR-101 §11.7.9).
+    """
+    allowed = _config.ROLLING_Z_ALERT_COLUMNS
+    if allowed is None:
+        return True
+    return name in allowed
 
 
 @dataclass(frozen=True)
