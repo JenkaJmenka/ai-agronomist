@@ -611,3 +611,80 @@ def test_importing_run_still_imports_nothing_under_src():
     proc = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip().splitlines()[-1] == "False"
+
+
+# ---------------------------------------------------------------------------
+# the calibration view of both uploads and the weeks of each case (ADR-101 section 11.7.3; T-ST-1)
+# ---------------------------------------------------------------------------
+
+FAKE_VIEW = [{"detector_id": "stuck_tolerant", "channels": ["humidity"], "state": "alerting", "reason": None,
+              "clean_weeks_used": 3, "weeks": [1, 3, 26],
+              "params_view": {"usable": True, "min_hours_minutes": 360, "tolerance_factor_x100": 150,
+                              "dwell_values_count": 2, "min_samples": 55}}]
+# 2026-01-01 is a Thursday: the weeks count from Monday 2025-12-29 00:00 UTC.
+FAKE_FILE_START = "2026-01-01T00:00:00+00:00"
+
+
+class _CalibrationUploads:
+    """Both uploads without uploading: record the kwargs; the view only when asked for."""
+
+    def __init__(self, monkeypatch, files):
+        self.calls: list[dict] = []
+        self.files = files
+        monkeypatch.setattr(ep_mod, "run_upload", lambda *a, **k: self._upload("real", k))
+        monkeypatch.setattr(ep_mod, "run_upload_frame", lambda *a, **k: self._upload("generated", k))
+
+    def _upload(self, name, kwargs):
+        self.calls.append({"upload": name, "kwargs": dict(kwargs)})
+        meta = {"file_start": FAKE_FILE_START, "file_end": "2026-12-31T23:00:00+00:00",
+                "raw_rows": self.files["rows"], "site_detector_bindings": 1}
+        if kwargs.get("calibration"):
+            meta["calibration"] = json.loads(json.dumps(FAKE_VIEW))
+        return {"episodes": [], "meta": meta}
+
+
+def test_calibration_reaches_both_uploads_and_their_meta(files, monkeypatch):
+    fake = _CalibrationUploads(monkeypatch, files)
+    result = run.run_arm(files["tenant"], calibration=True, **_arm_kwargs(files))
+    assert [c["upload"] for c in fake.calls] == ["real", "generated"]
+    assert [c["kwargs"] for c in fake.calls] == [{"extra_env": None, "calibration": True}] * 2
+    score.assert_counts_only(result)
+    for kind in ("real", "generated"):
+        up = result["meta"]["uploads"][kind]
+        score._check_value({"calibration": up["calibration"], "case_weeks": up["case_weeks"]}, f"$.{kind}")
+    assert set(result["meta"]) == TODAY_META_KEYS | {"stored_config", "rest_level_table"}
+    uploads = result["meta"]["uploads"]
+    assert uploads["real"]["calibration"] == FAKE_VIEW
+    assert uploads["generated"]["calibration"] == FAKE_VIEW
+    real_ids = [c["id"] for c in CASES if c["kind"] == "real"]
+    gen_ids = [c["id"] for c in CASES if c["kind"] == "generated"]
+    assert list(uploads["real"]["case_weeks"]) == real_ids
+    assert list(uploads["generated"]["case_weeks"]) == gen_ids
+    # R04's window (2026-06-29 05:00 to 13:00) lies in week 26 from Monday 2025-12-29.
+    assert uploads["real"]["case_weeks"]["R04"] == [26]
+    assert all(isinstance(w, int) for ws in uploads["real"]["case_weeks"].values() for w in ws)
+
+    # Without the option: no new keyword reaches the uploads and no new key the meta.
+    fake.calls.clear()
+    plain = run.run_arm(files["tenant"], **_arm_kwargs(files))
+    assert [c["kwargs"] for c in fake.calls] == [{"extra_env": None}] * 2
+    for up in plain["meta"]["uploads"].values():
+        assert "calibration" not in up and "case_weeks" not in up
+
+
+def test_case_weeks_count_every_week_the_window_touches():
+    def case(cid, start, end, tol=0):
+        return {"id": cid, "expected": {"period": {"start": start, "end": end},
+                                        "tolerance_start_hours": tol, "tolerance_end_hours": tol}}
+
+    cases = [
+        case("inside", "2026-01-06T06:00:00+00:00", "2026-01-06T12:00:00+00:00"),
+        case("across", "2026-01-11T23:30:00+00:00", "2026-01-12T00:30:00+00:00"),
+        case("to_monday", "2026-01-11T20:00:00+00:00", "2026-01-12T00:00:00+00:00"),
+        case("tolerance", "2026-01-12T00:30:00+00:00", "2026-01-12T02:00:00+00:00", tol=1),
+        case("long", "2026-01-01T00:00:00+00:00", "2026-01-20T00:00:00+00:00"),
+    ]
+    assert run.case_weeks(cases, FAKE_FILE_START) == {
+        "inside": [1], "across": [1, 2], "to_monday": [1], "tolerance": [1, 2], "long": [0, 1, 2, 3],
+    }
+    assert run.case_weeks(cases[:1], None) == {"inside": []}

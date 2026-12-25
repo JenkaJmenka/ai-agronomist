@@ -21,7 +21,11 @@ What a run does, and nothing else:
    optional), also read the ``params`` of the scope's ``stuck_tolerant`` bindings
    on ``humidity`` for ``meta['rest_rule']``: counts and names only (bindings,
    whether a season block is there, per season weeks, count, over_limit and the
-   length of its levels list), never a level or any other params value;
+   length of its levels list), never a level or any other params value; with
+   ``calibration`` (ADR-101 section 11.7.3, optional), ``meta['calibration']``: per
+   ``site_detectors`` row of the scope its names, state, masked reason, the
+   calibration weeks as integers from the Monday of the file's first raw row and,
+   for ``stuck_tolerant``, five int / bool fields of its params (``params_view``);
 4. remove the scratch directory in a ``finally`` block, also when the upload raises.
 
 This module calls no detector, calibration, inventory or grouping function itself.
@@ -39,7 +43,9 @@ import contextlib
 import copy
 import datetime as dt
 import logging
+import math
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -78,6 +84,9 @@ LSTM_SOURCE = "lstm"
 REST_RULE_DETECTOR = "stuck_tolerant"
 REST_RULE_CHANNELS = ["humidity"]
 SEASON_BLOCK = "dwell_values_by_season"
+CALIBRATION_PARAMS_DETECTOR = "stuck_tolerant"
+WEEK = dt.timedelta(days=7)
+_DIGITS = re.compile(r"\d+")
 
 
 # ---------------------------------------------------------------------------
@@ -308,6 +317,94 @@ async def read_rest_rule(db: AsyncSession, *, tenant_id: str, greenhouse_id: str
 
 
 # ---------------------------------------------------------------------------
+# the counts-only calibration view (ADR-101 section 11.7.3; task T-ST-1)
+# ---------------------------------------------------------------------------
+
+
+def week_origin(file_start: Any) -> dt.datetime | None:
+    """Monday 00:00 UTC of the week that holds ``file_start`` (the file's first raw row); None without one."""
+    start = _utc(file_start)
+    if start is None:
+        return None
+    day = dt.datetime(start.year, start.month, start.day, tzinfo=dt.timezone.utc)
+    return day - dt.timedelta(days=day.weekday())
+
+
+def week_index(origin: dt.datetime, value: Any) -> int:
+    """Whole weeks between ``origin`` and ``value`` (floor; negative before the origin)."""
+    return (_utc(value) - origin) // WEEK
+
+
+def _scaled(value: Any, factor: int) -> int | None:
+    """``round(value * factor)`` as an int for a finite number, else None (never the float itself)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return round(value * factor)
+
+
+def params_view(params: Any) -> dict[str, Any]:
+    """The five int / bool fields of a ``stuck_tolerant`` params block; never a level, a width or a tolerance."""
+    p = params if isinstance(params, Mapping) else {}
+    dwell = p.get("dwell_values")
+    return {
+        "usable": p.get("usable") is True,
+        "min_hours_minutes": _scaled(p.get("min_hours"), 60),
+        "tolerance_factor_x100": _scaled(p.get("tolerance_factor"), 100),
+        "dwell_values_count": len(dwell) if isinstance(dwell, (list, tuple)) else 0,
+        "min_samples": _scaled(p.get("min_samples"), 1),
+    }
+
+
+def calibration_weeks(budget: Any, origin: dt.datetime | None) -> list[int]:
+    """The keys of ``budget['week_counts']`` as week numbers from ``origin``, sorted; unparseable keys skipped."""
+    week_counts = budget.get("week_counts") if isinstance(budget, Mapping) else None
+    if not isinstance(week_counts, Mapping) or origin is None:
+        return []
+    out: set[int] = set()
+    for key in week_counts:
+        try:
+            out.add(week_index(origin, dt.datetime.fromisoformat(str(key))))
+        except (TypeError, ValueError):
+            continue
+    return sorted(out)
+
+
+def _masked(text: Any) -> str | None:
+    return None if text is None else _DIGITS.sub("#", str(text))
+
+
+async def read_calibration(
+    db: AsyncSession, *, tenant_id: str, greenhouse_id: str, file_start: Any
+) -> list[dict[str, Any]]:
+    """One counts-only entry per ``SiteDetector`` row of the scope, sorted by (detector_id, binding_key).
+
+    Copies names, the state, the reason with its digits masked, ``clean_weeks_used``,
+    the calibration weeks as integers (from ``week_origin(file_start)``) and, for
+    ``stuck_tolerant`` only, :func:`params_view`. No float and no timestamp text.
+    """
+    rows = (
+        await db.execute(
+            select(SiteDetector).where(SiteDetector.tenant_id == tenant_id, SiteDetector.greenhouse_id == greenhouse_id)
+        )
+    ).scalars().all()
+    origin = week_origin(file_start)
+    out: list[dict[str, Any]] = []
+    for r in sorted(rows, key=lambda r: (str(r.detector_id), str(r.binding_key))):
+        entry: dict[str, Any] = {
+            "detector_id": str(r.detector_id),
+            "channels": [str(c) for c in (r.channels or [])],
+            "state": None if r.state is None else str(r.state),
+            "reason": _masked(r.state_reason),
+            "clean_weeks_used": None if r.clean_weeks_used is None else int(r.clean_weeks_used),
+            "weeks": calibration_weeks(r.budget, origin),
+        }
+        if r.detector_id == CALIBRATION_PARAMS_DETECTOR:
+            entry["params_view"] = params_view(r.params)
+        out.append(entry)
+    return out
+
+
+# ---------------------------------------------------------------------------
 # the one upload
 # ---------------------------------------------------------------------------
 
@@ -340,7 +437,8 @@ async def _store_config(sessions: async_sessionmaker, document: Mapping[str, Any
         await db.commit()
 
 
-async def _read_all(sessions: async_sessionmaker, *, rest_rule: bool = False) -> dict[str, Any]:
+async def _read_all(sessions: async_sessionmaker, *, rest_rule: bool = False,
+                    calibration: bool = False) -> dict[str, Any]:
     async with sessions() as db:
         file_start, file_end, raw_rows = await _read_file_span(db)
         episodes, counts = await read_episodes_counted(
@@ -348,6 +446,10 @@ async def _read_all(sessions: async_sessionmaker, *, rest_rule: bool = False) ->
         )
         bindings = await _read_bindings(db)
         rule = await read_rest_rule(db, tenant_id=TENANT_ID, greenhouse_id=GREENHOUSE_ID) if rest_rule else None
+        calib = (
+            await read_calibration(db, tenant_id=TENANT_ID, greenhouse_id=GREENHOUSE_ID, file_start=file_start)
+            if calibration else None
+        )
     meta = {
         "file_start": _iso(file_start),
         "file_end": _iso(file_end),
@@ -357,6 +459,8 @@ async def _read_all(sessions: async_sessionmaker, *, rest_rule: bool = False) ->
     }
     if rule is not None:
         meta["rest_rule"] = rule
+    if calib is not None:
+        meta["calibration"] = calib
     return {"episodes": episodes, "meta": meta}
 
 
@@ -365,6 +469,7 @@ def _run(
     extra_env: Mapping[str, str] | None,
     stored_config: Mapping[str, Any] | None = None,
     rest_rule: bool = False,
+    calibration: bool = False,
 ) -> dict[str, Any]:
     t0 = time.monotonic()
     env = {**FORCED_ENV, **dict(extra_env or {})}
@@ -391,7 +496,7 @@ def _run(
             store.reset()
         with _quiet(), _env(env):
             loop.run_until_complete(_upload(sessions, upload_path))
-        result = loop.run_until_complete(_read_all(sessions, rest_rule=rest_rule))
+        result = loop.run_until_complete(_read_all(sessions, rest_rule=rest_rule, calibration=calibration))
         result["meta"]["seconds"] = round(time.monotonic() - t0, 1)
         return result
     finally:
@@ -411,14 +516,16 @@ def run_upload(
     extra_env: Mapping[str, str] | None = None,
     stored_config: Mapping[str, Any] | None = None,
     rest_rule: bool = False,
+    calibration: bool = False,
 ) -> dict[str, Any]:
     """One plain upload of a byte copy of ``csv_path``; ``{'episodes': [...], 'meta': {...}}``.
 
     ``stored_config``: a document stored as the scope's ``operational_config`` row before
-    the upload; ``rest_rule``: add the counts-only ``meta['rest_rule']`` (ADR-102 D11, D13).
+    the upload; ``rest_rule``: add the counts-only ``meta['rest_rule']`` (ADR-102 D11, D13);
+    ``calibration``: add the counts-only ``meta['calibration']`` (ADR-101 section 11.7.3).
     """
     source = Path(csv_path)
-    return _run(lambda dest: shutil.copyfile(source, dest), extra_env, stored_config, rest_rule)
+    return _run(lambda dest: shutil.copyfile(source, dest), extra_env, stored_config, rest_rule, calibration)
 
 
 def run_upload_frame(
@@ -427,8 +534,9 @@ def run_upload_frame(
     extra_env: Mapping[str, str] | None = None,
     stored_config: Mapping[str, Any] | None = None,
     rest_rule: bool = False,
+    calibration: bool = False,
 ) -> dict[str, Any]:
     """One plain upload of a raw frame written in the source format into the scratch directory."""
     from tests.research.injection.corpus import write_raw_csv
 
-    return _run(lambda dest: write_raw_csv(frame, dest), extra_env, stored_config, rest_rule)
+    return _run(lambda dest: write_raw_csv(frame, dest), extra_env, stored_config, rest_rule, calibration)

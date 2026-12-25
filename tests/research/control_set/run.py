@@ -28,6 +28,10 @@ config, and a checkout without the table is ``blocked: not the build``. With
 either option, each upload's meta carries the counts-only ``rest_rule`` view and
 the printed text one ``rest rule`` line per upload. Without them the arm is today's.
 
+``run_arm(..., calibration=True)`` (ADR-101 section 11.7.3; used by ``statistical_arms``,
+not by this command line) adds each upload's counts-only calibration view and the
+weeks of its cases to that upload's meta.
+
 The score is a measure, not a gate: ``main`` exits 0 whatever it reads. The
 printed text and ``control_set_score.json`` hold case ids, counts and names only;
 the normalised episodes (with timestamps) go to ``episodes_today.json`` in the
@@ -48,7 +52,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +78,7 @@ REST_TABLE_ATTR = "SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES"
 NEEDS_STORED_CONFIG = "a rest-level table needs a stored config: without a season map the rule is inert in both arms"
 # Upload meta keys that hold timestamps of the file: kept out of the score.
 _UPLOAD_META_DROPPED = frozenset({"file_start", "file_end"})
+_TICK = timedelta(microseconds=1)
 
 LIMITS: dict[str, str] = {
     "L1": "LSTM stand-in: a constant score; since ADR-014 B9 the LSTM cannot raise an alert.",
@@ -157,6 +162,28 @@ def rest_rule_lines(result: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def case_weeks(cases: Sequence[Mapping[str, Any]], file_start: Any) -> dict[str, list[int]]:
+    """Per case id, the whole weeks its expected window (tolerances included) touches.
+
+    Counted from the Monday 00:00 UTC of ``file_start`` (``episodes.week_origin``),
+    as the calibration view counts its weeks; a week is ``[start, start + 7 days)``.
+    Empty lists without a file start.
+    """
+    from tests.research.control_set import episodes
+
+    origin = episodes.week_origin(file_start)
+    out: dict[str, list[int]] = {}
+    for case in cases:
+        if origin is None:
+            out[case["id"]] = []
+            continue
+        lo, hi = score._window(case)
+        first = episodes.week_index(origin, lo)
+        last = episodes.week_index(origin, hi - _TICK) if hi > lo else first
+        out[case["id"]] = list(range(first, last + 1))
+    return out
+
+
 def _case_errors(
     cases: Sequence[Mapping[str, Any]], channel_keys: set[str], injection: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, str]:
@@ -208,11 +235,16 @@ def run_arm(
     expected_sha256: str | None = None,
     stored_config: str | None = None,
     rest_level_table: str | None = None,
+    calibration: bool = False,
 ) -> dict[str, Any]:
     """Today's score of one arm on ``tenant_csv``: the section 4.4 result with ``meta``.
 
     ``stored_config`` (None or ``'season_map_only'``) and ``rest_level_table`` (None,
     ``'default'`` or ``'empty'``) read the humidity rest-level rule (ADR-102 D11 to D13).
+    ``calibration`` (ADR-101 section 11.7.3): both uploads read the counts-only
+    calibration view, kept as ``meta['uploads'][kind]['calibration']``, and each
+    upload's meta also names, per case of its kind, the integer weeks the case's
+    expected window touches (``case_weeks``, counted as the view's weeks are).
     """
     if stored_config is not None and stored_config not in STORED_CONFIGS:
         raise ValueError(f"stored_config must be one of {STORED_CONFIGS} or None, not {stored_config!r}")
@@ -249,6 +281,8 @@ def run_arm(
     upload_options: dict[str, Any] = {}
     if document is not None:
         upload_options = {"stored_config": document, "rest_rule": rest_rule}
+    if calibration:
+        upload_options["calibration"] = True
 
     # Imported here, not at the top: they import src.config (CS-6 sets switches first).
     from tests.research.control_set import episodes, generated
@@ -295,6 +329,14 @@ def run_arm(
         "cases_sha256": cases_sha,
         **_merge([c["id"] for c in cases], parts),
     }
+    uploads: dict[str, Any] = {
+        REAL: {**_upload_meta(real["meta"]), "seconds": real_seconds},
+        GENERATED: {**_upload_meta(gen["meta"]), "seconds": gen_seconds, "injection": dict(injection)},
+    }
+    if calibration:
+        for kind, upload, kind_cases in ((REAL, real, real_cases), (GENERATED, gen, gen_cases)):
+            uploads[kind]["calibration"] = list(upload["meta"].get("calibration") or [])
+            uploads[kind]["case_weeks"] = case_weeks(kind_cases, upload["meta"]["file_start"])
     result["meta"] = {
         "set_version": doc["set_version"],
         "cases_sha256": cases_sha,
@@ -303,10 +345,7 @@ def run_arm(
         "tracked_changes_at_run": bool(_git("status", "--porcelain", "--untracked-files=no")),
         "run_started_utc": started,
         "tenant": {"sha256": tenant_sha, "data_lines": _data_lines(tenant)},
-        "uploads": {
-            REAL: {**_upload_meta(real["meta"]), "seconds": real_seconds},
-            GENERATED: {**_upload_meta(gen["meta"]), "seconds": gen_seconds, "injection": dict(injection)},
-        },
+        "uploads": uploads,
         "extra_env": dict(extra_env) if extra_env is not None else None,
         "stored_config": stored_config,
         "rest_level_table": rest_level_table,

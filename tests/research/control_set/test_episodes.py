@@ -18,6 +18,7 @@ from src.db.models import (
     Base,
     DriftWatchEpisode,
     OperationalConfig,
+    RawReading,
     SiteDetector,
     SiteDetectorEpisode,
 )
@@ -527,3 +528,160 @@ def test_rest_rule_without_a_season_block_or_with_two_bindings(tmp_path: Path) -
     assert _read_scope(tmp_path / "two", two)["rest_rule"] == {"humidity_bindings": 2}
     (tmp_path / "off").mkdir()
     assert "rest_rule" not in _read_scope(tmp_path / "off", one, rest_rule=False)
+
+
+# ---------------------------------------------------------------------------
+# the optional counts-only calibration view (ADR-101 section 11.7.3; T-ST-1)
+# ---------------------------------------------------------------------------
+
+VIEW_KEYS = {"detector_id", "channels", "state", "reason", "clean_weeks_used", "weeks"}
+PARAMS_VIEW_KEYS = {"usable", "min_hours_minutes", "tolerance_factor_x100", "dwell_values_count", "min_samples"}
+CALIBRATION_FORBIDDEN = {"tolerance", "noise_floor", "dwell_values", "dwell_width"}
+# 2026-01-01 is a Thursday: the week origin is Monday 2025-12-29 00:00 UTC.
+FIRST_RAW = dt.datetime(2026, 1, 1, 7, 30, tzinfo=dt.timezone.utc)
+STUCK_PARAMS = {
+    "usable": True, "noise_floor": 0.28, "diff_robust_std": 0.11, "smallest_step": 0.1, "cadence_seconds": 300.0,
+    "weeks": 3, "min_hours": 6.0, "tolerance_factor": 1.5, "tolerance": 0.42, "min_samples": 55,
+    "dwell_values": [70.5, 81.0, 90.25], "dwell_width": 0.28, "clean_spread_quantiles": [0.1, 0.2],
+    "clean_budget": {"median": 0.5, "p90": 1.0, "max": 2.0},
+}
+
+
+def _assert_counts_only_view(view: Any) -> None:
+    from tests.research.control_set import score
+
+    score._check_value(view, "$")   # no float and no timestamp text anywhere
+    for path, value in _walk(view):
+        assert not isinstance(value, float), f"a float at {path}"
+        if path.endswith("#key"):
+            assert value not in CALIBRATION_FORBIDDEN, f"a params key copied at {path}"
+
+
+def _raw(ts: dt.datetime) -> RawReading:
+    return RawReading(tenant_id=ep_mod.TENANT_ID, greenhouse_id=ep_mod.GREENHOUSE_ID, timestamp=ts,
+                      data={"temperature": 20.5})
+
+
+def _calibrated(*, detector_id: str, binding: str, channels: list[str] | None, params: Any, budget: Any,
+                state: str = "alerting", reason: str | None = None, used: int | None = None,
+                tenant: str = ep_mod.TENANT_ID) -> SiteDetector:
+    return SiteDetector(tenant_id=tenant, greenhouse_id=ep_mod.GREENHOUSE_ID, detector_id=detector_id,
+                        binding_key=binding, channels=channels, state=state, state_reason=reason, params=params,
+                        budget=budget, clean_weeks_used=used)
+
+
+def _read_calibration_scope(tmp_path: Path, rows: list[Any], *, calibration: bool = True) -> dict:
+    async def go() -> dict:
+        engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'calib.sqlite'}")
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            sessions = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+            async with sessions() as db:
+                db.add_all(rows)
+                await db.commit()
+            return (await ep_mod._read_all(sessions, calibration=calibration))["meta"]
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(go())
+
+
+def test_calibration_view_holds_names_integer_weeks_and_five_params_fields(tmp_path: Path) -> None:
+    budget = {"median": 0.5, "p90": 1.5, "max": 2.0, "weeks": 3, "week_counts": {
+        "2026-01-19T00:00:00+00:00": 2,     # week 3
+        "2026-01-05T00:00:00+00:00": 0,     # week 1
+        "2026-02-02T00:00:00": 1,           # naive = UTC: week 5
+        "not a week": 4,                    # skipped
+    }}
+    rows = [
+        _raw(FIRST_RAW), _raw(FIRST_RAW + dt.timedelta(days=40)),
+        _calibrated(detector_id="stuck_tolerant", binding="humidity", channels=["humidity"], params=STUCK_PARAMS,
+                    budget=budget, reason="calibrated on 3 of 8 clean weeks, tolerance 0.42 from 2026-01-05",
+                    used=3),
+        _calibrated(detector_id="pair_air_canopy", binding="temperature|measured_plant_temp",
+                    channels=["temperature", "measured_plant_temp"],
+                    params={"band_low": -1.25, "band_high": 2.5, "noise_floor": 0.3},
+                    budget={"week_counts": {"2025-12-29T00:00:00+00:00": 0}}, used=1),
+        _calibrated(detector_id="stuck_tolerant", binding="measured_pipe_1_temp", channels=["measured_pipe_1_temp"],
+                    params={"usable": False, "reason": "calibrating: 1 of 4 clean weeks", "noise_floor": 0.2},
+                    budget=None, state="calibrating", reason="calibrating: 1 of 4 clean weeks"),
+        _calibrated(detector_id="activity_in_empty_house", binding="vent", channels=None, params=None, budget=None,
+                    state="inactive", reason="missing: actuator_state/vent_position"),
+        # another tenant: never read
+        _calibrated(detector_id="stuck_tolerant", binding="humidity", channels=["humidity"], params=STUCK_PARAMS,
+                    budget=budget, tenant="someone_else"),
+    ]
+    meta = _read_calibration_scope(tmp_path, rows)
+    view = meta["calibration"]
+    assert view == [
+        {"detector_id": "activity_in_empty_house", "channels": [], "state": "inactive",
+         "reason": "missing: actuator_state/vent_position", "clean_weeks_used": None, "weeks": []},
+        {"detector_id": "pair_air_canopy", "channels": ["temperature", "measured_plant_temp"], "state": "alerting",
+         "reason": None, "clean_weeks_used": 1, "weeks": [0]},
+        {"detector_id": "stuck_tolerant", "channels": ["humidity"], "state": "alerting",
+         "reason": "calibrated on # of # clean weeks, tolerance #.# from #-#-#", "clean_weeks_used": 3,
+         "weeks": [1, 3, 5],
+         "params_view": {"usable": True, "min_hours_minutes": 360, "tolerance_factor_x100": 150,
+                         "dwell_values_count": 3, "min_samples": 55}},
+        {"detector_id": "stuck_tolerant", "channels": ["measured_pipe_1_temp"], "state": "calibrating",
+         "reason": "calibrating: # of # clean weeks", "clean_weeks_used": None, "weeks": [],
+         "params_view": {"usable": False, "min_hours_minutes": None, "tolerance_factor_x100": None,
+                         "dwell_values_count": 0, "min_samples": None}},
+    ]
+    _assert_counts_only_view(view)
+    assert meta["site_detector_bindings"] == len(view)
+    # Without the option the same scope gives no calibration key.
+    (tmp_path / "off").mkdir()
+    assert "calibration" not in _read_calibration_scope(tmp_path / "off", rows, calibration=False)
+
+
+def test_calibration_weeks_count_from_the_monday_of_the_first_raw_row() -> None:
+    origin = ep_mod.week_origin(FIRST_RAW)
+    assert origin == dt.datetime(2025, 12, 29, tzinfo=dt.timezone.utc)
+    # A file starting on a Monday at 00:00 is its own origin; one starting on Sunday belongs to the week before.
+    monday = dt.datetime(2026, 1, 5, tzinfo=dt.timezone.utc)
+    assert ep_mod.week_origin(monday) == monday
+    assert ep_mod.week_origin(monday - dt.timedelta(minutes=5)) == monday - dt.timedelta(days=7)
+    assert ep_mod.week_origin(None) is None
+    assert ep_mod.week_index(origin, monday) == 1
+    assert ep_mod.week_index(origin, monday - dt.timedelta(seconds=1)) == 0
+    assert ep_mod.calibration_weeks({"week_counts": {"2026-01-05T00:00:00+00:00": 1}}, None) == []
+    assert ep_mod.calibration_weeks({"week_counts": ["2026-01-05"]}, origin) == []
+
+
+def test_params_view_copies_no_float_of_params() -> None:
+    view = ep_mod.params_view(STUCK_PARAMS)
+    assert view == {"usable": True, "min_hours_minutes": 360, "tolerance_factor_x100": 150,
+                    "dwell_values_count": 3, "min_samples": 55}
+    assert set(view) == PARAMS_VIEW_KEYS
+    assert all(isinstance(v, int) for v in view.values())
+    # Odd stored values never pass through as floats.
+    odd = ep_mod.params_view({"usable": "yes", "min_hours": float("nan"), "tolerance_factor": 0.333,
+                              "min_samples": True, "dwell_values": "x"})
+    assert odd == {"usable": False, "min_hours_minutes": None, "tolerance_factor_x100": 33,
+                   "dwell_values_count": 0, "min_samples": None}
+    assert ep_mod.params_view(None)["usable"] is False
+
+
+def test_calibration_view_through_the_upload_and_nothing_else_changes(season_frame, omitted_run) -> None:
+    with_view = ep_mod.run_upload_frame(season_frame, calibration=True)
+    view = with_view["meta"]["calibration"]
+    assert view, "the product frame binds site detectors, so the view must have entries"
+    assert len(view) == with_view["meta"]["site_detector_bindings"] > 0
+    stuck = [v for v in view if v["detector_id"] == "stuck_tolerant"]
+    assert stuck, "the product frame binds stuck_tolerant"
+    for v in view:
+        assert set(v) == VIEW_KEYS | ({"params_view"} if v["detector_id"] == "stuck_tolerant" else set())
+        assert all(isinstance(w, int) and not isinstance(w, bool) for w in v["weeks"])
+        assert v["weeks"] == sorted(v["weeks"])
+    for v in stuck:
+        assert set(v["params_view"]) == PARAMS_VIEW_KEYS
+    assert [v["detector_id"] for v in view] == sorted(v["detector_id"] for v in view)
+    _assert_counts_only_view(view)
+    # Everything else is the plain upload's.
+    omitted = omitted_run["result"]
+    assert with_view["episodes"] == omitted["episodes"]
+    rest = {k: v for k, v in _without_seconds(with_view["meta"]).items() if k != "calibration"}
+    assert rest == _without_seconds(omitted["meta"])
+    assert "calibration" not in omitted["meta"]
