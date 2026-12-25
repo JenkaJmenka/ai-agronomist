@@ -111,6 +111,11 @@ REASON_NOT_ENABLED = "shadow: alerting not enabled"
 # An operator muted the kind at this greenhouse (site_detector_mutes): shadow,
 # exactly as with the switch off. A mute never turns alerting on.
 REASON_MUTED = "shadow: muted by operator"
+# ADR-101 section 11.7.7: the kinds whose pooled calibration weeks drop a week
+# with a frozen run of a bound channel (select_clean_weeks(exclude_frozen=True)).
+# Named here and not by a class attribute of the detector because this task has
+# one owner (a class attribute would be an edit under src/models/).
+_FROZEN_SCREEN_KINDS: tuple[str, ...] = ("stuck_tolerant",)
 # load_channel_frame reads [since, until); the detection frame includes span_end.
 _INCLUSIVE_END = dt.timedelta(microseconds=1)
 
@@ -541,6 +546,13 @@ async def _calibrate_detector(
     binding that is really recalibrated and that the detector wants them for
     (``_wants_rest_weeks``), and the frame is loaded over the pooled span and
     the rest weeks only.
+
+    ADR-101 section 11.7.7: for a kind in ``_FROZEN_SCREEN_KINDS``, the pooled
+    weeks (no explicit weeks, no per-season branch) are chosen with
+    ``select_clean_weeks(exclude_frozen=True)``, so a week in which a bound
+    channel holds one exact value for the shortest grid window is replaced by
+    an older week, with the fallback of that function. The explicit weeks, the
+    per-season weeks and the rest weeks are chosen as before.
     """
     detector_id = detector.detector_id
     per_season = _calibrates_per_season(detector)
@@ -622,6 +634,7 @@ async def _calibrate_detector(
                 until=until,
                 max_weeks=max_weeks,
                 excluded_spans=excluded_spans,
+                exclude_frozen=(detector_id in _FROZEN_SCREEN_KINDS),
             )
         n = len(weeks)
         # ADR-107 D5: params learned on a week that is now marked are stale.

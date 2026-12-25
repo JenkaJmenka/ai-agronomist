@@ -5,7 +5,10 @@
 - ``select_clean_weeks``: the UTC weeks (Monday 00:00) a site detector may
   calibrate on. ``excluded_spans`` (the scope's marked regime periods,
   ADR-107 D5) drops every week that overlaps a span, and an episode row whose
-  onset lies inside a span blocks no week.
+  onset lies inside a span blocks no week. ``exclude_frozen=True`` (condition
+  (e), ADR-101 section 11.7.7) also drops a week in which a requested channel
+  holds one exact value for ``min(STUCK_TOLERANT_MIN_HOURS_GRID)`` hours, with
+  a refill from older weeks and a fallback to the unscreened weeks.
 - ``newest_raw_timestamp`` and ``scopes_with_rows_after``: what the detection
   timer needs to decide which greenhouses have new rows.
 
@@ -25,7 +28,11 @@ import pandas as pd
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config import SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE
+from src.config import (
+    SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE,
+    SITE_DETECTOR_MIN_CLEAN_WEEKS,
+    STUCK_TOLERANT_MIN_HOURS_GRID,
+)
 from src.db.models import (
     AnomalyEpisodeRecord,
     RawReading,
@@ -187,6 +194,55 @@ def _week_has_coverage(
     return True
 
 
+def _week_has_frozen_run(
+    frame: pd.DataFrame,
+    ws: dt.datetime,
+    we: dt.datetime,
+    channel_keys: Sequence[str],
+    min_hours: float,
+) -> bool:
+    """Condition (e): some channel holds one exact value for ``min_hours`` or more.
+
+    Per channel, the rows of ``[ws, we)`` in time order. A frozen run is a row
+    of consecutive samples that are all finite and all equal (``==``, no
+    tolerance) to the run's first sample; a non-finite value or a different
+    value ends it. True when the first and last timestamps of one run are at
+    least ``min_hours`` hours apart.
+    """
+    week = frame.loc[(frame.index >= ws) & (frame.index < we)]
+    if len(week) < 2:
+        return False
+    times = week.index.asi8  # nanoseconds, ascending
+    span_ns = pd.Timedelta(hours=min_hours).value
+    for k in channel_keys:
+        values = week[k].to_numpy(dtype=float)
+        start: int | None = None
+        for i, v in enumerate(values):
+            if not math.isfinite(v):
+                start = None
+            elif start is None or v != values[start]:
+                start = i
+            elif times[i] - times[start] >= span_ns:
+                return True
+    return False
+
+
+def _screen_flags(
+    frame: pd.DataFrame,
+    weeks: Sequence[tuple[dt.datetime, dt.datetime]],
+    channel_keys: Sequence[str],
+    min_hours: float,
+) -> list[tuple[bool, bool]]:
+    """``(coverage, frozen)`` per week, in one pass for one thread call."""
+    return [
+        (
+            _week_has_coverage(frame, ws, we, channel_keys),
+            _week_has_frozen_run(frame, ws, we, channel_keys, min_hours),
+        )
+        for ws, we in weeks
+    ]
+
+
 def _coverage_flags(
     frame: pd.DataFrame,
     weeks: Sequence[tuple[dt.datetime, dt.datetime]],
@@ -313,6 +369,7 @@ async def select_clean_weeks(
     max_weeks: int,
     week_filter: Callable[[dt.datetime, dt.datetime], bool] | None = None,
     excluded_spans: Sequence[tuple[dt.datetime, dt.datetime | None]] | None = None,
+    exclude_frozen: bool = False,
 ) -> list[tuple[dt.datetime, dt.datetime]]:
     """Clean UTC weeks ``(monday_00:00, next_monday_00:00)``, newest first.
 
@@ -337,6 +394,18 @@ async def select_clean_weeks(
     weeks that remain, as with ``week_filter``), and an ``anomaly_episodes`` or
     alert-mode ``site_detector_episodes`` row whose onset lies inside a span
     blocks no week. None or []: exactly the behaviour without it.
+
+    ``exclude_frozen`` (default False, ADR-101 section 11.7.7): when True, a
+    week is clean only if also (e) no requested channel holds a frozen run in
+    it: consecutive finite samples all exactly equal to the run's first, whose
+    first and last timestamps are at least ``min(STUCK_TOLERANT_MIN_HOURS_GRID)``
+    hours apart (a non-finite or different value ends a run). Refill: the
+    search goes on to older weeks until ``max_weeks`` weeks pass (a) to (e).
+    Fallback: when every candidate is read and fewer than
+    ``SITE_DETECTOR_MIN_CLEAN_WEEKS`` weeks pass (e), the call returns what it
+    returns with False (the newest ``max_weeks`` weeks that pass (a) to (d)),
+    so no binding goes to ``calibrating`` because of (e). False: exactly the
+    behaviour without it.
     """
     if max_weeks <= 0:
         return []
@@ -373,6 +442,10 @@ async def select_clean_weeks(
     # stop as soon as enough clean weeks are found.
     block = max(max_weeks, 4)
     clean: list[tuple[dt.datetime, dt.datetime]] = []
+    # Condition (e) only: the weeks the call returns without the screen (the
+    # fallback), and the shortest window of the stuck_tolerant grid.
+    unscreened: list[tuple[dt.datetime, dt.datetime]] = []
+    min_hours = min(STUCK_TOLERANT_MIN_HOURS_GRID)
     for start in range(0, len(candidates), block):
         chunk = candidates[start : start + block]
         since = min(ws for ws, _ in chunk)
@@ -385,12 +458,26 @@ async def select_clean_weeks(
             until=upto,
             channel_keys=keys,
         )
+        if exclude_frozen:
+            pairs = await asyncio.to_thread(_screen_flags, frame, chunk, keys, min_hours)
+            for week, (covered, frozen) in zip(chunk, pairs):
+                if not covered:
+                    continue
+                if len(unscreened) < max_weeks:
+                    unscreened.append(week)
+                if not frozen:
+                    clean.append(week)
+                    if len(clean) >= max_weeks:
+                        return clean
+            continue
         flags = await asyncio.to_thread(_coverage_flags, frame, chunk, keys)
         for week, ok in zip(chunk, flags):
             if ok:
                 clean.append(week)
                 if len(clean) >= max_weeks:
                     return clean
+    if exclude_frozen and len(clean) < SITE_DETECTOR_MIN_CLEAN_WEEKS:
+        return unscreened
     return clean
 
 

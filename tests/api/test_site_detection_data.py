@@ -16,6 +16,7 @@ from src.api.services.site_detection_data import (
     select_clean_weeks,
 )
 from src.config import SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE, SYNTHETIC_SOURCE_PREFIX
+from src.config import SITE_DETECTOR_MIN_CLEAN_WEEKS
 from src.db.models import (
     AnomalyEpisodeRecord,
     RawReading,
@@ -405,3 +406,103 @@ async def test_scopes_with_rows_after(db_session):
         },
     )
     assert result == [(TENANT, "gh2"), ("t2", GH)]
+
+
+# ------------------ frozen runs, condition (e) (ADR-101 §11.7.7) ---------- #
+
+HOUR = dt.timedelta(hours=1)
+
+
+def _wk(i: int) -> tuple[dt.datetime, dt.datetime]:
+    """Week i from W0, also beyond the six weeks of ``W``."""
+    return (W0 + i * WEEK, W0 + (i + 1) * WEEK)
+
+
+def _flat(
+    stretches: dict[int, list[tuple[dt.timedelta, dt.timedelta]]],
+    *,
+    key: str = "temperature",
+    value: float = 18.5,
+    gaps: dict[int, list[dt.timedelta]] | None = None,
+) -> Callable[[int], dict[str, Any]]:
+    """``_full`` rows, but ``key`` holds ``value`` on the rows of each week whose
+    offset from the week's Monday lies in ``[a, b]`` (inclusive), and is None at
+    the offsets in ``gaps``."""
+    gaps = gaps or {}
+
+    def make(i: int) -> dict[str, Any]:
+        week, pos = divmod(i, PER_WEEK)
+        offset = pos * STEP
+        row = _full(i)
+        if any(a <= offset <= b for a, b in stretches.get(week, [])):
+            row[key] = value
+        if offset in gaps.get(week, []):
+            row[key] = None
+        return row
+
+    return make
+
+
+async def test_week_with_a_frozen_run_is_not_clean_when_asked(db_session):
+    # Week 2: temperature holds one value on consecutive rows 00:00 .. 02:00.
+    await _seed_weeks(db_session, 6, _flat({2: [(dt.timedelta(0), 2 * HOUR)]}))
+    with_screen = await _clean(db_session, until=_wk(6)[0], exclude_frozen=True)
+    assert _wk(2) not in with_screen
+    assert with_screen == [_wk(i) for i in (5, 4, 3, 1, 0)]
+    without = await _clean(db_session, until=_wk(6)[0])
+    assert without == [_wk(i) for i in (5, 4, 3, 2, 1, 0)]
+
+
+async def test_frozen_run_shorter_than_the_shortest_window_stays_clean(db_session):
+    await _seed_weeks(db_session, 6, _flat({2: [(dt.timedelta(0), 90 * dt.timedelta(minutes=1))]}))
+    assert await _clean(db_session, until=_wk(6)[0], exclude_frozen=True) == [
+        _wk(i) for i in (5, 4, 3, 2, 1, 0)
+    ]
+
+
+async def test_a_non_finite_value_ends_a_frozen_run(db_session):
+    # One value on every row 00:00 .. 04:00 except a None at 02:00: two flat
+    # stretches of 1 h 30 (00:00-01:30 and 02:30-04:00). Without the None the
+    # run would last 4 h.
+    make = _flat({2: [(dt.timedelta(0), 4 * HOUR)]}, gaps={2: [2 * HOUR]})
+    await _seed_weeks(db_session, 6, make)
+    assert await _clean(db_session, until=_wk(6)[0], exclude_frozen=True) == [
+        _wk(i) for i in (5, 4, 3, 2, 1, 0)
+    ]
+
+
+async def test_a_frozen_run_on_any_requested_channel_blocks_the_week(db_session):
+    await _seed_weeks(db_session, 6, _flat({2: [(dt.timedelta(0), 3 * HOUR)]}, key="humidity"))
+    both = await _clean(db_session, until=_wk(6)[0], exclude_frozen=True)
+    assert _wk(2) not in both
+    assert both == [_wk(i) for i in (5, 4, 3, 1, 0)]
+    temp_only = await _clean(db_session, until=_wk(6)[0], keys=["temperature"], exclude_frozen=True)
+    assert temp_only == [_wk(i) for i in (5, 4, 3, 2, 1, 0)]
+
+
+async def test_frozen_weeks_are_replaced_by_older_weeks(db_session):
+    stretch = [(dt.timedelta(days=2), dt.timedelta(days=2) + 2 * HOUR)]
+    await _seed_weeks(db_session, 8, _flat({7: stretch, 6: stretch}))
+    weeks = await _clean(db_session, until=_wk(8)[0], max_weeks=4, exclude_frozen=True)
+    assert weeks == [_wk(5), _wk(4), _wk(3), _wk(2)]
+    assert await _clean(db_session, until=_wk(8)[0], max_weeks=4) == [_wk(i) for i in (7, 6, 5, 4)]
+
+
+async def test_frozen_screen_falls_back_when_too_few_weeks_pass(db_session):
+    n = SITE_DETECTOR_MIN_CLEAN_WEEKS + 3
+    passing = SITE_DETECTOR_MIN_CLEAN_WEEKS - 1
+    stretch = [(dt.timedelta(days=1), dt.timedelta(days=1) + 2 * HOUR)]
+    # The newest weeks are frozen; the oldest `passing` weeks are not.
+    await _seed_weeks(db_session, n, _flat({w: stretch for w in range(passing, n)}))
+    for max_weeks in (n, SITE_DETECTOR_MIN_CLEAN_WEEKS):
+        without = await _clean(db_session, until=_wk(n)[0], max_weeks=max_weeks)
+        assert without == [_wk(i) for i in range(n - 1, n - 1 - max_weeks, -1)]
+        assert await _clean(db_session, until=_wk(n)[0], max_weeks=max_weeks, exclude_frozen=True) == without
+
+
+async def test_without_exclude_frozen_the_result_is_unchanged(db_session):
+    await _seed_weeks(db_session, 6, _flat({3: [(dt.timedelta(0), 5 * HOUR)]}))
+    without = await _clean(db_session, until=_wk(6)[0])
+    assert without == await _clean(db_session, until=_wk(6)[0], exclude_frozen=False)
+    assert _wk(3) in without
+    assert without == [_wk(i) for i in (5, 4, 3, 2, 1, 0)]
