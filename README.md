@@ -22,9 +22,8 @@ semantic incident memory, and operator-driven active learning.
 | **Gas anomalies** | 6 channels | Ethylene, NO, NO₂, NOₓ, CO, gas CO₂ |
 | **OT network anomalies** | 6 | RTT/jitter, IAT CV, TCP handshake, DHCP fingerprint, service latency, Isolation Forest threat score (detector code only: no data source or API route calls it) |
 
-Plus multivariate implausibility (Mahalanobis), a learned LSTM-VAE detector, and
-seven pattern classifications (drift, spike, dependency, lag, saturation, cyclic,
-cascade).
+Plus a learned LSTM-VAE detector and seven pattern classifications (drift,
+spike, dependency, lag, saturation, cyclic, cascade).
 
 Full descriptions in the **[Anomaly Catalog](docs/ANOMALY_CATALOG.md)**.
 
