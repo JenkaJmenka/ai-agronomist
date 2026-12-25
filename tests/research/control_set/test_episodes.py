@@ -685,3 +685,28 @@ def test_calibration_view_through_the_upload_and_nothing_else_changes(season_fra
     rest = {k: v for k, v in _without_seconds(with_view["meta"]).items() if k != "calibration"}
     assert rest == _without_seconds(omitted["meta"])
     assert "calibration" not in omitted["meta"]
+
+
+def test_probe_value_is_returned_beside_meta_and_nothing_else_changes() -> None:
+    marker = {"probe_marker": 7}
+    seen: list[tuple[Any, dict]] = []
+
+    async def probe(db: Any, meta: dict) -> dict:
+        # Inside the reading session: the scope's rows are still readable here.
+        raw = (await db.execute(select(RawReading.id).limit(1))).first()
+        seen.append((raw, meta))
+        return marker
+
+    with_probe = ep_mod.run_upload(FIXTURE_A, probe=probe)
+    plain = ep_mod.run_upload(FIXTURE_A)
+    assert len(seen) == 1, "the probe is awaited exactly once"
+    raw, meta_seen = seen[0]
+    assert raw is not None
+    assert meta_seen["raw_rows"] > 0 and meta_seen["file_start"] == plain["meta"]["file_start"]
+    assert with_probe["probe"] == marker
+    assert set(with_probe) == {"episodes", "meta", "probe"}
+    assert "probe" not in plain and set(plain) == {"episodes", "meta"}
+    assert with_probe["episodes"] and with_probe["episodes"] == plain["episodes"]
+    assert set(with_probe["meta"]) == set(plain["meta"])
+    assert _without_seconds(with_probe["meta"]) == _without_seconds(plain["meta"])
+    assert marker not in with_probe["meta"].values()
