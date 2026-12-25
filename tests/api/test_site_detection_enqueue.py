@@ -30,6 +30,7 @@ from src.api.services import site_detection_timer as timer_mod
 from src.api.services.llm import explain_enqueue
 from src.config import SITE_DETECTOR_ALERTING_ENABLED
 from src.db.models import AnomalyEpisodeRecord, Base, EpisodeExplanation, RawReading
+from tests._rolling_z_alert_list import every_scored_column_alerts
 from tests.api._site_detection_helpers import (
     FIXTURE_A,
     GH2,
@@ -192,7 +193,8 @@ async def _assert_upload_offer(
 async def test_sync_upload_offers_alert_ids_after_upload_ids(monkeypatch, enqueue_spy) -> None:
     spies = _UploadSpies(monkeypatch)
     async with _Db() as db:
-        response = await _sync_upload(db, fixture=FIXTURE_A)
+        with every_scored_column_alerts():  # T-ST-3: fixture A's own episodes are rolling z off the air columns
+            response = await _sync_upload(db, fixture=FIXTURE_A)
         assert response.data_persisted is True
         await _assert_upload_offer(db, spies, enqueue_spy)
 
@@ -200,7 +202,8 @@ async def test_sync_upload_offers_alert_ids_after_upload_ids(monkeypatch, enqueu
 async def test_async_finalize_offers_alert_ids_after_upload_ids(monkeypatch, enqueue_spy) -> None:
     spies = _UploadSpies(monkeypatch)
     async with _Db() as db:
-        await _run_async_upload(db, FIXTURE_A, persist=True)
+        with every_scored_column_alerts():  # T-ST-3: fixture A's own episodes are rolling z off the air columns
+            await _run_async_upload(db, FIXTURE_A, persist=True)
         await _assert_upload_offer(db, spies, enqueue_spy)
 
 
@@ -469,7 +472,8 @@ async def test_sync_upload_offers_linked_alert_rows_in_span(monkeypatch, enqueue
     spies = _UploadSpies(monkeypatch)
     async with _Db() as db:
         await _seed_linked_alerts(db)
-        response = await _sync_upload(db, fixture=FIXTURE_A)
+        with every_scored_column_alerts():  # T-ST-3: fixture A's own episodes are rolling z off the air columns
+            response = await _sync_upload(db, fixture=FIXTURE_A)
         assert response.data_persisted is True
         await _assert_upload_offer(db, spies, enqueue_spy, (SITE_ALERT_ID, LINKED_ID))
 
@@ -478,14 +482,16 @@ async def test_async_finalize_offers_linked_alert_rows_in_span(monkeypatch, enqu
     spies = _UploadSpies(monkeypatch)
     async with _Db() as db:
         await _seed_linked_alerts(db)
-        await _run_async_upload(db, FIXTURE_A, persist=True)
+        with every_scored_column_alerts():  # T-ST-3: fixture A's own episodes are rolling z off the air columns
+            await _run_async_upload(db, FIXTURE_A, persist=True)
         await _assert_upload_offer(db, spies, enqueue_spy, (SITE_ALERT_ID, LINKED_ID))
 
 
 async def test_upload_offers_inserted_alert_once_when_also_linked(monkeypatch, enqueue_spy) -> None:  # noqa: F811
     spies = _UploadSpies(monkeypatch, link_inserted=True)
     async with _Db() as db:
-        response = await _sync_upload(db, fixture=FIXTURE_A)
+        with every_scored_column_alerts():  # T-ST-3: fixture A's own episodes are rolling z off the air columns
+            response = await _sync_upload(db, fixture=FIXTURE_A)
         assert response.data_persisted is True
         await _assert_upload_offer(db, spies, enqueue_spy, (SITE_ALERT_ID,))
 

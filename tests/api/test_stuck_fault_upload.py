@@ -35,6 +35,7 @@ from src.models.stuck_fault_detector import (
     StuckCarry,
     WallclockStuckDetector,
 )
+from tests._rolling_z_alert_list import every_scored_column_alerts
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 FIXTURE_A = FIXTURES / "native_dec_stuck_fault.csv"
@@ -620,7 +621,11 @@ class TestStuckRowsNeverReachStatisticalSummary:
     @pytest.fixture(autouse=True)
     def _load_fixture(self):
         assert FIXTURE_A.is_file(), f"Fixture A not found: {FIXTURE_A}"
-        response, _ = _run_fixture_through_upload(FIXTURE_A)
+        # T-ST-3: fixture A's statistical rows are on pipe, deficit and canopy
+        # columns; the routing test runs on the path before the rolling-z
+        # allow-list so the statistical list it inspects is not empty.
+        with every_scored_column_alerts():
+            response, _ = _run_fixture_through_upload(FIXTURE_A)
         self.results = response.model_dump(mode="json")
 
     @staticmethod

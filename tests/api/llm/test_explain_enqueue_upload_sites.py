@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services.llm import explain_enqueue
 from src.db.models import AnomalyEpisodeRecord, EpisodeExplanation, Job, SiteChannel
+from tests._rolling_z_alert_list import every_scored_column_alerts
 from tests.api.test_anomaly_episode_persistence import FIXTURE_A, _run_async_upload
 from tests.api.test_site_inventory_upload_hooks import _Db, _sync_upload
 
@@ -119,11 +120,13 @@ async def _assert_upload_survived(db: AsyncSession, baseline: str, error: BaseEx
 
 
 async def test_finalize_survives_enqueue_failure(monkeypatch, pub, insert_fails) -> None:
-    baseline = await _baseline_async_status(monkeypatch)
+    with every_scored_column_alerts():  # T-ST-3: fixture A's own episodes are rolling z off the air columns
+        baseline = await _baseline_async_status(monkeypatch)
     assert insert_fails == [], "enqueue ran with LLM_ENABLED unset"
     monkeypatch.setenv("LLM_ENABLED", "true")
     async with _Db() as db:
-        error = await _upload_capturing_error(db)  # must not raise
+        with every_scored_column_alerts():
+            error = await _upload_capturing_error(db)  # must not raise
         assert len(insert_fails) == 1 and insert_fails[0], "the failing insert was not reached"
         await _assert_upload_survived(db, baseline, error)
     assert pub.ids == []
@@ -147,7 +150,8 @@ async def test_finalize_survives_malformed_llm_setting(monkeypatch, pub, caplog)
 async def test_sync_upload_survives_enqueue_failure(monkeypatch, pub, insert_fails) -> None:
     monkeypatch.setenv("LLM_ENABLED", "true")
     async with _Db() as db:
-        response = await _sync_upload(db, fixture=FIXTURE_A)  # must not raise
+        with every_scored_column_alerts():  # T-ST-3: fixture A's own episodes are rolling z off the air columns
+            response = await _sync_upload(db, fixture=FIXTURE_A)  # must not raise
         assert len(insert_fails) == 1 and insert_fails[0], "the failing insert was not reached"
         assert response.data_persisted is True
         assert await _site_channel_keys(db), "no site_channels rows"
@@ -164,7 +168,8 @@ async def _sync(db: AsyncSession) -> None:
 async def test_upload_enqueues_for_persisted_episodes(monkeypatch, pub, runner) -> None:
     monkeypatch.setenv("LLM_ENABLED", "true")
     async with _Db() as db:
-        await runner(db)
+        with every_scored_column_alerts():  # T-ST-3: fixture A's own episodes are rolling z off the air columns
+            await runner(db)
         episode_ids = await _upload_episode_ids(db)
         rows = await _explanations(db)
     assert pub.ids, "no explain message was published"

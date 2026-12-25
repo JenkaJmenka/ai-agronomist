@@ -505,10 +505,13 @@ COLD_RUN_STAT_USE_IQR: bool = False
 # tests/fixtures/native_dec_stuck_fault.csv it accounts for 27 of 102 hits.
 #
 # Pipe temperatures, outdoor temperature, wind speed and plant temperature are
-# NOT excluded.  Acceptance tests depend on their excursions (pipe_1 in the
-# fixture-A recovery-tag test, outdoor_temp hits), and on the tenant year
-# their hits (total / December / rest) are pipe_2 91/60/31, pipe_1 55/36/19,
-# plant 16/10/6, outdoor 5/0/5, wind 5/0/5 -- mostly in the fault month, or few.
+# NOT excluded here: rolling z still scores pipe and plant columns and their
+# flagged weeks stay in the calibration screen. Since ADR-101 section 11.7.9
+# they no longer give a statistical alert (ROLLING_Z_ALERT_COLUMNS allows only
+# the air temperature and humidity columns).  Measured before that change on
+# the tenant year, their hits (total / December / rest) were pipe_2 91/60/31,
+# pipe_1 55/36/19, plant 16/10/6, outdoor 5/0/5, wind 5/0/5 -- mostly in the
+# fault month, or few.
 #
 # Vendor-agnostic: the tokens are physical-role keywords, not vendor column
 # names.  Columns are matched after csv_adapter canonicalization (_clean_col_name
@@ -2892,22 +2895,26 @@ LEGACY_ROLLING_Z_EXOGENOUS_COLUMNS: Dict[str, bool] = {
 # tokens are temp/humid/wind/deficit/measured_hd, so light, rain and
 # radiation never reach it). An outdoor excursion is weather, not a
 # greenhouse fault. Pipe temperatures (heating circuit) and plant temperature
-# are greenhouse quantities and are NOT listed: a heating-circuit failure is a
-# real fault and rolling z is its only upload detector.
+# are greenhouse quantities and are NOT listed, so rolling z still scores them
+# and their flagged weeks stay in the calibration screen. Since ADR-101
+# section 11.7.9 (ROLLING_Z_ALERT_COLUMNS) rolling z no longer alerts on them,
+# so no upload rule alerts on a pipe step (ADR-101 section 11.7.2 P1).
 ROLLING_Z_EXOGENOUS_SUBSTRINGS: Tuple[str, ...] = (
     "outdoor",
     "outside",
     "external",
     "wind",
 )
-# ADR-101 section 11.7.9 (T-ST-6): the exact column names, after csv_adapter
-# canonicalisation, on which a rolling-z hit may become a statistical alert on
-# upload. None: every scored column may alert (the behaviour until ADR-101
-# section 11.7.9). An empty tuple: no column may alert. The list does NOT change
-# which columns rolling z scores, and the weeks it flags stay a calibration
-# screen whatever the list says. The predicate in src/models/cold_run_detector.py
-# reads it at call time.
-ROLLING_Z_ALERT_COLUMNS: Optional[Tuple[str, ...]] = None
+# ADR-101 section 11.7.9 (T-ST-6, T-ST-3): the exact column names, after
+# csv_adapter canonicalisation, on which a rolling-z hit may become a
+# statistical alert on upload: the canonical air temperature and relative
+# humidity columns. Since ADR-101 section 11.7.9 rolling z alerts on no other
+# column. It still SCORES every column is_cold_run_stat_column accepts, and the
+# weeks it flags stay a calibration screen (calibration_screen_spans) whatever
+# the list says. None restores an alert on every scored column; an empty tuple
+# lets no column alert. The predicate in src/models/cold_run_detector.py reads
+# it at call time.
+ROLLING_Z_ALERT_COLUMNS: Optional[Tuple[str, ...]] = ("temperature", "humidity")
 
 # =============================================================================
 # Shadow cold-start retrain (B5 rollout steps 1-2, user approval 2026-11-29)

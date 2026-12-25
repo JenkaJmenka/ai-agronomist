@@ -191,10 +191,15 @@ def _stat_rows(response: Any, case: usb.UploadCase, column: str) -> list[Any]:
 
 # The channel each single-channel case must show a statistical row on today.
 _SINGLE_CHANNEL_FIRES: dict[str, str] = {
-    "pipe_cycle": "measured_pipe_1_temp",
-    "deficit_midday": "measured_hd",
     "humidity_step": "humidity",
     "air_temp_step": "temperature",
+}
+# T-ST-3 (ADR-101 section 11.7.9): rolling z alerts only on the air temperature
+# and humidity columns, so these cases fired before and show NO statistical row
+# (and no alert) on their own channel now. Rolling z still scores the channel.
+_SINGLE_CHANNEL_QUIET: dict[str, str] = {
+    "pipe_cycle": "measured_pipe_1_temp",
+    "deficit_midday": "measured_hd",
     "pipe_step": "measured_pipe_1_temp",
     "canopy_step": "measured_plant_temp",
 }
@@ -218,6 +223,17 @@ def test_each_case_fires_what_it_is_named_for(
         assert case.channels == (column,), case_id
         if not _stat_rows(responses[case_id], case, column):
             failures.append(f"{case_id}: no statistical row on {column} inside {case.window}")
+
+    for case_id, column in _SINGLE_CHANNEL_QUIET.items():
+        case = cases_by_id[case_id]
+        assert case.channels == (column,), case_id
+        response = responses[case_id]
+        stat = _stat_rows(response, case, column)
+        if stat or response.high_anomalies or response.episodes:
+            failures.append(
+                f"{case_id}: {len(stat)} statistical rows on {column}, "
+                f"{len(response.high_anomalies)} alerts, {len(response.episodes)} episodes"
+            )
 
     mismatch, case = responses["hd_mismatch_pair"], cases_by_id["hd_mismatch_pair"]
     temp_ts = {h.timestamp for h in _stat_rows(mismatch, case, "temperature")}
@@ -256,6 +272,9 @@ def test_records_say_what_the_cases_are_named_for(snapshot: dict[str, Any]) -> N
         assert record["is_alert"] is True, case_id
         assert any("statistical" in detectors_of(a[0]) and a[1] == column for a in record["alerts"]), case_id
         assert column in record["stat_columns"], case_id
+    for case_id in _SINGLE_CHANNEL_QUIET:
+        record = snapshot[case_id]["record"]
+        assert record == {"alerts": [], "episodes": {}, "stat_columns": [], "is_alert": False}, case_id
     mismatch = snapshot["hd_mismatch_pair"]["record"]
     assert mismatch["is_alert"] is True
     assert ["statistical", "psychrometric", "psychrometric_inconsistency"] in mismatch["alerts"]

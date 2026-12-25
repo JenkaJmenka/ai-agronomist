@@ -327,3 +327,39 @@ def test_profile_gates_and_purity() -> None:
     assert rolling_z_stage([{"timestamp": "2026-07-01T00:05:00", "temperature": 21.0}], z, off) == ([], z)
     with pytest.raises(ValueError):
         SpikeTailState(tail_rows=2, labels=("a",), values={"temperature": (1.0, 2.0)})
+
+
+def test_rolling_z_still_scores_columns_that_no_longer_alert() -> None:
+    # ADR-101 section 11.7.9 (T-ST-3): the alert list narrows the ALERTS, not
+    # the scoring. The stage still scores pipe, deficit and canopy columns and
+    # still hits on a pipe step (those weeks feed the calibration screen); only
+    # the predicate says the hit may not become a statistical alert.
+    from src.models.cold_run_detector import is_rolling_z_alert_column
+
+    assert BATCH_PROFILE.legacy_rolling_z_enabled is True
+    n_rows = COLD_RUN_STAT_ROLLING_WINDOW + 120
+    step_at = COLD_RUN_STAT_ROLLING_WINDOW + 40
+    step_rows = COLD_RUN_STAT_MIN_CONSECUTIVE + 5
+    start = pd.Timestamp("2026-07-01T00:00:00")
+    rows = []
+    for i in range(n_rows):
+        wobble = 0.1 * math.sin(i / 7.0)
+        pipe = 45.0 + wobble
+        if step_at <= i < step_at + step_rows:
+            pipe += 25.0  # the injected z event on the pipe column only
+        rows.append({
+            "timestamp": (start + pd.Timedelta(minutes=5 * i)).isoformat(),
+            "temperature": 21.0 + wobble,
+            "humidity": 70.0 + wobble,
+            "measured_hd": 5.0 + 0.05 * math.sin(i / 7.0),
+            "measured_pipe_1_temp": pipe,
+            "measured_plant_temp": 20.5 + wobble,
+        })
+    hits, after = rolling_z_stage(rows, RollingZState.from_parts(), BATCH_PROFILE)
+    assert after.columns is not None
+    for name in ("measured_pipe_1_temp", "measured_hd", "measured_plant_temp"):
+        assert name in after.columns, name
+    pipe_hits = [h for h in hits if h.column == "measured_pipe_1_temp"]
+    assert pipe_hits, [(h.timestamp, h.column) for h in hits]
+    assert is_rolling_z_alert_column("measured_pipe_1_temp") is False
+    assert is_rolling_z_alert_column("humidity") is True

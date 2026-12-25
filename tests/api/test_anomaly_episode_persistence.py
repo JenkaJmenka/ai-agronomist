@@ -42,10 +42,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.api.services.cold_run_upload import run_cold_run_upload
 from src.api.services.upload_producer import produce_upload_portions
+from src import config
 from src.config import LATENT_DIM, STUCK_WALLCLOCK_MIN_HOURS
 from src.db.models import AnomalyEpisodeRecord, Base, SensorReading
 from src.vendors.csv_adapter import CSVAdapter
 from src.workers.upload_consumer import handle_upload_finalize, handle_upload_portion
+from tests._rolling_z_alert_list import every_scored_column_alerts
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 FIXTURE_A = FIXTURE_DIR / "native_dec_stuck_fault.csv"
@@ -54,6 +56,18 @@ FIXTURE_CLEARSKY = FIXTURE_DIR / "native_july_clearsky.csv"
 TENANT = "episode_persistence"
 GH_ID = "gh_episode_persistence"
 CHUNK_ROWS = 500
+
+
+@pytest.fixture(autouse=True)
+def _every_scored_column_alerts():
+    """Module-wide pin (T-ST-3): fixture A's rule episodes besides stuck_fault
+    are rolling-z episodes on pipe, deficit and canopy columns, so these
+    persistence mechanism tests run on the path before the allow-list. The pin
+    does not follow an import: helpers imported by other modules run on the
+    importer's path, and ``_EPISODE_CACHE`` keys on the effective list."""
+    with every_scored_column_alerts():
+        yield
+
 
 # Item 7: the pinned span of every episode fixture A produces, measured
 # through both upload paths. frozen_sample_count is observed frozen samples;
@@ -303,8 +317,12 @@ async def _upload_and_read(
 
 # A single upload of fixture A takes ~1 s and most tests here want the same
 # rows. The cache is keyed by the arguments that determine the result and
-# holds plain dicts, so no test can observe another's state through it.
-_EPISODE_CACHE: dict[tuple[str, str, bool, int], list[list[dict[str, Any]]]] = {}
+# holds plain dicts, so no test can observe another's state through it. The
+# key carries the effective rolling-z allow-list (T-ST-3), so a filler on
+# another alert path can never share an entry with this module's pinned path.
+_EPISODE_CACHE: dict[
+    tuple[str, str, bool, int, tuple[str, ...] | None], list[list[dict[str, Any]]]
+] = {}
 
 
 async def _snapshots_for(
@@ -320,7 +338,7 @@ async def _snapshots_for(
     By default only the stuck-fault rows; ``stuck_only=False`` returns the
     whole table.
     """
-    key = (mode, fixture.name, persist, uploads)
+    key = (mode, fixture.name, persist, uploads, config.ROLLING_Z_ALERT_COLUMNS)
     if key not in _EPISODE_CACHE:
         _EPISODE_CACHE[key] = await _upload_and_read(
             mode, fixture=fixture, persist=persist, uploads=uploads

@@ -50,6 +50,7 @@ from src.models.stuck_fault_detector import StuckCarry, WallclockStuckDetector
 from src.mq.schemas import UploadFinalizeMessage, UploadPortionMessage
 from src.vendors.csv_adapter import CSVAdapter
 from src.workers.upload_consumer import handle_upload_finalize, handle_upload_portion
+from tests._rolling_z_alert_list import every_scored_column_alerts
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -87,6 +88,16 @@ EXPECTED_DETECTED = [
     "2026-12-16T17:20:00+00:00",
     "2026-12-18T19:00:00+00:00",
 ]
+
+
+@pytest.fixture(autouse=True)
+def _every_scored_column_alerts():
+    """Module-wide pin (T-ST-3): fixture A's rolling-z rows are on pipe,
+    deficit and canopy columns, so these mechanism tests run on the path before
+    the allow-list; ``_sync_cache`` is therefore filled on that path only."""
+    with every_scored_column_alerts():
+        yield
+
 
 # ---------------------------------------------------------------------------
 # Module-scoped fixture loading (shared across all tests)

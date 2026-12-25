@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from src.api.services.llm.types import EvidencePack
 from src.api.services.site_detection_alerts import write_alert_rows
 from src.db.models import AnomalyEpisodeRecord, Base, DriftWatchEpisode, OperationalConfig, SiteDetectorEpisode
+from tests._rolling_z_alert_list import every_scored_column_alerts
 from tests.api.test_fixture_a_stuck_contract import FIXTURE_A
 from tests.research.ai_review_eval import run as review_run
 from tests.research.control_set import episodes as ep_mod
@@ -154,7 +155,10 @@ def _case_of(e: dict[str, Any]) -> str:
 
 def _uploaded_episodes(extra: tuple[dict[str, Any], ...] = ()) -> list[dict[str, Any]]:
     """The normalised episodes of the control set's own run over the same seeded upload."""
-    with pytest.MonkeyPatch.context() as mp:
+    # T-ST-3: fixture A's rule episodes besides stuck_fault are rolling-z
+    # episodes on pipe, deficit and canopy columns; the upload runs on the
+    # path before the allow-list (here and in _main).
+    with pytest.MonkeyPatch.context() as mp, every_scored_column_alerts():
         mp.setattr(ep_mod, "_upload", _seeding_upload({}, extra))
         return ep_mod.run_upload(FIXTURE_A)["episodes"]
 
@@ -209,7 +213,7 @@ def _main(tmp: Path, mp: pytest.MonkeyPatch, entries: list[dict[str, Any]], *, e
     facts_out = facts_out or tmp / "facts.json"
     episodes = _episode_file(tmp / "episodes.json", entries)
     err = io.StringIO()
-    with contextlib.redirect_stderr(err):
+    with contextlib.redirect_stderr(err), every_scored_column_alerts():
         code = cards.main(["--episodes", str(episodes), "--out", str(out), "--facts-out", str(facts_out)],
                           source=source)
     return {
