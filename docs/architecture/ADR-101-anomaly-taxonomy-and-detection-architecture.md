@@ -1710,3 +1710,198 @@ made on a commit that has the rule.
 - Tests that run the real `stuck_tolerant` through the runner on fixtures with flat stretches (in
   `tests/api/`, `tests/research/control_set/`, `tests/research/product/`) may move. They were not read;
   `T-ST-3a` stops and reports when one outside its scope fails.
+
+**Result of the Mac check M2 (2026-12-25), and the verdict on the branch.** Reading 1 failed: both arms still
+lose R08 and R09. By the rule above PR 434 (`agent/T-ST-3a`) **stays open and nothing is tuned**. Readings 2
+and 3 hold (no pass/fail difference against `main`; the three case weeks are outside the calibration in every
+arm). Is the branch useful on its own? **No: it is not merged on its own, it is not narrowed, and it is not
+dropped yet.** It changes no case result and moves `stuck_tolerant` noise from a normal winter week to the cold
+weeks, with a net of one match less over the five cases that moved. It did end the first coupling (the
+tolerance pair no longer moves), so it may be one half of the repair. Whether it is kept, replaced or dropped
+is decided on the run M3 of §11.7.8, which holds the figures, the reasons and the options.
+
+#### 11.7.8 Amendment of 2026-12-25: M2, the second coupling is the dwell values, and the probe `T-ST-5`
+
+Goal: the orchestrator's brief `analysis/detection-refactor/m2-result-and-brief-2026-12-25.md`. This amendment
+adds the task `T-ST-5`, adds one note sentence to `T-ST-3a`, the paragraph above and this section. `T-ST-3`
+stays blocked (its STEP 0 (b) and (c)); `T-ST-4` stays held for Eugene. Neither is edited. No file under `src/`
+is planned to change.
+
+Plan only. The architect has no shell: nothing was run. Read for this pass:
+`src/api/services/site_detection_data.py` (all) and the branch's copy in `.claude/worktrees/T-ST-3a/`
+(`:195-244`, `:360-482`); `src/api/services/site_detection_runner.py:225-770`, `:830-1299`;
+`src/api/services/site_detection_alerts.py` (all); `src/api/services/cold_run_upload.py:370-500`;
+`src/models/site_detection/stuck_tolerant.py:1-170`, `:226-450`, `:526-660`, `:1149-1410`;
+`src/models/site_detection/contracts.py:60-130`; `src/config.py:2963-3001`, `:3144-3198`;
+`tests/research/control_set/statistical_arms.py` and `episodes.py` (all), `run.py:160-350`, `score.py:1-180`;
+`cases.json` (R01, R02, R08 to R11); a Grep of `src/api/services/site_inventory.py` for episode and status
+reads. **Not read:** the M2 files (on the Mac; only the brief's summary is used), `upsert_episodes`,
+`episode_grouper.py`, `upload_portions.py` (read in the earlier passes), the tests of the control set.
+
+**M2 (Mac, 2026-12-25; branch `2a4fcd04` against `main` `89ce61cb`; set v3, the same `cases_sha256`; the
+brief's figures, not targets).**
+
+| | `main` | branch |
+|---|---|---|
+| `run_all` | 9 of 23 | 9 of 23, no case changes its result |
+| arm `today` | | 9 |
+| arms `statistical_off`, `statistical_narrow` | | 10 each: gained R05, R06, R07; **lost R08, R09** |
+
+Matches that moved between `main` and the branch (the `stuck_tolerant` part; total in brackets): R01 2 → 0
+(20 → 18), R02 5 → 16 (49 → 60), R11 11 → 1 (19 → 9), R13 0 → 1 (2 → 3), G05 2 → 1 (3 → 2).
+
+Coupling of the temperature binding on the branch, for R08, R09 and R10: the case week is outside the
+calibration today and in both arms; the weeks differ between `today` and each arm; of the five viewed
+parameters only `dwell_values_count` differs. `tolerance_factor_x100` no longer moves.
+
+**Every place where a `statistical` row changes a `stuck_tolerant` result (the brief's point 1, read in the
+code).** There is one entry point, condition (b), and it is reached from three calls.
+
+| # | Where | What a `statistical` row changes | Reaches R08 / R09? |
+|---|---|---|---|
+| S1 | `_blocked_weeks` condition (b), `site_detection_data.py:232-249`, `:296-298`, in the pooled call of the runner (`site_detection_runner.py:617-625`) | Which weeks are the newest clean ones, **for every week of the file, not only the case's week**. From them: the noise floor and the smallest step (`stuck_tolerant.py:1193-1194`), the first grid pair that meets the budget (`:1206-1227`), the tolerance and the dwell width (`:1214-1215`), the dwell values (`:1217-1221`), and the per-week counts that decide `shadow` or `alerting` (`site_detection_runner.py:740-759`) | **Yes. This is the only route to an air temperature binding** |
+| S2 | The same condition in the rest-week calls (`site_detection_runner.py:677-691`) | The rest levels per season and their caps (`dwell_values_by_season`). The frozen-run test of `T-ST-3a` is not asked for here | No: only `relative_humidity` has them (`config.py:3194`). It can move humidity cases (R01) |
+| S3 | The same condition and the gate `n < used + 4` (`site_detection_runner.py:640-656`) | **When** a binding is recalibrated on the timer, and the weeks of every other kind (the pair checks) | Not at a first run |
+
+Read and ruled out as a route from `statistical` to a `stuck_tolerant` episode:
+
+| Stage | Where | Why not |
+|---|---|---|
+| Site alert rows | `site_detection_alerts.py:255-281` | A `stuck_tolerant` episode yields only to a row whose detector is exactly `stuck_fault`, and it only gets no alert row: the `site_detector_episodes` row stays |
+| The control set's reader | `tests/research/control_set/episodes.py:198-224` | Every `site_detector_episodes` row is read, in either mode. Only the linked copy in `anomaly_episodes` is dropped. **No step removes or merges a site episode because of another source** |
+| Scoring | `score.py:90-98`, `:154-156` | R08 and R09 expect `1+` of the types `stuck_fault` and `stuck_tolerant`; a `statistical` episode cannot make or break the match |
+| Detection in the runner | `site_detection_runner.py:1014-1062` | Filters by the span start and by a marked period; no read of `anomaly_episodes`, no cooldown |
+| Conditions (c) and (d) | `site_detection_data.py:251-289` | Alert-mode site episodes do not exist before the first detection; the channel status comes from the inventory, which reads no episode (Grep) |
+| Limit rest, heating rest, minimum duration | `config.py:3154-3203` | None applies to an indoor air temperature |
+
+**So "the second coupling" is S1 again, through other weeks.** The frozen-run test keeps the case weeks out.
+It cannot keep the *other* weeks equal: weeks that `statistical` rows on pipes, deficit or canopy block today
+are free in the arms, are newer than the refill weeks, and take their place among the 8 (the row "Weeks blocked
+today only by `statistical` rows" of the table in §11.7.7 said so).
+
+**What can lose R08 and R09 inside S1 (derived from the code; not measured).** A sample is flagged when its
+window is flat, is inside the frame, has `min_samples` samples and is **not at a dwell value**
+(`stuck_tolerant.py:335-361`).
+
+1. The screen found a frozen run of 2 h or more in weeks 39, 40 and 44 (they are out in every arm), and no
+   other test of condition (e) exists. If those runs are the labelled stretches, their windows have a spread
+   of exactly 0: they are flat at **any** tolerance (`:268`, `:335`), so a moved noise floor or tolerance
+   cannot lose them.
+2. `min_hours` and `min_samples` are measured as unchanged.
+3. What is left is the dwell clear (`:336`, `:360`): in the arms a dwell value lies within the dwell width of
+   the level at which R08 and R09 are frozen. Either the value is new, or the width grew with the noise floor
+   (`:1215`) and an old value now reaches. `dwell_values_count` moved, which fits. R10 would then be frozen at
+   another level.
+
+**Hypothesis H2: R08 and R09 are cleared as a rest. At least two of the arms' calibration weeks rest at their
+level.** A dwell value needs rests in two weeks (`:144-146`, `:618-620`). The screen does not stop this,
+because the two tests differ: the screen wants every sample equal for 2 h; the detector calls a window flat
+when the range between its 5th and 95th percentile is within the tolerance (`:10-16`). A night that holds one
+value with a single other sample in it passes the screen and still teaches a rest level.
+
+What H2 does not say, and what decides the repair:
+
+| If the teaching weeks hold | Then | Next step |
+|---|---|---|
+| Nights like R08 and R09 (long, almost exact, the same level) | The arms teach the fault as normal. The screen is too narrow, or the rule belongs into the dwell learning | An architect pass designs one rule on the measured weeks. The dwell learning is `src/models/` (ml-engineer) |
+| An ordinary rest of the house at that level in many weeks | By the detector's own definition R08 and R09 are rests. Today's pass is the accident of point 4 of §11.7.7 | Eugene: are the two labels signals, given those weeks? (option F of §11.7.7) |
+| Nothing: H2 is refuted | The loss has a route this reading did not find | An architect pass on the probe's verdict word |
+
+**Decision: measure before any rule. One probe task, `T-ST-5` (qa-engineer), then the free Mac run M3.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. Probe first (chosen)** | The code names the mechanism but not the weeks or the kind of rest, and the table above needs exactly that. No behaviour changes. Uses the detector's public `detect` and the stored params, so it reads what the product computed | One more round before `T-ST-3` |
+| B. Widen the screen now (a tolerance in condition (e), or screen with the detector's own flatness test) | Might keep the teaching weeks out | A guess: the weeks are not known. A tolerance is a new threshold and ml-engineer's. This is the tuning that §11.7.7 forbids after a failed check |
+| C. Make condition (b) ignore `statistical` rows | Ends the coupling for good: `today` and the arms get the same weeks | `today` then loses R08 and R09 as the arms do. Two confirmed signals: only Eugene's words. It stays his option after M3 |
+| D. Require more weeks for a dwell value | Fewer rests learned from fault weeks | A new number without evidence; ml-engineer's; removes true rests |
+
+**What the probe prints (counts, names, week numbers and booleans only; levels stay in a work file outside
+the repository).** Per arm, per case (default R02, R08, R09, R10, R11) and per `stuck_tolerant` binding on a
+channel of the case:
+
+- the calibration weeks, and against `today` the weeks only in `today` and only in the arm;
+- the names of the parameters that differ from `today`, now including `tolerance`, `dwell_width`,
+  `noise_floor`, `smallest_step` and the dwell values themselves (a changed list with an equal count shows);
+- the longest run of equal samples inside the case period, in minutes;
+- three counts for the case window: episodes of `detect` with the stored params (before any runner step),
+  episodes with the same params and **no dwell values**, and the stored rows by mode; plus the matches the
+  score counts. This is the "before and after" the brief asks for; by the reading above nothing between them
+  removes an episode, and the probe checks it;
+- whether the case level is at a dwell value of the arm, and whether it is at one in `today`;
+- the teaching weeks: each calibration week with a rest at the case level, with the number of such rests, the
+  longest in minutes, the longest run of equal samples of the week, and whether the week is in `today`;
+- for the `detect` episodes in the window: how many have a spread of exactly 0, how many distinct levels, and
+  their durations in three bands. This is for R02 and R11 (the question of the branch, below);
+- one verdict word: `found`, `cleared_by_dwell`, `not_flat`, `lost_after_detect`, `no_binding`.
+
+**The run M3 (a person on Eugene's Mac; free; the real upload only, so three uploads per run).** Twice: on
+`main` with the probe, and on the branch `agent/T-ST-3a` with the probe merged in locally (never pushed).
+Pre-registered reading, for R08 and R09 in the two losing arms on the branch:
+
+1. `cleared_by_dwell`, with the level at a dwell value in the arm and not in `today` → H2 holds. The teaching
+   weeks go to the next architect pass and, with their charts, to Eugene (the table above).
+2. `not_flat` → point 1 of the derivation is wrong (the labelled stretch is not exact). The changed parameter
+   names say which of the tolerance or the noise floor moved.
+3. `lost_after_detect` → the detector finds the episode and a later step loses it. The three counts say where.
+4. `found` → the probe does not reproduce the loss; it is then a fault of the probe or of the arm, and nothing
+   is concluded.
+
+Nothing is built on any of the four without a new architect pass.
+
+**The branch of `T-ST-3a` on its own (the brief's point 3).**
+
+| Case | Expects | `stuck_tolerant` matches, `main` → branch | Reading |
+|---|---|---|---|
+| R11, normal winter week (5 to 12 Feb) | silence | 11 → 1 | better, still fails (9 in total) |
+| R01, humidity saturated for a month | one episode | 2 → 0 | better, still fails (18 in total) |
+| G05 (generated) | | 2 → 1 | |
+| R13, normal week | silence | 0 → 1 | worse |
+| R02, cold weeks, air far below the heating setpoint | one episode | 5 → 16 | worse, still fails (60 in total) |
+
+Net over the five: one match less. No case changes its result.
+
+| Option | For | Against |
+|---|---|---|
+| **Keep the PR open, unmerged; decide after M3 (chosen)** | It failed the reading it was built for, and the rule fixed before the run says: open, nothing tuned. It did remove the first coupling, so the repair may build on it. It costs nothing while open | A stale branch if M3 takes long |
+| Merge it for the noise it removes | R11 and R01 get quieter | The noise moves, it does not fall: R02 gains what R11 loses. `stuck_tolerant` alerts in production (`config.py:3000-3001`), so a merge changes a grower's alerts at the next recalibration for no gain in any case result. Why R11 fell is not known (which parameter moved between `main` and the branch was not measured) |
+| Narrow it (some channels, some seasons) | Could keep R11 and avoid R02 | No evidence says where to cut: R01 is humidity, R02 and R11 are both air temperature. Choosing the cut by these five figures is tuning on the control set |
+| Drop it | Less code in flight | Throws away the half that worked before M3 says whether it is needed |
+
+**What R02's extra episodes may be (reasoning; nothing here is measured).** They are stretches where the air
+temperature stays within the tolerance for 2 h or more, between 12 November and 25 December, that the detector
+on `main` clears as a learned rest and the branch does not, because the weeks that taught the rest are now
+screened out. Three real situations fit:
+
+1. **The same event as R08 to R10**: the reading holds one value for hours at night. Then they are more of a
+   signal Eugene confirmed, inside a period that is already one signal of another type. The score counts them
+   against R02 (it expects one episode); a grower would get repeated "sensor flat" alerts during a heating
+   problem.
+2. **A real plateau**: heating at its limit and a steady outdoor night keep the air within one sensor step
+   (0.1 °C) for hours. Not a fault. This is a rest the branch stopped learning.
+3. **A guard level**: a minimum-temperature control that holds the air at one low value.
+
+The probe's spread-zero count and level count for R02 separate 1 from 2 and 3 (an exact run of hours against
+a jittered plateau; one level against many). Eugene decides what they are; the probe only sorts them.
+
+**Order from here.**
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-ST-5` | qa-engineer | The probe | none (tests only) |
+| Mac run M3 | a person on Eugene's Mac | The probe on `main` and on the branch; the printed lines go into the next brief | none |
+| Architect pass | architect | One rule on the measured weeks, or Eugene's question (option C or F), and keep / replace / drop for PR 434 | |
+| `T-ST-3`, `T-ST-4` | ml-engineer | Unchanged: blocked, held | |
+
+**Limits.**
+
+- Point 1 of the derivation rests on "the screen found the labelled stretch". The screen says only that the
+  week holds some exact run of 2 h. The probe's run length and verdict word test it.
+- H2 is reasoning. The dwell values, the noise floor and the week lists of M2 were not seen.
+- Three cases cannot prove a calibration rule; the probe explains two losses, it does not rate the calibration.
+- The probe replays `detect` on the stored params over the whole file. It equals the product's detection for
+  `stuck_tolerant` as read (`site_detection_runner.py:1147-1154`, `:1020`); a difference between its count and
+  the stored rows is itself a finding, not an error to tune away.
+- The work file of a probe child holds levels of the tenant file. It is written outside the repository only,
+  as the episode files of `T-ST-1` are.
+- The situations for R02 are candidates, not findings.
