@@ -26,6 +26,10 @@ What a run does, and nothing else:
    ``site_detectors`` row of the scope its names, state, masked reason, the
    calibration weeks as integers from the Monday of the file's first raw row and,
    for ``stuck_tolerant``, five int / bool fields of its params (``params_view``);
+   with ``probe`` (ADR-101 section 11.7.8, optional), an async callable ``(db, meta)``
+   awaited in the same session after those reads, on a deep copy of ``meta``; its
+   value is returned under the top-level key ``result['probe']``, never in ``meta``;
+   without it no key is added;
 4. remove the scratch directory in a ``finally`` block, also when the upload raises.
 
 This module calls no detector, calibration, inventory or grouping function itself.
@@ -51,7 +55,7 @@ import tempfile
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping
+from typing import Any, Awaitable, Callable, Iterator, Mapping
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -87,6 +91,8 @@ SEASON_BLOCK = "dwell_values_by_season"
 CALIBRATION_PARAMS_DETECTOR = "stuck_tolerant"
 WEEK = dt.timedelta(days=7)
 _DIGITS = re.compile(r"\d+")
+# An async callable ``(db, meta) -> value`` awaited at the end of the reads (``probe`` option).
+Probe = Callable[[AsyncSession, dict[str, Any]], Awaitable[Any]]
 
 
 # ---------------------------------------------------------------------------
@@ -438,7 +444,7 @@ async def _store_config(sessions: async_sessionmaker, document: Mapping[str, Any
 
 
 async def _read_all(sessions: async_sessionmaker, *, rest_rule: bool = False,
-                    calibration: bool = False) -> dict[str, Any]:
+                    calibration: bool = False, probe: Probe | None = None) -> dict[str, Any]:
     async with sessions() as db:
         file_start, file_end, raw_rows = await _read_file_span(db)
         episodes, counts = await read_episodes_counted(
@@ -450,18 +456,23 @@ async def _read_all(sessions: async_sessionmaker, *, rest_rule: bool = False,
             await read_calibration(db, tenant_id=TENANT_ID, greenhouse_id=GREENHOUSE_ID, file_start=file_start)
             if calibration else None
         )
-    meta = {
-        "file_start": _iso(file_start),
-        "file_end": _iso(file_end),
-        "raw_rows": raw_rows,
-        **counts,
-        "site_detector_bindings": bindings,
-    }
-    if rule is not None:
-        meta["rest_rule"] = rule
-    if calib is not None:
-        meta["calibration"] = calib
-    return {"episodes": episodes, "meta": meta}
+        meta = {
+            "file_start": _iso(file_start),
+            "file_end": _iso(file_end),
+            "raw_rows": raw_rows,
+            **counts,
+            "site_detector_bindings": bindings,
+        }
+        if rule is not None:
+            meta["rest_rule"] = rule
+        if calib is not None:
+            meta["calibration"] = calib
+        # The probe (ADR-101 section 11.7.8) reads in this session, after every other read, from a copy of meta.
+        probed = await probe(db, copy.deepcopy(meta)) if probe is not None else None
+    result: dict[str, Any] = {"episodes": episodes, "meta": meta}
+    if probe is not None:
+        result["probe"] = probed
+    return result
 
 
 def _run(
@@ -470,6 +481,7 @@ def _run(
     stored_config: Mapping[str, Any] | None = None,
     rest_rule: bool = False,
     calibration: bool = False,
+    probe: Probe | None = None,
 ) -> dict[str, Any]:
     t0 = time.monotonic()
     env = {**FORCED_ENV, **dict(extra_env or {})}
@@ -496,7 +508,9 @@ def _run(
             store.reset()
         with _quiet(), _env(env):
             loop.run_until_complete(_upload(sessions, upload_path))
-        result = loop.run_until_complete(_read_all(sessions, rest_rule=rest_rule, calibration=calibration))
+        result = loop.run_until_complete(
+            _read_all(sessions, rest_rule=rest_rule, calibration=calibration, probe=probe)
+        )
         result["meta"]["seconds"] = round(time.monotonic() - t0, 1)
         return result
     finally:
@@ -517,15 +531,19 @@ def run_upload(
     stored_config: Mapping[str, Any] | None = None,
     rest_rule: bool = False,
     calibration: bool = False,
+    probe: Probe | None = None,
 ) -> dict[str, Any]:
     """One plain upload of a byte copy of ``csv_path``; ``{'episodes': [...], 'meta': {...}}``.
 
     ``stored_config``: a document stored as the scope's ``operational_config`` row before
     the upload; ``rest_rule``: add the counts-only ``meta['rest_rule']`` (ADR-102 D11, D13);
-    ``calibration``: add the counts-only ``meta['calibration']`` (ADR-101 section 11.7.3).
+    ``calibration``: add the counts-only ``meta['calibration']`` (ADR-101 section 11.7.3);
+    ``probe``: an async callable ``(db, meta)`` awaited in the reading session after the other
+    reads, its value returned under the top-level key ``'probe'`` (ADR-101 section 11.7.8);
+    without it no key is added.
     """
     source = Path(csv_path)
-    return _run(lambda dest: shutil.copyfile(source, dest), extra_env, stored_config, rest_rule, calibration)
+    return _run(lambda dest: shutil.copyfile(source, dest), extra_env, stored_config, rest_rule, calibration, probe)
 
 
 def run_upload_frame(
@@ -535,8 +553,9 @@ def run_upload_frame(
     stored_config: Mapping[str, Any] | None = None,
     rest_rule: bool = False,
     calibration: bool = False,
+    probe: Probe | None = None,
 ) -> dict[str, Any]:
     """One plain upload of a raw frame written in the source format into the scratch directory."""
     from tests.research.injection.corpus import write_raw_csv
 
-    return _run(lambda dest: write_raw_csv(frame, dest), extra_env, stored_config, rest_rule, calibration)
+    return _run(lambda dest: write_raw_csv(frame, dest), extra_env, stored_config, rest_rule, calibration, probe)
