@@ -2058,3 +2058,30 @@ tuple, which keeps the screen. It needs an architect pass before any dispatch, w
   costs its scoring time and still blocks its week. The reader of a calibration view cannot see why a week is
   out: the screen rows are not shown anywhere.
 - Three cases cannot prove a calibration rule (§11.7.7). The screen keeps today's result; it does not rate it.
+
+**Scope amendment of 2026-12-25 (`T-ST-3b` only; no design change).** Goal: the orchestrator's brief
+`analysis/detection-refactor/t-st-3b-scope-brief-2026-12-25.md`. The worker stopped, correctly: both upload
+paths now call `finalize_scores_with_screen`, so the name `finalize_scores` leaves
+`src.api.services.cold_run_upload`, and two tests outside the task's scope patch exactly that name to capture
+the stuck carry after the flush (`tests/api/test_episode_grouping.py:116`,
+`tests/api/test_stuck_fault_upload.py:163`).
+
+| Option | For | Against |
+|---|---|---|
+| **A. The two test files join `files_scope`; their helpers patch the new name and assert that the capture fired (chosen)** | The tests keep observing the real call. A patch that never fires now fails instead of falling back to an empty `StuckCarry()`, which the helpers allowed until now. One task, one PR: `main` is never red between two merges | The backend worker edits two files under `tests/`. `CLAUDE.md` allows the tests of a task's own change when `files_scope` lists them |
+| B. Keep `finalize_scores` imported in `cold_run_upload` | No test edit | The patch applies and is never called: the capture is dead and the carry assertions run on an empty carry. A silent weakening |
+| C. A separate qa-engineer task for the two files | Owner by the table | It cannot pass before `T-ST-3b` and `T-ST-3b` cannot pass before it |
+
+The edit is limited to the two `_run_fixture_through_upload` helpers and their import blocks: wrap
+`finalize_scores_with_screen`, return its result unchanged, read the carry from the third value as before,
+count the calls and assert the count. No test function and no expected value changes.
+
+Every test patch of a name in the modules `T-ST-3b` edits was listed by Grep and is in the task's spec; none
+but the two above breaks. One harness is sensitive to how the screen is built:
+`tests/api/_episode_view_fixtures.py:151` requires exactly one call of
+`upload_portions.group_alerts_into_episodes` per upload, so the screen's grouping call stays in
+`calibration_screen.py`, as the task already says. That file is not in scope; a failure there is a build
+error, not a reason to move the test.
+
+Not verified (no shell): that the stream state of both fixtures carries a stuck state after the flush; the
+worker measures it and the helper asserts a non-empty carry only where that holds.
