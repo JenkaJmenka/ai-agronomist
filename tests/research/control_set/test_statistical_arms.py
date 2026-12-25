@@ -1,4 +1,4 @@
-"""Tests for the rolling-z arms of the control set (ADR-101 section 11.7; task T-ST-1).
+"""Tests for the rolling-z arms of the control set (ADR-101 sections 11.7 and 11.7.9; tasks T-ST-1, T-ST-7).
 
 No tenant data. The child-process tests run on a fresh interpreter; the report
 tests use hand-built arm results; one test runs the ``statistical_narrow`` arm
@@ -26,8 +26,7 @@ from tests.research.control_set.test_run import (  # noqa: F401  (files is a fix
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-NARROW_OFF = ("measured_pipe_1_temp", "measured_pipe_2_temp", "measured_hd", "measured_plant_temp")
-NARROW_ON = ("temperature", "humidity")
+ALERT_PROBE = ("temperature", "humidity", "measured_pipe_1_temp")
 PARAMS = {"usable": True, "min_hours_minutes": 360, "tolerance_factor_x100": 150, "dwell_values_count": 2,
           "min_samples": 55}
 
@@ -53,71 +52,96 @@ def test_importing_statistical_arms_imports_nothing_from_src():
     assert report == {"loaded": True, "src": []}
 
 
-_COLUMNS = (
+# The child of the allow-list tests: optionally delete the attribute from src.config first, then
+# apply_arm (as _arm_child does), then read what the product predicates say.
+_ALLOW = (
     "import json, sys\n"
     "from tests.research.control_set import statistical_arms as sa\n"
-    "patch = sys.argv[1] == 'narrow'\n"
-    "status = sa.apply_narrow() if patch else None\n"
-    "loaded_after_patch = sa.DETECTOR_MODULE in sys.modules\n"
+    "arm, drop = sys.argv[1], sys.argv[2] == 'drop'\n"
+    "if drop:\n"
+    "    from src import config as c0\n"
+    "    del c0.ROLLING_Z_ALERT_COLUMNS\n"
+    "before = sorted(m for m in sys.modules if m.startswith('src.models'))\n"
+    "status = sa.apply_arm(arm)\n"
+    "loaded = sorted(m for m in sys.modules if m.startswith('src.models'))\n"
     "from src import config\n"
-    "from src.models.cold_run_detector import is_cold_run_stat_column\n"
-    "cols = sys.argv[2].split(',')\n"
-    "print(json.dumps({'status': status, 'loaded_after_patch': loaded_after_patch,\n"
-    "  'exclude': list(config.COLD_RUN_STAT_EXCLUDE_SUBSTRINGS),\n"
-    "  'scored': {c: is_cold_run_stat_column(c) for c in cols}}))\n"
+    "has = hasattr(config, 'ROLLING_Z_ALERT_COLUMNS')\n"
+    "value = config.ROLLING_Z_ALERT_COLUMNS if has else 'absent'\n"
+    "out = {'status': status, 'has': has, 'value': list(value) if isinstance(value, tuple) else value,\n"
+    "       'is_tuple': isinstance(value, tuple), 'models_loaded_by_arm': [m for m in loaded if m not in before],\n"
+    "       'legacy_batch': config.LEGACY_ROLLING_Z_ENABLED['batch']}\n"
+    "if has:\n"
+    "    from src.models.cold_run_detector import is_cold_run_stat_column, is_rolling_z_alert_column\n"
+    "    out['alert'] = {c: is_rolling_z_alert_column(c) for c in sys.argv[3].split(',')}\n"
+    "    out['pipe_scored'] = is_cold_run_stat_column('measured_pipe_1_temp')\n"
+    "print(json.dumps(out))\n"
 )
 
 
-def test_narrow_patch_leaves_rolling_z_on_temperature_and_humidity_only():
-    cols = ",".join(NARROW_OFF + NARROW_ON)
-    plain = _child(_COLUMNS, "plain", cols)
-    narrow = _child(_COLUMNS, "narrow", cols)
-    # Control: today every one of these columns is scored by rolling z.
-    assert plain["scored"] == {c: True for c in NARROW_OFF + NARROW_ON}
-    # With the patch, applied before the detector module is imported, only the two air channels stay.
-    assert narrow["status"] == "ok"
-    assert narrow["loaded_after_patch"] is False
-    assert narrow["scored"] == {**{c: False for c in NARROW_OFF}, **{c: True for c in NARROW_ON}}
-    assert narrow["exclude"] == plain["exclude"] + list(sa.NARROW_TOKENS)
-    assert sa.NARROW_TOKENS == ("pipe", "deficit", "measured_hd", "plant", "canopy", "leaf")
+def _allow(arm: str, drop: bool = False) -> dict:
+    return _child(_ALLOW, arm, "drop" if drop else "keep", ",".join(ALERT_PROBE))
 
 
-def test_narrow_patch_after_the_detector_import_raises_switch_too_late(monkeypatch):
-    late = _child(
-        "import json\n"
-        "import src.models.cold_run_detector as d\n"
-        "from src import config\n"
-        "from tests.research.control_set import statistical_arms as sa, switches\n"
-        "before = list(config.COLD_RUN_STAT_EXCLUDE_SUBSTRINGS)\n"
-        "try:\n"
-        "    sa.apply_narrow(); raised = None\n"
-        "except switches.SwitchTooLate as exc:\n"
-        "    raised = str(exc)\n"
-        "print(json.dumps({'raised': raised, 'unchanged': list(config.COLD_RUN_STAT_EXCLUDE_SUBSTRINGS) == before,\n"
-        "  'pipe_scored': d.is_cold_run_stat_column('measured_pipe_1_temp')}))\n"
-    )
-    assert late["raised"] and "already imported" in late["raised"]
-    assert late["unchanged"] is True and late["pipe_scored"] is True
-    # Control: in a fresh process, before the detector import, the same call is accepted and in effect.
-    fresh = _child(_COLUMNS, "narrow", "measured_pipe_1_temp")
-    assert fresh["status"] == "ok" and fresh["loaded_after_patch"] is False
-    assert fresh["scored"] == {"measured_pipe_1_temp": False}
-    # In this process too, through apply_arm: a loaded detector module refuses the arm before any change.
-    monkeypatch.setitem(sys.modules, sa.DETECTOR_MODULE, pytypes.ModuleType(sa.DETECTOR_MODULE))
-    with pytest.raises(switches.SwitchTooLate, match="already imported"):
-        sa.apply_arm(sa.ARM_NARROW)
+def test_narrow_arm_sets_the_allow_list_to_the_two_air_columns():
+    out = _allow(sa.ARM_NARROW)
+    assert out["status"] == "ok"
+    assert out["is_tuple"] is True and out["value"] == ["temperature", "humidity"]
+    assert out["alert"] == {"temperature": True, "humidity": True, "measured_pipe_1_temp": False}
+    # The scoring is not cut: the pipe column is still scored and the rolling-z switch is still on.
+    assert out["pipe_scored"] is True
+    assert out["legacy_batch"] is True
+    # The arm itself loads no detector module (it sets the list before any other src module).
+    assert out["models_loaded_by_arm"] == []
 
 
-def test_apply_arm_maps_each_arm_to_its_switch(monkeypatch):
-    seen: list = []
-    monkeypatch.setattr(switches, "apply_switch", lambda name: seen.append(("switch", name)) or "ok")
-    monkeypatch.setattr(sa, "apply_narrow", lambda: seen.append(("narrow",)) or "ok")
-    assert sa.apply_arm(sa.ARM_TODAY) == "ok" and seen == []
-    assert sa.apply_arm(sa.ARM_OFF) == "ok" and seen == [("switch", "statistical")]
-    assert sa.apply_arm(sa.ARM_NARROW) == "ok" and seen[-1] == ("narrow",)
+def test_off_arm_sets_an_empty_allow_list():
+    out = _allow(sa.ARM_OFF)
+    assert out["status"] == "ok"
+    assert out["is_tuple"] is True and out["value"] == []
+    assert out["alert"] == {c: False for c in ALERT_PROBE}
+    assert out["pipe_scored"] is True
+    assert out["legacy_batch"] is True
+    assert out["models_loaded_by_arm"] == []
+
+
+def test_today_arm_sets_nothing(monkeypatch):
+    out = _allow(sa.ARM_TODAY)
+    assert out["status"] == "ok"
+    # As merged (T-ST-6): None, so every column may alert, and the scoring is as today.
+    assert out["value"] is None
+    assert out["alert"] == {c: True for c in ALERT_PROBE}
+    assert out["pipe_scored"] is True and out["legacy_batch"] is True
+    # In this process, on a stand-in config holding a value: arm today leaves it as it is.
+    fake = pytypes.ModuleType(sa.CONFIG_MODULE)
+    fake.ROLLING_Z_ALERT_COLUMNS = ("marker",)
+    monkeypatch.setitem(sys.modules, sa.CONFIG_MODULE, fake)
+    assert sa.apply_arm(sa.ARM_TODAY) == "ok"
+    assert fake.ROLLING_Z_ALERT_COLUMNS == ("marker",)
     with pytest.raises(KeyError):
         sa.apply_arm("statistical")
-    # The narrow arm is not a leave-one-out switch arm.
+
+
+def test_arms_are_unavailable_without_the_allow_list():
+    for arm in (sa.ARM_OFF, sa.ARM_NARROW):
+        out = _allow(arm, drop=True)
+        assert out["status"] == "switch_unavailable", arm
+        # Nothing was set: the attribute is still absent.
+        assert out["has"] is False and out["value"] == "absent", arm
+    # Control: with the attribute in place the same arms are applied.
+    assert _allow(sa.ARM_NARROW)["status"] == "ok"
+
+
+def test_apply_arm_sets_only_the_allow_list(monkeypatch):
+    fake = pytypes.ModuleType(sa.CONFIG_MODULE)
+    fake.ROLLING_Z_ALERT_COLUMNS, fake.OTHER = None, 1
+    monkeypatch.setitem(sys.modules, sa.CONFIG_MODULE, fake)
+    before = dict(vars(fake))
+    assert sa.apply_arm(sa.ARM_NARROW) == "ok"
+    changed = {k for k in set(before) | set(vars(fake)) if before.get(k) != vars(fake).get(k)}
+    assert changed == {"ROLLING_Z_ALERT_COLUMNS"}
+    assert fake.ROLLING_Z_ALERT_COLUMNS == ("temperature", "humidity")
+    assert sa.apply_arm(sa.ARM_OFF) == "ok" and fake.ROLLING_Z_ALERT_COLUMNS == ()
+    # The narrow arm is not a leave-one-out switch arm; the names stay.
     assert sa.ARM_NARROW not in switches.SWITCH_NAMES
     assert sa.ARMS == ("today", "statistical_off", "statistical_narrow")
 
@@ -239,6 +263,146 @@ def test_status_names_an_incomplete_switch_and_a_rule_that_is_not_narrow():
     assert entry["calibration"]["real"] == _off()["meta"]["uploads"]["real"]["calibration"]
 
 
+def test_narrow_status_allows_the_pair_marker_channel():
+    today = _today()
+    air_and_marker = [_ep(["temperature"], "statistical"), _ep(["humidity"], "statistical"),
+                      _ep(["psychrometric"], "statistical")]
+    hd = [_ep(["measured_hd"], "statistical")]
+    # The pair marker row is kept when both air columns alert (ADR-101 section 11.7.6): ok.
+    assert sa.arm_status(sa.ARM_NARROW, _raw(today, real=air_and_marker)) == "ok"
+    assert sa.arm_status(sa.ARM_NARROW, _raw(today, generated=air_and_marker[2:])) == "ok"
+    # A statistical episode on the deficit column is not narrow, in either upload.
+    assert sa.arm_status(sa.ARM_NARROW, _raw(today, real=air_and_marker + hd)) == "not_narrow"
+    assert sa.arm_status(sa.ARM_NARROW, _raw(today, real=air_and_marker, generated=hd)) == "not_narrow"
+
+
+def test_off_status_is_incomplete_when_a_statistical_episode_remains():
+    today = _today()
+    assert sa.arm_status(sa.ARM_OFF, _raw(today, real=[_ep(["psychrometric"], "statistical")])) == "switch_incomplete"
+    assert sa.arm_status(sa.ARM_OFF, _raw(today, generated=[_ep(["temperature"], "stuck_fault", "statistical")])) \
+        == "switch_incomplete"
+    # Control: no statistical episode (other sources only, or none at all) is ok.
+    assert sa.arm_status(sa.ARM_OFF, _raw(today, real=[_ep(["humidity"], "stuck_fault")])) == "ok"
+    assert sa.arm_status(sa.ARM_OFF, _raw(today)) == "ok"
+
+
+def _gen_views():
+    return [_view("pair_air_canopy", ["temperature", "humidity"], [3]),
+            _view("stuck_tolerant", ["humidity"], [1, 2, 3, 4])]
+
+
+def _with_views(real, generated):
+    r = _today()
+    r["meta"]["uploads"]["real"]["calibration"] = copy.deepcopy(real)
+    r["meta"]["uploads"]["generated"]["calibration"] = copy.deepcopy(generated)
+    return r
+
+
+def test_calibration_equal_today_compares_whole_views():
+    real = _today()["meta"]["uploads"]["real"]["calibration"]
+    today = _with_views(real, _gen_views())
+    same = _with_views(real, _gen_views())
+    f = sa.calibration_equal_today
+
+    out = f(sa.ARM_NARROW, same, today)
+    assert out == {"real": True, "generated": True}
+    assert list(out) == ["real", "generated"]
+
+    def poked(kind, poke):
+        r = copy.deepcopy(same)
+        poke(r["meta"]["uploads"][kind]["calibration"])
+        return r
+
+    # One moved week.
+    assert f(sa.ARM_OFF, poked("real", lambda v: v[1].__setitem__("weeks", [2, 3, 4, 5])), today) == {
+        "real": False, "generated": True}
+    # One changed params_view value, weeks equal.
+    assert f(sa.ARM_NARROW, poked("generated", lambda v: v[1]["params_view"].__setitem__(
+        "tolerance_factor_x100", 151)), today) == {"real": True, "generated": False}
+    # One changed state, weeks equal.
+    assert f(sa.ARM_NARROW, poked("real", lambda v: v[0].__setitem__("state", "learning")), today) == {
+        "real": False, "generated": True}
+    # Another key (reason) changed, weeks equal.
+    assert f(sa.ARM_OFF, poked("generated", lambda v: v[0].__setitem__("reason", "too_few_weeks")), today) == {
+        "real": True, "generated": False}
+    # A missing binding, and an extra one.
+    assert f(sa.ARM_OFF, poked("generated", lambda v: v.pop()), today) == {"real": True, "generated": False}
+    assert f(sa.ARM_OFF, poked("real", lambda v: v.append(dict(v[0]))), today) == {"real": False, "generated": True}
+    # No result in the arm or in today: null for both uploads.
+    assert f(sa.ARM_OFF, None, today) == {"real": None, "generated": None}
+    assert f(sa.ARM_NARROW, same, None) == {"real": None, "generated": None}
+    # Arm today: true by definition with a result, null without.
+    assert f(sa.ARM_TODAY, today, today) == {"real": True, "generated": True}
+    assert f(sa.ARM_TODAY, None, None) == {"real": None, "generated": None}
+    # arm_entry carries the field.
+    moved = poked("real", lambda v: v[1].__setitem__("weeks", [2, 3, 4, 5]))
+    assert sa.arm_entry(sa.ARM_OFF, _raw(moved), today)["calibration_equal_today"] == {
+        "real": False, "generated": True}
+    assert sa.arm_entry(sa.ARM_OFF, {"status": "error"}, today)["calibration_equal_today"] == {
+        "real": None, "generated": None}
+
+
+def test_differing_bindings_are_printed_without_values(tmp_path):
+    today_views = [_view("pair_air_canopy", ["temperature", "humidity"], [5]),
+                   _view("stuck_tolerant", ["humidity"], [1, 2, 3, 4])]
+    arm_views = [{**today_views[0], "state": "learning"},
+                 _view("stuck_tolerant", ["humidity"], [1, 2, 3, 4], {**PARAMS, "min_samples": 77}),
+                 _view("stuck_tolerant", ["temperature"], [6])]
+    assert sa.differing_bindings(arm_views, today_views) == [
+        {"detector_id": "pair_air_canopy", "channels": ["temperature", "humidity"], "weeks_changed": False,
+         "state_changed": True, "params_changed": []},
+        {"detector_id": "stuck_tolerant", "channels": ["humidity"], "weeks_changed": False,
+         "state_changed": False, "params_changed": ["min_samples"]},
+        {"detector_id": "stuck_tolerant", "channels": ["temperature"], "weeks_changed": True,
+         "state_changed": True, "params_changed": list(PARAMS)},
+    ]
+    assert sa.differing_bindings(today_views, copy.deepcopy(today_views)) == []
+
+    today = _with_views([], today_views)
+    narrow = _with_views([], arm_views)
+    report = {"arms": {sa.ARM_TODAY: sa.arm_entry(sa.ARM_TODAY, _raw(today), today),
+                       sa.ARM_OFF: sa.arm_entry(sa.ARM_OFF, {"status": "error"}, today),
+                       sa.ARM_NARROW: sa.arm_entry(sa.ARM_NARROW, _raw(narrow), today)},
+              "coupling": []}
+    lines = sa.render_text(report)
+    assert lines[0].endswith(" calibration_equal[real]=True calibration_equal[generated]=True")
+    assert " calibration_equal[real]=None calibration_equal[generated]=None" in lines[1]
+    assert lines[2].endswith(" calibration_equal[real]=True calibration_equal[generated]=False")
+    assert lines[3:] == [
+        ("differs statistical_narrow generated pair_air_canopy[temperature+humidity]: weeks_changed=False "
+         "state_changed=True params_changed=-"),
+        ("differs statistical_narrow generated stuck_tolerant[humidity]: weeks_changed=False state_changed=False "
+         "params_changed=min_samples"),
+        ("differs statistical_narrow generated stuck_tolerant[temperature]: weeks_changed=True state_changed=True "
+         "params_changed=" + ",".join(PARAMS)),
+    ]
+    # Names and booleans only: no week, no params value and no state text.
+    for ln in lines[3:]:
+        for value in ("77", "55", "360", "learning", "alerting", "[6]", "1,2,3,4"):
+            assert value not in ln, (value, ln)
+
+
+def test_report_with_the_new_field_is_counts_only(tmp_path):
+    report = sa.build_report(_cases_file(tmp_path), _fake_raws())
+    sa.check_counts_only(report)
+    assert {name: report["arms"][name]["calibration_equal_today"] for name in sa.ARMS} == {
+        "today": {"real": True, "generated": True},
+        "statistical_off": {"real": False, "generated": True},
+        "statistical_narrow": {"real": None, "generated": None},
+    }
+    assert set(report) == {"set_version", "cases_sha256", "commit", "arms", "coupling"}
+    for poke in (
+        lambda r: r["arms"]["statistical_off"]["calibration"]["real"][0]["params_view"].__setitem__(
+            "tolerance_factor_x100", 2.0),
+        lambda r: r["arms"]["statistical_off"]["calibration"]["real"][0]["weeks"].append(26.5),
+        lambda r: r["arms"]["today"]["calibration_equal_today"].__setitem__("real", 1.0),
+    ):
+        bad = copy.deepcopy(report)
+        poke(bad)
+        with pytest.raises(ValueError):
+            sa.check_counts_only(bad)
+
+
 def _cases_file(tmp_path: Path) -> Path:
     doc = {"set_version": SET_VERSION, "timezone": "UTC", "generated_seed": 0,
            "sources": {"INJ": "tests/research/injection/faults.py"}, "cases": CASES}
@@ -298,9 +462,12 @@ def test_render_text_prints_one_line_per_arm_and_per_lost_case(tmp_path):
     report = sa.build_report(_cases_file(tmp_path), _fake_raws())
     lines = sa.render_text(report)
     assert [ln.split(":")[0] for ln in lines[:3]] == list(sa.ARMS)
-    assert lines[0].endswith("statistical[real]=measured_pipe_1_temp:1 statistical[generated]=-")
+    assert lines[0].endswith("statistical[real]=measured_pipe_1_temp:1 statistical[generated]=- "
+                             "calibration_equal[real]=True calibration_equal[generated]=True")
     assert "exit=1: RuntimeError: boom at row #" in lines[2]
     assert lines[3:] == [
+        ("differs statistical_off real stuck_tolerant[temperature]: weeks_changed=True state_changed=False "
+         "params_changed=tolerance_factor_x100"),
         ("lost statistical_off R01: weeks=26 stuck_tolerant[temperature] in_calibration_today=False "
          "in_calibration_arm=True weeks_changed=True params_changed=tolerance_factor_x100")]
 

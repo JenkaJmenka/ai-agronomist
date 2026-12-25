@@ -2900,6 +2900,14 @@ ROLLING_Z_EXOGENOUS_SUBSTRINGS: Tuple[str, ...] = (
     "external",
     "wind",
 )
+# ADR-101 section 11.7.9 (T-ST-6): the exact column names, after csv_adapter
+# canonicalisation, on which a rolling-z hit may become a statistical alert on
+# upload. None: every scored column may alert (the behaviour until ADR-101
+# section 11.7.9). An empty tuple: no column may alert. The list does NOT change
+# which columns rolling z scores, and the weeks it flags stay a calibration
+# screen whatever the list says. The predicate in src/models/cold_run_detector.py
+# reads it at call time.
+ROLLING_Z_ALERT_COLUMNS: Optional[Tuple[str, ...]] = None
 
 # =============================================================================
 # Shadow cold-start retrain (B5 rollout steps 1-2, user approval 2026-11-29)
