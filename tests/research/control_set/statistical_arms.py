@@ -1,24 +1,32 @@
-"""The rolling-z arms of the control set: today, ``statistical`` off and ``statistical`` narrow (ADR-101 section 11.7).
+"""The rolling-z arms of the control set: today, ``statistical`` off and ``statistical`` narrow (ADR-101 section 11.7.9).
 
-Three arms, each in a fresh child process (as ``leave_one_out.run_switch_arm``):
+Three arms, each in a fresh child process (as ``leave_one_out.run_switch_arm``). Each arm
+sets only the rolling-z ALERT allow-list ``src.config.ROLLING_Z_ALERT_COLUMNS`` (task
+T-ST-6), in the child, before any other module under ``src`` is imported:
 
-- ``today``: no switch;
-- ``statistical_off``: ``switches.apply_switch('statistical')`` (rolling z off on the upload);
-- ``statistical_narrow``: before any module under ``src.models`` is imported,
-  ``src.config.COLD_RUN_STAT_EXCLUDE_SUBSTRINGS`` gets the tokens of
-  :data:`NARROW_TOKENS`, so rolling z scores ``temperature`` and ``humidity`` only.
-  ``src.models.cold_run_detector`` imports the tuple by name, so the patch is
-  refused (:class:`switches.SwitchTooLate`) once that module is imported. This arm
-  is not in ``switches.SWITCH_ARMS``: the leave-one-out filter cannot express it.
+- ``today``: sets nothing (the list stays as merged; ``None``: every scored column may alert);
+- ``statistical_off``: the empty tuple (no rolling-z hit becomes an alert);
+- ``statistical_narrow``: ``("temperature", "humidity")`` (only the two air columns alert;
+  the pair marker row ``psychrometric`` is kept when both are allowed, ADR-101 section 11.7.6).
+
+Rolling z SCORES the same columns in all three arms, and the weeks it flags stay the
+calibration screen of the site detectors (T-ST-3b): only the alerts differ. So the
+calibration of every site detector should be the same in all three arms; the report
+field ``calibration_equal_today`` says per arm and upload whether it is. On a commit
+whose ``src.config`` has no ``ROLLING_Z_ALERT_COLUMNS``, the two arms set nothing and
+report ``switch_unavailable``.
 
 Each child runs ``run.run_arm(..., calibration=True)``: both uploads carry the
 counts-only calibration view of the site detectors (``episodes.read_calibration``)
 and the integer weeks of each case's expected window. The report says per arm its
 status, score, the case ids gained and lost against ``today``, the ``statistical``
-episodes per channel, and the calibration views; then ``coupling``: for every real
-case that passes today and every arm, whether one of the case's weeks lies in the
-calibration weeks of each ``stuck_tolerant`` binding on its channels, and which
-``params_view`` names moved (hypothesis H1 of section 11.7.1).
+episodes per channel, the calibration views and ``calibration_equal_today``
+(``{"real": bool or null, "generated": bool or null}``: the whole view list equals
+arm ``today``'s; null when the arm or ``today`` has no result); then ``coupling``: for
+every real case that passes today and every arm, whether one of the case's weeks lies
+in the calibration weeks of each ``stuck_tolerant`` binding on its channels, and which
+``params_view`` names moved (hypothesis H1 of section 11.7.1). The text output adds one
+``differs`` line per binding whose view differs from ``today``'s (names and booleans only).
 
 No file under ``src/`` changes and no production flag is touched. The score is a
 measure, not a gate: ``main`` exits 0 whatever it reads.
@@ -32,8 +40,8 @@ Command lines::
     python -m tests.research.control_set.statistical_arms --arm-child <name> --json-out <file> [--cases <path>]
 
 Import rule: importing this module imports nothing under ``src`` (the child must
-set its switch or its patch first); ``leave_one_out``, ``run``, ``schema``,
-``score`` and ``switches`` import none.
+set the allow-list first); ``leave_one_out``, ``run``, ``schema``, ``score`` and
+``switches`` import none.
 """
 
 from __future__ import annotations
@@ -61,14 +69,18 @@ ARM_TODAY = "today"
 ARM_OFF = "statistical_off"
 ARM_NARROW = "statistical_narrow"
 ARMS: tuple[str, ...] = (ARM_TODAY, ARM_OFF, ARM_NARROW)
-OFF_SWITCH = "statistical"
 
 STATISTICAL = "statistical"
-NARROW_CHANNELS = frozenset({"temperature", "humidity"})
-NARROW_TOKENS: tuple[str, ...] = ("pipe", "deficit", "measured_hd", "plant", "canopy", "leaf")
+# The channels a statistical episode may lie on in the narrow arm: the two allowed air
+# columns and the pair marker row, kept when both alert (ADR-101 section 11.7.6).
+NARROW_CHANNELS = frozenset({"temperature", "humidity", "psychrometric"})
 CONFIG_MODULE = switches.CONFIG_MODULE
-DETECTOR_MODULE = "src.models.cold_run_detector"
-EXCLUDE_ATTR = "COLD_RUN_STAT_EXCLUDE_SUBSTRINGS"
+ALERT_ATTR = "ROLLING_Z_ALERT_COLUMNS"
+# The allow-list each arm sets; arm ``today`` sets nothing.
+ARM_ALERT_COLUMNS: dict[str, tuple[str, ...]] = {
+    ARM_OFF: (),
+    ARM_NARROW: ("temperature", "humidity"),
+}
 
 STUCK_TOLERANT = "stuck_tolerant"
 # The keys of ``episodes.params_view`` (spelled out: importing episodes imports src).
@@ -88,32 +100,24 @@ STATUS_NOT_NARROW = "not_narrow"
 # ---------------------------------------------------------------------------
 
 
-def apply_narrow() -> str:
-    """Add :data:`NARROW_TOKENS` to ``src.config.COLD_RUN_STAT_EXCLUDE_SUBSTRINGS`` in THIS process.
-
-    Raises :class:`switches.SwitchTooLate` when ``src.models.cold_run_detector`` is
-    already imported: it copied the tuple at its import, so the patch would change
-    nothing the upload reads.
-    """
-    if DETECTOR_MODULE in sys.modules:
-        raise switches.SwitchTooLate(
-            f"arm {ARM_NARROW!r}: {DETECTOR_MODULE} is already imported, so {EXCLUDE_ATTR} was read before it "
-            "was set; apply the patch in a fresh process before any module under src.models is imported"
-        )
-    config = importlib.import_module(CONFIG_MODULE)
-    setattr(config, EXCLUDE_ATTR, tuple(getattr(config, EXCLUDE_ATTR)) + NARROW_TOKENS)
-    return STATUS_OK
-
-
 def apply_arm(name: str) -> str:
-    """Apply arm ``name`` in THIS process; ``'ok'`` or ``'switch_unavailable'``."""
+    """Apply arm ``name`` in THIS process; ``'ok'`` or ``'switch_unavailable'``.
+
+    ``today`` sets nothing. The other two set ``src.config.ROLLING_Z_ALERT_COLUMNS`` to
+    their tuple of :data:`ARM_ALERT_COLUMNS` and nothing else. The predicate reads the
+    list at call time, but the child sets it before any other module under ``src`` is
+    imported all the same. A ``src.config`` without the attribute (a commit before
+    T-ST-6) gives ``switch_unavailable`` and is left untouched.
+    """
+    if name not in ARMS:
+        raise KeyError(f"no arm {name!r}; the arms are {list(ARMS)}")
     if name == ARM_TODAY:
         return STATUS_OK
-    if name == ARM_OFF:
-        return switches.apply_switch(OFF_SWITCH)
-    if name == ARM_NARROW:
-        return apply_narrow()
-    raise KeyError(f"no arm {name!r}; the arms are {list(ARMS)}")
+    config = importlib.import_module(CONFIG_MODULE)
+    if not hasattr(config, ALERT_ATTR):
+        return STATUS_UNAVAILABLE
+    setattr(config, ALERT_ATTR, ARM_ALERT_COLUMNS[name])
+    return STATUS_OK
 
 
 # ---------------------------------------------------------------------------
@@ -176,7 +180,7 @@ def run_child(
 
 
 def _arm_child(name: str, json_out: Path, cases_path: Path) -> int:
-    """Inside the child: the switch or patch FIRST, then the arm with the calibration view."""
+    """Inside the child: the allow-list FIRST, then the arm with the calibration view."""
     status = apply_arm(name)
     payload: dict[str, Any] = {"arm": name, "status": status}
     if status == STATUS_OK:
@@ -206,8 +210,8 @@ def statistical_by_channel(episodes: Mapping[str, Sequence[Mapping[str, Any]]] |
 
 def arm_status(name: str, raw: Mapping[str, Any]) -> str:
     """``error`` / ``switch_unavailable`` as the child said; else ``switch_incomplete`` (off, a
-    ``statistical`` episode remains), ``not_narrow`` (narrow, one lies on a channel other than
-    temperature or humidity) or ``ok``."""
+    ``statistical`` episode remains), ``not_narrow`` (narrow, one lies on a channel outside
+    :data:`NARROW_CHANNELS`) or ``ok``."""
     if raw.get("status") != STATUS_OK:
         return str(raw.get("status") or STATUS_ERROR)
     by_channel = statistical_by_channel(raw.get("episodes"))
@@ -226,6 +230,66 @@ def _calibration(result: Mapping[str, Any] | None) -> dict[str, list[dict[str, A
     return {kind: list((uploads.get(kind) or {}).get("calibration") or []) for kind in (REAL, GENERATED)}
 
 
+def calibration_equal_today(
+    name: str, result: Mapping[str, Any] | None, today: Mapping[str, Any] | None
+) -> dict[str, bool | None]:
+    """``{"real": ..., "generated": ...}``: does the arm's calibration view of each upload equal arm ``today``'s?
+
+    The whole list of :func:`_calibration` is compared, every entry with all its keys
+    (detector_id, channels, state, reason, clean_weeks_used, weeks, params_view): false
+    when any entry or the length differs. ``None`` when the arm or ``today`` has no
+    result. For arm ``today`` it is true by definition when it has a result.
+    """
+    if result is None:
+        return {REAL: None, GENERATED: None}
+    if name == ARM_TODAY:
+        return {REAL: True, GENERATED: True}
+    if today is None:
+        return {REAL: None, GENERATED: None}
+    arm_views, today_views = _calibration(result) or {}, _calibration(today) or {}
+    return {kind: arm_views.get(kind, []) == today_views.get(kind, []) for kind in (REAL, GENERATED)}
+
+
+_MISSING = object()
+
+
+def _keyed_views(views: Sequence[Mapping[str, Any]]) -> dict[tuple[str, tuple[str, ...], int], Mapping[str, Any]]:
+    """The views keyed by (detector_id, channels, occurrence), in list order."""
+    out: dict[tuple[str, tuple[str, ...], int], Mapping[str, Any]] = {}
+    seen: Counter[tuple[str, tuple[str, ...]]] = Counter()
+    for view in views:
+        base = (str(view.get("detector_id")), tuple(str(c) for c in view.get("channels") or []))
+        out[(*base, seen[base])] = view
+        seen[base] += 1
+    return out
+
+
+def differing_bindings(
+    arm_views: Sequence[Mapping[str, Any]] | None, today_views: Sequence[Mapping[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """Per binding whose view differs from ``today``'s (or exists in one list only): its detector id,
+    channels, whether the weeks and the state changed, and the ``params_view`` names whose value
+    changed. Names and booleans only, never a value. Order: today's bindings, then the arm's own."""
+    t_keyed, a_keyed = _keyed_views(today_views or []), _keyed_views(arm_views or [])
+    out: list[dict[str, Any]] = []
+    for key in list(t_keyed) + [k for k in a_keyed if k not in t_keyed]:
+        t_view, a_view = t_keyed.get(key), a_keyed.get(key)
+        if t_view == a_view:
+            continue
+        t_params = dict((t_view or {}).get("params_view") or {})
+        a_params = dict((a_view or {}).get("params_view") or {})
+        names = list(t_params) + [k for k in a_params if k not in t_params]
+        out.append({
+            "detector_id": key[0],
+            "channels": list(key[1]),
+            "weeks_changed": t_view is None or a_view is None or t_view.get("weeks") != a_view.get("weeks"),
+            "state_changed": t_view is None or a_view is None or t_view.get("state") != a_view.get("state"),
+            "params_changed": [k for k in names if t_params.get(k, _MISSING) != a_params.get(k, _MISSING)],
+        })
+    return out
+
+
+
 def arm_entry(name: str, raw: Mapping[str, Any], today: Mapping[str, Any] | None) -> dict[str, Any]:
     """The report entry of one arm; ``today`` is the result of arm ``today`` (None when it failed)."""
     result = raw.get("result")
@@ -238,6 +302,7 @@ def arm_entry(name: str, raw: Mapping[str, Any], today: Mapping[str, Any] | None
             entry.update(passed=result["total"]["passed"], cases=result["total"]["cases"])
     entry["statistical_episodes_by_channel"] = statistical_by_channel(raw.get("episodes")) if result else None
     entry["calibration"] = _calibration(result)
+    entry["calibration_equal_today"] = calibration_equal_today(name, result, today)
     if entry["status"] == STATUS_ERROR:
         entry["exit_code"] = raw.get("exit_code")
         entry["stderr_last"] = raw.get("stderr_last")
@@ -337,7 +402,9 @@ def _ids(ids: Sequence[str] | None) -> str:
 
 
 def render_text(report: Mapping[str, Any]) -> list[str]:
-    """One line per arm, then one line per lost case and stuck_tolerant binding with its coupling booleans."""
+    """One line per arm, then one line per binding whose calibration view differs from ``today``'s
+    (arms where ``calibration_equal_today`` is false), then one line per lost case and
+    stuck_tolerant binding with its coupling booleans."""
     lines: list[str] = []
     for name, a in report["arms"].items():
         stat = a.get("statistical_episodes_by_channel") or {}
@@ -346,9 +413,24 @@ def render_text(report: Mapping[str, Any]) -> list[str]:
         for kind in (REAL, GENERATED):
             counts = stat.get(kind) or {}
             line += f" statistical[{kind}]=" + (",".join(f"{c}:{n}" for c, n in counts.items()) or "-")
+        equal = a.get("calibration_equal_today") or {}
+        for kind in (REAL, GENERATED):
+            line += f" calibration_equal[{kind}]={equal.get(kind)}"
         if a["status"] == STATUS_ERROR:
             line += f" exit={a.get('exit_code')}: {a.get('stderr_last') or '-'}"
         lines.append(line)
+    today_calibration = (report["arms"].get(ARM_TODAY) or {}).get("calibration") or {}
+    for name, a in report["arms"].items():
+        equal = a.get("calibration_equal_today") or {}
+        for kind in (REAL, GENERATED):
+            if equal.get(kind) is not False:
+                continue
+            for b in differing_bindings((a.get("calibration") or {}).get(kind), today_calibration.get(kind)):
+                lines.append(
+                    f"differs {name} {kind} {b['detector_id']}[{'+'.join(b['channels'])}]: "
+                    f"weeks_changed={b['weeks_changed']} state_changed={b['state_changed']} "
+                    f"params_changed={_ids(b['params_changed'])}"
+                )
     by_case = {c["case"]: c for c in report["coupling"]}
     for name, a in report["arms"].items():
         for cid in a.get("lost") or []:
