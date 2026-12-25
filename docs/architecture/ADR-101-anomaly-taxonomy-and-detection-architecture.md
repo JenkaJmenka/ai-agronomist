@@ -1339,3 +1339,144 @@ reasoning from §11.5.6 (no detector votes on that window); the verifier's mutat
 - How often any of the five rules fires on a real site is still unmeasured (§10). The control set is what
   bounds the change; this plan does not know its size or its cases.
 - The line numbers are of this checkout on 2026-12-23. Workers find places by content.
+
+### 11.7 Behaviour change 1: the rolling-z "statistical" rule of the upload path (2026-12-25)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/statistical-removal-brief-2026-12-25.md`. The brief
+asks for "section 11.6"; that number is taken by "Limits of this plan" above, so this is §11.7. Decision source:
+the orchestrator, on Eugene's standing rule of 2026-12-23 / 24 ("recommended option; a change that loses a real
+situation or a true alarm leaves its PR open for Eugene"). **Item 1 of §9 is not marked decided by this section**:
+it plans the work and says what Eugene is asked.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: `src/models/scoring/stream_stages.py:1-130`, `:230-760`; `src/models/cold_run_detector.py`
+(all); `src/api/services/upload_portions.py:120-765`; `src/api/services/cold_run_upload.py:281-590`;
+`src/api/services/site_detection_data.py:140-440`; `src/api/services/site_detection_runner.py:510-770` and the
+Grep lines cited; `src/models/site_detection/stuck_tolerant.py:1186-1245`; `src/config.py:466-522`, `:2600-2720`,
+`:2884-2902`, `:2963-2988`; `tests/research/control_set/{switches,episodes,leave_one_out,run}.py` (all);
+`tests/parity/_physics_before_after.py:1-40`; the baseline note
+`analysis/control-set/baseline-and-leave-one-out-2026-12-24.md`; the decisions log of 2026-12-24.
+**Not read:** `src/models/episode_grouper.py` beyond two docstring lines, `src/api/services/site_detection_alerts.py`
+beyond its header and Grep lines, `src/workers/upload_consumer.py`, any test file named in the tasks beyond its
+name, `tests/research/control_set/score.py`.
+
+#### 11.7.1 Finding: where `statistical` and `stuck_tolerant` are coupled
+
+Measured on 2026-12-24 (Mac, tenant file): with the rolling-z switch off the score is 10 of 23; R05, R06, R07
+pass, **R08 and R09 are lost**. The filter (rows dropped after the run) gives 12 and loses nothing.
+
+**The coupling stage is the choice of clean weeks for the calibration of the site detectors. Read in the code:**
+
+1. The upload writes its rule episodes into `anomaly_episodes` (`persist_upload_episodes`,
+   `cold_run_upload.py:390-395`) **before** it runs the site detectors (`run_site_detectors`, `:470-478`).
+   Rolling-z hits of severity `critical` or `warning` become such rows with detector `statistical`
+   (`upload_portions.py:698-714`, `:738-742`).
+2. The site detectors calibrate on "clean weeks". A week is not clean when **any `anomaly_episodes` row of the
+   scope overlaps it**, whatever its detector or channel (`site_detection_data.py:232-249`, `:296-298`;
+   condition (b) of `select_clean_weeks`, `:306-327`).
+3. The runner takes the newest clean weeks, at most 8 on a first run (`site_detection_runner.py:592`, `:617-625`;
+   `config.py:2963-2964`). `stuck_tolerant` learns `min_hours`, `tolerance` and its dwell (rest) values from
+   exactly these weeks, and picks the first grid pair that meets the alert budget **on them**
+   (`stuck_tolerant.py:1206-1239`).
+4. So without `statistical` rows other weeks are clean, other weeks are learned from, and the learned
+   parameters differ. An episode that was found with the old parameters can be missing with the new ones.
+
+**Hypothesis H1 (reasoning, not measured):** the weeks that hold R08 (2 Oct) and R09 (10 Oct) are blocked today
+by a `statistical` episode. With rolling z off they become clean, are among the newest 8, and the calibration
+learns their flat nights as normal (a higher `min_hours` or tolerance pair, or their level as a dwell value).
+R10 (6 Nov) is not lost, which fits a week that stays blocked by another row. `T-ST-1` measures this.
+
+**Other stages read, and why they are not the coupling:**
+
+| Stage | Where | Direction | Verdict |
+|---|---|---|---|
+| Timestamp merge | `cold_run_upload.py:532-589` | `lstm` + `statistical` only | no site detector involved; the LSTM writes no alert (B9) |
+| Fault-window suppression | `upload_portions.py:336-423` | exact stuck → drops rolling-z hits | wrong direction |
+| Baseline exclusion | `stream_stages.py:321-356` | exact stuck → rolling-z baseline | wrong direction |
+| Site alert rows yield | `site_detection_alerts.py:23-24`, `:57`, `:96-109` | `stuck_tolerant` yields to `stuck_fault` rows only | not `statistical` |
+| Alert budget, state shadow or alerting | `site_detection_runner.py:745-759` | budget from the calibration weeks | changes the **mode** only; a shadow episode is still written and still counts in the control set (ADR-102 D4), so it cannot lose a case |
+| Episode grouping | `episode_grouper.py` | keys on (column, detector) by its docstring | not read in full; it groups upload alerts and never reads site episodes |
+
+**What follows, whatever is done with rolling z.** The clean-week rule ties every site detector to every row any
+upload rule writes. Each later removal (exact stuck, noise, spike) can move the calibration in the same way.
+The first run already calibrates on the file that holds the faults (ADR-102 D5); `statistical` rows were an
+accidental guard that kept some fault weeks out. This is a property of the calibration, not of rolling z. It is
+**not** repaired here: which parameter moved is not known, and a repair designed blind would be a guess.
+
+#### 11.7.2 What rolling z does today, and what each removed path could still catch
+
+Rolling z scores every raw column whose name holds `temp`, `humid`, `wind`, `deficit` or `measured_hd`, minus
+the exclusions (`cold_run_detector.py:37-59`; `config.py:516-522`, `:2897-2902`). On the tenant file that is:
+`temperature`, `humidity`, `measured_plant_temp`, `measured_hd`, `measured_pipe_1_temp`,
+`measured_pipe_2_temp` (derived from the channel list of ADR-102 §5 and the exclusion tokens; the
+`baseline_columns` of a run were not read). Spike (MAD) and noise run on the four canonical sensors only
+(`stream_stages.py:624`, `SENSOR_NAMES`).
+
+| # | Path | What it catches today | Who else would catch it | For Eugene |
+|---|---|---|---|---|
+| P1 | rolling z on **pipe temperatures** | An abrupt change of a pipe temperature against the last 24 h | Nobody per sample. `stuck_tolerant` sees a flat pipe (shadow, §3.2) | R05 (pipes switching, confirmed silence) fails because of it. §3.3: a pipe change without a demand signal is not a checkable sign. Loss: a sudden pipe failure is no longer reported at the moment it happens |
+| P2 | rolling z on **humidity deficit** | An abrupt change of the deficit | Nobody. At tenant_1 the deficit repeats the humidity probe (§3.2) | R06, R07 (confirmed silence) fail because of it. Loss: none that is not also a humidity event at a site with a derived deficit |
+| P3 | rolling z on **canopy temperature** | An abrupt change of the plant temperature | `pair_air_canopy` when the difference to the air leaves its band and stays (not a one-sample jump) | 16 hits in the tenant year by `config.py:510-511`. Loss: a short jump of the canopy probe alone |
+| P4 | rolling z on **air temperature** | A fast change that spike (1 to 3 samples) and noise (20-row variance) do not own; one of the 49 pieces of R02 | spike, noise, `stuck_tolerant` for their own shapes | Kept by the narrow step |
+| P5 | rolling z on **relative humidity** | The one-sample humidity step 100 → 30 % of R04 (a confirmed signal; today `statistical` 1 and `stuck_fault` 1); the late catch of a jittered humidity freeze at its release (`baseline_rules.md:114`) | A step: nobody (humidity `level_shift` is not measured, §3.1 row 4; spike on upload is temperature only). A freeze: `stuck_tolerant` (humidity shadow) | Kept by the narrow step |
+| P6 | the **upload deficit pair check** (`upload_portions.py:246-317`) | A `psychrometric_inconsistency` row when rolling z fires on air temperature and RH at one timestamp and the measured deficit disagrees; silence for the pair when it agrees | `pair_psychrometric`, not alerting today (§11.5.7) | It lives on rolling-z hits of the two air channels. Kept by the narrow step; **ended by a full removal**, which is the loss C7 that §11.5.7 holds |
+
+#### 11.7.3 Decision: narrow first (air temperature and relative humidity only); full removal is planned and held
+
+| Option | For | Against |
+|---|---|---|
+| A. Switch rolling z off on upload (`LEGACY_ROLLING_Z_ENABLED["batch"] = False`, `config.py:2629-2633`) | One line; §9 item 1 as recommended; the measured arm | Measured: R08, R09 lost (two signals Eugene confirmed on 2026-12-24, ADR-102 §11). Also ends P4, P5 (the R04 step has no other owner) and P6 (against the hold of §11.5.7). By the standing rule its PR stays open |
+| **B. Narrow: rolling z scores only the canonical `temperature` and `humidity` columns (chosen as step 1)** | Removes P1, P2, P3: the paths behind R05, R06, R07 and, by `baseline_rules.md:174`, 293 of the 309 clean-year `statistical` alerts. Keeps P4, P5, P6: no confirmed signal has rolling z on a pipe, deficit or canopy channel as its only catch (by the case list of ADR-102 §5; R04's `statistical` piece may sit on `measured_hd`, which `T-ST-1` reads) | An untyped rule stays on two channels (R2 of §6 not yet met). **The coupling of §11.7.1 applies to B as well**: fewer rows, other clean weeks. Whether B loses R08 / R09 is not known; `T-ST-1` measures it before anything is built |
+| C. Keep writing `statistical` rows but hide them (calibration-only rows) | The filter result (12, nothing lost) as a product state | `anomaly_episodes` has no mode; needs a column, a migration, filters in every reader, and a change of the control set's own reader. More code for a rule that has no type. Rejected |
+| D. Repair the clean-week rule first | Ends the coupling for every later removal | Not designable today: which weeks and which parameter moved is unknown. Planned as evidence (`T-ST-1`), not as a build |
+
+**Order (one behaviour change per PR):**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-ST-1` | qa-engineer | Control set: arm `statistical_narrow`, a counts-only calibration view per arm, one report of three arms (`today`, `statistical_off`, `statistical_narrow`) | none (tests only) |
+| Mac run M1 | a person on Eugene's Mac; dispatched by the orchestrator, not a task | The one command of `T-ST-1`; the counts-only report is committed as `tests/research/results/control_set_statistical_arms.json` (the CS-8 pattern) | none |
+| `T-ST-2` | qa-engineer | Upload-path BEFORE snapshot on synthetic uploads, with labels, and the before/after table tool | none (tests only) |
+| `T-ST-3` | ml-engineer | The narrow step: rolling z scores `temperature` and `humidity` only | **P1, P2, P3 end** (upload) |
+| `T-ST-4` | ml-engineer | The full removal by the switch. **Held** | **P4, P5, P6 end** (upload) |
+
+**The fork after M1, fixed here so that nobody decides it under way.** `T-ST-3` reads the committed report in
+its STEP 0:
+
+- arm `statistical_narrow` has status `ok`, `lost` empty, and its `statistical` episodes lie on `temperature`
+  and `humidity` only → `T-ST-3` is built.
+- the arm loses any case → `T-ST-3` stops as blocked and changes nothing. The orchestrator shows Eugene the
+  report (which case, whether its week entered the calibration, which parameter names changed) and asks for an
+  architect pass: either a calibration repair designed on that evidence, or Eugene's words accepting the loss.
+- the arm's status is not `ok` → blocked; the arm did not measure the narrow rule.
+
+**Before and after, in each behaviour task.** (a) CI: the snapshot of `T-ST-2` regenerated, and the table tool
+between `origin/main` and HEAD; a `LOST` row is a FAIL that only Eugene's words lift (the rule of §11.5.4
+Decision 3). (b) Mac: the control set on `origin/main` and on the task branch, run by a person, both with the
+same `set_version` and `cases_sha256`; the orchestrator does not merge before it, and a case that passed before
+and fails after leaves the PR open for Eugene. (b) is a merge condition for the orchestrator, not a verifier
+check: the verifier has no tenant file.
+
+**`T-ST-4` is held on three things, each needs Eugene's words:** the humidity step of R04 has no other owner
+(P5); the upload deficit pair check ends with it (P6, the hold of §11.5.7 on `T-PV-4c` is the coordinator's and
+covers the same loss); and R08 / R09 by the measured arm, unless M1 or a later repair shows otherwise. It
+removes no code: the stage, `ColdRunStatisticalDetector`, the rolling-z carry and the `psychro_context` of the
+queue payload (§11.4) are left for a prune pass after the behaviour is settled.
+
+#### 11.7.4 Not touched
+
+The live tick path, the pair checks, `PhysicsValidator` (gone), every alerting switch and production variable,
+`LEGACY_ROLLING_Z_ENABLED` for `stream` and `api` (already off), `is_cold_run_stat_column` (also read by
+`src/api/services/llm/evidence.py` and `src/vendors/channel_roles.py`, the backend's files), the response field
+`statistical_summary`, the label `statistical` in schemas, rank keys and stored rows.
+
+#### 11.7.5 Limits
+
+- H1 is reasoning from the code. The stage is read; the weeks and the parameter are not measured.
+- "293 of 309" is a figure of 2026-12-09 (`baseline_rules.md`), on clean weeks, not a target.
+- The tenant columns of §11.7.2 are derived, not read from a run.
+- The labels of `T-ST-2` are the architect's proposal, not Eugene's (as in §11.5.4).
+- No test count and no score is briefed. 9, 10 and 12 of 23 are the measurements of 2026-12-24 on `f58d1fbb`,
+  `set_version` 2; `main` has moved since, and M1 measures again.
+- The test files that pin rolling-z hits on pipe, deficit or canopy columns were found by Grep on names, not by
+  a run. `T-ST-3` and `T-ST-4` stop and report when a test outside their scope fails.
