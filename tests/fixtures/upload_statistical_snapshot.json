@@ -1,0 +1,275 @@
+{
+ "air_temp_step": {
+  "channels": [
+   "temperature"
+  ],
+  "expect": "alarm",
+  "record": {
+   "alerts": [
+    [
+     "noise",
+     "temperature",
+     "variance_ratio"
+    ],
+    [
+     "statistical",
+     "measured_hd",
+     "rolling_z_score"
+    ],
+    [
+     "statistical",
+     "temperature",
+     "rolling_z_score"
+    ]
+   ],
+   "episodes": {
+    "noise|temperature": 1,
+    "statistical|measured_hd": 1,
+    "statistical|temperature": 1
+   },
+   "is_alert": true,
+   "stat_columns": [
+    "measured_hd",
+    "temperature"
+   ]
+  },
+  "situation": "Air temperature jumps by several degrees in one sample and stays."
+ },
+ "canopy_step": {
+  "channels": [
+   "measured_plant_temp"
+  ],
+  "expect": "undecided",
+  "record": {
+   "alerts": [
+    [
+     "statistical",
+     "measured_plant_temp",
+     "rolling_z_score"
+    ]
+   ],
+   "episodes": {
+    "statistical|measured_plant_temp": 1
+   },
+   "is_alert": true,
+   "stat_columns": [
+    "measured_plant_temp"
+   ]
+  },
+  "situation": "The canopy temperature jumps by several degrees and stays while the air does not."
+ },
+ "clean_day": {
+  "channels": [
+   "temperature",
+   "humidity",
+   "measured_hd",
+   "measured_pipe_1_temp",
+   "measured_plant_temp"
+  ],
+  "expect": "quiet",
+  "record": {
+   "alerts": [],
+   "episodes": {},
+   "is_alert": false,
+   "stat_columns": []
+  },
+  "situation": "A quiet generated day with no event on any channel."
+ },
+ "deficit_midday": {
+  "channels": [
+   "measured_hd"
+  ],
+  "expect": "quiet",
+  "record": {
+   "alerts": [
+    [
+     "statistical",
+     "measured_hd",
+     "rolling_z_score"
+    ]
+   ],
+   "episodes": {
+    "statistical|measured_hd": 1
+   },
+   "is_alert": true,
+   "stat_columns": [
+    "measured_hd"
+   ]
+  },
+  "situation": "The humidity deficit rises fast for some hours at midday and returns, with air temperature and humidity consistent with it."
+ },
+ "hd_agree_pair": {
+  "channels": [
+   "temperature",
+   "humidity"
+  ],
+  "expect": "quiet",
+  "record": {
+   "alerts": [
+    [
+     "noise",
+     "humidity",
+     "variance_ratio"
+    ],
+    [
+     "noise",
+     "temperature",
+     "variance_ratio"
+    ],
+    [
+     "spike_mad",
+     "temperature",
+     "mad"
+    ],
+    [
+     "statistical",
+     "measured_hd",
+     "rolling_z_score"
+    ]
+   ],
+   "episodes": {
+    "noise|humidity": 1,
+    "noise|temperature": 1,
+    "spike_mad|temperature": 1,
+    "statistical|measured_hd": 1
+   },
+   "is_alert": true,
+   "stat_columns": [
+    "measured_hd"
+   ]
+  },
+  "situation": "The same air temperature fall and humidity rise with a measured humidity deficit that agrees with them."
+ },
+ "hd_mismatch_pair": {
+  "channels": [
+   "temperature",
+   "humidity"
+  ],
+  "expect": "alarm",
+  "record": {
+   "alerts": [
+    [
+     "noise",
+     "humidity",
+     "variance_ratio"
+    ],
+    [
+     "noise",
+     "temperature",
+     "variance_ratio"
+    ],
+    [
+     "spike_mad",
+     "temperature",
+     "mad"
+    ],
+    [
+     "statistical",
+     "humidity",
+     "rolling_z_score"
+    ],
+    [
+     "statistical",
+     "psychrometric",
+     "psychrometric_inconsistency"
+    ],
+    [
+     "statistical",
+     "temperature",
+     "rolling_z_score"
+    ]
+   ],
+   "episodes": {
+    "noise|humidity": 1,
+    "noise|temperature": 1,
+    "spike_mad|temperature": 1,
+    "statistical|humidity": 1,
+    "statistical|psychrometric": 1,
+    "statistical|temperature": 1
+   },
+   "is_alert": true,
+   "stat_columns": [
+    "humidity",
+    "psychrometric",
+    "temperature"
+   ]
+  },
+  "situation": "Air temperature falls and humidity rises at the same rows while the measured humidity deficit stays on its course and disagrees with them."
+ },
+ "humidity_step": {
+  "channels": [
+   "humidity"
+  ],
+  "expect": "alarm",
+  "record": {
+   "alerts": [
+    [
+     "statistical",
+     "humidity",
+     "rolling_z_score"
+    ],
+    [
+     "statistical",
+     "measured_hd",
+     "rolling_z_score"
+    ]
+   ],
+   "episodes": {
+    "statistical|humidity": 1,
+    "statistical|measured_hd": 1
+   },
+   "is_alert": true,
+   "stat_columns": [
+    "humidity",
+    "measured_hd"
+   ]
+  },
+  "situation": "Relative humidity drops in one sample by tens of points and stays."
+ },
+ "pipe_cycle": {
+  "channels": [
+   "measured_pipe_1_temp"
+  ],
+  "expect": "quiet",
+  "record": {
+   "alerts": [
+    [
+     "statistical",
+     "measured_pipe_1_temp",
+     "rolling_z_score"
+    ]
+   ],
+   "episodes": {
+    "statistical|measured_pipe_1_temp": 1
+   },
+   "is_alert": true,
+   "stat_columns": [
+    "measured_pipe_1_temp"
+   ]
+  },
+  "situation": "The pipe temperature switches between two levels a few times, as heating does."
+ },
+ "pipe_step": {
+  "channels": [
+   "measured_pipe_1_temp"
+  ],
+  "expect": "undecided",
+  "record": {
+   "alerts": [
+    [
+     "statistical",
+     "measured_pipe_1_temp",
+     "rolling_z_score"
+    ]
+   ],
+   "episodes": {
+    "statistical|measured_pipe_1_temp": 1
+   },
+   "is_alert": true,
+   "stat_columns": [
+    "measured_pipe_1_temp"
+   ]
+  },
+  "situation": "A pipe temperature falls to a far level in one sample and stays."
+ }
+}
