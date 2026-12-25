@@ -2905,8 +2905,8 @@ ROLLING_Z_EXOGENOUS_SUBSTRINGS: Tuple[str, ...] = (
 # upload. None: every scored column may alert (the behaviour until ADR-101
 # section 11.7.9). An empty tuple: no column may alert. The list does NOT change
 # which columns rolling z scores, and the weeks it flags stay a calibration
-# screen whatever the list says. Read at call time by
-# src.models.cold_run_detector.is_rolling_z_alert_column.
+# screen whatever the list says. The predicate in src/models/cold_run_detector.py
+# reads it at call time.
 ROLLING_Z_ALERT_COLUMNS: Optional[Tuple[str, ...]] = None
 
 # =============================================================================
