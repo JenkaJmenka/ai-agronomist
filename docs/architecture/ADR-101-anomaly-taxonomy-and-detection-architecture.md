@@ -2085,3 +2085,65 @@ error, not a reason to move the test.
 
 Not verified (no shell): that the stream state of both fixtures carries a stuck state after the flush; the
 worker measures it and the helper asserts a non-empty carry only where that holds.
+
+**Test amendment of 2026-12-25 (`T-ST-3` only; no design change).** Goal: the orchestrator's brief
+`analysis/detection-refactor/t-st-3-tests-brief-2026-12-25.md`. The first run of `T-ST-3` was blocked,
+correctly. The change itself held (before/after table: gained R05 to R07, lost 0), but 27 tests failed in six
+files (the worker's measurement), one of them outside the task's scope. Cause: fixture A
+(`tests/fixtures/native_dec_stuck_fault.csv`) has rolling-z rows only on `measured_pipe_1_temp`,
+`measured_pipe_2_temp`, `measured_hd` and `measured_plant_temp`, none on `temperature` or `humidity`. Many
+tests use it as "an upload with rolling-z rows and rule episodes besides `stuck_fault`"; with the allow-list
+at the two air columns it has neither. The task's earlier rule (re-point the event to an air column) cannot
+be built on that fixture.
+
+| Option | For | Against |
+|---|---|---|
+| **A. The mechanism tests set `ROLLING_Z_ALERT_COLUMNS = None` through one test helper, in the same task; new tests at the product default where a generated base gives air-column rows (chosen)** | The tests test what they tested before, on the same fixture, with the same numbers: the allow-list is a product switch and `None` is the behaviour before `T-ST-3`. One helper, so one grep lists every test on the `None` path. One task, one PR: `main` is never red between two merges | These tests no longer run at the product value. A defect that shows only with a narrowed list is theirs to miss; the new tests and the snapshot cover that path, on fewer situations |
+| B. Change fixture A, or point the tests at a new fixture with air-column events | Tests at the product value | Fixture A is the pinned reference of the stuck work (golden labels, pinned counts 75/0/75, the pipe-1 episode of 2026-12-16). Every moved number would be a new expectation written to fit the change |
+| C. Move the expectations to "no statistical row" | Small diff | The tests become vacuous: chunk invariance of an empty set, a recovery tag on no episode. A silent weakening |
+| D. A qa-engineer task for the tests, before or after | Owner by the table | Before: nothing fails yet, and a pin of `None` on a value that is `None` proves nothing. After: `T-ST-3` cannot pass its gate. `CLAUDE.md` allows the tests of a task's own change in its `files_scope` |
+| E. One pin for the whole test session (`conftest.py`) | No per-file edit | Every upload test would leave the product value without saying so, the new default would be tested nowhere by accident, and the next reader could not tell which path a test is on |
+
+**What pins what after `T-ST-3`.**
+
+- The mechanism tests (chunk invariance, baseline exclusion, recovery tag, grouping, routing of stuck rows,
+  episode persistence, the explanation offer) pin the **`None` path**. Each enters
+  `tests/_rolling_z_alert_list.every_scored_column_alerts()` around the upload it reads.
+- The **production value** is pinned by `tests/parity/test_upload_statistical_snapshot.py` (nine generated
+  situations through the upload path), by `test_default_allows_the_two_air_columns_only`
+  (`tests/models/test_rolling_z_alert_columns.py`) and by the acceptance of `T-ST-3` (the value printed from
+  `src.config`, the before/after table, two mutation checks on the value).
+- Three new tests run a mechanism at the production value on air-column rows: chunk and async invariance of
+  the hit set and episode grouping on the generated case `humidity_step`, and the routing of stuck rows
+  beside a non-empty statistical temperature list. The recovery tag and exact-column attribution get no new
+  test: `tests/api/test_recovery_tag_window.py` and `tests/api/test_collision_coverage.py` already run them on
+  `temperature` with hand-written rows and do not depend on the list.
+- One existing expectation moves because it states the product default itself:
+  `tests/research/control_set/test_statistical_arms.py::test_today_arm_sets_nothing` (a child process; the arm
+  `today` now equals the arm `statistical_narrow`).
+
+The pin has to be active when the upload runs, not when the assertion runs: several classes upload in an
+autouse fixture and several modules cache responses. The task gives the rule per file and proves it by a
+mutation: with the helper made to set nothing, the six files fail again and the new tests still pass.
+
+**Files.** Measured in the first run: `tests/workers/test_stat_chunk_invariance.py`,
+`tests/workers/test_baseline_exclusion.py`, `tests/api/test_recovery_tag_fixture_a.py`,
+`tests/api/test_fixture_a_chunk_invariance.py`, `tests/api/test_episode_grouping.py`,
+`tests/api/test_stuck_fault_upload.py`. Found by reading, not run: `tests/models/test_episode_span_contract.py`,
+`tests/api/test_a8_fault_type_column.py` (through the harness `tests/api/_episode_view_fixtures.py`),
+`tests/api/test_anomaly_episode_persistence.py`, `tests/api/test_upload_episode_persistence.py`,
+`tests/api/test_site_detection_enqueue.py`, `tests/api/llm/test_f1_site_detector_alerts_e2e.py`,
+`tests/api/llm/test_explain_enqueue_upload_sites.py`, `tests/research/control_set/ai_check/test_cards.py`,
+`tests/research/control_set/test_statistical_arms.py`, `tests/research/control_set/test_leave_one_out.py`.
+The second group fails for one reason: `persist_upload_episodes` does not store `stuck_fault`, so after the
+narrowing fixture A stores no rule episode of its own. The worker measures the whole set first with one
+command and pins only what fails or is vacuous.
+
+**A product fact this makes visible (not new; it follows from §11.7.2).** An upload like fixture A (a frozen
+humidity sensor, rolling-z rows on pipes, deficit and canopy only) stores no rule episode of its own after
+`T-ST-3` and so offers none for an AI explanation, apart from linked site alerts. For the PR text.
+
+Not verified (no shell): every failure outside the six measured files; pytest's order of a module-level and a
+class-level autouse fixture (the mutation settles it); that the two generated situations give enough
+air-column rows for the new tests; whether `test_leave_one_out.py` fails at all (a child process that cannot
+be pinned: the task gives it an input with an air-column episode instead, assertions unchanged).
