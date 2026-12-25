@@ -13,11 +13,19 @@ from src.models.cold_run_detector import (
 )
 
 
-def test_default_lets_every_column_alert() -> None:
-    # The ONE test that pins the default; T-ST-3 re-points it.
-    assert config.ROLLING_Z_ALERT_COLUMNS is None
-    for name in ("temperature", "measured_pipe_1_temp", "psychrometric"):
+def test_default_allows_the_two_air_columns_only() -> None:
+    # The ONE test that pins the default (re-pointed by T-ST-3, ADR-101
+    # section 11.7.9): only the canonical air columns may alert.
+    assert config.ROLLING_Z_ALERT_COLUMNS == ("temperature", "humidity")
+    for name in ("temperature", "humidity"):
         assert is_rolling_z_alert_column(name) is True, name
+    for name in (
+        "measured_pipe_1_temp",
+        "measured_hd",
+        "measured_plant_temp",
+        "psychrometric",
+    ):
+        assert is_rolling_z_alert_column(name) is False, name
 
 
 def test_a_tuple_allows_exact_names_only(monkeypatch) -> None:
@@ -44,7 +52,7 @@ def test_an_empty_tuple_allows_nothing(monkeypatch) -> None:
 def test_the_list_is_read_at_call_time(monkeypatch) -> None:
     from src.models.cold_run_detector import is_rolling_z_alert_column as predicate
 
-    assert predicate("measured_pipe_1_temp") is True  # default None
+    assert predicate("measured_pipe_1_temp") is False  # default: air columns only
     monkeypatch.setattr(config, "ROLLING_Z_ALERT_COLUMNS", ("temperature",))
     assert predicate("measured_pipe_1_temp") is False
     assert predicate("temperature") is True
