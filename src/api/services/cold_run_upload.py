@@ -32,12 +32,13 @@ from src.api.services.anomaly_episode_writer import (
     persist_stuck_fault_episodes,
     persist_upload_episodes,
 )
+from src.api.services.calibration_screen import persist_calibration_screen
 from src.api.services.drift_watch_service import run_drift_watch_shadow
 from src.api.services.anomaly_ranking import anomaly_rank_key
 from src.api.services.upload_portions import (
     SENSOR_COLS,
     PortionScores,
-    finalize_scores,
+    finalize_scores_with_screen,
     score_portion,
 )
 from src.models.scoring.stream_stages import UploadStreamState
@@ -361,7 +362,7 @@ async def run_cold_run_upload(
             sensor_rows_persisted += s_ins + s_upd
             raw_rows_persisted += r_ins + r_upd
 
-    response, sequence_timestamps, state = finalize_scores(
+    response, sequence_timestamps, state, screen_spans = finalize_scores_with_screen(
         portions,
         tenant_id=tenant_id,
         greenhouse_id=greenhouse_id,
@@ -392,6 +393,14 @@ async def run_cold_run_upload(
             tenant_id=tenant_id,
             greenhouse_id=greenhouse_id,
             episodes=response.episodes,
+        )
+        # ADR-101 section 11.7.9: the rolling-z weeks as a calibration screen
+        # of their own, written before run_site_detectors reads the clean weeks.
+        await persist_calibration_screen(
+            persist_db,
+            tenant_id=tenant_id,
+            greenhouse_id=greenhouse_id,
+            spans=screen_spans,
         )
         # ADR-005: canonical + native score dicts keyed by timestamp. The
         # per-file P99.9 calibration (response.threshold_used) is applied where
