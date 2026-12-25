@@ -388,3 +388,93 @@ def test_the_arm_child_writes_a_raw_result_that_builds_a_counts_only_report(
         sp.main(["--arm-child", "today", "--json-out", str(Path(__file__).with_name("never.json")),
                  "--cases", str(cases_path), "--case-ids", "R01"])
     assert not Path(__file__).with_name("never.json").exists()
+
+
+def test_stored_rows_levels_and_bands_are_counted_as_defined() -> None:
+    from types import SimpleNamespace as NS
+
+    lo, hi = ORIGIN + dt.timedelta(hours=9), ORIGIN + dt.timedelta(hours=15)
+    file_end = ORIGIN + dt.timedelta(days=1)
+
+    def r(key: str, mode: str, onset_h: float, end_h: float | None, ongoing: bool = False) -> NS:
+        end = None if end_h is None else ORIGIN + dt.timedelta(hours=end_h)
+        return NS(binding_key=key, mode=mode, onset_ts=ORIGIN + dt.timedelta(hours=onset_h), end_ts=end,
+                  is_ongoing=ongoing)
+
+    rows = [
+        r(KEY, "alert", 10, 11),            # inside
+        r(KEY, "shadow", 2, 9),             # ends exactly at the window start: closed, counted
+        r(KEY, "shadow", 1, 3),             # before the window
+        r(KEY, "shadow", 20, None),         # after the window, ongoing to the file end
+        r(KEY, "shadow", 5, 6, True),       # ongoing: ends at the file end, so it overlaps
+        r("humidity", "alert", 10, 11),     # another binding
+    ]
+    assert sp.count_stored_rows(rows, KEY, lo, hi, file_end) == {"alert": 1, "shadow": 2}
+    assert sp.count_stored_rows([], KEY, lo, hi, file_end) == {"alert": 0, "shadow": 0}
+    assert sp.distinct_levels([21.5, 21.54, 21.56, 23.0, float("nan")], 0.05) == 3
+    assert sp.distinct_levels([21.5, 21.54], 0.05) == 1
+    assert sp.distinct_levels([], 0.05) == 0 and sp.distinct_levels([1.0, 1.0], None) == 1
+    assert sp.duration_bands([1.0, 2.99, 3.0, 6.0, 6.01, None, float("inf")]) == {
+        "minutes_under_180": 2, "minutes_180_to_360": 2, "minutes_over_360": 1}
+    assert sp.at_dwell(LEVEL, None) is False and sp.at_dwell(None, params(dwell_values=[LEVEL])) is False
+    assert sp.at_dwell(LEVEL, {"dwell_values": "x", "tolerance": 1.0}) is False
+    assert sp.at_dwell(LEVEL, {"dwell_values": [LEVEL]}) is False          # no width
+    assert sp.at_dwell(LEVEL, params(dwell_values=[LEVEL + 0.04])) is True
+    assert sp.at_dwell(LEVEL, params(dwell_values=[LEVEL + 2 * WIDTH])) is False
+    assert sp.verdict_of({"no_binding": True, "stored_rows": {"alert": 3}}) == sp.NO_BINDING
+
+
+def test_run_child_and_the_parent_command_line(tmp_path: Path, cases_file: Path, monkeypatch: pytest.MonkeyPatch,
+                                               capsys: pytest.CaptureFixture[str]) -> None:
+    """The child launch and the parent's report, with the launch replaced: no upload runs."""
+    import subprocess
+
+    raws = hand_raws()
+    calls: list[list[str]] = []
+
+    def fake_launch(cmd, *, env, timeout):
+        calls.append(list(cmd))
+        assert "ANTHROPIC_API_KEY" not in env and "VOYAGE_API_KEY" not in env
+        name = cmd[cmd.index("--arm-child") + 1]
+        out = Path(cmd[cmd.index("--json-out") + 1])
+        if name == "statistical_narrow":
+            return subprocess.CompletedProcess(cmd, 1, "", "Traceback\nValueError: level 21.5 at 2026-03-02\n")
+        out.write_text(json.dumps({"arm": name, "status": "ok", "result": raws[name]["result"]}), encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(sp.leave_one_out, "_launch", fake_launch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    tenant = tmp_path / "stand_in.csv"
+    tenant.write_text("not read\n", encoding="utf-8")
+    monkeypatch.setenv(sp.run.TENANT_ENV, str(tenant))
+    monkeypatch.delenv(sp.run.FORCE_OFF_ENV, raising=False)
+    out_dir = tmp_path / "out"
+    assert sp.main(["--out-dir", str(out_dir), "--cases", str(cases_file), "--case-ids", "R01"]) == 0
+    assert [c[c.index("--arm-child") + 1] for c in calls] == list(sp.ARMS)
+    assert all(c[c.index("--case-ids") + 1] == "R01" for c in calls)
+    printed = capsys.readouterr().out.splitlines()
+    assert any(ln.startswith("probe statistical_off R01 stuck_tolerant[temperature]: verdict=") for ln in printed)
+    narrow = next(ln for ln in printed if ln.startswith("probe statistical_narrow:"))
+    assert "status=error" in narrow and "21.5" not in narrow     # the child's last line is masked
+    report = json.loads((out_dir / sp.REPORT_FILE).read_text(encoding="utf-8"))
+    assert report["case_ids"] == ["R01"] and report["arms"]["statistical_narrow"]["exit_code"] == 1
+    sp.check_counts_only(report)
+
+    def no_file(cmd, *, env, timeout):
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    def too_slow(cmd, *, env, timeout):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    for launch, why in ((no_file, "the child wrote no result file"), (too_slow, "timeout after 5.0 s")):
+        monkeypatch.setattr(sp.leave_one_out, "_launch", launch)
+        got = sp.run_child("today", tenant, cases_path=cases_file, case_ids=["R01"], work_dir=tmp_path / "w",
+                           timeout=5.0)
+        assert got["status"] == "error" and got["result"] is None and got["stderr_last"] == why
+    with pytest.raises(KeyError):
+        sp.run_child("nope", tenant, cases_path=cases_file, case_ids=["R01"], work_dir=tmp_path / "w")
+    with pytest.raises(ValueError):
+        sp.run_child("today", tenant, cases_path=cases_file, case_ids=["R01"], work_dir=Path(__file__).parent)
+    # An arm that gave an empty probe says so in one line.
+    empty = {"arms": {"today": {"status": "ok", "bindings": []}}}
+    assert sp.render_text(empty) == ["probe today: status=ok no stuck_tolerant binding on a case channel"]
