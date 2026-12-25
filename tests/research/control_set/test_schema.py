@@ -462,7 +462,7 @@ def test_types_sources_point_at_known_types(committed_types):
     types, sources = committed_types["types"], committed_types["sources"]
     assert sources, "no sources"
     assert set(sources) == {"stuck_fault", "stuck_tolerant", "pair_air_canopy", "pair_psychrometric",
-                            "pair_redundant", "statistical", "noise", "drift_watch"}
+                            "pair_redundant", "statistical", "noise", "drift_watch", "setpoint_not_reached"}
     assert all(key in types for key in sources.values())
     assert sources["drift_watch"] == "drift"
     assert all(sources[k] == k for k in sources if k != "drift_watch")

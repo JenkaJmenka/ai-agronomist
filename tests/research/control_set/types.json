@@ -81,6 +81,7 @@
     "pair_redundant": "pair_redundant",
     "statistical": "statistical",
     "noise": "noise",
-    "drift_watch": "drift"
+    "drift_watch": "drift",
+    "setpoint_not_reached": "setpoint_not_reached"
   }
 }
