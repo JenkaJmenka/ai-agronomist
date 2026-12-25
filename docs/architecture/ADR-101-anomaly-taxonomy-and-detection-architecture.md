@@ -1905,3 +1905,156 @@ a jittered plateau; one level against many). Eugene decides what they are; the p
 - The work file of a probe child holds levels of the tenant file. It is written outside the repository only,
   as the episode files of `T-ST-1` are.
 - The situations for R02 are candidates, not findings.
+
+#### 11.7.9 Amendment of 2026-12-25: M3 confirms H2; the rolling-z weeks stay as a calibration screen, only the alerts are narrowed (`T-ST-3b`)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/m3-result-and-brief-2026-12-25.md`. This amendment
+adds the tasks `T-ST-6`, `T-ST-3b` and `T-ST-7`, rewrites `T-ST-3`, marks `T-ST-3a` as dropped, adds one note
+to `T-ST-4` and this section. `T-ST-4` **stays held for Eugene**. No alerting switch, no live tick code and no
+pair check is touched.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: `src/api/services/site_detection_data.py` (all); `src/api/services/cold_run_upload.py:270-590`;
+`src/api/services/upload_portions.py:225-765`; `src/api/services/anomaly_episode_writer.py:1-420`;
+`src/models/episode_grouper.py` (all); `src/models/scoring/stream_stages.py:400-535`;
+`src/models/cold_run_detector.py:1-110`; `src/api/services/site_detection_runner.py:500-770`;
+`src/workers/upload_consumer.py:560-750`; `src/config.py:500-522`, `:2618-2633`, `:2880-2902`;
+`alembic/versions/048_greenhouse_regime_periods.py`; `tests/db/test_greenhouse_regime_periods_migration.py:1-70`;
+`tests/api/test_site_detection_data.py:1-130`; `tests/research/control_set/statistical_arms.py` (all) and a Grep
+of `switches.py`. **Not read:** the M3 output (on the Mac; only the brief's summary is used),
+`tests/research/control_set/stuck_probe.py` (not in this checkout), `tests/parity/_upload_synthetic_base.py`,
+`src/db/upsert.py`, `src/db/models.py` beyond the class lines, `site_detection_timer.py`,
+`site_channel_declaration.py`, the test files named in the tasks beyond the lines cited.
+
+**M3 (Mac, 2026-12-25, free; run A on `main` `6cead446`, run B on `T-ST-3a` + `main` `2b487a41`; the brief's
+figures, not targets).** By the pre-registered rule of §11.7.8:
+
+| Reading | Result |
+|---|---|
+| R08, R09 in `statistical_off` and `statistical_narrow`, run A and run B | `cleared_by_dwell`; `level_at_dwell` true, `level_at_dwell_today` false; `detect_stored` 0, `detect_no_dwell` 1. **H2 holds**: the stretch is detected and a learned dwell value clears it |
+| Teaching weeks that are not calibration weeks today | run A: R08: 39 (the case week itself, a rest of 240 min) and 41; R09: 41 and 43. Run B: 41 (R08, R09), 43 (R09). The frozen-run screen removed week 39 only |
+| Weeks only in the arm | run A: 39, 41, 42, 43, 45; run B: 41, 42, 43, or 37, 41, 42, 43, 45. They are the weeks the rolling-z rule flags today on pipe, deficit and canopy columns |
+| `T-ST-3a` alone (run B, arm `today`) | calibration weeks 29, 30, 32 to 36, 38 instead of 32 to 36, 38, 40, 44. R08, R09, R10 still found. R11 `stuck_tolerant` 11 → 1, R01 2 → 0, R02 5 → 16 (13 of the 16 are short, 11 distinct levels: jittered plateaus), R13 0 → 1, G05 2 → 1. `run_all` 9 of 23, no case changes its result |
+
+**What it says.** The rolling-z rule has two jobs. (a) It alerts. (b) By condition (b) of the clean-week
+choice, every week it flags, on any column, is kept out of the calibration of every site detector. R05 to R07
+need (a) silenced on pipe, deficit and canopy columns. R08 and R09 need (b) kept: without it weeks 41 and 43
+(and 39) teach rest levels at the level at which R08 and R09 are frozen. The two jobs are joined only because
+the flagged rows are stored as `anomaly_episodes` rows (`upload_portions.py:698-714`,
+`cold_run_upload.py:390-395`, `site_detection_data.py:232-249`).
+
+**Decision 1: separate the two jobs. The rolling-z weeks are stored as a screen of their own; the alerts get
+an allow-list.** This is the orchestrator's proposal; the architect agrees and chooses the form.
+
+| Option | For | Against |
+|---|---|---|
+| **A. A table of screen spans, written by the upload from the full rolling-z rows, read by `_blocked_weeks` (chosen)** | The blocked weeks stay today's, by construction and not by a new rule: same scoring, same suppressions, same severities. Stored, so the timer, a declaration re-run and a later recalibration see the same weeks as the upload. No reader of `anomaly_episodes` changes. Rows written before this change keep blocking through condition (b) as they do today: no backfill | One additive table and migration. The untyped rule stays in the code as calibration input (R2 of §6 is met for alerts only), so the prune pass cannot delete the rolling-z stage while the screen reads it. Point 4 of §11.7.7 stands: the guard was an accident; this makes it deliberate, it does not make it justified |
+| B. Pass the spans in memory from the upload to `run_site_detectors` | No table | The timer and the declaration re-run have no spans: the weeks move at the next recalibration (option E of §11.7.7 was rejected for this) |
+| C. Keep the rows in `anomaly_episodes` under a hidden mode or path | No new table | 19 files under `src/` read that model (Grep); each needs a filter, and so does the control set's reader. Option C of §11.7.3, rejected there |
+| D. The runner recomputes rolling z from the raw rows | No storage | Cannot equal the upload's result: that is scored in chunks with a carry, a fault-window suppression and a pair suppression. Cost at every calibration |
+| E. Narrow the scoring and keep the frozen-run screen (PR 434) | Already built | Measured twice: loses R08 and R09 (M2, M3) |
+| F. Accept the loss of R08 and R09 | No code | Two confirmed signals; only Eugene's words |
+
+**The screen (what `T-ST-3b` builds).**
+
+- **Rows.** The rows that today become `statistical` high anomalies: the rolling-z details after the
+  fault-window suppression and the pair suppression, of severity `critical` or `warning`
+  (`upload_portions.py:634-649`, `:698-712`), on **every** column, the pair marker row `psychrometric` included.
+  They are grouped per column with the episode gap rule (`group_alerts_into_episodes`) and merged where they
+  overlap or touch (as `persist_upload_episodes`, `anomaly_episode_writer.py:338-347`). Without LSTM alerts
+  (B9) these spans are, row for row, the `(channel, onset_ts, end_ts)` of today's `statistical` rows.
+- **Store.** Table `calibration_screen_spans` (model `CalibrationScreenSpan`): scope, `source` (`rolling_z`),
+  `channel`, `onset_ts`, `end_ts`. One row per (scope, source, channel, onset); a re-upload rewrites `end_ts`.
+  Written by both upload paths right after `persist_upload_episodes`, under the same condition.
+- **Read.** `_blocked_weeks` gets condition (e): a screen row of the scope that overlaps the week blocks it,
+  with the overlap test of condition (b) and the same rule for marked regime periods (ADR-107 D5).
+- **Reach: every kind, as condition (b) today.** The brief says "the screen of `stuck_tolerant`". Condition (b)
+  blocks the week for every site detector, so a screen for one kind would move the weeks of the pair checks
+  when the alerts are narrowed. "Exactly today's weeks" is kept for all bindings; the byte-equal test checks
+  all of them.
+- **Why the weeks are equal.** A week is blocked when a stored span overlaps it. The spans are chains of hits
+  no more than `EPISODE_GAP_SECONDS` (600 s, `config.py:2255`) apart, so a span overlaps a week only when a hit
+  lies in it. The screen holds every hit the alerts held; narrowing the alerts removes rows from
+  `anomaly_episodes` only.
+
+**The alert allow-list.** `ROLLING_Z_ALERT_COLUMNS` in `src/config.py`: `None` (every scored column may alert,
+today's behaviour), or a tuple of exact column names. `finalize_scores` builds the screen from the full list,
+then keeps for the response, the summary, the episodes and the stored rows only the details whose column is
+allowed; the pair marker row is kept when both air columns are allowed. With `None` the response is today's,
+value for value. Rolling z **scores** as today in every state of the list: `_scored_columns` is not changed
+(the old `T-ST-3` narrowed it; that is withdrawn).
+
+**Owners and order.** The allow-list is a detector property (ml-engineer, `src/config.py`); the filter, the
+store and the reader are in `src/api/`, `src/db/`, `src/workers/` and `alembic/` (backend-engineer). One task
+never spans two owners, so the constant comes first, inert.
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-ST-6` | ml-engineer | `ROLLING_Z_ALERT_COLUMNS = None` and the predicate `is_rolling_z_alert_column`; nothing calls it | none |
+| `T-ST-3b` | backend-engineer | The screen table, its writer in both upload paths, condition (e), and the alert filter in `finalize_scores` (a no-op while the list is `None`) | none: the screen rows repeat rows that already block |
+| `T-ST-7` | qa-engineer | The arms of `statistical_arms` set the allow-list (narrow: the two air columns; off: empty) instead of cutting the scoring; the report says per arm whether the calibration equals `today` | none (tests only) |
+| Mac run M4a | a person on Eugene's Mac | `statistical_arms` on `origin/main` after `T-ST-3b` and `T-ST-7`; the report is committed | none |
+| `T-ST-3` | ml-engineer | The list becomes `("temperature", "humidity")` | **P1, P2, P3 end** (upload alerts); calibration weeks unchanged |
+| Mac run M4b | a person on Eugene's Mac | `run_all` on `origin/main` and on the branch of `T-ST-3` | none |
+| `T-ST-4` | ml-engineer | **Held** for Eugene, as before | |
+
+**The byte-equal test.** In CI (`T-ST-3b`): one generated file of several weeks, with rolling-z events on a
+pipe or deficit column in some weeks, is uploaded with persistence once with the list `None` and once with the
+two air columns. The screen rows, the clean weeks of `select_clean_weeks` and the stored calibration weeks of
+every site-detector binding are equal; in the second upload no `statistical` row lies on another column. On the
+Mac (M4a): the field `calibration_equal_today` of each arm.
+
+**Decision 2: PR 434 (`agent/T-ST-3a`) is dropped.** It is superseded: it changes the calibration weeks in
+another way than today's (weeks 29 and 30 instead of 40 and 44), it does not keep R08 and R09 in the arms, and
+alone it moves `stuck_tolerant` noise from R11 to R02 with no case gained. Its helper (the exact frozen-run
+test) is not kept: the screen needs no reading of raw rows. The task `T-ST-3a` stays in the task list marked
+DROPPED, so the record is kept and nobody dispatches it. Closing the PR and deleting the branch is the
+orchestrator's.
+
+**Decision 3: `T-ST-3` narrows the alerts and depends on `T-ST-3b` and `T-ST-7`.** Its change is one value in
+`src/config.py`. Its CI before/after (the snapshot of `T-ST-2` and the table tool) and its loss rule are as in
+§11.7.3 and §11.7.6. Its evidence gate reads the report of M4a.
+
+**M4, pre-registered. It is the orchestrator's merge condition, not a verifier check.** All runs with the same
+`set_version` and `cases_sha256`.
+
+M4a, `statistical_arms` on `origin/main` after `T-ST-3b` and `T-ST-7`:
+
+1. `calibration_equal_today` is true for the real and the generated upload in `statistical_narrow` and in
+   `statistical_off`.
+2. R08, R09 and R10 pass in all three arms.
+3. `statistical_narrow` has status `ok`, gains R05, R06 and R07 and loses nothing.
+4. For Eugene and `T-ST-4`, not a gate for `T-ST-3`: what `statistical_off` gains and loses.
+
+If 1 fails, the screen does not reproduce today's weeks: `T-ST-3` stays blocked and the differing bindings go
+to an architect pass. If 1 holds and 2 or 3 fails, the loss has a route outside the calibration: an architect
+pass, nothing is tuned. The report is committed as `tests/research/results/control_set_statistical_arms.json`.
+
+M4b, `run_all` on `origin/main` and on the branch of `T-ST-3`: R05, R06 and R07 pass on the branch; no case
+that passes on `main` fails on the branch. Otherwise the PR stays open for Eugene.
+
+**Expected, as reasoning and not as a target.** With equal weeks every site detector learns equal parameters,
+so the arms can differ from `today` only by `statistical` episodes. The narrow arm should then give what the
+filter of 2026-12-24 gave (12 of 23 on `f58d1fbb`, set v2; `main` and the set have moved since).
+
+**`T-ST-4`.** Not edited beyond one note. Its mechanism (`LEGACY_ROLLING_Z_ENABLED['batch'] = False`) would
+stop the scoring and so the screen, and lose R08 and R09 again; with the allow-list the same end is the empty
+tuple, which keeps the screen. It needs an architect pass before any dispatch, with Eugene's words as before.
+
+**Limits.**
+
+- Nothing is measured by the architect. That the screen rows equal today's `statistical` rows is read in the
+  code; `T-ST-3b` tests it and M4a measures the weeks.
+- Rows written before `T-ST-3b` block through condition (b), rows after it through (b) and (e). A scope whose
+  old `statistical` rows are deleted by hand loses their weeks' block; no code path that deletes them was
+  found (Grep of `delete(AnomalyEpisodeRecord` in `src/`: `regime_apply.py:154` only, by detector and id).
+- A re-upload chunked differently can give other onsets and so extra screen rows, as it gives extra
+  `anomaly_episodes` rows today.
+- With LSTM alerts on (not the product state since B9) a merged row carries another detector label and today's
+  spans can be cut differently; the blocked weeks are still the same, by the argument above.
+- The migration is additive and must be applied before the new code reads the table; the deploy order is the
+  one every earlier migration relied on and was not checked here.
+- After `T-ST-3` a pipe, deficit or canopy hit is in no response, no episode and no stored score; it still
+  costs its scoring time and still blocks its week. The reader of a calibration view cannot see why a week is
+  out: the screen rows are not shown anywhere.
+- Three cases cannot prove a calibration rule (§11.7.7). The screen keeps today's result; it does not rate it.
