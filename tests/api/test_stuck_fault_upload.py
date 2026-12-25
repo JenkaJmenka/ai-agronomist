@@ -21,7 +21,7 @@ from src.api.schemas.sensor_data import UploadHighAnomalyDetail
 from src.api.services.upload_portions import (
     PortionScores,
     StatCarry,
-    finalize_scores,
+    finalize_scores_with_screen,
     score_portion,
 )
 from src.config import (
@@ -147,20 +147,23 @@ def _run_fixture_through_upload(fixture_path: Path) -> tuple[object, StuckCarry]
         detector._model = None
         detector.predict_batch_enriched = mock_pred
 
-        # Capture the stuck_carry by patching finalize_scores
+        # Capture the stuck_carry by patching finalize_scores_with_screen
         captured_carry: list[StuckCarry] = []
-        original_finalize = finalize_scores
+        finalize_calls: list[int] = []
+        original_finalize = finalize_scores_with_screen
 
         def _capturing_finalize(portions, **kwargs):
             # The carry after the end-of-file flush (what the in-place
-            # mutation of the old StuckCarry used to expose).
+            # mutation of the old StuckCarry used to expose). The result is
+            # returned unchanged (all four values).
+            finalize_calls.append(1)
             result = original_finalize(portions, **kwargs)
             if result[2].stuck is not None:
                 captured_carry.append(result[2].stuck.to_carry())
             return result
 
         with patch(
-            "src.api.services.cold_run_upload.finalize_scores",
+            "src.api.services.cold_run_upload.finalize_scores_with_screen",
             side_effect=_capturing_finalize,
         ):
             # Use asyncio.run() with a fresh event loop to avoid interference
@@ -187,7 +190,15 @@ def _run_fixture_through_upload(fixture_path: Path) -> tuple[object, StuckCarry]
             else:
                 response, _ = asyncio.run(coro)
 
-    carry = captured_carry[0] if captured_carry else StuckCarry()
+    assert len(finalize_calls) > 0, (
+        "the patch of src.api.services.cold_run_upload.finalize_scores_with_screen "
+        "was never called: the stuck carry capture did not fire"
+    )
+    assert captured_carry, (
+        "src.api.services.cold_run_upload.finalize_scores_with_screen returned "
+        "no stuck state after the flush"
+    )
+    carry = captured_carry[0]
     return response, carry
 
 
