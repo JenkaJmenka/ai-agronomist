@@ -75,6 +75,8 @@ Every anomaly type is documented in the [Anomaly Catalog](ANOMALY_CATALOG.md).
 | Site detectors (`pair_air_canopy`, `stuck_tolerant`) | Run in shadow. Alerting is **forced off** in production (`SITE_DETECTOR_ALERTING_FORCE_OFF`) until the conditions in ADR-081 §6 are met (BACKLOG-38) |
 | AI conclusion on episodes (LLM explainer) | **Off by default** (`LLM_ENABLED=false`). When on, it explains only episodes from new uploads and site-detector alerts, with low confidence for the latter |
 | AI review of an episode (Operator Feedback) | **Off by default** (`LLM_AI_REVIEW_ENABLED`). The *AI review* button opens a panel labelled "AI review, not a human agronomist". While the flag is off, a request shows "AI review is switched off." It is never a human agronomist's opinion |
+| Statistical rule on uploads | Since 25 Dec 2026 it alerts only on air temperature and air humidity (PR 444). It still scores every channel and screens calibration weeks, but raises no alert, episode or stored score on pipe temperatures, humidity deficit or canopy temperature |
+| Humidity stuck check (`stuck_tolerant`) | Learns humidity rest levels per season with a learned cap (ADR-090). Still in shadow, alerting off. Live shadow records can miss freezes longer than the detection window |
 | Sensor mapping assistant (AI suggestions on *Sensors & coverage*) | **Off by default** (`LLM_F2_ENABLED=false`) |
 | Agronomist knowledge base (RAG) | **Retired** (ADR-072: the A/B test showed no gain). The `/kb-review` page is not in the sidebar |
 
@@ -418,6 +420,16 @@ Multi-channel uPlot chart.
   now), the chart auto-fits the X axis to the actual data span instead of drawing
   a flat desert with a blip on the right edge.
 
+### Episode from Anomaly Detection
+
+When you open Monitoring from an episode (the jump link), the episode span is
+painted as a band even if no single reading is flagged, with a note and a
+**Clear** button. An episode card shows the evidence: for a pair check the
+residual, the clean band and the share of time beyond it, and a **difference
+chart** (residual, centre, clean band, episode span). Other detectors show
+generic facts. The same evidence block is used on the Anomalies card and in the
+AI review panel.
+
 ### Y axes by unit
 
 The chart picks its Y axes by **unit**, at most two. Each axis is coloured like
@@ -745,6 +757,21 @@ for a July night and a January night without you maintaining two configurations.
 Relevant constants: `SEASONAL_MIN_SAMPLES` (500), `SEASONAL_SCALE_MIN` (0.5),
 `SEASONAL_SCALE_MAX` (2.0).
 
+## Empty or no-crop periods
+
+Mark dates when the greenhouse is **empty** or has **no crop**. Add, edit or
+delete a period in the shared side panel; past dates work and the end date may
+stay open. No period is marked by default.
+
+- Crop-based checks stay silent inside a marked period (for example the air vs
+  canopy pair check). Sensor checks stay on.
+- Marked weeks do not count as clean weeks when the normal bands are learned.
+- In an **empty** period a new episode type, *activity in empty house*, can
+  appear (for example warm pipes, vent or screen steps, or lights on at night).
+  Its thresholds are typed defaults and are not calibrated yet.
+- A change applies to stored data at once: contradicted episodes are removed and
+  the touched span is run again.
+
 ## Saving
 
 The confirmation warns: *"Saving replaces operational setpoints and the season map
@@ -797,7 +824,7 @@ See [Uploading data](#16-uploading-data) for the full workflow. In brief:
 2. Choose what happens after upload:
    - **Find anomalies (no persistence)** — synchronous analysis, nothing stored.
    - **Ingest data** — stores readings; queues a background job.
-   - **Ingest data + train model** — stores readings and forces model training.
+   - Tick **Retrain model from this upload** to also force model training (with *Find anomalies* or *Ingest data*). It does nothing while the LSTM-VAE is switched off (`LSTM_VAE_ENABLED=false`, the production setting).
 3. Click **Upload**, then **Confirm upload** in the summary dialog.
 
 Analyze-only returns inline: *"N sequences processed · M anomalies detected"*
@@ -814,6 +841,7 @@ Lists every trained model version for the tenant.
 | Version rows | Model id, type, `active` chip, creation timestamp |
 | **Activate** | Promote a version to active |
 | **Delete** | Two-step confirm; cannot be undone |
+| **Delete all models** | Two-step confirm that names the tenant and the number of versions. Cannot be undone. Hidden when the tenant has no models |
 
 Empty state: *"No trained models for this tenant — the next cold-run upload will
 create one."*
@@ -1112,9 +1140,9 @@ Cold-start training still happens automatically when the tenant has no active
 model — but here failure is **not** opportunistic in the same way, since the whole
 point is to build the tenant's data foundation.
 
-### Ingest data + train model
+### Retrain model from this upload
 
-Same as above, but **forces** training even when an active model exists. Training
+A checkbox next to the mode choice. It is the old *Ingest data + train model* option, kept as a separate box. It **forces** training even when an active model exists. Training
 failures propagate as job errors rather than falling back to the baseline.
 
 Use when you have materially more or better data than the current model saw.
@@ -1208,7 +1236,7 @@ active deployment.
 |-----------|--------|
 | No active model, any upload mode | Cold-start training runs automatically |
 | Active model exists, mode = *Ingest data* | Skipped (`active_model_exists`) |
-| Mode = *Ingest data + train model* | Always trains |
+| *Retrain model from this upload* ticked | Always trains (skipped while LSTM-VAE is off) |
 | Not enough clean data | Skipped (`insufficient_data`); baseline used |
 | Training error, not forced | Skipped (`training_error`); baseline used |
 | Training error, forced | Job fails with the error |
@@ -1290,8 +1318,8 @@ Setting up a new tenant, in order:
    map the seasons. Save.
    *Do this before uploading.* Band breaches are evaluated against whatever is
    configured at evaluation time.
-3. **Upload historical data** — Upload & Operations → *Ingest data + train
-   model*. Give it as much clean history as you have; the model is only as good
+3. **Upload historical data** — Upload & Operations → *Ingest data* (tick
+   *Retrain model from this upload* only when the LSTM-VAE is on). Give it as much clean history as you have; the model is only as good
    as its training window.
 4. **Watch the job** — Job Monitoring until `completed`. Prepare includes
    training and can take several minutes.

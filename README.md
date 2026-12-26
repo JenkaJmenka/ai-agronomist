@@ -82,7 +82,7 @@ cd web && corepack pnpm exec playwright test            # e2e (needs a build)
 
 1. **Greenhouse Profile** — pick your crop, set the day/night window (**UTC**), set
    the CO₂ enrichment flag, review setpoint bands. Do this *before* uploading.
-2. **Upload & Operations** — upload a CSV with *Ingest data + train model*.
+2. **Upload & Operations** — upload a CSV with *Ingest data*.
 3. **Job Monitoring** — wait for `completed`. Cold-start training takes minutes.
 4. **Anomaly Detection** — tune the cutoff with the threshold slider, then
    review findings.
