@@ -50,8 +50,8 @@ Command line::
 
 Import rule: importing this module imports nothing under ``src``. Product imports
 are inside functions and limited to ``src.config``
-(``SITE_DETECTOR_EPISODE_GAP_MINUTES``, read by ``site_gap_runs`` only;``SITE_DETECTOR_USABLE_STATUSES``,
-``SITE_HEATING_DEMAND_AIR``, ``SITE_HEATING_DEMAND_SETPOINT``),
+(``SITE_DETECTOR_EPISODE_GAP_MINUTES``, read by ``site_gap_runs`` only;
+``SITE_DETECTOR_USABLE_STATUSES``, ``SITE_HEATING_DEMAND_AIR``, ``SITE_HEATING_DEMAND_SETPOINT``),
 ``src.models.site_detection.light_level`` (``noise_floor``),
 ``src.models.site_detection.budget`` (``merge_runs``),
 ``src.api.services.site_detection_runner`` (``load_channel_bindings``),
