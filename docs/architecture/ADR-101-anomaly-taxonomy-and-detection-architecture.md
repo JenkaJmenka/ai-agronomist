@@ -2345,3 +2345,177 @@ and the channel of the `noise` piece; and which freeze R04's `stuck_fault` match
   per-season pooled weeks by the earlier reading (§11.7.7). The probe uses that binding's stored weeks.
 - The probe's rule and the kind are two implementations until `T-SP-2` lands a test that they agree.
 - No score and no test count is briefed.
+
+#### 11.8.9 Amendment of 2026-12-27: M5 reads `pieces`; one episode per run of overlapping day windows (rule D24a); `T-SP-2` re-planned
+
+Goal: the orchestrator's brief `analysis/detection-refactor/r14-pieces-brief-2026-12-27.md`. Decision source:
+Eugene, "proceed with R14" (2026-12-27 19:42), and his standing rule (the recommended option, quality first).
+This is the architect pass that the word `pieces` calls for (§11.8.5). **Eugene has not agreed to relabel R14;
+nothing here changes a case, a label or a count expectation.**
+
+Plan only. The architect has no shell: nothing was run. Read for this pass: the brief; §11.8.1 to §11.8.8;
+`tests/research/control_set/setpoint_probe.py` (all), `score.py:60-170`, `cases.json` (R02, R11 to R14),
+`test_setpoint_probe.py:205-255`, `episodes.py:217-228` (Grep), `run_all.py:1-45`;
+`src/models/site_detection/budget.py`, `contracts.py`, `registry.py`, `selection.py` (all),
+`regime_activity.py:292-470`, `pair_checks.py:300-362`, `site_context.py:332-367`;
+`src/api/services/site_detection_runner.py:1-40`, `:296-343`, `:905-1225`, `site_detection_timer.py:96-131`,
+`site_detector_store.py:220-286`, `cold_run_upload.py:452-471`; `src/config.py:2980-3027` and the four lookback
+constants (`:3036`, `:3051`, `:3123`, `:3159`); `tests/models/test_site_detection_contracts.py:41-50`,
+`test_site_detection_switch.py:72-83`, `test_site_detection_kill_switch.py:128-162`.
+**Not read:** the M5 report file. **It is not in this checkout**
+(`tests/research/results/control_set_setpoint_probe.json` does not exist), so every M5 figure below is the
+brief's. The architect cannot write under `tests/`, and the brief's text cannot rebuild the file (two of its
+figures are rounded, the hash is cut): task `T-SP-1c` commits the file as it was written on the Mac.
+
+**M5 as briefed** (`main` `4736e917`, set v3): verdict `pieces`; R14 fail, reason `count`, 6 rule episodes
+matched; R02 window 6; R11 = R12 = R13 = 0; air `temperature`, setpoint `calculated_heating_temp`, usable,
+coverage 100; 7 rule episodes in all, one outside R14 (week 0, under 1 day); gaps between flagged samples inside
+R14's period: 4 of 60 to 360 min, none shorter, none longer; calibration weeks 32 to 36, 38, 40, 44, each with
+peak 0; flagged samples in weeks 45 to 51 (about 900 to 2016 a week), none in week 52.
+
+**What the counts say (deduced from the report's own definitions, not measured again).**
+
+- *F5. The threshold is the air sensor's noise floor.* `peak_percent` is `floor(100 * week peak / threshold)`,
+  not below 0 (`setpoint_probe.py:444-447`), and `threshold = max(peak, noise)` (`:198`). If the largest clean
+  peak were the threshold, one calibration week would read 100. All eight read 0, so in every calibration week
+  the day-mean of the air stayed at or above the setpoint, and the rule as calibrated says "the air's day mean
+  is below the setpoint's by more than sensor noise". The margin was learned in weeks where heating demand is
+  never missed, not in a winter. It still held in the winter week R11 (0 episodes).
+- *F6. Four of the five splits are gaps of one to six hours; the fifth is not in the report.* Six pieces have
+  five splits. `gaps_in_period` counts a gap only when both ends lie inside `expected.period`
+  (`setpoint_probe.py:430-441`), and a run splits at 60 min or more (`budget.py:25-44`). Four counted gaps of 60
+  to 360 min are four splits. The fifth split has an end outside the period (R14's window is the period plus
+  48 h on each side, `score.py:68-72`); its length is unknown.
+- *F7. What the gaps are is not known.* A gap between consecutive flagged samples is either samples that were
+  not flagged or samples that are missing: the report cannot tell them apart. With a threshold at the noise
+  floor and the air "7 to 11 °C against 18" ([R]'s words, not read), an unflagged hour inside the shortfall is
+  less likely than a missing one. Not measured; the rule below does not depend on which it is.
+- *F8. The week-0 episode starts in the file's first week*, where the trailing window is shorter than a day by
+  construction (a week or file frame starts with no history; `deficit24` is defined from half a day,
+  `setpoint_probe.py:159-167`). Whether that is its cause is not measured. `T-SP-1b` adds one boolean that says
+  it. The half-day rule is **not** changed: it is a number of §11.8.4, fixed before the run.
+
+**Decision 1: rule D24a. Flagged samples less than one window apart are one episode.** Everything of §11.8.4
+stays. One sentence changes: the merge gap is the rule's own 24 h window instead of
+`SITE_DETECTOR_EPISODE_GAP_MINUTES` (`budget.merge_runs(flagged, 24 h in minutes)`; "less than" is
+`merge_runs`'s own comparison).
+
+Why this and no other gap: `deficit24(t2)` is the mean over `(t2 - 24 h, t2]`. A flagged sample `t1` lies in
+that window exactly when `t2 - t1 < 24 h`. Two flagged samples less than a day apart are therefore judged on
+partly the same readings: they are not two findings. An episode ends only when a whole window passes with no
+flagged sample. The 60 min gap belongs to detectors that judge a sample or an hour; this one judges a day, at
+its start (onset up to a day late, §11.8.4) and now at its end and inside.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Merge gap = the rule's window (chosen)** | No new number: the day is the one number D24 already types. Does not read R14's label, period or count. Follows from the statistic, so it holds for any site and cadence. Merging joins flagged samples and never makes one | Chosen after M5 showed gaps under six hours, so it is not blind: M6 is its only test, on one case. A shortfall that truly stops for less than a day and resumes is one episode |
+| B. Gap from the clean weeks' own sampling gaps (the longest gap between air samples in a clean week) | A site number, not typed | Clean weeks are chosen for coverage (`SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE`), so their longest gap may be one cadence step, and the rule would then merge nothing. It also assumes the gaps are missing data (F7) |
+| C. One episode per run of calendar days whose day mean is below | Easy to say | Needs a day boundary and a time zone (two conventions); the same result as A at a coarser grain |
+| D. A typed gap of six hours | Fits the four counted gaps | A number read off R14's own gaps: tuning on the label |
+| E. Raise `SITE_DETECTOR_EPISODE_GAP_MINUTES` | One constant | Changes every site kind; a typed number |
+| F. Keep the pieces and expect "1+" for R14 | No rule change | A relabel. Eugene has not agreed |
+
+**How D24a acts elsewhere (by construction, from M5's counts).**
+
+- *R11, R12, R13.* Merging creates no flagged sample. An episode covers time without flagged samples only
+  between two flagged samples less than 24 h apart. Each normal week has no flagged sample and is seven days
+  long, so no episode can start in it, end in it or bridge it. They stay 0.
+- *Calibration weeks.* The same argument: M5 shows no flagged sample in any of them, and no gap under 24 h can
+  span a week. "No calibration week holds an episode" (§11.8.4) still holds. A flagged sample in the first day
+  of a calibration week (the whole-file frame carries history that the week's own frame lacks) was possible
+  under D24 and stays possible; M5 shows none.
+- *R14.* The four counted gaps (60 to 360 min) close. The fifth split closes only if it is under 24 h (F6). So
+  one or two episodes; M6 says which.
+- *R02* (same weeks, any type): its count rises by the kind's episodes in its window, as §11.8.5 said.
+- *Week 0.* Unchanged: one short episode; no other flagged sample is within a day of it (7 = 6 + 1).
+
+**Decision 2: `T-SP-2` is built before a `go`, and merged only on M6.** §11.8.5 said nothing is built on any
+word but `go`. Eugene's "proceed" and this pass replace that sentence for the build; the merge keeps its gate.
+Rejected: a second probe run on the Mac before the build (the amended probe on `main`, then the build, then
+M6). It costs one more round with a person at Eugene's Mac and protects only against building a shadow,
+additive kind that M6 then holds back, which the merge condition already does. M6 runs the amended probe and
+the score in one session.
+
+**Decision 3: on the timer path the kind continues its stored episode (finding F9).** The store keys an episode
+by its onset (`site_detector_store.py:233`). A timer run covers `[mark - lookback, newest]`
+(`site_detection_timer.py:111-127`), so a shortfall that lasts weeks gets a new onset, and a new row, on every
+run. The control set scores uploads only and cannot see this. The runner already has the remedy (ADR-107 D7,
+ADR-109 D7/D8; `site_detection_runner.py:919-984`, `:1032-1042`): a kind with `continues_episodes = True` and
+`episode_gap_hours` takes the stored onset when it starts within that gap of the stored row. The kind sets
+`episode_gap_hours` to the same window and offers `continued_from` so the duration counts from the stored onset
+(the pattern of `regime_activity.py:445-468`). This replaces "do not set `continues_episodes`" in the first
+plan of `T-SP-2`. Limit taken over with the mechanism: for a row left ongoing the reference is `updated_at`
+(wall clock), so a later upload of old data can be joined to it across a long data gap.
+
+**Decision 4: the kind's lookback must not widen the frame of the other kinds (finding F10, task `T-SP-2a`).**
+The runner loads one frame for all kinds from `span_start - max(lookback_hours)` (`:1135-1153`). Today that
+maximum is 12 h (`stuck_tolerant`, `config.py:3159`; the pair checks 6 h, `:3123`; the empty-house kind 2 h,
+`:3051`). A kind that needs a day of history would hand every other kind a longer frame on each timer run and
+on each upload with stored rows before it; their onsets can move and write new rows. The first plan of `T-SP-2`
+(`lookback_hours = 24.0`) called itself additive and was not, off the control set's fresh database.
+
+| Option | For | Against |
+|---|---|---|
+| **A. A class attribute `private_lookback = True`: such a kind's lookback loads more rows but the other kinds get the frame cut at their own shared maximum (chosen)** | With no such kind the runner does exactly what it does today, so `T-SP-2a` changes no behaviour and can be verified alone. `T-SP-2` is then additive on every path | A second owner (backend-engineer) and one more task before `T-SP-2` |
+| B. Accept the wider frame and tell Eugene | No runner change | A second, unmeasured behaviour change in the same PR, on kinds that alert (`stuck_tolerant`, `pair_air_canopy`) |
+| C. Give the kind a lookback of 12 h | No runner change | The statistic is a day mean; a half-day window at every run's head judges nights alone |
+| D. Cut every kind's frame at its own lookback | Simplest rule | Changes today's frames of the pair checks and the empty-house kind |
+
+The kind's lookback is two windows (48 h): one so that the statistic is complete at `span_start`, one so that a
+flagged sample one merge gap before `span_start` is seen with a complete statistic. Derived, not typed.
+
+**Tasks.**
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-SP-1b` | qa-engineer | The probe follows D24a; its report says which rule it ran, re-measures the count at the 60 min gap, counts the gaps over R14's whole window, and lists every rule episode (week, length band, three booleans) | none (tests only) |
+| `T-SP-1c` | qa-engineer | The M5 report file, as written on the Mac, committed unchanged; the orchestrator supplies it | none |
+| `T-SP-2a` | backend-engineer | `private_lookback` in the runner (Decision 4) | none: no kind declares it |
+| `T-SP-2` | ml-engineer | The kind `setpoint_not_reached`, rule D24a, shadow, switch `False`, with Decisions 3 and 4. **STEP 0 reads the committed M5 report** and stops unless it shows what this section rests on: verdict `pieces`, the case hash of `origin/main`, usable, no rule episode in R11 to R13, no counted gap of 360 min or more, no flagged sample in a calibration week | **new shadow episodes** (upload and timer) |
+| Mac run M6 | a person on Eugene's Mac; free | Below | none |
+
+`T-SP-1b`, `T-SP-1c` and `T-SP-2a` do not depend on each other. `T-SP-2` needs all three merged.
+
+**M6, pre-registered: the orchestrator's merge condition for the PR of `T-SP-2` (not a verifier check).** One
+session, same tenant file, three commands: (1) on the branch of `T-SP-2`, the probe
+(`python -m tests.research.control_set.setpoint_probe --out-dir <dir>`); (2) `run_all` on `origin/main`;
+(3) `run_all` on the branch (`--no-switch-arms` is enough: the reading uses the score only). Read in this
+order; the first line that applies decides:
+
+| What M6 shows | Then |
+|---|---|
+| `set_version` or `cases_sha256` differ between the runs, or the probe's count at the 60 min gap differs from M5's | The runs are not comparable. The difference is reported; nothing is read further and nothing is tuned |
+| Probe `pieces` | A whole day without a flagged sample lies inside R14's window: by the rule's own grain the shortfall stopped and came back. The PR stays open. Eugene's word on "exactly one" (the pieces and the gap bands are put to him). No gap is widened |
+| Probe `limits` | The one episode starts or ends outside R14's 48 h. The case note says the period limits are not confirmed: Eugene is asked about the label. The rule is not moved |
+| Probe `missed`, `normal_week`, `not_usable` or `no_binding` | Merging cannot produce these from M5's data: the data or the code differs. Stop; an architect pass |
+| Probe `go`, and on the branch R14 fails, or its `setpoint_not_reached` count differs from the probe's | The kind and the probe disagree on the real file. Not a merge; back to the architect with both counts |
+| Probe `go`, R14 passes on the branch, and a case that passes on `main` fails on the branch, or R11, R12 or R13 gains an episode | Not additive on the real file. The PR stays open; an architect pass |
+| Probe `go`, R14 passes on the branch, no case lost, R11 to R13 unchanged, R02's count up by the probe's `windows.R02` | The PR goes to Eugene for the merge, with the episode list below as M6 measured it |
+
+**No number or definition of D24a changes after M6, on any line.**
+
+**Every rule episode Eugene is shown.** Each is "the air stayed below its heating setpoint, on a day's average,
+by more than in any clean week": a candidate real situation, shadow, no alert.
+
+| # | Where (week of the file) | Length | Under D24 (M5, measured) | Under D24a (expected from M5's counts; M6 measures) |
+|---|---|---|---|---|
+| 1 to 6 | weeks 45 to 51, all overlap R14's window | not in the report per piece | six pieces | one episode if the fifth split is under a day, else two |
+| 7 | week 0 | under 1 day | one episode, outside R14 | the same one. It starts in the file's first week (F8) |
+
+With the list Eugene is told: F5 (the margin is the sensor's noise, learned in weeks without heating demand);
+the kind is shadow and its switch is `False`; the limits of §11.8.6; and Decision 3's limit.
+
+**Limits of this amendment.**
+
+- Every M5 figure is the brief's; the report file was not read. `T-SP-2`'s STEP 0 reads the committed file and
+  reports any difference from the figures above; a difference outside the six gate conditions is reported, not
+  a stop.
+- F5 to F8 are deductions from counts. F7 is a likelihood, not a finding.
+- D24a was chosen after M5. It types no number and reads no label, but it is not a blind rule any more.
+- One case cannot prove a rule (§11.8.8). `go` on M6 says R14 is one episode within its limits and three normal
+  weeks are silent.
+- Not verified (no shell): that an upload is one run over the whole file (`cold_run_upload.py:469-471` read
+  only); which of the 44 test files that name the registry or the switch fail with a sixth kind (Grep count,
+  three read); whether `switches.py` of the control set needs an arm for the new kind; that `_continue_stored`
+  behaves as read for a kind without site context; the present maximum lookback beyond the four constants read.
+- No score and no test count is briefed.
