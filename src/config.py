@@ -3020,6 +3020,8 @@ SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
     # Record: ADR-107 D8 (not an ADR-030 gate). The gate is the user's own mark:
     # the kind fires only inside periods a user declared empty.
     "activity_in_empty_house": True,
+    # Shadow: ADR-101 section 11.8. A True needs a recorded gate (ADR-030 section 9).
+    "setpoint_not_reached": False,
 }
 
 # Kill switch (ADR-045 §5): a comma list of detector ids, or `all`, whose

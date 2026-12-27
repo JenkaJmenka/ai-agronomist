@@ -159,6 +159,7 @@ def test_env_unset_keeps_the_merged_values() -> None:
         "pair_air_canopy": True,
         "pair_redundant": False,
         "activity_in_empty_house": True,
+        "setpoint_not_reached": False,
     }
 
 
