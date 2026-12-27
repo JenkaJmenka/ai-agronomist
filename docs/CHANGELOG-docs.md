@@ -11,8 +11,8 @@ last_documented: 4736e917  (main, 2026-12-25)
 | Document | Covers up to | Notes |
 |----------|--------------|-------|
 | `docs/USER_GUIDE.md`, `README.md` | 4736e917 | Updated 2026-12-25 |
-| User guide PDF (project files, `agro-roadmap/`) | v4 (2026-12-22) | Light-mode prod screenshots 2026-12-22 (Home and Monitoring Y axes, episodes sort and filter, Drift Watch, AI panels). Shots in `agro-roadmap/guide-v4-shots/` |
-| System explainer doc (EN + UA tabs) | 338dd108 | Updated 2026-12-16: detection status, LSTM-VAE off, KB retired |
+| User guide PDF (project files, `agro-roadmap/`) | v5 (2026-12-27) | Light-mode prod screenshots 2026-12-27 added to v4 pages: episode evidence on Monitoring, Greenhouse Profile periods, Upload & Operations. Shots in `agro-roadmap/guide-v4-shots/`. Prod read OK after PR 441 (config and episode pages load) |
+| System explainer doc (EN + UA tabs) | 4736e917 | Updated 2026-12-27: statistical rule narrowing, regime periods, episode evidence |
 | Plan board | 2026-12-16 | Last week and This week rows updated |
 | Demo docs (`agro-roadmap/`): one-pager, how it works, pilot proposal PDFs; pitch, Q&A, review form, validation summary; `ua/` | v2 files, 2026-12-16 | New files with `-v2`. Old files are kept. Archive: old user guide, 01/02/05/06, `one-pager-options/` |
 | Follow-up doc to AmpliAqua (Claude Doc) | 2026-12-16 | Layers, false alarms, attachment names |
@@ -30,7 +30,7 @@ last_documented: 4736e917  (main, 2026-12-25)
 Skipped as internal (no user-visible change): test, ADR, task-state and
 research-result merges.
 
-Skipped 2026-12-25 (not visible or no claim change): #354-356, #360, #368, #377-#383, #385, #395-#403 AI review runs and KB retest research; #357, #363-#374, #378 build, CI, dead-code and API cleanup; #358 relation discovery research code; #366, #369, #372, #376, #379, #381, #393, #394, #404-#417, #419-#440, #441-#443, #445, #446 control set, refactors, plans, tests, ADRs and internal table; #384-#392, #398, #406, #409 dead code removal. Screenshots for guide v5 not taken: Chrome extension offline.
+Skipped 2026-12-25 (not visible or no claim change): #354-356, #360, #368, #377-#383, #385, #395-#403 AI review runs and KB retest research; #357, #363-#374, #378 build, CI, dead-code and API cleanup; #358 relation discovery research code; #366, #369, #372, #376, #379, #381, #393, #394, #404-#417, #419-#440, #441-#443, #445, #446 control set, refactors, plans, tests, ADRs and internal table; #384-#392, #398, #406, #409 dead code removal. Guide v5 screenshots taken 2026-12-27.
 
 Skipped 2026-12-19 (not visible in the UI, no change to claims): #342, #344 repeat facts (backend, no UI of its own), #346, #347 humidity research and ADR, #348, #350 AI review backend (flag off), #349 ADR-092 plan.
 
