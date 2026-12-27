@@ -29,7 +29,10 @@ Regime periods (ADR-107 D3, D5, D6, D7): the site context holds the scope's
   stored row's reference time: its ``end_ts``, else its ``updated_at``
   (ADR-109 D7; ``updated_at`` is never earlier than the row's last firing
   sample, so a true continuation is never split). A kind whose class has
-  ``continued_from`` rewrites the moved episode itself (ADR-109 D8).
+  ``continued_from`` rewrites the moved episode itself (ADR-109 D8). A kind
+  whose class attribute ``private_lookback`` is exactly ``True`` gets the
+  whole loaded frame, while every other kind gets it cut at ``span_start``
+  minus the largest lookback of the non-private kinds (ADR-101 §11.8.9 D4).
 
 Rules of this module:
 
@@ -306,6 +309,15 @@ def _continues_episodes(detector: Any) -> bool:
     continues its stored episode across runs. Identity with True, as ``_accepts_context``.
     """
     return getattr(detector, "continues_episodes", False) is True
+
+
+def _private_lookback(detector: Any) -> bool:
+    """ADR-101 §11.8.9 D4: a kind whose CLASS attribute ``private_lookback`` is exactly ``True``
+    keeps its lookback to itself: it does not widen the frame the other kinds get. Read from the
+    type with identity to True, so an instance attribute or a MagicMock gives False (the rule of
+    ``site_context.detects_with_context``).
+    """
+    return getattr(type(detector), "private_lookback", False) is True
 
 
 def _parse_week_key(key: Any) -> Optional[dt.datetime]:
@@ -1133,11 +1145,18 @@ async def _run(
     stored_by_detector: dict[str, dict[str, _StoredState]] = {}
     union: dict[str, None] = {}
     lookback_hours = 0.0
+    shared_lookback_hours = 0.0
+    any_private = False
     for p in plans:
         did = p.detector.detector_id
         stored = await _stored_states(db, tenant_id=tenant_id, greenhouse_id=greenhouse_id, detector_id=did)
         stored_by_detector[did] = stored
-        lookback_hours = max(lookback_hours, float(getattr(p.detector, "lookback_hours", 0.0) or 0.0))
+        kind_lookback = float(getattr(p.detector, "lookback_hours", 0.0) or 0.0)
+        lookback_hours = max(lookback_hours, kind_lookback)
+        if _private_lookback(p.detector):
+            any_private = True
+        else:
+            shared_lookback_hours = max(shared_lookback_hours, kind_lookback)
         for e in p.entries:
             if isinstance(e, Bound) and e.binding_key in stored and stored[e.binding_key].state in _RUNNABLE_STATES:
                 for c in _frame_channels(e):
@@ -1155,9 +1174,17 @@ async def _run(
     else:
         frame = pd.DataFrame(index=pd.DatetimeIndex([], tz="UTC", name="timestamp"))
 
+    # ADR-101 §11.8.9 D4: the non-private kinds get the frame of the shared
+    # lookback; with no private kind (or no difference) the same object as before.
+    shared_frame = frame
+    if any_private and shared_lookback_hours != lookback_hours:
+        shared_since = _utc(span_start) - dt.timedelta(hours=shared_lookback_hours)
+        shared_frame = frame.loc[frame.index >= shared_since]
+
     written = 0
     for p in plans:
         did = p.detector.detector_id
+        kind_frame = frame if _private_lookback(p.detector) else shared_frame
         try:
             async with db.begin_nested():
                 written_here = await _detect_detector(
@@ -1168,7 +1195,7 @@ async def _run(
                     span_end=span_end,
                     trigger=trigger,
                     plan=p,
-                    frame=frame,
+                    frame=kind_frame,
                     stored=stored_by_detector[did],
                     muted=muted,
                     ctx=ctx,
@@ -1207,7 +1234,10 @@ async def run_site_detectors(
     ``calibrate=True`` the detectors are first calibrated with
     ``until=span_end``. One frame ``[span_start - max lookback_hours,
     span_end]`` is loaded for the union of the bound and context channels of
-    every ``shadow`` / ``alerting`` binding. Episodes ending before
+    every ``shadow`` / ``alerting`` binding; a kind whose class attribute
+    ``private_lookback`` is exactly ``True`` gets that whole frame, every
+    other kind the frame cut at ``span_start`` minus the largest lookback of
+    the non-private kinds (ADR-101 §11.8.9 D4). Episodes ending before
     ``span_start`` are not written; ``alerting`` bindings write
     ``mode='alert'``, ``shadow`` bindings ``mode='shadow'``, and a
     ``shadow_only`` episode is always ``mode='shadow'`` (ADR-048 D4; an

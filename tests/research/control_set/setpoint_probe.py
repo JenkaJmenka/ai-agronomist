@@ -1,4 +1,4 @@
-"""Probe of the pre-registered setpoint rule D24 on the real upload (ADR-101 sections 11.8.4, 11.8.5; T-SP-1).
+"""Probe of the setpoint rule D24a on the real upload (ADR-101 sections 11.8.4, 11.8.5, 11.8.9; T-SP-1, T-SP-1b).
 
 The rule is applied in test code to what the product computed and stored in the
 scratch site of ONE real upload, and the rule episodes are scored against R14 and
@@ -6,7 +6,8 @@ counted in the windows of R02, R11, R12 and R13. Counts only: no file under
 ``src/`` changes and no behaviour changes. Nothing of the rule is a parameter of
 this module; the one typed number is the day (and the half of it).
 
-Rule D24, as fixed by ADR-101 section 11.8.4:
+Rule D24a: rule D24 as fixed by ADR-101 section 11.8.4, with the one sentence on
+merging amended by section 11.8.9:
 
 - air = the usable binding (status in ``SITE_DETECTOR_USABLE_STATUSES``) of
   (role, quantity) ``SITE_HEATING_DEMAND_AIR``; with several, the one whose
@@ -26,12 +27,16 @@ Rule D24, as fixed by ADR-101 section 11.8.4:
   not usable when no deficit24 is defined in any calibration week or noise is not
   above 0;
 - detection on ONE frame of [air, setpoint] over the whole file: a sample is
-  flagged when ``deficit24(t) > threshold``; flagged samples are merged by
-  ``budget.merge_runs`` at ``SITE_DETECTOR_EPISODE_GAP_MINUTES``; one merged run is
-  one rule episode, from its first to its last flagged sample.
+  flagged when ``deficit24(t) > threshold``; flagged samples less than one window
+  (24 h) apart are merged by ``budget.merge_runs`` at the window in minutes (D24a);
+  one merged run is one rule episode, from its first to its last flagged sample.
 
 The verdict is one word, the first that applies: ``no_binding``, ``not_usable``,
 ``missed``, ``pieces``, ``limits``, ``normal_week``, ``go``.
+
+To re-measure what the Mac run M5 counted (rule D24), the report also scores the
+target on the same flagged samples merged at ``SITE_DETECTOR_EPISODE_GAP_MINUTES``
+(``site_gap_runs``); the verdict never reads them.
 
 The probe's raw result HOLDS LEVELS (threshold, noise, peaks, timestamps) and never
 leaves the process; only the counts-only report is written and printed (ids,
@@ -45,8 +50,8 @@ Command line::
 
 Import rule: importing this module imports nothing under ``src``. Product imports
 are inside functions and limited to ``src.config``
-(``SITE_DETECTOR_EPISODE_GAP_MINUTES``, ``SITE_DETECTOR_USABLE_STATUSES``,
-``SITE_HEATING_DEMAND_AIR``, ``SITE_HEATING_DEMAND_SETPOINT``),
+(``SITE_DETECTOR_EPISODE_GAP_MINUTES``, read by ``site_gap_runs`` only;
+``SITE_DETECTOR_USABLE_STATUSES``, ``SITE_HEATING_DEMAND_AIR``, ``SITE_HEATING_DEMAND_SETPOINT``),
 ``src.models.site_detection.light_level`` (``noise_floor``),
 ``src.models.site_detection.budget`` (``merge_runs``),
 ``src.api.services.site_detection_runner`` (``load_channel_bindings``),
@@ -76,6 +81,7 @@ from tests.research.control_set import run, schema, score, stuck_probe
 MODULE = "tests.research.control_set.setpoint_probe"
 REPORT_FILE = "control_set_setpoint_probe.json"
 
+RULE = "D24a"
 SOURCE = "setpoint_not_reached"
 CALIBRATION_DETECTOR = "stuck_tolerant"
 TARGET_ID = "R14"
@@ -208,7 +214,17 @@ def flagged_samples(frame: pd.DataFrame, air: str, setpoint: str, threshold: flo
 
 
 def merged_runs(flagged: Sequence[Any]) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
-    """``budget.merge_runs`` of the flagged samples at ``SITE_DETECTOR_EPISODE_GAP_MINUTES``."""
+    """Rule D24a: ``budget.merge_runs`` of the flagged samples at the window :data:`DAY` in minutes.
+
+    Flagged samples less than one window apart are judged on partly the same readings, so they are one episode.
+    """
+    from src.models.site_detection.budget import merge_runs
+
+    return merge_runs(list(flagged), DAY / pd.Timedelta(minutes=1))
+
+
+def site_gap_runs(flagged: Sequence[Any]) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """``budget.merge_runs`` at ``SITE_DETECTOR_EPISODE_GAP_MINUTES`` (rule D24): only to re-measure what M5 counted."""
     from src.config import SITE_DETECTOR_EPISODE_GAP_MINUTES
     from src.models.site_detection.budget import merge_runs
 
@@ -282,13 +298,17 @@ def raw_base(channels: Mapping[str, Any], file_start: Any, file_end: Any) -> dic
         "flagged": [],
         "episodes": [],
         "episode_facts": [],
+        "episodes_at_site_gap": [],
         "weeks": [],
     }
 
 
 def analyse(frame: pd.DataFrame, *, air: str, setpoint: str, setpoint_channels: int,
             week_starts: Sequence[dt.datetime], file_start: Any, file_end: Any) -> dict[str, Any]:
-    """Rule D24 on ``frame`` (the whole file) with the calibration weeks ``week_starts``: the raw result."""
+    """Rule D24a on ``frame`` (the whole file) with the calibration weeks ``week_starts``: the raw result.
+
+    ``episodes_at_site_gap`` holds the same flagged samples merged by :func:`site_gap_runs` (M5's count).
+    """
     from tests.research.control_set import episodes
 
     raw = raw_base({"air": air, "setpoint": setpoint, "setpoint_channels": setpoint_channels},
@@ -315,14 +335,18 @@ def analyse(frame: pd.DataFrame, *, air: str, setpoint: str, setpoint_channels: 
     flagged = (flagged_samples(frame, air, setpoint, calib["threshold"], calib["min_samples"])
                if calib["usable"] else pd.DatetimeIndex([], tz="UTC"))
     last_deficit = d.index[-1] if d.size else None
+    first_deficit = d.index[0] if d.size else None
     runs = merged_runs(flagged)
     raw["flagged"] = [t.to_pydatetime() for t in flagged]
     raw["episodes"] = [rule_episode(air, s, e) for s, e in runs]
     raw["episode_facts"] = [
         {"week": int(episodes.week_index(origin, s)), "length": length_band(s, e),
-         "reaches_file_end": last_deficit is not None and pd.Timestamp(e) == last_deficit}
+         "reaches_file_end": last_deficit is not None and pd.Timestamp(e) == last_deficit,
+         # The trailing window is shorter than a day by construction in the frame's first day.
+         "starts_in_first_day": first_deficit is not None and pd.Timestamp(s) - first_deficit < DAY}
         for s, e in runs
     ]
+    raw["episodes_at_site_gap"] = [rule_episode(air, s, e) for s, e in site_gap_runs(flagged)]
     weeks: list[dict[str, Any]] = []
     end = _utc(file_end)
     last_week = int(episodes.week_index(origin, end)) if end is not None else -1
@@ -429,10 +453,21 @@ def _by_id(cases: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
 
 def gaps_in_period(flagged: Sequence[Any], cadence: float | None, case: Mapping[str, Any]) -> dict[str, int]:
     """Gaps between consecutive flagged samples longer than one cadence step, both ends in ``expected.period``."""
+    lo, hi = score._ts(case["expected"]["period"]["start"]), score._ts(case["expected"]["period"]["end"])
+    return gaps_between(flagged, cadence, lo, hi)
+
+
+def gaps_in_window(flagged: Sequence[Any], cadence: float | None, case: Mapping[str, Any]) -> dict[str, int]:
+    """As :func:`gaps_in_period`, both ends in ``score._window`` of the case (the period with its tolerances)."""
+    lo, hi = score._window(case)
+    return gaps_between(flagged, cadence, lo, hi)
+
+
+def gaps_between(flagged: Sequence[Any], cadence: float | None, lo: dt.datetime, hi: dt.datetime) -> dict[str, int]:
+    """Gaps between consecutive flagged samples longer than one cadence step, both ends in ``[lo, hi]``, per band."""
     out = {band: 0 for band in GAP_BANDS}
     if cadence is None:
         return out
-    lo, hi = score._ts(case["expected"]["period"]["start"]), score._ts(case["expected"]["period"]["end"])
     stamps = sorted(_utc(t) for t in flagged)
     for a, b in zip(stamps, stamps[1:]):
         seconds = (b - a).total_seconds()
@@ -466,6 +501,13 @@ def build_report(raw: Mapping[str, Any], cases: Sequence[Mapping[str, Any]], typ
     else:
         scored = score.score_case(target, eps, types, file_start=raw["file_start"], file_end=raw["file_end"])
     r14 = {"result": str(scored["result"]), "reason": scored["reason"], "matched": int(scored["matched"])}
+    # M5's count again: the same flagged samples merged at SITE_DETECTOR_EPISODE_GAP_MINUTES (site_gap_runs).
+    site_eps = [dict(e) for e in raw.get("episodes_at_site_gap") or []]
+    if raw.get("file_start") is None or raw.get("file_end") is None:
+        site_scored = score.score_case(target, site_eps, types, file_start=None, file_end=None, error="no_file_span")
+    else:
+        site_scored = score.score_case(target, site_eps, types, file_start=raw["file_start"],
+                                       file_end=raw["file_end"])
     windows = {}
     for cid in window_ids:
         lo, hi = score._window(by_id[cid])
@@ -475,10 +517,16 @@ def build_report(raw: Mapping[str, Any], cases: Sequence[Mapping[str, Any]], typ
         {"week": int(f["week"]), "length": str(f["length"]), "reaches_file_end": bool(f["reaches_file_end"])}
         for e, f in zip(eps, facts, strict=True) if not score._overlaps(e, t_lo, t_hi)
     ]
+    every_episode = [
+        {"week": int(f["week"]), "length": str(f["length"]), "reaches_file_end": bool(f["reaches_file_end"]),
+         "starts_in_first_day": bool(f["starts_in_first_day"]), "overlaps_r14": bool(score._overlaps(e, t_lo, t_hi))}
+        for e, f in sorted(zip(eps, facts, strict=True), key=lambda pair: score._ts(pair[0]["start"]))
+    ]
     no_binding = bool(raw.get("no_binding"))
     usable = bool(raw.get("usable")) and not no_binding
     air_samples = int(raw.get("air_samples") or 0)
     report = {
+        "rule": RULE,
         "set_version": set_version,
         "cases_sha256": str(cases_sha256),
         "commit": str(commit),
@@ -495,7 +543,11 @@ def build_report(raw: Mapping[str, Any], cases: Sequence[Mapping[str, Any]], typ
         "windows": windows,
         "episodes_total": len(eps),
         "episodes_outside_r14": outside,
+        "episodes": every_episode,
+        "r14_matched_at_site_gap": int(site_scored["matched"]),
+        "episodes_total_at_site_gap": len(site_eps),
         "gaps_in_r14": gaps_in_period(raw.get("flagged") or [], raw.get("cadence"), target),
+        "gaps_in_r14_window": gaps_in_window(raw.get("flagged") or [], raw.get("cadence"), target),
         "weeks": [
             {
                 "week": int(w["week"]),
@@ -517,7 +569,8 @@ def check_counts_only(report: Mapping[str, Any]) -> None:
 
 
 def render_text(report: Mapping[str, Any]) -> list[str]:
-    """The first line with the verdict, one ``outside`` line per episode outside R14, one ``gaps`` line, one ``week`` line per week."""
+    """The first line with the verdict and the rule, one ``outside`` line per episode outside R14, one ``episode``
+    line per rule episode, one ``gaps`` and one ``gaps_window`` line, one ``week`` line per week."""
     r14 = report["r14"]
     windows = " ".join(f"{k}={v}" for k, v in report["windows"].items())
     lines = [
@@ -525,11 +578,16 @@ def render_text(report: Mapping[str, Any]) -> list[str]:
         f"matched={r14['matched']} {windows} air={report['air_channel']} setpoint={report['setpoint_channel']} "
         f"setpoint_channels={report['setpoint_channels']} usable={report['usable']} "
         f"coverage_percent={report['coverage_percent']} episodes_total={report['episodes_total']} "
-        f"calibration_weeks={','.join(str(w) for w in report['calibration_weeks']) or '-'}"
+        f"calibration_weeks={','.join(str(w) for w in report['calibration_weeks']) or '-'} "
+        f"rule={report['rule']} matched_at_site_gap={report['r14_matched_at_site_gap']}"
     ]
     for e in report["episodes_outside_r14"]:
         lines.append(f"outside week={e['week']} length={e['length']} reaches_file_end={e['reaches_file_end']}")
+    for e in report["episodes"]:
+        lines.append(f"episode week={e['week']} length={e['length']} reaches_file_end={e['reaches_file_end']} "
+                     f"starts_in_first_day={e['starts_in_first_day']} overlaps_r14={e['overlaps_r14']}")
     lines.append("gaps " + " ".join(f"{k}={v}" for k, v in report["gaps_in_r14"].items()))
+    lines.append("gaps_window " + " ".join(f"{k}={v}" for k, v in report["gaps_in_r14_window"].items()))
     for w in report["weeks"]:
         lines.append(f"week {w['week']} in_calibration={w['in_calibration']} defined={w['defined']} "
                      f"peak_percent={w['peak_percent']} flagged_samples={w['flagged_samples']}")

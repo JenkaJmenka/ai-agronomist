@@ -206,22 +206,35 @@ def test_a_shortfall_of_several_days_is_one_episode_and_a_cold_morning_is_none()
     assert by_week[0]["flagged_samples"] == by_week[1]["flagged_samples"] == by_week[2]["flagged_samples"] == 0
 
 
-def test_flagged_runs_an_hour_apart_merge_and_longer_gaps_split() -> None:
+def run_of(start: dt.datetime, n: int) -> list[pd.Timestamp]:
+    return [pd.Timestamp(start + k * STEP) for k in range(n)]
+
+
+def test_flagged_samples_less_than_a_day_apart_are_one_episode_and_a_day_apart_are_two() -> None:
     from src.config import SITE_DETECTOR_EPISODE_GAP_MINUTES as gap
 
-    def run_of(start: dt.datetime, n: int) -> list[pd.Timestamp]:
-        return [pd.Timestamp(start + k * STEP) for k in range(n)]
+    assert sp.RULE == "D24a"
+    # Rule D24a: the merge gap is the rule's own window.
+    e = run_of(ORIGIN, 13)                                              # 00:00 .. 01:00
+    f = run_of(e[-1] + dt.timedelta(hours=23, minutes=55), 13)           # 23 h 55 min later: merges
+    g = run_of(f[-1] + DAY, 13)                                          # exactly 24 h later: splits
+    assert f[0] - e[-1] < DAY and g[0] - f[-1] == DAY
+    runs = sp.merged_runs(e + f + g)
+    assert runs == [(e[0], f[-1]), (g[0], g[-1])]
+    episodes = [sp.rule_episode(AIR, s, t) for s, t in runs]
+    assert episodes[0] == {"channels": [AIR], "start": e[0].isoformat(), "end": f[-1].isoformat(),
+                           "sources": [sp.SOURCE]}
+    assert sp.merged_runs([]) == [] and sp.site_gap_runs([]) == []
+    # At the site gap the same samples are three episodes.
+    assert sp.site_gap_runs(e + f + g) == [(e[0], e[-1]), (f[0], f[-1]), (g[0], g[-1])]
 
+    # site_gap_runs still splits at SITE_DETECTOR_EPISODE_GAP_MINUTES; D24a merges all of these.
     a = run_of(ORIGIN, 25)                                              # 00:00 .. 02:00
     b = run_of(a[-1] + dt.timedelta(minutes=gap - 5), 13)                # within the hour: merges
     c = run_of(b[-1] + dt.timedelta(minutes=gap), 13)                    # exactly the gap: splits
     d = run_of(c[-1] + dt.timedelta(minutes=gap + 120), 3)               # longer: splits
-    runs = sp.merged_runs(a + b + c + d)
-    assert runs == [(a[0], b[-1]), (c[0], c[-1]), (d[0], d[-1])]
-    episodes = [sp.rule_episode(AIR, s, e) for s, e in runs]
-    assert episodes[0] == {"channels": [AIR], "start": a[0].isoformat(), "end": b[-1].isoformat(),
-                           "sources": [sp.SOURCE]}
-    assert sp.merged_runs([]) == []
+    assert sp.site_gap_runs(a + b + c + d) == [(a[0], b[-1]), (c[0], c[-1]), (d[0], d[-1])]
+    assert sp.merged_runs(a + b + c + d) == [(a[0], d[-1])]
 
     # The gap counts of the report read the same flagged samples inside the target's period.
     case = a_case(TARGET, ORIGIN, ORIGIN + DAY)
@@ -230,6 +243,54 @@ def test_flagged_runs_an_hour_apart_merge_and_longer_gaps_split() -> None:
     assert sp.gaps_in_period(a + b, None, case) == dict.fromkeys(sp.GAP_BANDS, 0)
     assert [sp.gap_band(m) for m in (59, 60, 359, 360, 1439, 1440)] == [
         "under_60_min", "60_to_360_min", "60_to_360_min", "360_min_to_1_day", "360_min_to_1_day", "over_1_day"]
+
+
+def without(frame: pd.DataFrame, *holes: tuple[dt.datetime, dt.timedelta]) -> pd.DataFrame:
+    """``frame`` with the samples of each ``[start, start + length)`` removed (missing, not unflagged)."""
+    keep = np.ones(len(frame), dtype=bool)
+    for start, length in holes:
+        keep &= ~((frame.index >= start) & (frame.index < start + length))
+    return frame[keep]
+
+
+def cold_spell(frame: pd.DataFrame, start: dt.datetime, length: dt.timedelta, depth: float) -> pd.DataFrame:
+    """``frame`` with the air ``depth`` below the setpoint over ``[start, start + length)``."""
+    out = frame.copy()
+    inside = (out.index >= start) & (out.index < start + length)
+    out.loc[inside, AIR] = out.loc[inside, SETPOINT] - depth + np.array([jitter(i) for i in np.flatnonzero(inside)])
+    return out
+
+
+def test_a_shortfall_with_missing_hours_is_one_episode_under_d24a_and_pieces_at_the_site_gap() -> None:
+    stretch = ORIGIN + 22 * DAY + dt.timedelta(hours=9)
+    length = dt.timedelta(days=4)
+    two_hours = (stretch + DAY + dt.timedelta(hours=12), dt.timedelta(hours=2))
+    five_hours = (stretch + 2 * DAY + dt.timedelta(hours=12), dt.timedelta(hours=5))
+    full = lagging_frame(35, shortfall=(stretch, length, 5.0))
+    frame = without(full, two_hours, five_hours)
+    assert len(frame) == len(full) - 24 - 60
+    raw = sp.analyse(frame, air=AIR, setpoint=SETPOINT, setpoint_channels=1, week_starts=[ORIGIN, ORIGIN + WEEK],
+                     file_start=frame.index[0], file_end=frame.index[-1])
+    assert raw["usable"] is True and raw["flagged"]
+
+    # D24a: one episode over the whole shortfall.
+    assert len(raw["episodes"]) == 1, raw["episodes"]
+    episode = raw["episodes"][0]
+    start, end = dt.datetime.fromisoformat(episode["start"]), dt.datetime.fromisoformat(episode["end"])
+    assert stretch <= start <= stretch + DAY and stretch + length <= end <= stretch + length + DAY
+    assert raw["episode_facts"] == [{"week": 3, "length": "1_to_7_days", "reaches_file_end": False,
+                                     "starts_in_first_day": False}]
+
+    # At the site gap the missing hours split it: three pieces, cut exactly at the two holes.
+    pieces = raw["episodes_at_site_gap"]
+    assert len(pieces) == 3, pieces
+    assert all(p["channels"] == [AIR] and p["sources"] == [sp.SOURCE] for p in pieces)
+    assert pieces[0]["start"] == episode["start"] and pieces[-1]["end"] == episode["end"]
+    cuts = [(dt.datetime.fromisoformat(p["end"]), dt.datetime.fromisoformat(q["start"]))
+            for p, q in zip(pieces, pieces[1:])]
+    assert cuts == [(h0 - STEP, h0 + hl) for h0, hl in (two_hours, five_hours)]
+    gaps = sp.gaps_in_period(raw["flagged"], raw["cadence"], a_case(TARGET, stretch, stretch + length))
+    assert gaps == {"under_60_min": 0, "60_to_360_min": 2, "360_min_to_1_day": 0, "over_1_day": 0}
 
 
 # ---------------------------------------------------------------------------
@@ -250,6 +311,8 @@ def raw_with(episodes: list[tuple[dt.datetime, dt.datetime]], *, no_binding: boo
     raw["episodes"] = [sp.rule_episode(AIR, s, e) for s, e in episodes]
     raw["episode_facts"] = [{"week": (s - ORIGIN) // WEEK, "length": sp.length_band(s, e),
                              "reaches_file_end": e == FILE_END} for s, e in episodes]
+    for fact, (s, _) in zip(raw["episode_facts"], episodes):
+        fact["starts_in_first_day"] = s - ORIGIN < DAY
     return raw
 
 
@@ -303,6 +366,7 @@ def test_report_is_counts_only() -> None:
         "set_version", "cases_sha256", "commit", "verdict", "air_channel", "setpoint_channel", "setpoint_channels",
         "calibration_weeks", "usable", "coverage_percent", "r14", "windows", "episodes_total",
         "episodes_outside_r14", "gaps_in_r14", "weeks",
+        "rule", "episodes", "r14_matched_at_site_gap", "episodes_total_at_site_gap", "gaps_in_r14_window",
     }
     sp.check_counts_only(report)
     assert report["air_channel"] == AIR and report["setpoint_channel"] == SETPOINT
@@ -333,6 +397,10 @@ def test_report_is_counts_only() -> None:
     assert sum(1 for ln in lines if ln.startswith("gaps ")) == 1
     assert sum(1 for ln in lines if ln.startswith("week ")) == 5
     assert not any(repr(raw["threshold"]) in ln for ln in lines)
+    assert " rule=D24a matched_at_site_gap=1" in lines[0]
+    assert sum(1 for ln in lines if ln.startswith("gaps_window ")) == 1
+    assert [ln for ln in lines if ln.startswith("episode ")] == [
+        "episode week=3 length=1_to_7_days reaches_file_end=False starts_in_first_day=False overlaps_r14=True"]
 
 
 def test_the_new_source_counts_for_a_setpoint_case() -> None:
@@ -347,6 +415,79 @@ def test_the_new_source_counts_for_a_setpoint_case() -> None:
     del without["sources"][sp.SOURCE]
     got = score.score_case(case, [episode], without, file_start=ORIGIN, file_end=FILE_END)
     assert got["result"] == "fail" and got["reason"] == "count" and got["matched"] == 0
+
+
+def test_report_names_the_rule_and_lists_every_episode() -> None:
+    # A cold spell from the frame's first sample (the trailing window is short there) and a later shortfall with
+    # two missing hours; the calibration weeks are weeks 1 and 2, both clean.
+    stretch = ORIGIN + 22 * DAY + dt.timedelta(hours=9)
+    length = dt.timedelta(days=4)
+    hole = (stretch + 2 * DAY, dt.timedelta(hours=2))
+    frame = cold_spell(lagging_frame(35, shortfall=(stretch, length, 5.0)), ORIGIN, 2 * DAY, 5.0)
+    frame = without(frame, hole)
+    raw = sp.analyse(frame, air=AIR, setpoint=SETPOINT, setpoint_channels=1,
+                     week_starts=[ORIGIN + WEEK, ORIGIN + 2 * WEEK],
+                     file_start=frame.index[0], file_end=frame.index[-1])
+    assert raw["usable"] is True
+    assert len(raw["episodes"]) == 2 and len(raw["episodes_at_site_gap"]) == 3, raw["episodes_at_site_gap"]
+    assert [f["starts_in_first_day"] for f in raw["episode_facts"]] == [True, False]
+
+    report = report_of(raw, hand_cases(stretch, stretch + length))
+    sp.check_counts_only(report)
+    assert report["rule"] == "D24a" == sp.RULE
+    assert report["episodes_total"] == 2 and report["r14"]["matched"] == 1
+    # The site-gap episodes: three in all, two of them in the target's window.
+    assert report["episodes_total_at_site_gap"] == 3
+    assert report["r14_matched_at_site_gap"] == 2
+    eps = report["episodes"]
+    assert len(eps) == report["episodes_total"]
+    assert all(set(e) == {"week", "length", "reaches_file_end", "starts_in_first_day", "overlaps_r14"} for e in eps)
+    first, later = eps
+    assert first["week"] == 0 and first["starts_in_first_day"] is True and first["overlaps_r14"] is False
+    assert later["week"] == 3 and later["starts_in_first_day"] is False and later["overlaps_r14"] is True
+    assert first["length"] in (sp.LENGTH_UNDER_1_DAY, sp.LENGTH_1_TO_7_DAYS, sp.LENGTH_OVER_7_DAYS)
+    assert later["length"] == sp.LENGTH_1_TO_7_DAYS
+    assert first["reaches_file_end"] is False and later["reaches_file_end"] is False
+    # The episode outside the target is the same one the existing key lists.
+    assert report["episodes_outside_r14"] == [
+        {k: first[k] for k in ("week", "length", "reaches_file_end")}]
+
+    # Only counts, names and booleans: a start time copied into an entry is rejected.
+    stamped = copy.deepcopy(report)
+    stamped["episodes"][0]["start"] = raw["episodes"][0]["start"]
+    with pytest.raises(ValueError, match="timestamp"):
+        sp.check_counts_only(stamped)
+
+    # The order is the time order, whatever order the raw result holds them in.
+    swapped = copy.deepcopy(raw)
+    swapped["episodes"].reverse()
+    swapped["episode_facts"].reverse()
+    assert report_of(swapped, hand_cases(stretch, stretch + length))["episodes"] == eps
+
+
+def test_gaps_are_counted_in_the_period_and_in_the_whole_window() -> None:
+    cases = hand_cases(P0, P1)                                          # tolerances of 48 h on both sides
+    lo, hi = score._window(cases[0])
+    assert (lo, hi) == (P0 - 2 * DAY, P1 + 2 * DAY)
+    far = run_of(P0 - dt.timedelta(hours=72), 3)                        # before the window
+    band = run_of(P0 - dt.timedelta(hours=3), 13)                       # in the start tolerance band
+    p1 = run_of(P0 + dt.timedelta(hours=1), 13)                         # 3 h after the band run: one end in band
+    p2 = run_of(p1[-1] + dt.timedelta(hours=7), 13)                     # 7 h later: both ends in the period
+    end_a = [pd.Timestamp(P1 - dt.timedelta(hours=1))]                  # about 13 days later: both in the period
+    end_b = run_of(P1 + dt.timedelta(hours=2), 3)                       # 3 h later, in the end tolerance band
+    raw = raw_with([(P0 - dt.timedelta(hours=3), P1 + dt.timedelta(hours=2))])
+    raw["flagged"] = far + band + p1 + p2 + end_a + end_b
+
+    report = report_of(raw, cases)
+    assert report["gaps_in_r14"] == {"under_60_min": 0, "60_to_360_min": 0, "360_min_to_1_day": 1, "over_1_day": 1}
+    assert report["gaps_in_r14_window"] == {
+        "under_60_min": 0, "60_to_360_min": 2, "360_min_to_1_day": 1, "over_1_day": 1}
+    # The gap from the run before the window is in neither count.
+    assert sp.gaps_in_window(far + band, 300.0, cases[0]) == dict.fromkeys(sp.GAP_BANDS, 0)
+    assert sp.gaps_in_window(band + p1, None, cases[0]) == dict.fromkeys(sp.GAP_BANDS, 0)
+    lines = sp.render_text(report)
+    assert [ln for ln in lines if ln.startswith("gaps_window ")] == [
+        "gaps_window under_60_min=0 60_to_360_min=2 360_min_to_1_day=1 over_1_day=1"]
 
 
 # ---------------------------------------------------------------------------
@@ -459,7 +600,11 @@ def test_the_command_writes_the_report_and_prints_its_lines(monkeypatch, tmp_pat
     assert printed[0].startswith(f"setpoint probe: verdict={report['verdict']}")
     assert [ln for ln in printed if ln.startswith("outside")] == [
         "outside week=9 length=1_to_7_days reaches_file_end=True"]
-    assert sum(1 for ln in printed if ln.startswith("gaps")) == 1
+    assert sum(1 for ln in printed if ln.startswith("gaps ")) == 1
+    assert sum(1 for ln in printed if ln.startswith("gaps_window ")) == 1
+    assert [ln for ln in printed if ln.startswith("episode ")] == [
+        "episode week=2 length=over_7_days reaches_file_end=False starts_in_first_day=False overlaps_r14=True",
+        "episode week=9 length=1_to_7_days reaches_file_end=True starts_in_first_day=False overlaps_r14=False"]
     assert printed[-1] == f"wrote {out / sp.REPORT_FILE}"
 
 
