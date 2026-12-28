@@ -6,6 +6,9 @@
   **Decision 1 recorded 2026-12-23 (third pass, §9.1 and §11):** Eugene decided item 18 of §9 (replace the five
   `PhysicsValidator` rules by the relations of §3.5). That pass adds the gated tasks `PV-G0` and `T-PV-*` to
   `.agents/tasks.json`; nothing else of §9 is decided, and this ADR still changes no code, switch or variable.
+  **Decision recorded 2026-12-28 (§11.9):** Eugene confirmed that a month of 100 % RH is a probable sensor
+  fault and must show as one episode that says so (type 11, `pinned_at_limit`). That pass adds `T-PIN-1`,
+  `T-PIN-1c` and `T-PIN-2`; it amends the wording of §3.1 row 11 and covers R01 only.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -2327,6 +2330,9 @@ window (expected one). Otherwise the PR stays open and nothing is tuned.
 
 #### 11.8.7 Next in line: the R01 chain (not planned here)
 
+*Update 2026-12-28: Eugene answered for R01. The probe and step 1 are planned in §11.9; steps 2 and 3 stay
+unplanned.*
+
 Order fixed now so that no step loses R01's signal: (1) `pinned_at_limit`, shadow, additive; (2) the exact rule
 leaves a rest at the limit alone on upload; (3) the remaining `stuck_tolerant` and `noise` pieces. Its probe
 must read, before any of it: the runs at the limit inside R01's month and the gaps between them; the longest
@@ -2519,3 +2525,271 @@ the kind is shadow and its switch is `False`; the limits of §11.8.6; and Decisi
   three read); whether `switches.py` of the control set needs an arm for the new kind; that `_continue_stored`
   behaves as read for a kind without site context; the present maximum lookback beyond the four constants read.
 - No score and no test count is briefed.
+
+### 11.9 Behaviour change 3: humidity pinned at 100 % is ONE episode that says "sensor probably faulty" (R01 chain, step 1; 2026-12-28)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/r01-pinned-brief-2026-12-28.md`. **Decision source:
+Eugene, 2026-12-28 11:19, typed «так»** to: a month of 100 % RH is a probable SENSOR FAULT; it must show as ONE
+episode that says the humidity sensor is probably faulty; it must not be treated as normal saturation. This
+lifts "not planned here" of §11.8.7 for R01. **It covers R01 only.** Hiding `pair_air_canopy`, `T-ST-4`,
+`T-PV-4b` and `T-PV-4c` stay unanswered and are not touched. It decides item 20 of §9 as far as the meaning and
+the wording of type 11 go; it is not a recorded go for an alert switch (§11.9.6 asks).
+
+This section amends two sentences written before his answer:
+
+- §3.1 row 11 said the episode "does not say whether the air or the probe is the cause". From now on it says
+  **the humidity sensor is probably faulty**. "Probably" stays: the rule sees a duration, not a cause.
+- §6 R7 said that past the cap an excuse "stops applying" and the episode is type 11. That stays; this section
+  fixes how the cap is measured (rule D25).
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; §3.1, §3.2, §6, §9, §11.8 (all); `src/config.py:1127-1168`, `:2630-2646`,
+`:2783-2799`, `:2970-3025`, `:3150-3237`; `src/models/site_detection/stuck_tolerant.py` (`:1-670`, `:660-880`,
+`:1020-1413`), `setpoint_check.py`, `registry.py`, `contracts.py`, `budget.py`, `selection.py`, `light_level.py`
+(all), `regime_activity.py:300-340`; `src/models/stuck_fault_detector.py:900-1171`;
+`src/models/scoring/stream_stages.py:236-345`, `:590-759`; `src/models/setpoint_scada_detector.py:286-400`;
+`src/api/services/site_detection_runner.py:250-360`, `:470-510`, `:560-640`, `:905-1075`, `:1128-1202`,
+`site_detection_alerts.py:1-130`, `:150-350`, `site_detection_data.py:300-378`;
+`src/api/routes/site_channels.py:135-200`; `src/db/models.py:1940-2000`;
+`web/features/anomalies/components/DetectorEpisodeCard.tsx:1-80`; `tests/research/control_set/cases.json`
+(R01, R02, R04), `types.json`, `score.py:50-170`, `schema.py:14-43`, `episodes.py:1-260`, `:440-562`,
+`setpoint_probe.py` (all), `stuck_probe.py:280-315`, `:421-490`, `test_schema.py:455-490`;
+`tests/research/results/control_set_score.json:1-120` (set version 2: R01 there is 20 pieces, the same split
+as the brief of §11.8.1). Grep over `src/` for the limit rest, saturation, the two stuck rules and the flatline.
+**Not read:** the noise stage beyond `noise_detector.py:1-130`; the spike stage; `window_stages.py`;
+`episode_grouper.py`; the live tick; the LLM evidence pack, the prompts and the knowledge base (they may still
+describe 100 % as saturation); any test file other than the lines named above.
+
+#### 11.9.1 Answer 1: is a long constant 100 % visible as a probable fault today?
+
+**On upload it is visible, in pieces, and from one source only: the exact rule `stuck_fault`**
+(`WallclockStuckDetector`). On the timer and on live nothing reports it as a long stay. In detail:
+
+| # | Place | What it does with humidity at its limit | Hides the month? |
+|---|---|---|---|
+| 1 | `src/config.py:3195` `SITE_LIMIT_REST_WITHOUT_EXPLANATION = ("relative_humidity", "humidity_deficit")` | Names the two quantities whose limit is "a rest level by itself" | The switch of rows 2 and 3 |
+| 2 | `stuck_tolerant.py:835`, `:850-852` (`_limit_rest_spec` adds `"always": True`), `:876` | The stored params carry the excuse | **Yes** |
+| 3 | `stuck_tolerant.py:715-716` (`_explained_rest`: every sample explained) and `:337-338` (`_decisions`: a flat window whose median is within `dwell_width` of the limit is cleared like a dwell value) | Clears every flat window at 100 %, by day and by night, **with no bound in time** | **Yes. This is the exemption of R7** |
+| 4 | `stuck_tolerant.py:720-751` (ADR-048 D5: the rest is explained when most of its light samples are dark, or the stored humidity band reaches 100) | The older excuse under row 3. No bound in time either | **Yes, also with the tuple of row 1 empty**: a winter month is mostly dark. Emptying the tuple alone would not show R01 |
+| 5 | `stuck_tolerant.py:336` (`_near_any(median, dwell_values, dwell_width)`), fed by `:1217-1221` | If the clean weeks rest at 100 % in two or more weeks, 100 is a pooled dwell value and clears without a bound | **Yes, if 100 is a dwell value at this site** (not read from data; the probe says) |
+| 6 | `stuck_tolerant.py:341-355` (rest levels per season) | Clears at a season level; **capped** by `max_rest_hours` (`:352-354`), uncapped for params stored before the cap (`:349-351`) | Only through old params. Its cap does not help while rows 3 to 5 clear first |
+| 7 | `site_detection_runner.py:1034-1043` with `stuck_tolerant.py:1061-1087` (`assumes_crop`); the same test in `regime_apply.py:136` | A `stuck_tolerant` episode frozen in the limit zone whose onset lies in a period marked empty or no-crop is not written | Only inside a marked period |
+| 8 | `site_detection_alerts.py:268-281` | A `stuck_tolerant` episode overlapped by a `stuck_fault` row gets no alert row | No: it drops the duplicate, the exact row stays |
+| 9 | `stream_stages.py:321-345`, `:749` | Readings inside a fired freeze are blanked for rolling z | No (and rolling z no longer alerts on humidity, §11.7) |
+| 10 | `stuck_fault_detector.py:1021-1085`, `:1150-1171`; `config.py:1141-1160`, `:2642-2646` | **No exemption.** 100.00 is a frozen value like any other: one alert per freeze of 6 h and 12 samples, closed by any reading more than 0.01 away. Upload only | **No. This is what reports it today** |
+| 11 | `setpoint_scada_detector.py:364-400` (20-sample flatline), `:290-335` (`humidity_saturation_risk`); `config.py:2638-2641` | Live and API: a 20-sample flatline with no limit exemption in the lines read, and a risk rule that reads RH near 100 % as **real** saturation near the dew point | Live has no long-stay rule at all ("a long freeze is invisible there", the config's own words). The risk rule says the opposite of Eugene's reading; it is item 10 of §9, held |
+| 12 | `noise_detector.py`, the spike stage | Not read for a limit exemption beyond the Grep (no hit) | Not known |
+
+So:
+
+- **The truly stuck probe at 100.00 % is reported today by `stuck_fault` alone** (row 10), on upload, as
+  `severity: urgent`, one piece per freeze. R01 reads 17 such pieces (§11.8.1 F1). It is visible to the grower:
+  `stuck_fault` writes `anomaly_episodes` rows.
+- **`stuck_tolerant` never reports it** (rows 2 to 5), whatever its length. Three independent excuses clear it;
+  removing any one leaves the other two.
+- **What Eugene asked for does not exist**: nothing writes one episode for the month, and nothing says "at the
+  limit" or "sensor".
+- **Finding F11. The upload clamps before the exact rule.** `oob_clamp_stage` clips the scoring frame to
+  `OOB_LIMITS` before `duration_stuck_stage` (`stream_stages.py:744-748`). A probe that reads above 100 % is
+  100.00 to the exact rule. The site kinds read stored rows; whether those are clamped was not read. Rule D25
+  counts a reading at or beyond the limit as at the limit, so both views agree.
+- **Finding F12. The calibration weeks are censored by the exact rule.** A week is clean only when no
+  `anomaly_episodes` row of the scope overlaps it (`site_detection_data.py:323-333`, `:354`). Every exact freeze
+  of 6 h writes such a row. So today no clean week can hold an unbroken exact stay at 100.00 % of 6 h or more,
+  and "the longest healthy rest at the limit in clean weeks" is biased low: nights the site spends at 100 % for
+  longer than that are in weeks the calibration never sees. Not measured; the probe reads it per week. It makes
+  the cap strict (more episodes, none hidden), which is the safe side for Eugene's requirement and the risky
+  side for normal weeks. It also binds step 2 (§11.9.4).
+- **Finding F13. A shadow episode is not in the grower's episode list.** The anomalies list reads
+  `anomaly_episodes`; a site kind's episode gets a row there only in alert mode
+  (`site_detection_alerts.py:224-241`), and alert mode needs the kind's switch `True` and the binding in state
+  `alerting` (`config.py:3005-3014`). A shadow row is stored and served by
+  `GET /sites/{greenhouse_id}/detectors/episodes` (`site_channels.py:176-198`) only. So "the grower sees it in
+  the episode list" and "shadow, switch `False`" are two different states. This plan builds the second (the
+  brief's step 1). The first needs a recorded gate (ADR-030 §9, R10): §11.9.6.
+- **Finding F14. R01's month lies inside R14's cold weeks.** R01 is 24 Nov to 25 Dec; R14 (air far below the
+  heating setpoint) is 12 Nov to 25 Dec (`cases.json`). Cold, unheated air does saturate. Eugene has decided
+  the reading (probable sensor fault) and this section does not reopen it; the wording keeps "probably", and
+  the kind `setpoint_not_reached` writes its own shadow episode over the same weeks. Nothing joins the two (R3
+  is not built).
+
+#### 11.9.2 Rule D25, fixed before any run
+
+Type 11 is owned by **P**: a limit plus a duration cap (§3.1 row 11). The limit is a physical fact already in
+the config; the cap is the site's own. No number is typed.
+
+- **Channels.** Every scorable binding (`selection.scorable`) whose (role, quantity) is in the new definition
+  `SITE_PINNED_AT_LIMIT_CHANNELS = (("indoor_sensor", "relative_humidity"),)` and whose quantity and unit have
+  a level in `SITE_SATURATION_REST_LEVELS` (`config.py:3171-3174`: 100, upper, `%`). One binding per channel;
+  the episode's subject is that channel. None: inactive with the reason. **Relative humidity only.** The
+  humidity deficit is left out: at tenant_1 it is computed from the same probe (§3.2, R5), so it would write a
+  second episode for one sensor.
+- **At the limit.** `step` = the channel's smallest non-zero step in its clean weeks
+  (`light_level.noise_floor`, second value). A finite sample is at the limit when it is no more than one step
+  short of the level, or beyond it (`x >= level - step` for an upper limit). Not usable when the step is not
+  above 0.
+- **A stay.** The at-limit samples merged by `budget.merge_runs` at `SITE_DETECTOR_EPISODE_GAP_MINUTES`: the
+  site layer's one existing definition of "one run" (`config.py:2987-2989`). A stay runs from its first to its
+  last at-limit sample. At-limit samples 60 min or more apart, by readings off the limit or by missing data,
+  are two stays. The same function measures the cap and detects.
+- **The cap.** The longest stay in the clean weeks, each week frame by itself.
+- **The cap when no clean week rests at the limit.** `STUCK_WALLCLOCK_MIN_HOURS` (`config.py:1141-1143`), the
+  duration the product already asks of a flat line. Params say `cap_source: "exact_gate"`.
+- **Not usable** when a clean-week stay runs from the week's first to its last sample of the channel: the cap
+  is cut by the week and cannot be measured.
+- **Detection.** A stay longer than the cap (strict) is one episode. Onset = the stay's first at-limit sample.
+  Detected = the first at-limit sample at which the stay has lasted longer than the cap (causal: nothing is
+  known before). End = its last at-limit sample; ongoing when that is the channel's last finite sample.
+- **Why the budget holds.** By construction no calibration week frame holds an episode.
+- **What it says.** "The humidity reading stayed at its physical limit for longer than in any clean week of
+  this site. The humidity sensor is probably faulty." A data-quality episode: evidence carries
+  `data_quality: true` and `probable_cause: "sensor_fault"`.
+
+| Choice | Chosen | Rejected, and why |
+|---|---|---|
+| Width of "at the limit" | One clean step of the channel | The exact rule's 0.01 (`STUCK_WALLCLOCK_EPSILON`: typed, keyed by a column name). `dwell_width` or the noise floor (on a noisy probe 99.7 would be "at 100"; row 11 says "exactly at the limit"). Half a step (99.99 would be off the limit while the exact rule accepts it, so the kind could miss what the exact rule reports) |
+| What joins two stretches at the limit | The site gap that every site kind uses | Any reading off the limit breaks it (the exact rule: F1's 17 pieces). A gap equal to the cap, or twice it (no reason that follows from the statistic; D24a's argument of overlapping windows does not apply to a stay). A share of a trailing window at the limit (a typed share and a typed window). A gap read off R01's own interruptions (tuning; they are not measured yet) |
+| Cap | Longest clean stay, per week frame | A typed number of hours or days. The longest stay over the whole year (it would be R01 itself). `max_rest_hours` of the season levels (`stuck_tolerant`'s own grid and tolerance; another statistic) |
+| No clean week rests at the limit | The exact rule's gate | **Cap 0** (a ten-minute touch of 100 % on a foggy morning would read "sensor probably faulty"). **Not usable** (the sites that never saturate when healthy are the ones where a month at 100 % is most surely a fault; they would keep the exact rule's pieces for ever and step 2 could never apply to them). The gate is an imported typed number and env-overridable; it is the one the grower already lives with, so for such a site the kind reports the stays the exact rule reports, merged, and nothing shorter |
+| Onset | The stay's start | The moment the cap is passed (the grower is told "at the limit for N days": N counts from the start) |
+
+**On the timer** (the control set does not see this path; §11.8.9 F9 and F10 apply as they did there):
+
+- `lookback_hours` = one week (168 h), `private_lookback = True`. A cap is measured inside a week frame, so it
+  is shorter than a week; with a week of history a stay still at the limit at `span_start` is seen for longer
+  than any usable cap. Derived from the calibration unit, not typed.
+- `continues_episodes = True`, `episode_gap_hours` = the site gap in hours, and `continued_from` grows
+  `duration_hours` from the stored onset (the pattern of `setpoint_check.py:288-308`). Without it each timer
+  run of a month at 100 % writes a new row, because a run sees the stay from its own frame start.
+
+#### 11.9.3 Answer 3: the Mac probe M7 first (free, counts only), and its reading fixed now
+
+Task `T-PIN-1` builds the probe; a person runs it once on Eugene's Mac (one real upload, no paid call):
+`python -m tests.research.control_set.pinned_probe --out-dir <dir>`. The report
+`control_set_pinned_probe.json` holds ids, names, counts, week numbers, whole minutes, booleans and band words.
+No reading of the sensor and no timestamp. It answers the five questions of §11.8.7:
+
+| Question | Report key |
+|---|---|
+| The runs at the limit in R01's month | `stays_in_r01`, `stays_over_cap_in_r01`, `r01` (the score of the rule episodes alone) |
+| The gaps between them | `gaps_in_r01`, `gaps_in_r01_window`: per band, how many gaps hold a reading off the limit and how many are missing data |
+| The longest rest at the limit in clean weeks | `cap_minutes`, `cap_source`, `clean_weeks_with_a_stay`, `cap_below_exact_gate`; per week `longest_stay_minutes`, `stays_over_cap`, `exact_at_limit_rows` (F12, measured) |
+| Level and kind of the 2 `stuck_tolerant` pieces; channel of the `noise` piece | `r01_other_pieces`: per piece its week, length band, mode, a level word (`at_limit`, `near_limit`, `below_limit`, `unknown`), its channels, and whether it lies inside a rule episode or at the edge of a stay |
+| Which freeze is R04's `stuck_fault` match | `r04`: per matched exact row whether it is at the limit, overlaps R01's window, starts after R04's start; and R04's match count without the at-limit freezes |
+| (added) Does the kind report what the exact rule reports at the limit? | `exact_rule`: the exact rows on the channel, how many are at the limit, how many of those a rule episode covers, and each one it does not cover (week, length band) |
+| (added) Is the change additive on the set? | `cases_lost`, `cases_gained`: cases whose result changes when the rule episodes are added to the stored ones; `windows` per case |
+
+**M7, pre-registered.** One verdict word, the first that applies:
+
+| Word | When | Then |
+|---|---|---|
+| `no_binding` | no relative-humidity channel by role, or no stored calibration weeks for it | blocked; an architect pass |
+| `not_usable` | no step, or a clean week is at the limit from end to end | architect pass; `not_usable_reason` says which |
+| `missed` | no rule episode overlaps R01's window | The cap is as long as the month, or the month is not at the limit by D25's width. Architect pass on `cap_minutes` and the week lines; nothing is tuned |
+| `pieces` | more than one rule episode in R01's window | The gap bands say how long the readings leave the limit and whether data is missing. Architect pass. If the stays are hours apart, Eugene is asked whether a sensor that leaves 100 % for hours and returns is one situation. No gap is widened on R01's numbers |
+| `limits` | exactly one, and its start or end is outside R01's tolerance | The case note says the period limits are not confirmed: Eugene is asked about the label. The rule is not moved |
+| `normal_week` | R01 would pass, and a rule episode overlaps the window of a case that expects 0 episodes on this channel | The cap of the calibration weeks does not hold in a normal week (F12 is the first suspect). Architect pass; nothing is built |
+| `lost_case` | R01 would pass, and a case that passes on the stored episodes fails when the rule episodes are added | Not additive. Architect pass |
+| **`go`** | R01 would pass on the rule episodes alone, no normal week is touched, no case is lost | `T-PIN-2` is built exactly as §11.9.2. Every rule episode outside R01's window is listed (week, length band) and shown to Eugene with the PR: each is "at 100 % for longer than in any clean week", told to the grower as a probable sensor fault |
+
+**The second reading, for step 2 only** (it does not change the verdict): `exact_rule.at_limit_not_covered`.
+
+- Empty: every at-limit freeze the exact rule reports lies inside a rule episode. That is the proof step 2
+  waits for, on this file.
+- Not empty: by construction each such freeze is no longer than the cap (an at-limit freeze longer than the
+  cap is inside a stay longer than the cap). These are the stays the site also shows in clean weeks; step 2
+  would stop reporting them. The list goes to Eugene before step 2 is planned.
+
+Nothing is built on any word but `go`, and **no number or definition of §11.9.2 is changed after the run.**
+
+#### 11.9.4 Answer 2: the order, and what keeps the signal
+
+| Step | What | Loses a signal? | Planned |
+|---|---|---|---|
+| 0 | Probe M7 (`T-PIN-1`, report committed by `T-PIN-1c`) | No: tests only | here |
+| 1 | The kind `pinned_at_limit`, rule D25, shadow, switch `False` (`T-PIN-2`) | **No: additive.** The exact rule, `stuck_tolerant` and `noise` are untouched; the 17 pieces stay visible | here |
+| 2 | The exact rule leaves a stay at the limit alone on upload | **Yes if done early: it removes the only source of row 10.** | one sentence |
+| 3 | The `stuck_tolerant` and `noise` pieces of R01 | Not known before M7 | one sentence |
+
+**Step 2, one sentence:** the exact rule stops reporting a freeze at the limit only after (a) a Mac probe on the
+merged kind shows `at_limit_not_covered` empty or Eugene has accepted its list, (b) the grower can see the
+`pinned_at_limit` episode (§11.9.6), and (c) the calibration weeks cannot learn the cap from the fault: with
+the exact row gone, a week of the pinned month would count as clean (F12; shadow rows do not block a week,
+`site_detection_data.py:355`), so a stay longer than the cap must block its week whatever its mode.
+**Step 3, one sentence:** the remaining pieces yield to the `pinned_at_limit` episode by R3 once M7 has said
+what they are.
+
+R01 does not pass after step 1: it counts every source (`count_types: ["*"]`), so the kind adds one to its 20
+pieces. The case can pass only after step 3. This is the cost of an order that hides nothing, as §11.8.2 said.
+
+#### 11.9.5 Tasks
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-PIN-1` | qa-engineer | The probe: rule D25 in test code on the real upload's stored rows; the five questions; the source mapping in `types.json` | none (tests only) |
+| Mac run M7 | a person on Eugene's Mac; free | The probe's one command | none |
+| `T-PIN-1c` | qa-engineer | The M7 report committed byte for byte as `tests/research/results/control_set_pinned_probe.json`; the orchestrator supplies the file | none |
+| `T-PIN-2` | ml-engineer | The kind, registered last, switch `False`. **STEP 0 reads the committed report and stops unless its word is `go`** | **new shadow episodes** (upload and timer) |
+| Mac run M8 | a person on Eugene's Mac; free | `run_all` on `origin/main` and on the branch of `T-PIN-2`, and the probe on the branch | none |
+
+`T-PIN-1c` needs `T-PIN-1`; `T-PIN-2` needs `T-PIN-1c` and the merged `T-SP-2` (the registry order and
+`private_lookback`).
+
+**M8, pre-registered: the orchestrator's merge condition for the PR of `T-PIN-2` (not a verifier check).** The
+first line that applies:
+
+| What M8 shows | Then |
+|---|---|
+| `set_version` or `cases_sha256` differ between the runs, or the probe's word is not M7's | Not comparable. Report the difference; read nothing further |
+| On the branch the `pinned_at_limit` count in R01 differs from the probe's `r01.matched` | The kind and the probe disagree on the real file. Back to the architect with both counts |
+| A case that passes on `main` fails on the branch | Not additive on the real file. The PR stays open; an architect pass |
+| No case lost; R01's count up by the probe's `r01.matched`; every other case's count up by the probe's `windows` entry and by nothing else | The PR goes to Eugene for the merge, with the episode list |
+
+#### 11.9.6 What Eugene is told, and the one question
+
+Told with the PR of `T-PIN-2`:
+
+- A new kind of shadow episode is stored. **It is not in the grower's episode list yet** (F13). Until it is,
+  the month stays visible as it is today: the exact rule's pieces.
+- Every rule episode of the year as the probe lists it, each worded as a probable sensor fault.
+- F12: the cap was learned in weeks the exact rule had already filtered; and F14: the month lies in the cold
+  weeks of R14.
+- What the rule cannot see: a stay that also sits in the calibration weeks (the first run calibrates on the
+  file that holds the fault, ADR-102 D5); a sensor stuck just below 100 % (that is `stuck`, still excused by
+  rows 4 to 6 of §11.9.1 when it is within `dwell_width` of the limit); a site without a relative-humidity
+  channel in `%`; the live tick.
+- In a period marked empty or no-crop the kind still runs and still says "sensor": it claims nothing about a
+  crop. An empty, unheated house can truly sit at 100 %.
+
+**Asked (one question, after M8):** "Shall the `pinned_at_limit` episode be shown in the episode list?" That
+is the kind's switch set to `True` in its own PR (R10; ADR-030 §9), plus a readable name and reason line on the
+web card (frontend-engineer; today the card would print the id's words and the neutral reason,
+`DetectorEpisodeCard.tsx:35-39`) and a fault label other than `unknown` on its row
+(`site_detection_alerts.py:72-74`; backend-engineer). Recommendation: yes, as a data-quality episode, once M8
+has shown the list. His «так» of 28 Dec is recorded here as the requirement, not as that gate, because he had
+not seen the year's episodes when he typed it. None of this is planned as a task now.
+
+#### 11.9.7 Limits
+
+- Every count of R01 is the brief's of §11.8.1 or the committed score file of set version 2; neither is a
+  target. No score and no test count is briefed.
+- Rule D25 is designed blind. Whether R01's month is one stay, whether 100 is a pooled dwell value at this site,
+  the size of the step and the length of the cap are not known.
+- The site gap of 60 min is an existing typed definition, taken over. If the probe at a "stuck" sensor leaves
+  100 % for an hour or more, D25 gives pieces, and the word `pieces` sends that back here.
+- A healthy stay that crosses the boundary between two clean weeks is measured in two halves. Over the whole
+  file it can then be longer than the cap and become an episode that starts in a calibration week. The probe
+  marks such an episode (`starts_in_calibration_week`).
+- The out-of-fold budget of the runner (`site_detection_runner.py:470-478`) will count one episode in the week
+  that holds the longest clean stay, by construction. That is inside the budget; it is said so nobody reads it
+  as a finding.
+- A week of private lookback makes the runner load a week of rows for every bound channel on each timer run
+  (`site_detection_runner.py:1165-1173` loads one frame for the union of channels). The cost was not measured;
+  `T-PIN-2` reports it.
+- The probe's rule and the kind are two implementations until `T-PIN-2` lands the test that they agree.
+- One case cannot prove a rule. `go` says the rule keeps R01 as one episode and is silent in the normal weeks
+  of one site and one year.
+- Not verified (no shell): that the stored `stuck_tolerant` row of the humidity channel has channels exactly
+  `[humidity]` and calibration weeks; that the clean weeks the runner will pick for the new kind are those
+  weeks (same channels, same call, §11.8.8); whether stored rows are clamped (F11); which test files beyond the
+  three pins of ADR-115 fail with a seventh kind; whether `switches.py` of the control set needs an arm.
