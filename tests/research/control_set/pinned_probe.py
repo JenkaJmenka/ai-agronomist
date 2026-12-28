@@ -21,15 +21,21 @@ Rule D25, as fixed by ADR-101 section 11.9.2:
   samples of the calibration weeks, one array per week;
 - a finite sample is AT THE LIMIT when ``x >= level - step`` (side ``upper``) or
   ``x <= level + step`` (side ``lower``);
-- a STAY = one run of ``budget.merge_runs`` over the timestamps of the at-limit
-  samples at ``SITE_DETECTOR_EPISODE_GAP_MINUTES``, from its first to its last
-  at-limit sample; its length is last minus first;
+- an UNBROKEN RUN = one run of ``budget.merge_runs`` over the timestamps of the
+  at-limit samples at ``SITE_DETECTOR_EPISODE_GAP_MINUTES`` (what D25 called a
+  stay; the CAP below is measured on unbroken runs); a STAY (rule D25a, ADR-101
+  section 11.9.8) = one run of ``budget.merge_runs`` over the same timestamps at
+  the larger of ``SITE_DETECTOR_EPISODE_GAP_MINUTES`` and the CAP in minutes:
+  at-limit samples less than that apart are one stay, whatever lies between them
+  (readings off the limit or missing rows); each runs from its first to its last
+  at-limit sample and its length is last minus first;
 - CAP = the longest stay over the calibration weeks, each week frame by itself
   (``cap_source`` ``clean_weeks``); ``STUCK_WALLCLOCK_MIN_HOURS`` hours when no
   calibration week holds an at-limit sample (``cap_source`` ``exact_gate``);
 - not usable: ``no_step`` when the step is not above 0; ``cap_fills_a_week`` when a
-  calibration-week stay runs from that week frame's first finite sample of the
-  channel to its last;
+  calibration-week unbroken run runs from that week frame's first finite sample of
+  the channel to its last; ``clean_stays_join`` (tested after both) when a
+  calibration week frame, read by itself, holds a STAY longer than CAP;
 - detection on ONE frame of ``[channel]`` over the whole file: a stay whose length
   is greater than CAP (strict) is one rule episode, from its first to its last
   at-limit sample.
@@ -85,7 +91,7 @@ from tests.research.control_set import run, schema, score, setpoint_probe, stuck
 MODULE = "tests.research.control_set.pinned_probe"
 REPORT_FILE = "control_set_pinned_probe.json"
 
-RULE = "D25"
+RULE = "D25a"
 SOURCE = "pinned_at_limit"
 TARGET_ID = "R01"
 STEP2_ID = "R04"
@@ -101,6 +107,7 @@ CLEAN_WEEKS = "clean_weeks"
 EXACT_GATE = "exact_gate"
 NO_STEP = "no_step"
 CAP_FILLS_A_WEEK = "cap_fills_a_week"
+CLEAN_STAYS_JOIN = "clean_stays_join"
 
 NO_BINDING = "no_binding"
 NOT_USABLE = "not_usable"
@@ -159,13 +166,35 @@ def step_of(weeks: Sequence[pd.DataFrame], channel: str) -> float:
     return float(step)
 
 
-def stays(series: pd.Series, level: float, side: str, step: float) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
-    """The stays of ``series`` (finite samples): ``budget.merge_runs`` of the at-limit timestamps at the site gap."""
+def unbroken_runs(series: pd.Series, level: float, side: str,
+                  step: float) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """The unbroken runs of ``series`` (finite samples): ``budget.merge_runs`` of the at-limit timestamps at the
+    site gap (what rule D25 called a stay; the cap is measured on them)."""
     from src.config import SITE_DETECTOR_EPISODE_GAP_MINUTES
     from src.models.site_detection.budget import merge_runs
 
     mask = at_the_limit(series.to_numpy(), level, side, step)
     return merge_runs(list(series.index[mask]), SITE_DETECTOR_EPISODE_GAP_MINUTES)
+
+
+def merge_gap(cap: pd.Timedelta) -> pd.Timedelta:
+    """Rule D25a: the larger of ``SITE_DETECTOR_EPISODE_GAP_MINUTES`` and ``cap``."""
+    from src.config import SITE_DETECTOR_EPISODE_GAP_MINUTES
+
+    return max(pd.Timedelta(minutes=float(SITE_DETECTOR_EPISODE_GAP_MINUTES)), pd.Timedelta(cap))
+
+
+def stays(series: pd.Series, level: float, side: str, step: float,
+          cap: pd.Timedelta) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """The stays of rule D25a: ``budget.merge_runs`` of the at-limit timestamps at :func:`merge_gap` of ``cap``.
+
+    Only the timestamps of at-limit samples are read: what lies inside a gap (readings off the limit or no row)
+    does not matter.
+    """
+    from src.models.site_detection.budget import merge_runs
+
+    mask = at_the_limit(series.to_numpy(), level, side, step)
+    return merge_runs(list(series.index[mask]), merge_gap(cap) / _MINUTE)
 
 
 def _length(stay: tuple[Any, Any]) -> pd.Timedelta:
@@ -174,14 +203,18 @@ def _length(stay: tuple[Any, Any]) -> pd.Timedelta:
 
 def calibrate(frame: pd.DataFrame, channel: str, level: float, side: str,
               week_starts: Sequence[dt.datetime]) -> dict[str, Any]:
-    """Step, cap and usability of rule D25 on the calibration weeks of ``frame`` (HOLDS LEVELS)."""
+    """Step, cap and usability of rule D25a on the calibration weeks of ``frame`` (HOLDS LEVELS).
+
+    The cap, its source, ``no_step`` and ``cap_fills_a_week`` are read on the unbroken runs (as rule D25);
+    ``clean_stays_join`` is tested last, on the D25a stays of each calibration week frame by itself.
+    """
     from src.config import STUCK_WALLCLOCK_MIN_HOURS
 
     weeks = [stuck_probe.week_frame(frame, s) for s in week_starts]
     step = step_of(weeks, channel)
     out: dict[str, Any] = {"step": step, "cap": None, "cap_source": None, "usable": False,
                            "not_usable_reason": None, "clean_weeks_with_a_stay": 0,
-                           "cadence": setpoint_probe.cadence_seconds(weeks, channel)}
+                           "cadence": setpoint_probe.cadence_seconds(weeks, channel), "merge_gap": None}
     if not step > 0.0:
         out["not_usable_reason"] = NO_STEP
         return out
@@ -190,7 +223,7 @@ def calibrate(frame: pd.DataFrame, channel: str, level: float, side: str,
     with_a_stay = 0
     for w in weeks:
         s = finite_series(w, channel)
-        week_stays = stays(s, level, side, step)
+        week_stays = unbroken_runs(s, level, side, step)
         if week_stays:
             with_a_stay += 1
         for stay in week_stays:
@@ -203,9 +236,14 @@ def calibrate(frame: pd.DataFrame, channel: str, level: float, side: str,
         out["cap"], out["cap_source"] = pd.Timedelta(hours=float(STUCK_WALLCLOCK_MIN_HOURS)), EXACT_GATE
     else:
         out["cap"], out["cap_source"] = longest, CLEAN_WEEKS
+    out["merge_gap"] = merge_gap(out["cap"])
     if fills:
         out["not_usable_reason"] = CAP_FILLS_A_WEEK
         return out
+    for w in weeks:
+        if any(_length(st) > out["cap"] for st in stays(finite_series(w, channel), level, side, step, out["cap"])):
+            out["not_usable_reason"] = CLEAN_STAYS_JOIN
+            return out
     out["usable"] = True
     return out
 
@@ -243,6 +281,34 @@ def width_word(step: float | None, channel: str | None) -> str:
     return NARROWER if step < float(eps) else WIDER
 
 
+def joined_gaps(series: pd.Series, mask: np.ndarray, start: Any, end: Any) -> dict[str, int]:
+    """The gaps of ``SITE_DETECTOR_EPISODE_GAP_MINUTES`` or more between consecutive at-limit samples in
+    ``[start, end]``: ``off_limit`` when a finite sample not at the limit lies strictly inside, else ``missing``
+    (the split of :func:`gaps_between`). Counts only; the join itself never reads them."""
+    from src.config import SITE_DETECTOR_EPISODE_GAP_MINUTES
+
+    out = {OFF_LIMIT: 0, MISSING: 0}
+    mask = np.asarray(mask, dtype=bool)
+    at = series.index[mask].asi8
+    off = series.index[~mask].asi8
+    lo_ns, hi_ns = pd.Timestamp(start).value, pd.Timestamp(end).value
+    at = at[(at >= lo_ns) & (at <= hi_ns)]
+    site_gap_ns = pd.Timedelta(minutes=float(SITE_DETECTOR_EPISODE_GAP_MINUTES)).value
+    for a, b in zip(at, at[1:]):
+        if b - a >= site_gap_ns:
+            inside = np.searchsorted(off, b, side="left") - np.searchsorted(off, a, side="right")
+            out[OFF_LIMIT if inside > 0 else MISSING] += 1
+    return out
+
+
+def at_limit_percent(series: pd.Series, mask: np.ndarray, start: Any, end: Any) -> int:
+    """The floor of 100 times the at-limit samples over the finite samples of ``series`` in ``[start, end]``."""
+    idx = series.index
+    inside = (idx >= pd.Timestamp(start)) & (idx <= pd.Timestamp(end)) & np.isfinite(series.to_numpy())
+    total = int(inside.sum())
+    return 0 if total == 0 else (100 * int((np.asarray(mask, dtype=bool) & inside).sum())) // total
+
+
 def raw_base(*, channel: str | None, channels: int, level: float | None, side: str | None, file_start: Any,
              file_end: Any, stored: Sequence[Mapping[str, Any]] = (),
              stuck_rows: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
@@ -272,9 +338,12 @@ def raw_base(*, channel: str | None, channels: int, level: float | None, side: s
         "cadence": None,
         "series": pd.Series([], dtype="float64", index=pd.DatetimeIndex([], tz="UTC")),
         "at_limit": np.zeros(0, dtype=bool),
+        "merge_gap": None,
+        "runs": [],
         "stays": [],
         "episode_runs": [],
         "episodes": [],
+        "episodes_at_site_gap": [],
         "episode_facts": [],
         "weeks": [],
         "stored": [dict(e) for e in stored],
@@ -285,10 +354,11 @@ def raw_base(*, channel: str | None, channels: int, level: float | None, side: s
 def analyse(frame: pd.DataFrame, *, channel: str, level: float, side: str, week_starts: Sequence[Any],
             file_start: Any, file_end: Any, channels: int = 1, stored: Sequence[Mapping[str, Any]] = (),
             stuck_rows: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
-    """Rule D25 on ``frame`` (the whole file, column ``channel``) with the calibration weeks ``week_starts``.
+    """Rule D25a on ``frame`` (the whole file, column ``channel``) with the calibration weeks ``week_starts``.
 
-    Returns the raw result (HOLDS LEVELS): ``episodes`` (the normalised rule episodes), ``cap_hours``,
-    ``usable`` and the rest the report reads. ``stored`` are the stored episodes (``episodes.read_episodes``
+    Returns the raw result (HOLDS LEVELS): ``episodes`` (the normalised rule episodes, from the D25a stays),
+    ``cap_hours``, ``usable``, ``runs`` (the unbroken runs), ``episodes_at_site_gap`` (the normalised episodes
+    rule D25 would give: the unbroken runs longer than the cap) and the rest the report reads. ``stored`` are the stored episodes (``episodes.read_episodes``
     form) and ``stuck_rows`` the stored ``stuck_tolerant`` rows of the channel
     (``{channels, start, end, frozen_level, dwell_width}``); both are only carried to the report.
     """
@@ -306,10 +376,13 @@ def analyse(frame: pd.DataFrame, *, channel: str, level: float, side: str, week_
     series = finite_series(frame, channel)
     step = calib["step"]
     mask = at_the_limit(series.to_numpy(), level, side, step) if step > 0.0 else np.zeros(series.size, dtype=bool)
-    whole = stays(series, level, side, step) if step > 0.0 else []
     cap = calib["cap"]
+    unbroken = unbroken_runs(series, level, side, step) if step > 0.0 else []
+    whole = stays(series, level, side, step, cap) if step > 0.0 else []
     usable = bool(calib["usable"])
     runs = [st for st in whole if _length(st) > cap] if usable else []
+    at_site_gap = ([st for st in unbroken if _length(st) > cap]
+                   if step > 0.0 and calib["not_usable_reason"] != CAP_FILLS_A_WEEK else [])
     calibration_weeks = sorted({int(episodes.week_index(origin, s)) for s in starts})
     raw.update(
         week_starts=starts,
@@ -326,15 +399,20 @@ def analyse(frame: pd.DataFrame, *, channel: str, level: float, side: str, week_
         cadence=calib["cadence"],
         series=series,
         at_limit=mask,
+        merge_gap=calib["merge_gap"],
+        runs=unbroken,
         stays=whole,
         episode_runs=runs,
     )
     last = series.index[-1] if series.size else None
     raw["episodes"] = [rule_episode(channel, s, e) for s, e in runs]
+    raw["episodes_at_site_gap"] = [rule_episode(channel, s, e) for s, e in at_site_gap]
     raw["episode_facts"] = [
         {"week": int(episodes.week_index(origin, s)), "length": length_band(s, e),
          "reaches_file_end": last is not None and pd.Timestamp(e) == last,
-         "starts_in_calibration_week": any(w <= _utc(s) < w + WEEK for w in starts)}
+         "starts_in_calibration_week": any(w <= _utc(s) < w + WEEK for w in starts),
+         "joined_gaps": joined_gaps(series, mask, s, e),
+         "at_limit_percent": at_limit_percent(series, mask, s, e)}
         for s, e in runs
     ]
     end = _utc(file_end)
@@ -342,7 +420,7 @@ def analyse(frame: pd.DataFrame, *, channel: str, level: float, side: str, week_
     for w in range(0, int(episodes.week_index(origin, end)) + 1 if end is not None else 0):
         start = origin + w * WEEK
         s = finite_series(stuck_probe.week_frame(frame, start), channel)
-        week_stays = stays(s, level, side, step) if step > 0.0 else []
+        week_stays = stays(s, level, side, step, cap) if step > 0.0 else []
         longest = max((_length(st) for st in week_stays), default=pd.Timedelta(0))
         weeks.append({
             "week": w,
@@ -590,6 +668,11 @@ def build_report(raw: Mapping[str, Any], cases: Sequence[Mapping[str, Any]], typ
     whole = [rule_episode(channel, s, e) for s, e in raw.get("stays") or []] if channel is not None else []
     stays_in_r01 = sum(1 for e in whole if _overlaps_span(e, p_lo, p_hi))
     stays_over_cap_in_r01 = sum(1 for e in eps if _overlaps_span(e, p_lo, p_hi))
+    unbroken = [rule_episode(channel, s, e) for s, e in raw.get("runs") or []] if channel is not None else []
+    runs_in_r01 = sum(1 for e in unbroken if _overlaps_span(e, p_lo, p_hi))
+    at_site_gap = [dict(e) for e in raw.get("episodes_at_site_gap") or []]
+    r01_matched_at_site_gap = int(_scored(target, at_site_gap, types, raw)["matched"])
+    gap_of_merge = raw.get("merge_gap")
 
     windows = {}
     normal_week = False
@@ -634,7 +717,9 @@ def build_report(raw: Mapping[str, Any], cases: Sequence[Mapping[str, Any]], typ
          "overlaps_r01": bool(score._overlaps(e, w_lo, w_hi)),
          "starts_in_calibration_week": bool(f["starts_in_calibration_week"]),
          "exact_rows_covered": sum(1 for x in exact if score._overlaps(e, score._ts(x["start"]),
-                                                                       score._ts(x["end"])))}
+                                                                       score._ts(x["end"]))),
+         "joined_gaps": {OFF_LIMIT: int(f["joined_gaps"][OFF_LIMIT]), MISSING: int(f["joined_gaps"][MISSING])},
+         "at_limit_percent": int(f["at_limit_percent"])}
         for e, f in sorted(zip(eps, facts, strict=True), key=lambda pair: _ts(pair[0]["start"]))
     ]
 
@@ -707,7 +792,11 @@ def build_report(raw: Mapping[str, Any], cases: Sequence[Mapping[str, Any]], typ
         "clean_weeks_with_a_stay": int(raw.get("clean_weeks_with_a_stay") or 0),
         "cap_below_exact_gate": bool(raw.get("cap_below_exact_gate")) and usable,
         "width_vs_exact_epsilon": str(raw.get("width_vs_exact_epsilon") or UNKNOWN_WORD),
+        "merge_gap_minutes": None if gap_of_merge is None else int(math.floor(gap_of_merge / _MINUTE)),
         "r01": r01,
+        "r01_matched_at_site_gap": r01_matched_at_site_gap,
+        "episodes_total_at_site_gap": len(at_site_gap),
+        "runs_in_r01": runs_in_r01,
         "stays_in_r01": stays_in_r01,
         "stays_over_cap_in_r01": stays_over_cap_in_r01,
         "gaps_in_r01": gaps_between(raw, p_lo, p_hi),
@@ -741,8 +830,10 @@ def render_text(report: Mapping[str, Any]) -> list[str]:
     not_covered = report["exact_rule"]["at_limit_not_covered"]
     lines = [
         f"pinned probe: verdict={report['verdict']} rule={report['rule']} r01={r01['result']} "
-        f"reason={r01['reason'] or '-'} matched={r01['matched']} cap_source={report['cap_source']} "
-        f"cap_minutes={report['cap_minutes']} stays_in_r01={report['stays_in_r01']} "
+        f"reason={r01['reason'] or '-'} matched={r01['matched']} "
+        f"matched_at_site_gap={report['r01_matched_at_site_gap']} cap_source={report['cap_source']} "
+        f"cap_minutes={report['cap_minutes']} merge_gap_minutes={report['merge_gap_minutes']} "
+        f"stays_in_r01={report['stays_in_r01']} "
         f"stays_over_cap_in_r01={report['stays_over_cap_in_r01']} "
         f"cases_lost={','.join(report['cases_lost']) or '-'} at_limit_not_covered={len(not_covered)} "
         f"channel={report['channel']} channels={report['channels']} usable={report['usable']} "
@@ -751,7 +842,9 @@ def render_text(report: Mapping[str, Any]) -> list[str]:
     for e in report["episodes"]:
         lines.append(f"episode week={e['week']} length={e['length']} reaches_file_end={e['reaches_file_end']} "
                      f"overlaps_r01={e['overlaps_r01']} starts_in_calibration_week={e['starts_in_calibration_week']} "
-                     f"exact_rows_covered={e['exact_rows_covered']}")
+                     f"exact_rows_covered={e['exact_rows_covered']} "
+                     f"joined_off_limit={e['joined_gaps'][OFF_LIMIT]} joined_missing={e['joined_gaps'][MISSING]} "
+                     f"at_limit_percent={e['at_limit_percent']}")
     lines.append("gaps (off_limit/missing) " + _bands(report["gaps_in_r01"]))
     lines.append("gaps_window (off_limit/missing) " + _bands(report["gaps_in_r01_window"]))
     for e in not_covered:
