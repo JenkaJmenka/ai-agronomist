@@ -46,6 +46,7 @@ def test_registry_lists_registered_kinds():
         "pair_air_canopy",
         "pair_redundant",
         "activity_in_empty_house",
+        "setpoint_not_reached",
     ]
     assert all(isinstance(d, SiteDetector) for d in dets)
 
