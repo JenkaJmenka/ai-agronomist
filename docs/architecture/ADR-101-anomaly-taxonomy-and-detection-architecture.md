@@ -3021,3 +3021,204 @@ additive, and R01 cannot pass after step 1 on any word (it counts every source, 
 - Not verified (no shell): which existing probe tests pin the report's keys or printed lines beyond those read
   (`test_pinned_probe.py:304-330`); the fixture of the upload test; everything §11.9.7 lists.
 - No score and no test count is briefed.
+
+### 11.10 Amendment of 2026-12-28: `setpoint_not_reached` and `pinned_at_limit` are shown in the episode list (gate record; `T-SHOW-1` to `T-SHOW-4`; the production variable; Mac run M10)
+
+Goal: the brief `analysis/detection-refactor/show-two-kinds-brief-2026-12-28.md`.
+
+**Gate record (ADR-030 §9, R10). Eugene, 2026-12-28 16:36, typed «Так епізоди показувати»**, answering the
+coordinator's question about showing these two kinds in the episode list. The question said that the list row
+also turns on alert mode in production and that nothing is sent outside. **The gate covers
+`setpoint_not_reached` and `pinned_at_limit` only.** `stuck_tolerant`, `pair_psychrometric`, `pair_air_canopy`,
+`pair_redundant` and `activity_in_empty_house` stay exactly as today: their switches and the production
+force-off. This lifts the last sentence of §11.9.8 ("Neither the switch nor the variable is planned") for these
+two kinds, and answers the question of §11.9.6. No number, rule or definition of §11.8 or §11.9 changes.
+
+The words of both kinds stay "probably" and "cause unknown":
+
+- `pinned_at_limit`: the humidity reading stayed at its physical limit for longer than in any clean week of
+  this site; the humidity sensor is probably faulty (rule D25a).
+- `setpoint_not_reached`: on a day's average the air stayed below its heating setpoint by more than in any
+  clean week; the cause is not known (rule D24a).
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; §3.1, §11.8.4, §11.9 (all), the head of §11.9.8; `src/config.py:2965-3118`;
+`src/api/services/site_detection_alerts.py` (all), `site_detection_runner.py:440-500`, `:730-782`, `:889-1111`,
+`site_detection_data.py:303-374`, `site_detector_store.py:226-240`, `anomaly_episode_service.py:729-809`,
+`llm/site_detectors.py` (all), `llm/f1.py:81-109`; `src/models/site_detection/budget.py:59-83`;
+`src/db/models.py:759-765`; `web/features/anomalies/components/DetectorEpisodeCard.tsx` (all), its test
+`:100-147`, `web/lib/severity.ts` (all), `severity.test.ts:198-239`; `tests/research/control_set/episodes.py:1-256`;
+`tests/models/test_site_detection_switch.py` (all), `test_site_detection_kill_switch.py:28-167`,
+`test_site_detection_pinned_at_limit.py:371-386`, `test_site_detection_setpoint_check.py:289-298`;
+`tests/api/test_site_detection_pinned_kind.py:1-30`, `:105-327`, `test_site_detection_setpoint_kind.py:108-224`,
+`test_site_detection_invariance.py:370-389`. Grep over `src/`, `tests/` and `web/` for the switch, the two ids,
+`fault_type_for`, the headline, the card texts and the reasoning line. **Not read:** `setpoint_check.py` and
+`pinned_at_limit.py` beyond the Grep; the timer; the F1 enqueue and its caps; the review queue; the knowledge
+base; `tests/api/golden/`; Railway variables (the production value `all` is the brief's).
+
+#### 11.10.1 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D26 | Where the gate is recorded | Here, and in the comment of the two switch lines. The gate test learns the two ids through `RECORDED_OUTSIDE_GATES` (`test_site_detection_switch.py:28`), with this section as the record | A new row in the ADR-030 gate table: the test parses rows `PR-G3` and `PR-G4` only and pins the `PR-G3` row by a sentinel (`:69`); a new row would need a parser change for no gain |
+| D27 | Order of the merges | Labels first, the switch last: `T-SHOW-4` depends on `T-SHOW-1`, `-2`, `-3`. At no commit of `main` does a list row of these kinds read `unknown`, the id's words or the neutral reason | The switch first (the brief's order): a dev or scratch site without the force-off would show the unreadable row between the merges. Production is safe either way (`all`) |
+| D28 | Fault type of the alert row | The taxonomy id itself (§3.1 rows 8 and 11): `setpoint_not_reached`, `pinned_at_limit`. Labels in `FAULT_LABELS`: "Heating setpoint not reached", "Reading held at its limit". `anomaly_episodes.fault_type` has no CHECK and no application list on this writer (`models.py:759-765`) | `humidity_fault`: it is the label of the psychrometric inconsistency, type 10. `temp_band_low` or `under_heating`: labels of other rules of type 8 that are held off; one label for two sources hides which rule spoke. `stuck_fault`: type 6, and it would say "stuck" without "probably" |
+| D29 | Severity | Stays `unclassified`, as for every site kind (`site_detection_alerts.py:58`). No severity rule exists for a site kind; the row sorts below `normal` | `warning` or `urgent`: a typed judgement with no evidence, against "probably" and "cause unknown". If Eugene wants these rows above `normal`, that is one more question, not part of this gate |
+| D30 | Headline of the row (backend) | Fixed words per kind, no number, the channel after the colon as today: "Sensor probably faulty, reading held at its physical limit: <channel>" and "Air below its heating setpoint, cause unknown: <channel>". Every other kind keeps "Sensor check (<id words>): <channel>" byte for byte | Today's text for the two: "Sensor check (pinned at limit): humidity" says neither "probably" nor "sensor" |
+| D31 | The LLM explainer (ADR-056) | Two fixed reasoning lines in `reasoning_for`, no number. The system prompt and `PROMPT_VERSION` are not touched | Leaving it: see §11.10.3 |
+| D32 | Card name and reason (web) | One entry per id in the two maps of the one card component: "Humidity held at its physical limit" / "The humidity reading stayed at its physical limit for longer than in any clean week of this site. The humidity sensor is probably faulty." and "Air below its heating setpoint" / "On a day's average, the air stayed below its heating setpoint by more than in any clean week of this site. The cause is not known." No digit (the card test forbids one), no new class: light and dark follow the tokens the card already uses | A second component or a per-page text: against the one-component rule (Eugene, 16 Dec) |
+| D33 | Alert rows and later calibrations | Accepted as it is for every alerting kind: see F22 | Exempting the two kinds from rule (b)/(c) of the clean weeks: it would let a later calibration learn the cap from the fault (§11.9.4 step 2 (c)) |
+
+#### 11.10.2 Answer 1: what the budget does for these two kinds
+
+A binding alerts only when the kind's switch is `True`, the kind is not muted at the greenhouse, and the kind
+meets the budget at this site (`site_detection_runner.py:752-771`): the out-of-fold counts per clean week,
+summed over the kind's bindings, with median <= 1 and p90 <= 3 (`budget.py:75-83`, linear p90).
+
+- **Both rules are built so that no calibration week holds an episode** (§11.8.4, §11.9.2). Out of fold, a week
+  is detected with parameters learned without it, so only the week that holds the site's clean maximum can
+  count episodes: the longest clean stay for `pinned_at_limit`, the largest clean `deficit24` for
+  `setpoint_not_reached`.
+- `pinned_at_limit` at tenant_1: M7 read no at-limit sample in any calibration week (§11.9.8), so every fold
+  counts 0 and the budget is met. Not measured on the merged kind.
+- `setpoint_not_reached`: the peak week counts the runs above the second-largest peak. One such week among
+  eight passes when it holds at most 10 episodes, among four when at most 4 (linear p90). **Not measured**: the
+  stored `budget.week_counts` of the binding says it, and M10 reads it.
+- **Demotion later** (`:1086-1110`): more than 3 alert episodes of one binding, by onset, in each of the two
+  newest complete weeks sets the binding to `shadow` with the reason over budget, and that state is kept by
+  later calibrations (`:665`, `:762`).
+- **What the grower sees when the budget is not met or the binding is demoted: nothing new.** New episodes are
+  stored as shadow rows and are not in the list; no message in the list says so. The state and its reason are on
+  the coverage page (`GET /sites/{greenhouse_id}/detectors`). Rows already in the list stay. An episode row
+  keeps the mode it was first written with (`site_detector_store.py:233-236`).
+- **The same rule means stored shadow rows do not turn into list rows.** After the variable is changed in
+  production, the shadow rows of both kinds that already exist stay shadow, also when a later run sees the same
+  episode again (same key, mode kept). A list row appears only for an episode with a new onset, or after the
+  site's data is cleared and uploaded again. **Eugene must be told this before step 4 of §11.10.5.**
+- **The first run calibrates on the file that holds the fault** (ADR-102 D5). A shortfall or a stay that lies
+  in the calibration weeks is learned as normal and never reported. At tenant_1 the month at the limit is kept
+  out of the calibration by the exact rule's rows (F12); nothing keeps the cold weeks out for
+  `setpoint_not_reached` except rows of other rules in the same weeks.
+
+#### 11.10.3 Answer 2: the alert row, and the explainer
+
+- `fault_type_for` (`site_detection_alerts.py:72-74`) gives `unknown` for both ids today. D28 changes it for
+  these two ids only. The episode list does not print the fault type (no reader under
+  `web/features/anomalies/components/Episode*`); the label is for the API, the grouped anomaly views and any
+  later reader.
+- **The explainer already knows the ids.** `SITE_DETECTOR_IDS` is read from the registry
+  (`llm/site_detectors.py:12`), so rule 8 of the F1 prompt already names both kinds (`f1.py:98-103`): every
+  confidence is "low", and the cause must cite readings of the episode window, else the answer is `unknown`.
+- **What it does not know is what they mean.** Its rule-hit line would be "Detector pinned_at_limit
+  contributed to this episode" (`:29`). Nothing then tells the model that the check reads a duration at a
+  limit, so it may explain a month at 100 % as real saturation, and the card would show "Likely cause: ..."
+  against its own reason line. D31 adds the two sentences. The knowledge base and the evidence pack were not
+  read; they may still describe 100 % as saturation.
+- **Finding F20. "Nothing is sent outside" holds for notifications only.** An upload offers every linked site
+  alert row to F1 (`cold_run_upload.py:495-497`, `upload_consumer.py:740-742`). Where `LLM_ENABLED` is on, the
+  evidence of each new alert row of these two kinds goes to the LLM provider, as it does for every other alert
+  row, and costs a call. The production value of `LLM_ENABLED` was not read. It is in the sentence Eugene types
+  (§11.10.5).
+
+#### 11.10.4 What can hide or double-count in the list
+
+| # | What | Read at | Effect |
+|---|---|---|---|
+| F21 | The duplicate suppression concerns `stuck_tolerant` only | `site_detection_alerts.py:255-281` | **Confirmed.** A `pinned_at_limit` row is written whatever `stuck_fault` rows cover it, and the exact rule's rows stay. At tenant_1 the month shows as ONE row "sensor probably faulty" **plus** the exact rule's pieces (17 in M7) on the same channel. Removing the pieces is step 2 of §11.9.4, not planned here |
+| F22 | An alert row blocks its weeks for later calibrations of **every** kind of the scope | `site_detection_data.py:323-333`, rules (b) and (c) | Shadow rows did not. After the first alert row, a re-upload or a timer run calibrates every kind without those weeks, and may reach for older clean weeks. At tenant_1 the weeks of both kinds already hold exact-rule rows (§11.9.8: weeks 47 to 51), so no change is expected; not measured. M10 step 3 measures. For `pinned_at_limit` this is condition (c) of §11.9.4 step 2 |
+| F23 | Two rows for one cold month | §11.9.1 F14 | `setpoint_not_reached` (air) and `pinned_at_limit` (humidity) overlap in R14 and R01. Two channels, two rows; nothing joins them (R3 is not built) |
+| F24 | Other rows of type 8 | §3.1 row 8 | `under_heating` and the temperature band rows can cover the same days where they fire. Not suppressed |
+| F25 | Hidden: stored shadow rows | §11.10.2 | Episodes found before the change never enter the list |
+| F26 | Hidden: budget, mute, marked period | `runner:761-771`, `alerts:249-251` | Budget not met or demoted: shadow, silently. Muted at the greenhouse: no row. Neither kind declares a crop assumption (`test_site_detection_pinned_at_limit.py:382-386`; for `setpoint_check.py` by Grep only), so a marked empty period does not hide them |
+| F27 | Hidden: one row for two bindings with the same channel and onset | `alerts:282-288` | Does not arise: each binding has its own air or humidity channel |
+| F28 | Hidden: the page limit and synthetic rows | `anomaly_episode_service.py:753-768` | As for every site kind |
+
+#### 11.10.5 Production: the variable (not an agent's task)
+
+Read in `src/config.py:3061-3118`: the value is split on commas, each token stripped and lower-cased, empty
+ones dropped; `all`, **or any token that is not a key of the switch map**, forces every kind off; otherwise
+exactly the listed kinds are forced off and the rest keep the merged value. The mute API reads the variable
+through the same function (`site_detector_mutes.py:124-125`). All five ids below are keys of the map
+(`:3016-3022`). So the list keeps every other kind off, as `all` does today, and lets the two kinds follow the
+merged switch. Read once at import: the service must restart (a Railway variable change redeploys it).
+
+The exact string, no quotes, no spaces:
+
+```
+stuck_tolerant,pair_psychrometric,pair_air_canopy,pair_redundant,activity_in_empty_house
+```
+
+Order of the steps. **The code first, the variable after, never before.**
+
+1. `T-SHOW-1`, `-2`, `-3` merged, then `T-SHOW-4`. CI green on each.
+2. `main` deployed on api and worker with the variable still `all`. Nothing changes for the grower. The start
+   log line of both services names all seven ids as forced off.
+3. Mac run M10 (§11.10.6) read by the orchestrator and shown to Eugene with: the list rows it produced, F20,
+   F21, F22, and the sentence of §11.10.2 on stored shadow rows.
+4. Eugene types the sentence below in the thread. Without it nobody changes the variable.
+5. The variable is set to the string above on the **worker** and on the **api** (both: site detectors run in
+   both; `config.py:3008-3010`). The api stays one replica.
+6. Check: the start log line of both services names exactly the five ids; the coverage page shows the two kinds
+   without "forced off". To go back: set `all` again on both.
+
+The sentence Eugene types:
+
+> Так, на проді змінити SITE_DETECTOR_ALERTING_FORCE_OFF з all на
+> stuck_tolerant,pair_psychrometric,pair_air_canopy,pair_redundant,activity_in_empty_house на api і на worker.
+> Нові рядки setpoint_not_reached і pinned_at_limit ідуть в LLM-пояснення там, де LLM_ENABLED увімкнено.
+
+Two limits of the list form. A typo in one id forces every kind off (the safe side; the log says which token).
+**A kind added later with a merged `True` will alert in production without a change of the variable**: `all`
+caught it, the list does not. Whoever records the next gate must read this line.
+
+#### 11.10.6 Mac run M10 (free; a person on Eugene's Mac; after the merge of `T-SHOW-4`)
+
+**Is it true that the score reads shadow and alert rows alike? Yes, on one upload.**
+`read_episodes_counted` builds one episode per `site_detector_episodes` row whatever its mode
+(`episodes.py:224-230`) and drops the `anomaly_episodes` row a site row links to (`:204`, `:210-212`), so an
+alert episode is counted once, as its shadow form was. `score.py` does not read `mode` (Grep). The run makes
+one upload into an empty scratch site (`episodes.py:13-17`): the calibration runs before the first alert row
+exists, so F22 cannot act inside it. "13 of 23" is the brief's figure and no target.
+
+| Step | Command | Pre-registered reading |
+|---|---|---|
+| 1 | `run_all` on the commit of `main` just before the merge of `T-SHOW-4`, and on `main` after it, `SITE_DETECTOR_ALERTING_FORCE_OFF` unset | `set_version` and `cases_sha256` equal, else not comparable. **Every case has the same result and the same matched count in both runs.** `meta.rows_by_table.anomaly_episodes` and `meta.dropped_linked_rows` are both higher after, by the same number: the alert rows of the two kinds. Any case that differs: back to the architect, the variable is not changed |
+| 2 | One real upload on a scratch database with the merged `main` (the same run's scratch site, or the product upload path), then the rows | The two kinds have `site_detector_episodes` rows with mode `alert`, each linked to an `anomaly_episodes` row whose detector is the kind's id and whose fault type is D28's. Reported: the count per kind, the state and `budget.week_counts` of each binding. A binding in `shadow` with the budget reason: reported to Eugene as it is; nothing is tuned |
+| 3 | The same file uploaded a second time into the same scratch site | Reported, not a condition: whether the calibration weeks, the state or the episode count of any kind differ from the first upload (F22) |
+
+Whether `run_all` can keep its scratch site for steps 2 and 3 was not read (`episodes.py:33` removes it); if it
+cannot, the person uses a local scratch database and the product upload, and the report says which.
+
+#### 11.10.7 Tasks
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-SHOW-1` | backend-engineer | D28 and D30: the fault type and the headline of the two kinds | none while the switch is off (no alert row exists) |
+| `T-SHOW-2` | backend-engineer | D31: the two reasoning lines for F1 | none while the switch is off |
+| `T-SHOW-3` | frontend-engineer | D32: name and reason on the card; D28's two labels | none while the switch is off |
+| `T-SHOW-4` | ml-engineer | The two switches `True` with the gate record; every test that pins the map follows, in one pass | **alert rows of the two kinds wherever the force-off does not hold** |
+
+`T-SHOW-1`, `-2`, `-3` are independent. `T-SHOW-4` needs all three merged (D27). Tests that pin the switch map
+or the shadow mode of the two kinds, found by Grep and put in the scope of `T-SHOW-4`:
+`tests/models/test_site_detection_switch.py:28`, `:75-78`; `test_site_detection_kill_switch.py:154-164`;
+`test_site_detection_pinned_at_limit.py:371-377`; `test_site_detection_setpoint_check.py:289-295`;
+`tests/api/test_site_detection_pinned_kind.py:253-270`, `:273-290`, `:293-308`, `:312-327`;
+`test_site_detection_setpoint_kind.py:171-181`, `:184-192`, `:195-208`, `:211-224`. Tests that set the map
+themselves and do not pin it: `test_site_detection_invariance.py:88-89`, `test_site_detection_alerts.py:494-495`,
+`test_site_detector_mute_api.py:29`, `test_site_detectors_api.py:237-242`, `test_site_detection_runner.py:235`.
+The registered kinds do not change, so their pins (`test_site_detection_contracts.py:44-51`,
+`test_site_detection_pair_checks.py:158`) stay.
+
+#### 11.10.8 Limits
+
+- Nothing was run. Whether either kind reaches the state `alerting` on the two generated sites of the kind
+  tests is not known; `T-SHOW-4` measures it in its STEP 0 and stops if the budget holds a kind in shadow.
+- Tests that run a full upload with the merged switches and count `anomaly_episodes` rows may see new rows.
+  Those found by Grep are in the scope of `T-SHOW-4` as candidates (`tests/api/test_regime_periods_control_cases.py`,
+  `tests/research/control_set/`). `tests/api/golden/` is **not** in scope: a changed golden is a finding, and
+  the worker stops.
+- F22 is read from the code, not measured.
+- The severity question of D29 and the production value of `LLM_ENABLED` (F20) are open with Eugene.
+- The gate was given on the coordinator's wording "nothing is sent outside"; F20 narrows it. The sentence of
+  §11.10.5 carries the correction, so the variable is not changed on the first wording alone.
+- No score and no test count is briefed.
