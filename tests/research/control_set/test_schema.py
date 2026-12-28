@@ -462,7 +462,8 @@ def test_types_sources_point_at_known_types(committed_types):
     types, sources = committed_types["types"], committed_types["sources"]
     assert sources, "no sources"
     assert set(sources) == {"stuck_fault", "stuck_tolerant", "pair_air_canopy", "pair_psychrometric",
-                            "pair_redundant", "statistical", "noise", "drift_watch", "setpoint_not_reached"}
+                            "pair_redundant", "statistical", "noise", "drift_watch", "setpoint_not_reached",
+                            "pinned_at_limit"}
     assert all(key in types for key in sources.values())
     assert sources["drift_watch"] == "drift"
     assert all(sources[k] == k for k in sources if k != "drift_watch")
@@ -478,7 +479,7 @@ def test_every_type_has_a_target_name_or_none(committed_types):
                                    "pair_divergence", "setpoint_not_reached", "drift",
                                    "stuck_at_physical_limit"}
     types = committed_types["types"]
-    assert len(types) == 18
+    assert len(types) == 19
     for key, entry in types.items():
         assert "target" in entry, key
         assert entry["target"] is None or entry["target"] in schema.TARGET_NAMES, key
