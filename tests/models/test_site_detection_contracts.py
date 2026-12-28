@@ -47,6 +47,7 @@ def test_registry_lists_registered_kinds():
         "pair_redundant",
         "activity_in_empty_house",
         "setpoint_not_reached",
+        "pinned_at_limit",
     ]
     assert all(isinstance(d, SiteDetector) for d in dets)
 
