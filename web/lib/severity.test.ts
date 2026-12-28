@@ -225,6 +225,9 @@ describe("FAULT_LABELS", () => {
       "out_of_bounds",
       "thermodynamic_contradiction",
       "humidity_fault",
+      // Site-detector fault types (T-SHOW-1, ADR-101 §11.10).
+      "setpoint_not_reached",
+      "pinned_at_limit",
       "unknown",
     ];
     for (const faultType of backendFaultTypes) {
@@ -250,5 +253,10 @@ describe("FAULT_LABELS", () => {
 
   it("thermodynamic_contradiction label is 'Thermodynamic contradiction'", () => {
     expect(FAULT_LABELS.thermodynamic_contradiction).toBe("Thermodynamic contradiction");
+  });
+
+  it("labels the two site-detector fault types", () => {
+    expect(FAULT_LABELS.setpoint_not_reached).toBe("Heating setpoint not reached");
+    expect(FAULT_LABELS.pinned_at_limit).toBe("Reading held at its limit");
   });
 });

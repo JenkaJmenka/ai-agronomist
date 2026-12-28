@@ -53,6 +53,8 @@ export const FAULT_LABELS: Readonly<Record<string, string>> = {
   out_of_bounds: "Out of bounds",
   thermodynamic_contradiction: "Thermodynamic contradiction",
   humidity_fault: "Humidity fault",
+  setpoint_not_reached: "Heating setpoint not reached",
+  pinned_at_limit: "Reading held at its limit",
   unknown: "Unknown / unclassified",
 };
 
