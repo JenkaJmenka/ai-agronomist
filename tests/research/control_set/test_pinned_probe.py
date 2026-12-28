@@ -169,21 +169,126 @@ def test_a_month_at_the_limit_with_short_excursions_is_one_episode_and_healthy_n
     assert only["channels"] == [CH] and only["sources"] == [pp.SOURCE]
 
 
-def test_an_hour_off_the_limit_splits_the_stay() -> None:
+def _pairs(runs) -> list[tuple[dt.datetime, dt.datetime]]:
+    return [(a.to_pydatetime(), b.to_pydatetime()) for a, b in runs]
+
+
+def test_a_dip_shorter_than_the_cap_does_not_end_the_stay_and_one_as_long_as_the_cap_does() -> None:
     from src.config import SITE_DETECTOR_EPISODE_GAP_MINUTES
 
-    gap = dt.timedelta(minutes=SITE_DETECTOR_EPISODE_GAP_MINUTES)
+    five = dt.timedelta(minutes=5)
+    cap = dt.timedelta(hours=3)
     first_end = T(0, 2)
     for how in ("off", "missing"):
-        apart = frame(1, at=[(T(0), T(0, 4))], **{how: [(first_end + dt.timedelta(minutes=5),
-                                                         first_end + gap - dt.timedelta(minutes=5))]})
-        closer = frame(1, at=[(T(0), T(0, 4))], **{how: [(first_end + dt.timedelta(minutes=5),
-                                                          first_end + gap - dt.timedelta(minutes=10))]})
-        two = pp.stays(apart[CH], LEVEL, "upper", STEP)
-        one = pp.stays(closer[CH], LEVEL, "upper", STEP)
-        assert [(a.to_pydatetime(), b.to_pydatetime()) for a, b in two] == [(T(0), first_end),
-                                                                          (first_end + gap, T(0, 4))], how
-        assert [(a.to_pydatetime(), b.to_pydatetime()) for a, b in one] == [(T(0), T(0, 4))], how
+        # rule D25a with a cap of 3 h: the next at-limit sample 5 minutes less than the cap away joins, the cap away
+        # does not (merge_runs: less than the gap is one run)
+        closer = frame(1, at=[(T(0), T(0, 10))], **{how: [(first_end + five, first_end + cap - 2 * five)]})
+        apart = frame(1, at=[(T(0), T(0, 10))], **{how: [(first_end + five, first_end + cap - five)]})
+        assert _pairs(pp.stays(closer[CH], LEVEL, "upper", STEP, pd.Timedelta(cap))) == [(T(0), T(0, 10))], how
+        assert _pairs(pp.stays(apart[CH], LEVEL, "upper", STEP, pd.Timedelta(cap))) == [
+            (T(0), first_end), (first_end + cap, T(0, 10))], how
+        # the unbroken runs split both (the dip is longer than the site gap)
+        assert len(pp.unbroken_runs(closer[CH], LEVEL, "upper", STEP)) == 2, how
+
+    gap = dt.timedelta(minutes=SITE_DETECTOR_EPISODE_GAP_MINUTES)
+    short_cap = pd.Timedelta(gap / 2)
+    for how in ("off", "missing"):
+        apart = frame(1, at=[(T(0), T(0, 4))], **{how: [(first_end + five, first_end + gap - five)]})
+        closer = frame(1, at=[(T(0), T(0, 4))], **{how: [(first_end + five, first_end + gap - 2 * five)]})
+        two = pp.unbroken_runs(apart[CH], LEVEL, "upper", STEP)
+        one = pp.unbroken_runs(closer[CH], LEVEL, "upper", STEP)
+        assert _pairs(two) == [(T(0), first_end), (first_end + gap, T(0, 4))], how
+        assert _pairs(one) == [(T(0), T(0, 4))], how
+        # a cap shorter than the site gap changes nothing against the unbroken runs
+        assert pp.stays(apart[CH], LEVEL, "upper", STEP, short_cap) == two, how
+        assert pp.stays(closer[CH], LEVEL, "upper", STEP, short_cap) == one, how
+
+
+MONTH = (T(28, 12), T(58, 12))                                   # thirty days at the limit
+MONTH_OFF = [(T(32, 8), T(32, 9, 55)), (T(40, 8), T(40, 12, 55))]  # two hours and five hours off the limit
+MONTH_MISSING = [(T(48, 8), T(48, 10, 55))]                       # three hours without a row
+
+
+def _gate() -> dt.timedelta:
+    from src.config import STUCK_WALLCLOCK_MIN_HOURS
+
+    return dt.timedelta(hours=float(STUCK_WALLCLOCK_MIN_HOURS))
+
+
+def _month(extra_off=()) -> pd.DataFrame:
+    """Weeks 0 to 3 healthy (no at-limit sample: the cap is the exact gate), then :data:`MONTH` with its dips."""
+    return frame(70, at=[MONTH], off=[*MONTH_OFF, *extra_off], missing=MONTH_MISSING)
+
+
+def test_a_month_with_dips_of_hours_is_one_episode_under_d25a_and_pieces_at_the_site_gap() -> None:
+    raw = analyse(_month(), [0, 1, 2])
+    assert raw["usable"] is True and raw["cap_source"] == pp.EXACT_GATE
+    assert raw["cap"] == pd.Timedelta(_gate()) and raw["merge_gap"] == pd.Timedelta(_gate())
+    assert len(raw["episodes"]) == 1
+    only = raw["episodes"][0]
+    assert (score._ts(only["start"]), score._ts(only["end"])) == MONTH
+    # rule D25 would cut the month at each of the three dips
+    assert [(score._ts(e["start"]), score._ts(e["end"])) for e in raw["episodes_at_site_gap"]] == [
+        (T(28, 12), T(32, 7, 55)), (T(32, 10), T(40, 7, 55)), (T(40, 13), T(48, 7, 55)), (T(48, 11), T(58, 12))]
+    assert len(raw["runs"]) == 4
+    assert raw["episode_facts"][0]["joined_gaps"] == {pp.OFF_LIMIT: 2, pp.MISSING: 1}
+    # 8641 samples in the month, 36 rows missing, 84 off the limit: floor(100 * 8521 / 8605)
+    assert raw["episode_facts"][0]["at_limit_percent"] == 99
+
+    # one more dip in which consecutive at-limit samples are exactly the cap apart ends the stay
+    a = T(52, 8)
+    split = analyse(_month(extra_off=[(a + dt.timedelta(minutes=5), a + _gate() - dt.timedelta(minutes=5))]),
+                    [0, 1, 2])
+    assert split["cap"] == raw["cap"]
+    assert [(score._ts(e["start"]), score._ts(e["end"])) for e in split["episodes"]] == [
+        (T(28, 12), a), (a + _gate(), T(58, 12))]
+    assert [f["joined_gaps"] for f in split["episode_facts"]] == [{pp.OFF_LIMIT: 2, pp.MISSING: 1},
+                                                                  {pp.OFF_LIMIT: 0, pp.MISSING: 0}]
+
+
+def _two_runs_a_night(second_start_hour: int) -> pd.DataFrame:
+    """Weeks 0 and 1: each night at the limit 00:00 to 04:00 and again for 4 h from ``second_start_hour``;
+    a day at the limit on day 15."""
+    first = [(T(d, 0), T(d, 4)) for d in range(14)]
+    second = [(T(d, second_start_hour), T(d, second_start_hour + 4)) for d in range(14)]
+    return frame(21, at=[*first, *second, (T(15, 0), T(16, 0))])
+
+
+def test_the_cap_is_measured_on_unbroken_runs_and_clean_weeks_that_join_are_not_usable() -> None:
+    raw = analyse(_two_runs_a_night(7), [0, 1])          # a dip of three hours between two runs of four
+    assert raw["cap_hours"] == 4.0 and raw["cap_source"] == pp.CLEAN_WEEKS
+    assert raw["usable"] is False
+    assert raw["not_usable_reason"] == pp.CLEAN_STAYS_JOIN == "clean_stays_join"
+    assert raw["episodes"] == [] and raw["episode_facts"] == []
+    assert [score._ts(e["start"]) for e in raw["episodes_at_site_gap"]] == [T(15, 0)]
+
+    wide = analyse(_two_runs_a_night(8), [0, 1])         # the two runs exactly four hours apart
+    assert wide["cap_hours"] == 4.0 and wide["cap_source"] == pp.CLEAN_WEEKS
+    assert wide["usable"] is True and wide["not_usable_reason"] is None
+    calibration = [w for w in wide["weeks"] if w["in_calibration"]]
+    assert len(calibration) == 2
+    assert [w["stays_over_cap"] for w in calibration] == [0, 0]
+    assert [w["longest_stay_minutes"] for w in calibration] == [240, 240]
+    assert [w["stays_over_cap"] for w in wide["weeks"] if not w["in_calibration"]] == [1]
+    assert starts(wide) == [T(15, 0)]
+
+
+def test_two_touches_less_than_the_cap_apart_are_one_stay_longer_than_the_cap() -> None:
+    # ADR-101 section 11.9.8, "an episode can be made of touches": pinned as the rule's known limit, not a bug
+    gate = _gate()
+    hour = dt.timedelta(hours=1)
+    first, second = (T(15, 0), T(15, 1)), (T(15, 0) + gate, T(15, 1) + gate)   # inner gap: gate less one hour
+    raw = analyse(frame(21, at=[first, second]), [0, 1])
+    assert raw["cap_source"] == pp.EXACT_GATE and raw["cap"] == pd.Timedelta(gate) and raw["usable"] is True
+    assert second[1] - first[0] > gate and second[0] - first[1] < gate
+    assert [(score._ts(e["start"]), score._ts(e["end"])) for e in raw["episodes"]] == [(first[0], second[1])]
+    assert raw["episodes_at_site_gap"] == []
+    facts = raw["episode_facts"][0]
+    assert facts["joined_gaps"] == {pp.OFF_LIMIT: 1, pp.MISSING: 0}
+    samples = int((second[1] - first[0]) / dt.timedelta(minutes=5)) + 1
+    at = 2 * (int(hour / dt.timedelta(minutes=5)) + 1)
+    assert facts["at_limit_percent"] == (100 * at) // samples
+    assert facts["at_limit_percent"] < 50
 
 
 def test_a_stay_as_long_as_the_cap_is_no_episode_and_one_sample_longer_is() -> None:
@@ -273,7 +378,8 @@ def test_exact_rows_at_the_limit_longer_than_the_cap_are_always_covered() -> Non
         "not_at_limit_in_r01": 0,
     }
     assert rep["episodes"] == [{"week": 2, "length": "1_to_7_days", "reaches_file_end": False, "overlaps_r01": True,
-                                "starts_in_calibration_week": False, "exact_rows_covered": 1}]
+                                "starts_in_calibration_week": False, "exact_rows_covered": 1,
+                                "joined_gaps": {pp.OFF_LIMIT: 0, pp.MISSING: 0}, "at_limit_percent": 100}]
     assert [w["exact_at_limit_rows"] for w in rep["weeks"]] == [0, 0, 1, 1]
     # the step-2 case: its only exact match is the short freeze at the limit
     assert rep["r04"]["stuck_fault"] == [{"week": 3, "length": "under_6_h", "at_limit": True,
@@ -311,7 +417,7 @@ def test_report_is_counts_only() -> None:
     assert [p["at_stay_edge"] for p in rep["r01_other_pieces"]["stuck_tolerant"]] == [False, True]
     assert [p["channels"] for p in rep["r01_other_pieces"]["noise"]] == [[CH]]
     lines = pp.render_text(rep)
-    assert lines[0].startswith("pinned probe: verdict=") and "rule=D25" in lines[0]
+    assert lines[0].startswith("pinned probe: verdict=") and "rule=D25a " in lines[0]
     assert sum(line.startswith("episode ") for line in lines) == len(rep["episodes"]) == 1
     assert sum(line.startswith("exact_not_covered ") for line in lines) == 1
     assert sum(line.startswith("piece ") for line in lines) == 3
@@ -328,6 +434,42 @@ def test_report_is_counts_only() -> None:
     nested["episodes"][0]["start"] = raw["episodes"][0]["start"]
     with pytest.raises(ValueError):
         pp.check_counts_only(nested)
+
+
+def test_report_names_the_rule_and_remeasures_the_count_on_unbroken_runs() -> None:
+    from src.config import SITE_DETECTOR_EPISODE_GAP_MINUTES
+
+    raw = analyse(_month(), [0, 1, 2])
+    rep = report(raw, [case(TARGET, *MONTH)])
+    pp.check_counts_only(rep)
+    assert rep["rule"] == pp.RULE == "D25a"
+    assert rep["cap_minutes"] == int(_gate() / dt.timedelta(minutes=1))
+    assert rep["merge_gap_minutes"] == max(SITE_DETECTOR_EPISODE_GAP_MINUTES, rep["cap_minutes"])
+    # D25a joins the month; the count of D25 is re-measured on the unbroken runs
+    assert rep["r01"]["matched"] == 1 and rep["stays_in_r01"] == 1 and rep["stays_over_cap_in_r01"] == 1
+    assert rep["r01_matched_at_site_gap"] == 4
+    assert rep["episodes_total_at_site_gap"] == 4
+    assert rep["runs_in_r01"] == 4
+    assert [(e["joined_gaps"], e["at_limit_percent"]) for e in rep["episodes"]] == [
+        ({pp.OFF_LIMIT: 2, pp.MISSING: 1}, 99)]
+    for key in ("merge_gap_minutes", "r01_matched_at_site_gap", "episodes_total_at_site_gap", "runs_in_r01"):
+        assert type(rep[key]) is int, key
+    lines = pp.render_text(rep)
+    assert "rule=D25a " in lines[0] and "matched=1 " in lines[0] and "matched_at_site_gap=4 " in lines[0]
+    assert f"merge_gap_minutes={rep['merge_gap_minutes']} " in lines[0]
+    assert [line for line in lines if line.startswith("episode ")][0].endswith(
+        "joined_off_limit=2 joined_missing=1 at_limit_percent=99")
+
+    # a cap shorter than the site gap: the merge gap is the site gap
+    short = report(analyse(frame(21, at=[(T(d, 0), T(d, 0, 30)) for d in range(14)]), [0, 1]),
+                   [case(TARGET, T(15), T(16))])
+    assert short["cap_minutes"] == 30 and short["merge_gap_minutes"] == SITE_DETECTOR_EPISODE_GAP_MINUTES
+    # clean weeks that join: the third reason reaches the report, the cap still gives the merge gap
+    joined = report(analyse(_two_runs_a_night(7), [0, 1]), [case(TARGET, T(15), T(16))])
+    assert joined["not_usable_reason"] == pp.CLEAN_STAYS_JOIN and joined["verdict"] == pp.NOT_USABLE
+    assert joined["merge_gap_minutes"] == 240 and joined["episodes"] == []
+    assert joined["episodes_total_at_site_gap"] == 1 and joined["r01_matched_at_site_gap"] == 1
+    pp.check_counts_only(joined)
 
 
 # ---------------------------------------------------------------------------
@@ -408,4 +550,4 @@ def test_probe_through_the_upload_returns_a_verdict_word(monkeypatch, tmp_path, 
     assert callable(calls[0]["probe"])
     written = json.loads((tmp_path / pp.REPORT_FILE).read_text(encoding="utf-8"))
     assert written["verdict"] in pp.VERDICTS and written["rule"] == pp.RULE
-    assert capsys.readouterr().out.startswith(f"pinned probe: verdict={written['verdict']} rule=D25")
+    assert capsys.readouterr().out.startswith(f"pinned probe: verdict={written['verdict']} rule=D25a ")
