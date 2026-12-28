@@ -16,8 +16,9 @@ Rules:
   no new path value (every reader and the ``EvidencePack`` path Literal keep
   their vocabulary). ``severity`` is ``'unclassified'`` (no severity exists),
   ``peak_score`` NULL (the LSTM score is not an input, ADR-014 B9).
-  ``fault_type`` is ``'stuck_fault'`` for ``stuck_tolerant`` and ``'unknown'``
-  for every other detector id.
+  ``fault_type`` is ``'stuck_fault'`` for ``stuck_tolerant``, the detector id
+  itself for ``setpoint_not_reached`` and ``pinned_at_limit`` (ADR-101 §11.10),
+  and ``'unknown'`` for every other detector id.
 - A linked row gets ``end_ts``, ``duration_seconds`` and ``is_ongoing`` from
   its episode, only when the linked row's detector is the episode's detector.
 - De-duplication: a ``stuck_tolerant`` episode overlapped in time by a
@@ -69,9 +70,23 @@ def _utc(ts: Optional[dt.datetime]) -> Optional[dt.datetime]:
     return ts.astimezone(dt.timezone.utc)
 
 
+# Site-detector kinds whose alert row names its own kind as the fault type
+# (ADR-101 §11.10): the grower reads the kind, not ``unknown``.
+_SELF_NAMED_FAULT_TYPES: frozenset[str] = frozenset({"setpoint_not_reached", "pinned_at_limit"})
+
+
 def fault_type_for(detector_id: str) -> str:
-    """``stuck_fault`` for ``stuck_tolerant``; ``unknown`` for every other id (ADR-030 §9.3)."""
-    return _EXACT_STUCK if detector_id == _STUCK_TOLERANT else "unknown"
+    """The ``fault_type`` of a site detector's alert row (ADR-030 §9.3, ADR-101 §11.10).
+
+    ``stuck_fault`` for ``stuck_tolerant``; the id itself for
+    ``setpoint_not_reached`` and ``pinned_at_limit``; ``unknown`` for every
+    other id, including one never seen before.
+    """
+    if detector_id == _STUCK_TOLERANT:
+        return _EXACT_STUCK
+    if detector_id in _SELF_NAMED_FAULT_TYPES:
+        return detector_id
+    return "unknown"
 
 
 def _channel_of(ep: SiteDetectorEpisode) -> str:
