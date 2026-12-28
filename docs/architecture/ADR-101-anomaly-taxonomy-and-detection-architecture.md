@@ -9,6 +9,8 @@
   **Decision recorded 2026-12-28 (§11.9):** Eugene confirmed that a month of 100 % RH is a probable sensor
   fault and must show as one episode that says so (type 11, `pinned_at_limit`). That pass adds `T-PIN-1`,
   `T-PIN-1c` and `T-PIN-2`; it amends the wording of §3.1 row 11 and covers R01 only.
+  **Amended 2026-12-28 (§11.9.8):** the Mac run M7 read `pieces`; rule D25a (a dip shorter than the cap does
+  not end a stay). That pass adds `T-PIN-1b` and re-plans `T-PIN-1c` and `T-PIN-2`.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -2615,6 +2617,10 @@ So:
 
 #### 11.9.2 Rule D25, fixed before any run
 
+**Amended by §11.9.8 (rule D25a, 2026-12-28), in the sentence of "A stay" only:** a dip shorter than the cap
+does not end a stay, and a site whose clean weeks join that way is not usable. The text below is D25 as it was
+fixed before the Mac run M7.
+
 Type 11 is owned by **P**: a limit plus a duration cap (§3.1 row 11). The limit is a physical fact already in
 the config; the cap is the site's own. No number is typed.
 
@@ -2793,3 +2799,225 @@ not seen the year's episodes when he typed it. None of this is planned as a task
   `[humidity]` and calibration weeks; that the clean weeks the runner will pick for the new kind are those
   weeks (same channels, same call, §11.8.8); whether stored rows are clamped (F11); which test files beyond the
   three pins of ADR-115 fail with a seventh kind; whether `switches.py` of the control set needs an arm.
+
+#### 11.9.8 Amendment of 2026-12-28: M7 reads `pieces`; a dip shorter than the cap does not end a stay (rule D25a); `T-PIN-1b` added, `T-PIN-1c` and `T-PIN-2` re-planned
+
+Goal: the brief `analysis/detection-refactor/r01-pieces-brief-2026-12-28.md`. **Decision source: the
+coordinator, 2026-12-28 12:32** (the recommended option under Eugene's standing rule of 23 Dec), resting on
+Eugene's own «так» of 28 Dec 11:19: the month at 100 % is ONE episode "humidity sensor probably faulty". The
+decision: go on; a dip shorter than the cap does not end a stay; "probably" stays. This is the architect pass
+that the word `pieces` calls for (§11.9.3). **Eugene has not been asked whether a sensor that leaves 100 % for
+hours and returns is one situation** (the question §11.9.3 named for `pieces`); the coordinator answered it
+from his «так». It is recorded here as the coordinator's decision, not as Eugene's word. No case, label or
+count expectation changes.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; §11.8.9, §11.9.1 to §11.9.7; **the M7 report itself**, at
+`tasks/m5/control_set_pinned_probe.json` of the main checkout (not yet under `tests/research/results/`);
+`tests/research/control_set/pinned_probe.py` (all), `test_pinned_probe.py:1-345`, `score.py:50-170`,
+`setpoint_probe.py:109`, `:250-258`, `:454-476`, `episodes.py:330-341`, `cases.json` (R01 `:15-60`, R04
+`:157-185`, the periods of R11 to R13); `src/models/site_detection/budget.py` (all), `setpoint_check.py` (all);
+`src/api/services/site_detection_runner.py:296-320`, `:925-1074`; `src/config.py:1139-1142`, `:2984-3029`,
+`:3114-3115`, `:3171`, `:3195` (Grep for the last four). **Not read:** the branch of any task; the timer;
+`stuck_tolerant.py`; the store; Railway variables (the value of `SITE_DETECTOR_ALERTING_FORCE_OFF` in
+production is the brief's).
+
+**M7 as read from the file** (`rule` D25, `commit` `1c644cda`, set v3, channel `humidity`, one candidate):
+
+| What | Value |
+|---|---|
+| Verdict | `pieces`; R01 fail, reason `count`, 14 rule episodes matched; 14 rule episodes in all, every one overlaps R01 |
+| Cap | 360 min, `cap_source` `exact_gate`, `clean_weeks_with_a_stay` 0, width `equal` to the exact rule's |
+| Stays in R01's period | 15, of them 14 longer than the cap |
+| Gaps between at-limit samples, period and window alike | under 60 min: 10 off the limit; 60 to 360 min: 10 off the limit and 4 missing data; 360 min or more: none |
+| Weeks | at-limit samples in weeks 47 to 51 only (1243 to 1967 a week); **none in any other week of the year**, none in the calibration weeks 32 to 36, 38, 40, 44 |
+| Other windows | R04 1; R11 = R12 = R13 = 0; `cases_lost` and `cases_gained` empty |
+| Exact rule | 18 rows on the channel, 17 at the limit, all 17 in R01's window and all covered; `at_limit_not_covered` empty |
+| Other R01 pieces | 2 `stuck_tolerant` (shadow, under 6 h: one `below_limit` at a stay edge, one `near_limit` inside a rule episode); 1 `noise` (under 6 h, humidity) |
+| R04 | fails today (`start_out_of_tolerance`, 1 match: an at-limit exact freeze of week 50 that starts before R04); 0 matches without the at-limit freezes |
+
+The brief's figures agree with the file on every line.
+
+**What the counts say (deduced from the report's own definitions, not measured again).**
+
+- *F15. The fourteen pieces are one chain.* Fifteen stays overlap R01's period. Fourteen gaps lie between
+  fifteen stays, and each of them has both ends inside the period (its ends are the last sample of one such
+  stay and the first of the next). The report counts exactly fourteen gaps of 60 min or more there (10 + 4),
+  all in the band 60 to 360 min, whose upper edge is excluded (`setpoint_probe.py:250-258`). So every split of
+  R01 is a gap **shorter than the cap**, and no gap of the cap or longer lies between the first and the last of
+  the fifteen stays.
+- *F16. Nothing else in the year touches the limit.* No week outside 47 to 51 holds an at-limit sample. A stay
+  runs from its first to its last at-limit sample, so no stay, under any merge gap, can reach R11 (February),
+  R12 (May), R13 (July) or a calibration week (the last one, week 44, ends two weeks before week 47 starts).
+- *F17. The joined episode will end after R01's labelled end plus its tolerance.* `windows.R04` is 1: a rule
+  episode overlaps R04's window, which opens on 25 Dec at 08:35 (09:05 less 0.5 h, `cases.json:166`, `:183`;
+  `score.py:68-76`). The matched exact freeze of R04 says the same (`at_limit` true, it reaches R04's window).
+  R01's period ends at 07:15 with a tolerance of 1 h (`cases.json:24`, `:40`); an only match fails when its end
+  is more than the tolerance away (`score.py:164`). An episode that ends at 08:35 or later is at least 80 min
+  after 07:15. **So the expected word of the amended probe is `limits`, not `go`** (reason
+  `end_out_of_tolerance`, unless the start fails first; the start is not in the report). The case's own note
+  says "period limits not confirmed" (`cases.json:46`). The rule is not moved and no tolerance is touched; M8
+  measures, and its table below says what `limits` means.
+- *F18. The proof step 2 waits for holds on this file and survives the amendment.* `at_limit_not_covered` is
+  empty under D25. Joining only joins: every D25 episode lies inside a D25a episode when the cap is the same,
+  and here it is (F16: no clean at-limit sample either way).
+- *F19. The placed file is not the byte stream the command wrote.* `pinned_probe.main` writes the report with
+  `indent=1` and a final newline (`pinned_probe.py:810`). The file at `tasks/m5/` is one line without spaces.
+  It was re-serialised on its way from the Mac. Its content reads as a complete report; its bytes are the
+  orchestrator's copy. `T-PIN-1c` commits that copy byte for byte and says so; it cannot vouch for the Mac's
+  bytes. (The size, 10404 bytes in the brief, was not measured here.)
+
+**Decision 1: rule D25a. A dip shorter than the cap does not end a stay.** Everything of §11.9.2 stays: the
+channels, the width, the cap and how it is measured, the fallback, the strict comparison, the wording, the
+timer numbers. One sentence changes, and one consequence of it is added:
+
+- **An unbroken run** is what §11.9.2 called a stay: the at-limit samples merged at
+  `SITE_DETECTOR_EPISODE_GAP_MINUTES`. **The cap is measured on unbroken runs, exactly as before** (the longest
+  one in the clean weeks, each week frame by itself; the exact gate when no clean week holds an at-limit
+  sample).
+- **A stay (D25a)**: unbroken runs less than the cap apart are one stay. In code,
+  `budget.merge_runs(at-limit timestamps, max(site gap, cap) in minutes)`; "less than" is `merge_runs`'s own
+  comparison (`budget.py:39`), so at-limit samples exactly the cap apart are two stays. With a cap shorter than
+  the site gap nothing changes against D25. A stay still runs from its first to its last at-limit sample, and
+  a stay longer than the cap (strict) is one episode.
+- **Not usable, a third reason (`clean_stays_join`)**: when a clean week frame, read with this definition,
+  holds a stay longer than the cap. Then the site's own clean weeks show the reading leaving the limit for less
+  than the cap and coming back, and the rule cannot tell a pinned sensor from that site's normal nights. This
+  keeps "by construction no calibration week frame holds an episode" (§11.9.2) true, which the merge sentence
+  alone would break. It adds no number.
+
+Why the cap and no other gap. The cap is the rule's own measure of "how long this site rests at the limit when
+healthy"; it is the one duration D25 already owns. The rule now uses it twice, with one meaning: an absence
+from the limit that is shorter than the longest healthy presence is not treated as the end of the presence. It
+types nothing, it reads nothing of R01 (the cap here is the exact rule's gate, fixed in the config long before
+M7), and at a site whose clean weeks hold stays it follows that site.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Merge gap = the cap, the cap measured as in D25, plus `clean_stays_join` (chosen)** | No new number. The cap's measure is untouched. The budget argument holds by construction. One sentence to explain | Chosen after M7 showed gaps under six hours: it is not blind, and M8 is its only test, on one case. A site whose clean nights hold dips shorter than its clean runs becomes not usable (it keeps the exact rule's pieces; nothing is hidden). See the limit on short touches below |
+| B. Merge gap = the cap, and nothing else | Shortest | In a clean week with two runs closer than the cap, the kind writes an episode inside its own calibration weeks: "sensor probably faulty" on the site's normal |
+| C. The cap measured on the joined stays, repeated until it no longer grows | More sites stay usable | It changes how the cap is measured (a number of §11.9.2 for every site with clean stays), the cap can grow to nearly a week, and "a stay ignores dips shorter than the longest stay" defines itself |
+| D. A typed gap of six hours | Fits the fourteen gaps | The same value today, but typed and read off R01's gaps. It would not follow a site whose cap is not the gate |
+| E. Count the share of a trailing window at the limit | Robust to any dip | A typed share and a typed window (rejected in §11.9.2 already) |
+| F. Keep the pieces, expect "1+" for R01 | No rule change | A relabel, and the opposite of Eugene's «так» |
+
+**Decision 2: a stretch of missing data counts as a dip. Yes.** A gap between two at-limit samples is measured
+in time, whatever lies inside it: readings off the limit, or no reading. A missing stretch shorter than the cap
+does not end the stay; one of the cap or longer does. Why:
+
+- D25 already treated the two alike ("by readings off the limit or by missing data", §11.9.2), and the rule
+  reads timestamps of at-limit samples only.
+- No reading is no evidence that the sensor left the limit. If silence ended a stay where a measured dip of the
+  same length does not, the rule would ask less proof of an ending from silence than from data.
+- It is bounded: every joined silence is shorter than the cap. Across a silence of the cap or longer the rule
+  claims nothing; the stay ends.
+- The cost: the episode's duration then includes time nobody observed. The evidence says so with counts
+  (`interruptions`, `at_limit_samples`), and the probe's episode list splits the joined gaps into off the limit
+  and missing.
+
+On M7's data this decides the 4 missing-data gaps of 60 to 360 min: all four are joined.
+
+**How D25a acts (by construction, from M7's counts; M8 measures).**
+
+- *R01.* One stay from the first to the last of the fifteen (F15): 14 gaps of 60 to 360 min close, ten off the
+  limit and four missing. One rule episode, longer than seven days. Its word is `limits` by F17, or `go` if the
+  deduction fails. `pieces` would need a gap of the cap or longer that M7's bands did not count.
+- *R11, R12, R13: 0.* Joining creates no at-limit sample, and those weeks hold none (F16).
+- *Calibration weeks: none.* No at-limit sample in any of them (F16). The cap stays the exact gate, there is
+  nothing to join, `clean_stays_join` cannot apply, and no episode can start, end or lie in one.
+- *R04.* Its window keeps one rule episode (the joined one). R04 fails today and stays failing: not a lost
+  case.
+- *The exact rule.* Untouched. All 17 at-limit freezes lie inside the one episode (F18).
+- *The other three pieces of R01.* Untouched; they are step 3. Under D25a the `stuck_tolerant` piece "at a stay
+  edge" may lie inside the joined episode. Nothing depends on it.
+- *When the cap is the exact gate and no clean week holds a stay* (this site, and every site that never
+  saturates when healthy): the merge gap is `STUCK_WALLCLOCK_MIN_HOURS` (6 h; the site gap is the floor if the
+  variable is ever set below one hour). The kind then reads: at the limit for a span longer than the gate,
+  with no absence of the gate or longer. **Limit: an episode can be made of touches.** Two short visits to
+  100 % less than six hours apart whose outer ends are more than six hours apart are one stay longer than the
+  cap, with far less than six hours at the limit. Consecutive nights do not chain unless the reading is at the
+  limit for more than three quarters of the day. On tenant_1's year this cannot have happened outside R01
+  (F16). On another site it can, in shadow, with the wording "probably faulty". The evidence carries the counts
+  that show it. Rejected for now: counting only the time at the limit against the cap. It is a second change of
+  the rule (the length of a stay) and the brief freezes everything but the merge sentence; it is the first
+  candidate if M8 or a second site shows a touch-made episode.
+
+**Decision 3: `T-PIN-2` is built before a `go`, and merged only on M8.** §11.9.3 said nothing is built on any
+word but `go`. The coordinator's decision replaces that sentence for the build, as §11.8.9 Decision 2 did for
+R14. STEP 0 of `T-PIN-2` now reads the committed M7 report and stops unless it shows what this section rests
+on: `rule` D25, verdict `pieces`, the case hash of `origin/main`, usable, no gap of 360 min or more in R01's
+window (off the limit or missing), R11 to R13 at 0, no at-limit sample in a calibration week, `cases_lost`
+empty.
+
+**Decision 4: the timer numbers stay.** `lookback_hours` one week, `private_lookback`, `continues_episodes`,
+`episode_gap_hours` = the site gap (§11.9.2). Read against the runner: a stored row continues when
+`stored onset < onset <= reference + gap` (`site_detection_runner.py:946`, `:986`). With a week of history the
+in-frame merge joins every dip shorter than the cap by itself, and an in-frame onset that falls inside the
+stored row's span meets the condition at any gap, so the site gap is enough. **Limit, not fixed here:** a stay
+older than the frame begins, in the frame, up to one cap after the frame's first sample, so it is seen for at
+least a week less one cap. That is longer than the cap only while the cap is under half a week (84 h). At a
+site with a longer cap a timer run can fail to see an old stay as an episode. A lookback of two weeks would
+remove it (one cap for the join, one for the length, the argument of §11.8.9 for two windows). It is a number
+of §11.9.2, the brief freezes those, and tenant_1's cap is 6 h: named for the coordinator, not changed.
+
+**Tasks.**
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-PIN-1b` (new) | qa-engineer | The probe follows D25a: its report names the rule, re-measures M7's count on the unbroken runs (`r01_matched_at_site_gap`), gives the merge gap, and lists every rule episode with its joined gaps (off the limit, missing) and its share of at-limit samples | none (tests only) |
+| `T-PIN-1c` (re-planned) | qa-engineer | The M7 report committed byte for byte from `tasks/m5/control_set_pinned_probe.json` (the path the orchestrator used). It is kept as **the reading before D25a**: its own keys say `rule` D25 and `pieces`, the commit subject says so, and no later report overwrites it | none |
+| `T-PIN-2` (re-planned) | ml-engineer | The kind `pinned_at_limit`, rule D25a, shadow, switch `False`. STEP 0 as Decision 3 | **new shadow episodes** (upload and timer) |
+| Mac run M8 | a person on Eugene's Mac; free | Below | none |
+
+"Adapt `T-PIN-1`" of the brief is the new task `T-PIN-1b`: `T-PIN-1` is done and verified, and its record stays
+as it passed (the pattern of `T-SP-1b`). `T-PIN-1b` and `T-PIN-1c` do not depend on each other. `T-PIN-2`
+needs both, and the merged `T-SP-2`.
+
+**M8, pre-registered: the orchestrator's merge condition for the PR of `T-PIN-2` (not a verifier check).** It
+replaces the table of §11.9.5. One session, same tenant file, three commands: (1) on the branch of `T-PIN-2`
+the amended probe; (2) `run_all` on `origin/main`; (3) `run_all` on the branch. The first line that applies:
+
+| What M8 shows | Then |
+|---|---|
+| `set_version` or `cases_sha256` differ between the outputs; or the probe's `r01_matched_at_site_gap`, `cap_minutes` or `cap_source` differ from the committed M7 report (14, 360, `exact_gate` there) | Not comparable. Report the difference; read nothing further; tune nothing |
+| Probe `no_binding`, `not_usable`, `missed`, `normal_week` or `lost_case` | Joining cannot produce these from M7's data: the data or the code differs. Stop; an architect pass |
+| Probe `pieces` | A gap of the cap or longer lies inside R01's window: by the rule's own grain the sensor left the limit and came back. The PR stays open. Eugene is asked, with the episode list and the gap bands, whether that is one situation. No gap is widened |
+| Probe `limits` or `go`, and on the branch the `pinned_at_limit` count in R01 differs from the probe's `r01.matched` | The kind and the probe disagree on the real file. Back to the architect with both counts |
+| Probe `limits` or `go`, and a case that passes on `main` fails on the branch | Not additive on the real file. The PR stays open; an architect pass |
+| Probe `limits` or `go`, no case lost, every case's count up by the probe's `windows` entry and by nothing else | The PR goes to Eugene for the merge, with the episode list. **On `limits` it goes with the label question:** the report's `r01.reason` says which end; by F17 the reading is still at its limit more than an hour after R01's labelled end. Is the period's limit to be corrected, or is the label right? The rule is not moved, and a label edit is its own task, not planned |
+
+`limits` does not hold the kind back: it is a statement about the label's ends, the kind is shadow and
+additive, and R01 cannot pass after step 1 on any word (it counts every source, §11.9.4).
+**No number or definition of D25a changes after M8, on any line.**
+
+**What Eugene is told with the PR, and the one question after M8.** §11.9.6 stands, with these changes:
+
+- The one episode is a stay that left the limit and came back: as M8's probe lists it, about ten times for one
+  to six hours with readings off the limit and four times with no data (M7's counts). It says "probably".
+- F17, the limit on touch-made episodes, and that D25a was chosen after M7.
+- **Asked, one question for both shadow kinds** (`setpoint_not_reached` and `pinned_at_limit`): shall their
+  episodes be shown to the grower? Stated with it: there is no list-only mode, one switch per kind
+  (`SITE_DETECTOR_ALERTING_ENABLED`, `config.py:3015-3025`) gives the list row and the alert mode together
+  (F13); and production runs with `SITE_DETECTOR_ALERTING_FORCE_OFF=all` (the brief's statement), which
+  overrides any `True` (`config.py:3027-3029`, `:3114-3115`), so showing either kind also means lifting that
+  variable for it. **Neither the switch nor the variable is planned**, here or in any task.
+
+**Limits of this amendment.**
+
+- D25a was chosen after M7. It types no number and reads no label, but it is not a blind rule. M8 is its only
+  test: one case, one site, one year.
+- F15 to F18 are deductions from counts. F17 predicts `limits`; if M8 reads `go`, the deduction was wrong and
+  nothing else changes.
+- Short stays outside R01's period are not in the report (it counts stays that overlap the period and gaps with
+  both ends inside it). One within the cap of the chain would move the episode's start or end by up to two
+  caps. M8 measures.
+- A healthy pair of runs that the week boundary separates is still measured in two frames (§11.9.7); under D25a
+  the whole file can join them through a gap shorter than the cap. The probe marks such an episode
+  (`starts_in_calibration_week`).
+- `STUCK_WALLCLOCK_MIN_HOURS` can be overridden by the environment; at an exact-gate site that now moves the
+  merge gap with the cap.
+- The M7 report was read at `tasks/m5/`, in the orchestrator's copy (F19). Its `commit` was not checked against
+  `origin/main` and its hash was not compared with `cases.json`: `T-PIN-1c` does both.
+- Not verified (no shell): which existing probe tests pin the report's keys or printed lines beyond those read
+  (`test_pinned_probe.py:304-330`); the fixture of the upload test; everything §11.9.7 lists.
+- No score and no test count is briefed.
