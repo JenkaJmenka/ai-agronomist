@@ -160,6 +160,7 @@ def test_env_unset_keeps_the_merged_values() -> None:
         "pair_redundant": False,
         "activity_in_empty_house": True,
         "setpoint_not_reached": False,
+        "pinned_at_limit": False,
     }
 
 

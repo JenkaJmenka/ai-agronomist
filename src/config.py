@@ -3022,6 +3022,8 @@ SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
     "activity_in_empty_house": True,
     # Shadow: ADR-101 section 11.8. A True needs a recorded gate (ADR-030 section 9).
     "setpoint_not_reached": False,
+    # Shadow: ADR-101 section 11.9. A True needs a recorded gate (ADR-030 section 9).
+    "pinned_at_limit": False,
 }
 
 # Kill switch (ADR-045 §5): a comma list of detector ids, or `all`, whose
@@ -3193,6 +3195,11 @@ SITE_SATURATION_SETPOINT_LEVEL: float = 100.0
 # night, with no light channel and no stored band (ADR-061 D1). A definition,
 # not a value tuned on data. An empty tuple gives ADR-048 D5 exactly.
 SITE_LIMIT_REST_WITHOUT_EXPLANATION: Tuple[str, ...] = ("relative_humidity", "humidity_deficit")
+# The inventory (role, quantity) pairs the site-detector kind pinned_at_limit
+# scores (ADR-101 section 11.9.2): relative humidity only, because a derived
+# humidity deficit would repeat its source and write a second episode for one
+# sensor. A definition, not a value tuned on data.
+SITE_PINNED_AT_LIMIT_CHANNELS: Tuple[Tuple[str, str], ...] = (("indoor_sensor", "relative_humidity"),)
 # Minimum duration of a stuck_tolerant episode per channel class, keyed by
 # inventory quantity; the one row is humidity deficit. Relative humidity has no
 # row since the amendment of 2026-12-14 (ADR-061 section 11): its true episodes
