@@ -16,8 +16,8 @@ import numpy as np
 import pytest
 from sqlalchemy import func, select
 
-from src.api.services.anomaly_episode_service import fetch_anomaly_episodes
-from src.api.services.site_detection_alerts import write_alert_rows
+from src.api.services.anomaly_episode_service import _site_detector_episode_dict, fetch_anomaly_episodes
+from src.api.services.site_detection_alerts import fault_type_for, write_alert_rows
 from src.api.services.site_detection_runner import run_site_detectors
 from src.api.services.site_detector_mutes import set_detector_mute
 from src.config import SITE_DETECTOR_ALERTING_ENABLED
@@ -229,6 +229,62 @@ async def test_fault_type_stuck_for_stuck_tolerant_and_unknown_for_pair(db_sessi
     assert by_detector["pair_psychrometric"].fault_type == "unknown"
     assert by_detector["pair_psychrometric"].channels == ["temperature", "humidity"]
     assert by_detector["pair_psychrometric"].detectors == ["pair_psychrometric"]
+
+
+def test_fault_type_names_the_two_shown_kinds_and_stays_unknown_for_the_rest():
+    # ADR-101 §11.10: the two kinds Eugene lets into the episode list name themselves.
+    assert fault_type_for("setpoint_not_reached") == "setpoint_not_reached"
+    assert fault_type_for("pinned_at_limit") == "pinned_at_limit"
+    assert fault_type_for("stuck_tolerant") == "stuck_fault"
+    for other in (
+        "pair_psychrometric",
+        "pair_air_canopy",
+        "pair_redundant",
+        "activity_in_empty_house",
+        "made_up_detector_zz",
+    ):
+        assert fault_type_for(other) == "unknown", other
+
+
+def _alert_record(detector: str, channel: str, severity: str = "unclassified") -> AnomalyEpisodeRecord:
+    return AnomalyEpisodeRecord(
+        id=f"site-{detector}-{channel}",
+        tenant_id=T,
+        greenhouse_id=G,
+        channel=channel,
+        detector=detector,
+        fault_type=fault_type_for(detector),
+        onset_ts=ONSET,
+        end_ts=END,
+        detected_ts=ONSET,
+        duration_seconds=int((END - ONSET).total_seconds()),
+        severity=severity,
+        is_ongoing=False,
+        path="upload",
+        channels=[channel],
+    )
+
+
+def test_headline_of_the_two_shown_kinds_and_the_unchanged_shape_of_the_rest():
+    pinned = _site_detector_episode_dict(_alert_record("pinned_at_limit", "humidity", severity="warning"))
+    setpoint = _site_detector_episode_dict(_alert_record("setpoint_not_reached", "temperature"))
+    pair = _site_detector_episode_dict(_alert_record("pair_air_canopy", "temperature"))
+    assert pinned["headline"] == "Sensor probably faulty, reading held at its physical limit: humidity"
+    assert setpoint["headline"] == "Air below its heating setpoint, cause unknown: temperature"
+    assert pair["headline"] == "Sensor check (pair air canopy): temperature"
+    for d in (pinned, setpoint):
+        assert not any(ch.isdigit() for ch in d["headline"]), d["headline"]
+    # Severity is the record's, not rewritten by the headline change.
+    assert pinned["severity"] == "warning"
+    assert setpoint["severity"] == "unclassified"
+    assert pair["severity"] == "unclassified"
+    # Only the headline differs between kinds; every key is the same.
+    assert pinned.keys() == setpoint.keys() == pair.keys()
+    assert pinned["fault_type"] == "pinned_at_limit" and pair["fault_type"] == "unknown"
+    # Underscores in a channel become spaces, as before.
+    assert _site_detector_episode_dict(_alert_record("pinned_at_limit", "measured_plant_temp"))[
+        "headline"
+    ] == "Sensor probably faulty, reading held at its physical limit: measured plant temp"
 
 
 async def test_extending_episode_updates_end_on_linked_row(db_session):
