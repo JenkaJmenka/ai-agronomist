@@ -288,8 +288,9 @@ def test_params_and_evidence_are_json_values() -> None:
 
 def test_the_kind_is_registered_last_and_its_alerting_switch_is_off() -> None:
     kinds = registered_detectors()
-    assert isinstance(kinds[-1], SetpointNotReachedCheck)
-    assert kinds[-1].detector_id == "setpoint_not_reached"
+    assert isinstance(kinds[-2], SetpointNotReachedCheck)
+    assert kinds[-2].detector_id == "setpoint_not_reached"
+    assert kinds[-1].detector_id == "pinned_at_limit"
     assert [k.detector_id for k in kinds].count("setpoint_not_reached") == 1
     assert SITE_DETECTOR_ALERTING_ENABLED["setpoint_not_reached"] is False
     assert SetpointNotReachedCheck.private_lookback is True
