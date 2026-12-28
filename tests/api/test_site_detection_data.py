@@ -84,13 +84,15 @@ async def _clean(db, *, until: dt.datetime = W[4], max_weeks: int = 10, keys=KEY
     )
 
 
-def _anomaly(onset: dt.datetime, end: dt.datetime, *, tenant: str = TENANT, ongoing: bool = False):
+def _anomaly(
+    onset: dt.datetime, end: dt.datetime, *, tenant: str = TENANT, ongoing: bool = False, detector: str = "stuck_fault"
+):
     return AnomalyEpisodeRecord(
         tenant_id=tenant,
         greenhouse_id=GH,
         channel="temperature",
-        detector="stuck_fault",
-        fault_type="stuck_fault",
+        detector=detector,
+        fault_type=detector,
         onset_ts=onset,
         end_ts=end,
         detected_ts=end,
@@ -118,11 +120,11 @@ def _screen(
     )
 
 
-def _det_episode(mode: str, onset: dt.datetime, end: dt.datetime | None):
+def _det_episode(mode: str, onset: dt.datetime, end: dt.datetime | None, *, detector_id: str = "stuck_jitter"):
     return SiteDetectorEpisode(
         tenant_id=TENANT,
         greenhouse_id=GH,
-        detector_id="stuck_jitter",
+        detector_id=detector_id,
         binding_key="temperature",
         channel="temperature",
         mode=mode,
@@ -276,6 +278,34 @@ async def test_week_with_shadow_episode_stays_clean(db_session):
     db_session.add(_det_episode("shadow", W[2] + dt.timedelta(days=1), None))
     await db_session.commit()
     assert await _clean(db_session) == [_week(i) for i in (3, 2, 1, 0)]
+
+
+async def test_an_alert_row_takes_its_weeks_out_of_later_calibrations_and_a_shadow_row_does_not(db_session):
+    # F22 (ADR-101 sections 11.10.4, 11.10.9): once setpoint_not_reached and
+    # pinned_at_limit alert, their rows block their weeks under rules (b) and (c).
+    await _seed_weeks(db_session, 4)
+    baseline = await _clean(db_session)
+    assert baseline == [_week(3), _week(2), _week(1), _week(0)]
+    without_w = [_week(3), _week(2), _week(0)]
+    onset, end = W[1] + dt.timedelta(days=2), W[1] + dt.timedelta(days=2, hours=6)  # inside W = _week(1)
+
+    async def clean_with(*rows) -> list[tuple[dt.datetime, dt.datetime]]:
+        db_session.add_all(rows)
+        await db_session.commit()
+        result = await _clean(db_session)
+        for row in rows:
+            await db_session.delete(row)
+        await db_session.commit()
+        return result
+
+    # select_clean_weeks does not read the detector id; the ids are there to name the F22 case.
+    for kind in ("setpoint_not_reached", "pinned_at_limit"):
+        assert await clean_with(_det_episode("shadow", onset, end, detector_id=kind)) == baseline, kind
+        assert await clean_with(_det_episode("alert", onset, end, detector_id=kind)) == without_w, kind
+        assert await clean_with(_anomaly(onset, end, detector=kind)) == without_w, kind
+        both = (_det_episode("alert", onset, end, detector_id=kind), _anomaly(onset, end, detector=kind))
+        assert await clean_with(*both) == without_w, kind
+    assert await _clean(db_session) == baseline
 
 
 async def test_week_with_suspect_event_is_not_clean(db_session):
