@@ -3217,8 +3217,37 @@ The registered kinds do not change, so their pins (`test_site_detection_contract
   Those found by Grep are in the scope of `T-SHOW-4` as candidates (`tests/api/test_regime_periods_control_cases.py`,
   `tests/research/control_set/`). `tests/api/golden/` is **not** in scope: a changed golden is a finding, and
   the worker stops.
-- F22 is read from the code, not measured.
+- F22 is read from the code, not measured (amended by §11.10.9: pinned by a unit test, still measured by M10).
 - The severity question of D29 and the production value of `LLM_ENABLED` (F20) are open with Eugene.
 - The gate was given on the coordinator's wording "nothing is sent outside"; F20 narrows it. The sentence of
   §11.10.5 carries the correction, so the variable is not changed on the first wording alone.
 - No score and no test count is briefed.
+
+#### 11.10.9 Amendment (2026-12-28): the F22 test of `T-SHOW-4` moves to unit level
+
+On the orchestrator's brief `analysis/detection-refactor/t-show-4-f22-brief-2026-12-28.md`. Amends `T-SHOW-4`
+only (one passage of `spec`, two acceptance criteria replaced by three, one path added to `files_scope`,
+`notes`); no other task, no decision D26 to D33, no step of M10.
+
+**F22 is covered at unit level and stays measured by Mac run M10 step 3.** The `T-SHOW-4` worker passed
+STEP 0 (a) to (e) and stopped on the F22 test (`tasks/done/worker-T-SHOW-4.json`; nothing committed, branch at
+`574fec34`): on the setpoint fixture the week of the kind's episode is never returned by `select_clean_weeks`
+in the shadow arm, first because `until` = the last row puts the fault week after the last candidate week,
+then because an alert row of `pair_air_canopy` on the same channel blocks that week under rules (b)/(c) in
+both arms. The upload-level test is not decidable there, so the test is built where the rule is: a direct test
+of `select_clean_weeks` (`src/api/services/site_detection_data.py:323-333`; the two queries at `:244-282`) in
+`tests/api/test_site_detection_data.py`, with the file's own helpers (`_seed_weeks`, `_clean`, `_anomaly`,
+`_det_episode`, `:70-133`) and hand-made rows of the two kinds over one week W: a shadow-mode row leaves W
+clean; an alert-mode `site_detector_episodes` row, an `anomaly_episodes` row, and both together each take W
+out and leave the other weeks. What the unit test does **not** show is the effect on a real site (which older
+weeks a later calibration reaches for, and whether a state or an episode count moves); that remains M10
+step 3, reported and not a condition, as written in §11.10.6.
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D34 | Where F22 is tested | One test in `tests/api/test_site_detection_data.py`, same name as planned, rows carrying the two kinds' ids; the file enters `files_scope` of `T-SHOW-4` (qa-engineer's row; allowed as the test of the worker's own change, as in ADR-115 and ADR-116) | **A second fixture for the setpoint kind test** with `pair_air_canopy` off and a later `until`: an end-to-end proof, but a fixture built so that the arm passes, and a second blocker is likely (any other alerting kind or screen span in the week). **No new test, cite the existing ones** (`:264-278` pin rule (c) both ways, `:245-251` rule (b)): smallest change, but they use two different weeks and the id `stuck_jitter`, and F22 would have no named test; the brief asks for one. The new test overlaps them on purpose |
+| D35 | The helpers | `_anomaly` and `_det_episode` gain one optional keyword for the detector id, defaults unchanged, so no existing test changes | A second pair of helpers: duplication. `select_clean_weeks` does not read the id (`:245-282`); the id is in the rows so that the test reads as the F22 case, and says so in a comment |
+
+Not run by the architect (no shell). The helpers and the two existing tests were read in the main checkout and
+found by Grep at the same lines in the `T-SHOW-4` worktree; `origin/main` was not compared. The worker's STEP 0
+results stand as its report; STEP 0 stays in the spec and is cheap to repeat.
