@@ -122,7 +122,7 @@ def test_committed_cases_and_types_files_are_valid(committed, committed_types):
     schema.validate_types(committed_types)
     schema.validate_cases(committed, committed_types)
     assert len(committed["cases"]) == 23
-    assert len(committed_types["types"]) == 18
+    assert len(committed_types["types"]) == 19
     assert schema.conflicts(committed["cases"]) == []
     assert len(schema.file_sha256(schema.CASES_PATH)) == 64
 
