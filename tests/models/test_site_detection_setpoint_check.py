@@ -286,13 +286,13 @@ def test_params_and_evidence_are_json_values() -> None:
         assert not any(isinstance(v, list) for v in ev.values())
 
 
-def test_the_kind_is_registered_last_and_its_alerting_switch_is_off() -> None:
+def test_the_kind_is_registered_last_and_its_alerting_switch_is_on() -> None:
     kinds = registered_detectors()
     assert isinstance(kinds[-2], SetpointNotReachedCheck)
     assert kinds[-2].detector_id == "setpoint_not_reached"
     assert kinds[-1].detector_id == "pinned_at_limit"
     assert [k.detector_id for k in kinds].count("setpoint_not_reached") == 1
-    assert SITE_DETECTOR_ALERTING_ENABLED["setpoint_not_reached"] is False
+    assert SITE_DETECTOR_ALERTING_ENABLED["setpoint_not_reached"] is True
     assert SetpointNotReachedCheck.private_lookback is True
     assert SetpointNotReachedCheck.continues_episodes is True
     assert SetpointNotReachedCheck.episode_gap_hours == setpoint_check.WINDOW_HOURS == 24.0

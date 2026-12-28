@@ -368,13 +368,13 @@ def test_params_and_evidence_are_json_values_and_the_episode_says_sensor_probabl
     assert bad["usable"] is False and bad["reason"]
 
 
-def test_the_kind_is_registered_last_and_its_alerting_switch_is_off() -> None:
+def test_the_kind_is_registered_last_and_its_alerting_switch_is_on() -> None:
     kinds = registered_detectors()
     assert isinstance(kinds[-1], PinnedAtLimitCheck)
     assert kinds[-1].detector_id == KIND
     assert [k.detector_id for k in kinds].count(KIND) == 1
     assert isinstance(kinds[-1], SiteDetector)
-    assert SITE_DETECTOR_ALERTING_ENABLED[KIND] is False
+    assert SITE_DETECTOR_ALERTING_ENABLED[KIND] is True
     assert PinnedAtLimitCheck.private_lookback is True
     assert PinnedAtLimitCheck.continues_episodes is True
     assert PinnedAtLimitCheck.lookback_hours == 168.0

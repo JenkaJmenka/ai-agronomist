@@ -152,15 +152,30 @@ def _shipped_dict(raw: Optional[str]) -> Dict[str, bool]:
 
 
 def test_env_unset_keeps_the_merged_values() -> None:
-    # The PR-G3 gate record of 2026-12-10, plus the ADR-107 D8 record.
+    # The PR-G3 gate record of 2026-12-10, the ADR-107 D8 record, and the
+    # ADR-101 section 11.10 record (Eugene, 2026-12-28) for the last two ids.
     assert _shipped_dict(None) == {
         "stuck_tolerant": True,
         "pair_psychrometric": False,
         "pair_air_canopy": True,
         "pair_redundant": False,
         "activity_in_empty_house": True,
-        "setpoint_not_reached": False,
-        "pinned_at_limit": False,
+        "setpoint_not_reached": True,
+        "pinned_at_limit": True,
+    }
+
+
+def test_env_list_of_the_other_five_kinds_leaves_only_the_two_shown_kinds_on() -> None:
+    # The exact production string of ADR-101 section 11.10.5.
+    forced = _shipped_dict("stuck_tolerant,pair_psychrometric,pair_air_canopy,pair_redundant,activity_in_empty_house")
+    assert forced == {
+        "stuck_tolerant": False,
+        "pair_psychrometric": False,
+        "pair_air_canopy": False,
+        "pair_redundant": False,
+        "activity_in_empty_house": False,
+        "setpoint_not_reached": True,
+        "pinned_at_limit": True,
     }
 
 

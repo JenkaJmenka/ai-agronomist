@@ -6,7 +6,8 @@
 ``PR-G4`` (``relation_residual``). Every gate is parsed the same way; a ``go``
 row without the clause fails the test (ADR-044 §2, note 2). An id switched on
 by another record is listed in ``RECORDED_OUTSIDE_GATES`` with that record
-(``activity_in_empty_house``: ADR-107 D8).
+(``activity_in_empty_house``: ADR-107 D8; ``setpoint_not_reached`` and
+``pinned_at_limit``: ADR-101 section 11.10, Eugene, 2026-12-28).
 """
 
 from __future__ import annotations
@@ -24,8 +25,13 @@ ADR_PATH = Path(__file__).resolve().parents[2] / "docs" / "architecture" / "ADR-
 # Ids switched on by a record outside the ADR-030 gate table, with the record.
 # ADR-107 D8: the gate of activity_in_empty_house is the user's own mark (the
 # kind fires only inside periods a user declared empty). A new id needs its own
-# record named here.
-RECORDED_OUTSIDE_GATES: dict[str, str] = {"activity_in_empty_house": "ADR-107 D8"}
+# record named here. ADR-101 section 11.10: Eugene typed the gate on 2026-12-28
+# for setpoint_not_reached and pinned_at_limit only (shown in the episode list).
+RECORDED_OUTSIDE_GATES: dict[str, str] = {
+    "activity_in_empty_house": "ADR-107 D8",
+    "setpoint_not_reached": "ADR-101 section 11.10 (Eugene, 2026-12-28)",
+    "pinned_at_limit": "ADR-101 section 11.10 (Eugene, 2026-12-28)",
+}
 
 # "Alerting go for detector ids `a` and `b` only" - the approved ids of a gate row, for every gate.
 _GO_CLAUSE = re.compile(r"Alerting go for detector ids (?P<ids>.*?) only", re.IGNORECASE)

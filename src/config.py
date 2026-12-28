@@ -3020,10 +3020,12 @@ SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
     # Record: ADR-107 D8 (not an ADR-030 gate). The gate is the user's own mark:
     # the kind fires only inside periods a user declared empty.
     "activity_in_empty_house": True,
-    # Shadow: ADR-101 section 11.8. A True needs a recorded gate (ADR-030 section 9).
-    "setpoint_not_reached": False,
-    # Shadow: ADR-101 section 11.9. A True needs a recorded gate (ADR-030 section 9).
-    "pinned_at_limit": False,
+    # Gate: Eugene, 2026-12-28, ADR-101 section 11.10, for setpoint_not_reached and
+    # pinned_at_limit only. A site still alerts only while it meets its own
+    # out-of-fold budget (run_site_detectors), otherwise shadow.
+    "setpoint_not_reached": True,
+    # Gate: Eugene, 2026-12-28, ADR-101 section 11.10 (the record above), this id only.
+    "pinned_at_limit": True,
 }
 
 # Kill switch (ADR-045 §5): a comma list of detector ids, or `all`, whose
