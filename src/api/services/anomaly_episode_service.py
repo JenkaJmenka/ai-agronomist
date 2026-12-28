@@ -769,6 +769,23 @@ async def _fetch_site_detector_alert_episodes(
     return [_site_detector_episode_dict(r) for r in (await db.execute(stmt)).scalars().all()]
 
 
+# Headline prefixes of the site-detector kinds shown in the episode list
+# (ADR-101 §11.10): plain words, the hedge in the text, no number.
+_SITE_DETECTOR_HEADLINE_PREFIX: dict[str, str] = {
+    "pinned_at_limit": "Sensor probably faulty, reading held at its physical limit",
+    "setpoint_not_reached": "Air below its heating setpoint, cause unknown",
+}
+
+
+def _site_detector_headline(detector: str, channel: str) -> str:
+    """Headline of a site-detector alert row; other kinds keep ``Sensor check (<kind>)``."""
+    words = channel.replace("_", " ")
+    prefix = _SITE_DETECTOR_HEADLINE_PREFIX.get(detector)
+    if prefix is None:
+        prefix = f"Sensor check ({detector.replace('_', ' ')})"
+    return f"{prefix}: {words}"
+
+
 def _site_detector_episode_dict(record: AnomalyEpisodeRecord) -> dict[str, Any]:
     """Feed-episode dict for one site-detector alert row; no readings, no score."""
     first = _as_utc(record.onset_ts)
@@ -798,10 +815,7 @@ def _site_detector_episode_dict(record: AnomalyEpisodeRecord) -> dict[str, Any]:
         "movement": "steady",
         "slope_per_hour": None,
         "affected_sensors": channels,
-        "headline": (
-            f"Sensor check ({record.detector.replace('_', ' ')}): "
-            f"{record.channel.replace('_', ' ')}"
-        ),
+        "headline": _site_detector_headline(record.detector, record.channel),
         "is_truncated_start": False,
         "is_truncated_end": False,
         "is_recovery": False,
