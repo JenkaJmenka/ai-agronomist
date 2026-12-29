@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback } from "react";
 
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -29,6 +30,9 @@ const YEAR_WEEKS = 52;
 
 function DriftChartPageBody() {
   const { tenant, gh } = useScope();
+  // The back link keeps the list's dashboard keys (period, refresh, ...), as the panel's link does.
+  const search = useSearchParams();
+  const carry = new URLSearchParams(search?.toString() ?? "");
   const inputsQuery = useDriftWatchInputs(tenant, gh);
   const { episodes } = useDriftWatchEpisodes(tenant, gh);
   const { deepLink, panel } = useDriftPanelTarget(tenant, gh, inputsQuery.inputs, episodes);
@@ -58,13 +62,16 @@ function DriftChartPageBody() {
 
   const backLink = (
     <Link
-      href={buildDriftWatchHref({
-        tenant,
-        gh,
-        inputId: link.inputId,
-        episode: link.episode,
-        direction: link.direction,
-      })}
+      href={buildDriftWatchHref(
+        {
+          tenant,
+          gh,
+          inputId: link.inputId,
+          episode: link.episode,
+          direction: link.direction,
+        },
+        carry,
+      )}
       data-testid="chart-back"
       className="text-sm text-accent underline-offset-2 hover:underline"
     >

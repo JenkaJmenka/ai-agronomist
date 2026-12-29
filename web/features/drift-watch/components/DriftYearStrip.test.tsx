@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 function renderStrip(win: ChartWindow = MID) {
-  const onPreview = vi.fn<(w: ChartWindow) => void>();
+  const onPreview = vi.fn<(w: ChartWindow | null) => void>();
   const onCommit = vi.fn<(w: ChartWindow) => void>();
   render(
     <DriftYearStrip
@@ -153,5 +153,72 @@ describe("DriftYearStrip", () => {
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith(shifted(MID, 10));
     expect(onPreview).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the preview on pointercancel and commits nothing", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, STRIP_WIDTH_PX, 48),
+    );
+    const { onPreview, onCommit } = renderStrip();
+    const box = screen.getByTestId("year-window");
+
+    fireEvent.pointerDown(box, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerMove(box, { clientX: 314, pointerId: 1 });
+    expect(onPreview).toHaveBeenLastCalledWith(shifted(MID, 7));
+    fireEvent.pointerCancel(box, { pointerId: 1 });
+    expect(onPreview).toHaveBeenCalledTimes(2);
+    expect(onPreview).toHaveBeenLastCalledWith(null);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    // The drag is closed: a later move previews nothing.
+    fireEvent.pointerMove(box, { clientX: 340, pointerId: 1 });
+    expect(onPreview).toHaveBeenCalledTimes(2);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    // A press cancelled before any move calls neither.
+    onPreview.mockClear();
+    fireEvent.pointerDown(box, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerCancel(box, { pointerId: 1 });
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("treats a lost pointer capture as a cancel", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, STRIP_WIDTH_PX, 48),
+    );
+    const { onPreview, onCommit } = renderStrip();
+    const box = screen.getByTestId("year-window");
+
+    fireEvent.pointerDown(box, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerMove(box, { clientX: 320, pointerId: 1 });
+    expect(onPreview).toHaveBeenLastCalledWith(shifted(MID, 10));
+    fireEvent.lostPointerCapture(box, { pointerId: 1, bubbles: true });
+    expect(onPreview).toHaveBeenCalledTimes(2);
+    expect(onPreview).toHaveBeenLastCalledWith(null);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    fireEvent.pointerMove(box, { clientX: 340, pointerId: 1 });
+    expect(onPreview).toHaveBeenCalledTimes(2);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("ignores a lost pointer capture after a release", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, STRIP_WIDTH_PX, 48),
+    );
+    const { onPreview, onCommit } = renderStrip();
+    const box = screen.getByTestId("year-window");
+
+    fireEvent.pointerDown(box, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerMove(box, { clientX: 320, pointerId: 1 });
+    fireEvent.pointerUp(box, { clientX: 320, pointerId: 1 });
+    // A browser fires lostpointercapture after every release.
+    fireEvent.lostPointerCapture(box, { pointerId: 1, bubbles: true });
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(shifted(MID, 10));
+    expect(onPreview).toHaveBeenCalledTimes(1);
+    expect(onPreview).not.toHaveBeenCalledWith(null);
   });
 });

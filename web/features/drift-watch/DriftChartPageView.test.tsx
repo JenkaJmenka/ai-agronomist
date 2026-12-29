@@ -12,6 +12,12 @@ vi.mock("@/lib/useScope", () => ({
 
 vi.mock("@/components/charts/UPlotChart", () => ({ UPlotChart: () => null }));
 
+// jsdom has no app router: useSearchParams returns the URL the test mounted.
+const nav = vi.hoisted(() => ({ search: "" }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: vi.fn(() => new URLSearchParams(nav.search)),
+}));
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
@@ -99,6 +105,7 @@ function mount(search: string, fixture: Fixture = {}) {
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
   });
   vi.stubGlobal("fetch", fetchMock);
+  nav.search = search;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <NuqsTestingAdapter searchParams={search} hasMemory>
@@ -213,5 +220,33 @@ describe("DriftChartPageView", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(seriesCalls(fetchMock)).toHaveLength(0);
     expect(screen.queryByTestId("drift-k")).toBeNull();
+  });
+
+  it("keeps the dashboard keys in the back link", async () => {
+    const search = new URLSearchParams(EPISODE_LINK);
+    search.set("from", "2026-10-01T00:00:00Z");
+    search.set("to", "2026-11-01T00:00:00Z");
+    search.set("refresh", "60");
+    search.set("chartFrom", "2026-09-01T00:00:00Z");
+    search.set("chartTo", "2026-10-15T00:00:00Z");
+    search.set("zz_unknown", "1");
+    mount(search.toString());
+    await screen.findByTestId("drift-k");
+    const href = screen.getByTestId("chart-back").getAttribute("href") ?? "";
+    const url = new URL(href, "http://x");
+    expect(url.pathname).toBe("/drift-watch");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      tenant: "tenant_1",
+      gh: "gh_A",
+      from: "2026-10-01T00:00:00Z",
+      to: "2026-11-01T00:00:00Z",
+      refresh: "60",
+      input_id: "in_1",
+      episode: "2026-11-10T08:00:00+00:00",
+      direction: "+",
+    });
+    for (const dropped of ["chartFrom", "chartTo", "zz_unknown"]) {
+      expect(url.searchParams.has(dropped)).toBe(false);
+    }
   });
 });

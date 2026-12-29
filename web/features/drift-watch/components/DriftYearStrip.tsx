@@ -10,10 +10,9 @@ import {
   resizeWindow,
   windowFractions,
 } from "@/features/drift-watch/lib/driftChartWindow";
+import { PLOT_LEFT_PX } from "@/features/drift-watch/lib/plotGeometry";
 import { type SparklinePoint, sparklinePath } from "@/features/drift-watch/lib/sparkline";
 
-/** Same gutter the K charts leave for their y axis (ADR-117 DK-3), so the rows line up. */
-const AXIS_GUTTER_PX = 64;
 /** SVG user units; the SVG stretches to the strip's width. */
 const VIEW_W = 1000;
 const VIEW_H = 48;
@@ -44,8 +43,11 @@ interface DriftYearStripProps {
   readonly points: readonly SparklinePoint[];
   /** Stored episode spans as fractions of the year. */
   readonly marks: readonly YearStripMark[];
-  /** Called on every pointer move while dragging; the URL is not written. */
-  readonly onPreview: (win: ChartWindow) => void;
+  /**
+   * Called on every pointer move while dragging; the URL is not written. Called with null when
+   * the drag is cancelled: the preview is dropped and the view goes back to the URL's window.
+   */
+  readonly onPreview: (win: ChartWindow | null) => void;
   /** Called once on release and on each key press: the window to keep. */
   readonly onCommit: (win: ChartWindow) => void;
 }
@@ -106,11 +108,12 @@ export function DriftYearStrip({
     if (drag?.last) onCommit(drag.last);
   };
 
+  // Also the lost-capture handler: after a release the drag is already closed, so it does nothing.
   const onPointerCancel = () => {
     const drag = dragRef.current;
     dragRef.current = null;
-    // An interrupted drag keeps nothing: show the window it started from again.
-    if (drag?.last) onPreview(drag.startWin);
+    // An interrupted drag keeps nothing: drop the preview, the URL's window shows again.
+    if (drag?.last) onPreview(null);
   };
 
   const onKey = (kind: DragKind) => (event: KeyboardEvent<HTMLDivElement>) => {
@@ -142,10 +145,11 @@ export function DriftYearStrip({
 
   return (
     <div data-testid="year-strip" className="flex flex-col gap-1">
-      <div className="text-xs text-text-muted" style={{ paddingLeft: AXIS_GUTTER_PX }}>
+      <div className="text-xs text-text-muted" style={{ paddingLeft: PLOT_LEFT_PX }}>
         Full year
       </div>
-      <div style={{ paddingLeft: AXIS_GUTTER_PX }}>
+      {/* The plot starts where the K charts' plot area does (checked in e2e/drift-chart.spec.ts). */}
+      <div style={{ paddingLeft: PLOT_LEFT_PX }}>
         <div
           ref={plotRef}
           data-testid="year-plot"
@@ -153,6 +157,7 @@ export function DriftYearStrip({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
+          onLostPointerCapture={onPointerCancel}
         >
           <svg
             aria-hidden="true"

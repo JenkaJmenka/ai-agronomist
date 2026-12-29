@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { DriftSeriesEpisode, DriftSeriesPoint } from "@/features/drift-watch/api/driftWatch";
 import {
@@ -7,6 +7,7 @@ import {
   episodeRibbons,
   mainChartData,
   pointsInWindow,
+  RIBBON_LABEL_TOKEN,
   scoreChartData,
   scoreValues,
   spreadLabels,
@@ -173,5 +174,34 @@ describe("drift chart data", () => {
     // Not enough room: spread evenly over the bounds.
     expect(spreadLabels([5, 5, 5], 10, 0, 10)).toEqual([0, 5, 10]);
     expect(spreadLabels([], 4, 0, 100)).toEqual([]);
+  });
+
+  it("slices by parsed times without parsing again", () => {
+    const points = [pt(0), pt(1), { ts: "not a time" }, pt(2), pt(3), pt(5)];
+    const win = { fromMs: T0 + HOUR_MS, toMs: T0 + 3 * HOUR_MS };
+    const plain = pointsInWindow(points, win);
+    expect(plain.map((p) => p.ts)).toEqual([at(1), at(2), at(3)]);
+    const times = points.map((p) => Date.parse(p.ts));
+
+    const parse = vi.spyOn(Date, "parse");
+    try {
+      const sliced = pointsInWindow(points, win, times);
+      expect(parse).not.toHaveBeenCalled();
+      expect(sliced).toEqual(plain);
+      // Same objects, in order.
+      sliced.forEach((p, i) => {
+        expect(p).toBe(plain[i]);
+      });
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it("maps each ribbon label to its token", () => {
+    expect(RIBBON_LABEL_TOKEN).toEqual({
+      unlabelled: "var(--sev-warning)",
+      confirmed_drift: "var(--sev-ok)",
+      false_alarm: "var(--text-muted)",
+    });
   });
 });

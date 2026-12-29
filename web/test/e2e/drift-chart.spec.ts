@@ -137,11 +137,77 @@ test("opens a drift episode chart, moves the window with the keyboard and keeps 
   expect(url.searchParams.get("episode")).toBe(DETECTED);
 });
 
+const CHART_IDS = ["chart-main", "chart-score"] as const;
+
+/** Left edge in viewport pixels of year-plot and of each K chart's uPlot plot area. */
+async function leftEdges(page: Page) {
+  return page.evaluate((ids) => {
+    const left = (selector: string) =>
+      document.querySelector(selector)?.getBoundingClientRect().left ?? Number.NaN;
+    return {
+      yearPlot: left('[data-testid="year-plot"]'),
+      main: left(`[data-testid="${ids[0]}"] .uplot .u-over`),
+      score: left(`[data-testid="${ids[1]}"] .uplot .u-over`),
+    };
+  }, CHART_IDS);
+}
+
+test("drags the window with the mouse without rebuilding the charts", async ({ page }) => {
+  await mockBff(page);
+  const query = new URLSearchParams({
+    tenant: "tenant_1",
+    gh: "gh_A",
+    input_id: INPUT.input_id,
+    episode: DETECTED,
+    direction: "+",
+  });
+  await page.goto(`/drift-watch/chart?${query.toString()}`);
+  for (const id of CHART_IDS) {
+    await expect(page.getByTestId(id).locator(".uplot")).toHaveCount(1);
+  }
+  await expect(page.getByTestId("year-window")).toBeVisible();
+
+  // The rows line up: the year strip's plot starts where both charts' plot areas start.
+  const edges = await leftEdges(page);
+  console.log(`left edges: ${JSON.stringify(edges)}`);
+  expect(Math.abs(edges.yearPlot - edges.main)).toBeLessThanOrEqual(1);
+  expect(Math.abs(edges.score - edges.main)).toBeLessThanOrEqual(1);
+
+  // Mark each uPlot root; a rebuild replaces the node and loses the mark.
+  await page.evaluate((ids) => {
+    for (const id of ids) {
+      const root = document.querySelector<HTMLElement>(`[data-testid="${id}"] .uplot`);
+      if (root) root.dataset.e2eMark = "kept";
+    }
+  }, CHART_IDS);
+  const shotBefore = await page.getByTestId("chart-main").screenshot();
+
+  const box = await page.getByTestId("year-window").boundingBox();
+  if (!box) throw new Error("year-window has no box");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 60, y, { steps: 3 });
+  await page.mouse.move(x - 140, y, { steps: 3 });
+  expect(new URL(page.url()).searchParams.has("chartFrom")).toBe(false);
+  await page.mouse.up();
+
+  await expect(page).toHaveURL(/chartFrom=/);
+  await expect(page).toHaveURL(/chartTo=/);
+  for (const id of CHART_IDS) {
+    await expect(page.getByTestId(id).locator('.uplot[data-e2e-mark="kept"]')).toHaveCount(1);
+  }
+  const shotAfter = await page.getByTestId("chart-main").screenshot();
+  expect(shotAfter.equals(shotBefore)).toBe(false);
+});
+
 test("opens the full-width chart from the panel and comes back to the same episode", async ({
   page,
 }) => {
   await mockBff(page);
-  await page.goto("/drift-watch?tenant=tenant_1&gh=gh_A");
+  // `refresh` is one of DASHBOARD_QUERY_KEYS (web/lib/dashboardQuery.ts): it survives the round trip.
+  await page.goto("/drift-watch?tenant=tenant_1&gh=gh_A&refresh=60");
 
   const row = page.getByTestId("drift-episode-row");
   await expect(row).toHaveCount(1);
@@ -161,6 +227,7 @@ test("opens the full-width chart from the panel and comes back to the same episo
   expect(chartUrl.searchParams.get("input_id")).toBe(INPUT.input_id);
   expect(chartUrl.searchParams.get("episode")).toBe(DETECTED);
   expect(chartUrl.searchParams.get("direction")).toBe("+");
+  expect(chartUrl.searchParams.get("refresh")).toBe("60");
   await expect(page.getByTestId("chart-main")).toBeVisible();
 
   await page.getByTestId("chart-back").click();
@@ -170,6 +237,7 @@ test("opens the full-width chart from the panel and comes back to the same episo
   expect(backUrl.searchParams.get("input_id")).toBe(INPUT.input_id);
   expect(backUrl.searchParams.get("episode")).toBe(DETECTED);
   expect(backUrl.searchParams.get("direction")).toBe("+");
+  expect(backUrl.searchParams.get("refresh")).toBe("60");
   const back = page.getByTestId("drift-panel");
   await expect(back).toBeVisible();
   await expect(back.getByRole("heading")).toHaveText(`Episode · ${INPUT.target_channel} ↑`);

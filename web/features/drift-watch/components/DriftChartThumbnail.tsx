@@ -10,6 +10,7 @@ import {
   chartMode,
   type EpisodeRibbon,
   episodeRibbons,
+  RIBBON_LABEL_TOKEN,
 } from "@/features/drift-watch/lib/driftChartData";
 import {
   areaBetweenPath,
@@ -31,12 +32,6 @@ const PLOT_TOP = RIBBON_HEIGHT + 2;
 const PLOT_HEIGHT = VIEW_HEIGHT - PLOT_TOP;
 
 const FILL = "color-mix(in srgb, var(--sev-warning) 24%, transparent)";
-
-const RIBBON_TOKEN: Record<EpisodeRibbon["label"], string> = {
-  unlabelled: "var(--sev-warning)",
-  confirmed_drift: "var(--sev-ok)",
-  false_alarm: "var(--text-muted)",
-};
 
 interface DriftChartThumbnailProps {
   readonly inputId: string;
@@ -193,7 +188,7 @@ export function DriftChartThumbnail({ inputId, channel, focus }: DriftChartThumb
           y={0}
           width={geometry.ribbon.width * VIEW_WIDTH}
           height={RIBBON_HEIGHT}
-          style={{ fill: RIBBON_TOKEN[geometry.ribbon.label] }}
+          style={{ fill: RIBBON_LABEL_TOKEN[geometry.ribbon.label] }}
         />
       ) : null}
     </svg>
