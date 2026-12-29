@@ -1,0 +1,150 @@
+/**
+ * The three numbers above the Drift Watch chart (ADR-117 D9): gap now, days, speed per day.
+ * Pure functions: "now" is the end of the data, never the browser clock.
+ */
+
+import type {
+  DriftSeries,
+  DriftSeriesPoint,
+  DriftWatchEpisode,
+} from "@/features/drift-watch/api/driftWatch";
+import type { ChartMode } from "@/features/drift-watch/lib/driftChartData";
+import { DAY_MS, HOUR_MS } from "@/features/drift-watch/lib/driftChartWindow";
+import { DASH } from "@/features/drift-watch/lib/driftFormat";
+
+const finite = (value: number | null | undefined): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const mean = (values: readonly number[]): number | null =>
+  values.length === 0 ? null : values.reduce((a, b) => a + b, 0) / values.length;
+
+/** The last parseable point timestamp in epoch milliseconds, or null. */
+export function dataEndMs(points: readonly DriftSeriesPoint[]): number | null {
+  for (let i = points.length - 1; i >= 0; i -= 1) {
+    const ms = Date.parse(points[i].ts);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
+}
+
+export interface GapNow {
+  readonly value: number | null;
+  readonly critical: boolean;
+}
+
+/**
+ * Mean over the last 24 h up to the end of the data of (target - reference) for "paired" and of
+ * dev for "deviation". Critical when the mean |dev| over the same points reaches alert_floor.
+ */
+export function gapNow(
+  series: Pick<DriftSeries, "points" | "alert_floor">,
+  mode: ChartMode,
+): GapNow {
+  const end = dataEndMs(series.points);
+  if (end === null) return { value: null, critical: false };
+  const recent = series.points.filter((p) => {
+    const ms = Date.parse(p.ts);
+    return Number.isFinite(ms) && ms > end - DAY_MS && ms <= end;
+  });
+  const gaps: number[] = [];
+  const absDevs: number[] = [];
+  for (const p of recent) {
+    const dev = finite(p.dev);
+    if (dev !== null) absDevs.push(Math.abs(dev));
+    if (mode === "paired") {
+      const target = finite(p.target);
+      const reference = finite(p.reference);
+      if (target !== null && reference !== null) gaps.push(target - reference);
+    } else if (dev !== null) {
+      gaps.push(dev);
+    }
+  }
+  const meanAbs = mean(absDevs);
+  return {
+    value: mean(gaps),
+    critical: meanAbs !== null && meanAbs >= series.alert_floor,
+  };
+}
+
+export interface DriftSpan {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly ongoing: boolean;
+}
+
+/**
+ * The episode's span: from its onset estimate (or first detection) to the end of the data when
+ * ongoing, else to last_confirmed_ts. Null without an episode or when an end is unknown.
+ */
+export function driftSpan(
+  episode: DriftWatchEpisode | null | undefined,
+  endMs: number | null,
+): DriftSpan | null {
+  if (!episode) return null;
+  const startMs = Date.parse(episode.onset_estimate_ts ?? episode.first_detected_ts);
+  const stop = episode.ongoing ? endMs : Date.parse(episode.last_confirmed_ts);
+  if (!Number.isFinite(startMs) || stop === null || !Number.isFinite(stop)) return null;
+  return { startMs, endMs: stop, ongoing: episode.ongoing };
+}
+
+/** Whole days of the span (floor, never below 0); null for a null span. */
+export function driftDays(span: DriftSpan | null): number | null {
+  if (!span) return null;
+  return Math.max(0, Math.floor((span.endMs - span.startMs) / DAY_MS));
+}
+
+const MIN_SPEED_POINTS = 24;
+const MIN_SPEED_SPAN_MS = 48 * HOUR_MS;
+
+/**
+ * Least-squares slope of dev against time in days over the points inside the span. Null when
+ * the finite points are fewer than 24 or span less than 48 h.
+ */
+export function driftSpeedPerDay(
+  points: readonly DriftSeriesPoint[],
+  span: DriftSpan | null,
+): number | null {
+  if (!span) return null;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const p of points) {
+    const ms = Date.parse(p.ts);
+    const dev = finite(p.dev);
+    if (!Number.isFinite(ms) || dev === null) continue;
+    if (ms < span.startMs || ms > span.endMs) continue;
+    xs.push(ms);
+    ys.push(dev);
+  }
+  if (xs.length < MIN_SPEED_POINTS) return null;
+  const first = Math.min(...xs);
+  if (Math.max(...xs) - first < MIN_SPEED_SPAN_MS) return null;
+  const days = xs.map((ms) => (ms - first) / DAY_MS);
+  const mx = mean(days) ?? 0;
+  const my = mean(ys) ?? 0;
+  let num = 0;
+  let den = 0;
+  days.forEach((x, i) => {
+    num += (x - mx) * (ys[i] - my);
+    den += (x - mx) * (x - mx);
+  });
+  return den > 0 ? num / den : null;
+}
+
+/**
+ * Signed value with its unit and one decimal, e.g. "+0.4 °C" or "-1.2". Same sign rule as
+ * `signed` in driftFormat.ts (a minus below zero, else a plus) so the headline agrees with the
+ * Offset column; the value is rounded first so a tiny negative never reads "-0.0".
+ */
+export function formatSignedValue(value: number | null, unit: string): string {
+  if (value === null || !Number.isFinite(value)) return DASH;
+  const rounded = Math.round(value * 10) / 10;
+  const text = `${rounded < 0 ? "-" : "+"}${Math.abs(rounded).toFixed(1)}`;
+  const u = unit.trim();
+  return u ? `${text} ${u}` : text;
+}
+
+/** "1 day", "5 days"; a dash for null. */
+export function formatDayCount(days: number | null): string {
+  if (days === null || !Number.isFinite(days)) return DASH;
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
