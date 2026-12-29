@@ -34,13 +34,17 @@ export function chartMode(series: Pick<DriftSeries, "kind" | "points">): ChartMo
   return hasPair ? "paired" : "deviation";
 }
 
-/** Points with `fromMs <= ts <= toMs`; a point whose ts does not parse is dropped. */
+/**
+ * Points with `fromMs <= ts <= toMs`; a point whose ts does not parse is dropped. `times`, when
+ * given, holds `Date.parse(points[i].ts)` for each point, so a moving window does not parse again.
+ */
 export function pointsInWindow(
   points: readonly DriftSeriesPoint[],
   win: ChartWindow,
+  times?: readonly number[],
 ): DriftSeriesPoint[] {
-  return points.filter((p) => {
-    const ms = Date.parse(p.ts);
+  return points.filter((p, i) => {
+    const ms = times ? times[i] : Date.parse(p.ts);
     return Number.isFinite(ms) && ms >= win.fromMs && ms <= win.toMs;
   });
 }
@@ -156,6 +160,13 @@ export interface EpisodeRibbon {
   readonly left: number;
   readonly width: number;
 }
+
+/** The colour token of each ribbon label, as `BAND_CLASSES` (lib/driftSeries.ts) colours them. */
+export const RIBBON_LABEL_TOKEN: Record<EpisodeRibbon["label"], string> = {
+  unlabelled: "var(--sev-warning)",
+  confirmed_drift: "var(--sev-ok)",
+  false_alarm: "var(--text-muted)",
+};
 
 const MIN_RIBBON_FRACTION = 0.004;
 

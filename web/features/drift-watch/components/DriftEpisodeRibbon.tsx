@@ -3,26 +3,9 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 
-import type { EpisodeRibbon } from "@/features/drift-watch/lib/driftChartData";
+import { type EpisodeRibbon, RIBBON_LABEL_TOKEN } from "@/features/drift-watch/lib/driftChartData";
 import { directionWord } from "@/features/drift-watch/lib/driftSeries";
-
-/** The uPlot plot area in CSS pixels, relative to the chart's container. */
-export interface PlotRect {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-/** Ribbon height in CSS pixels (ADR-117 D7). */
-export const RIBBON_HEIGHT_PX = 6;
-
-/** The tokens of `BAND_CLASSES` (lib/driftSeries.ts), one per label. */
-const LABEL_TOKEN: Record<EpisodeRibbon["label"], string> = {
-  unlabelled: "var(--sev-warning)",
-  confirmed_drift: "var(--sev-ok)",
-  false_alarm: "var(--text-muted)",
-};
+import { type PlotRect, RIBBON_HEIGHT_PX } from "@/features/drift-watch/lib/plotGeometry";
 
 const LABEL_TEXT: Record<EpisodeRibbon["label"], string> = {
   unlabelled: "not labelled",
@@ -43,7 +26,7 @@ interface DriftEpisodeRibbonProps {
 }
 
 function barStyle(ribbon: EpisodeRibbon): CSSProperties {
-  const token = LABEL_TOKEN[ribbon.label];
+  const token = RIBBON_LABEL_TOKEN[ribbon.label];
   return {
     left: `${ribbon.left * 100}%`,
     width: `${ribbon.width * 100}%`,

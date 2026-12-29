@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { parseAsString, useQueryStates } from "nuqs";
+import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
+import type { ReactNode } from "react";
 import type uPlot from "uplot";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { chartTokens } from "@/components/charts/chartTheme";
 import type {
@@ -10,6 +12,7 @@ import type {
   DriftWatchEpisode,
 } from "@/features/drift-watch/api/driftWatch";
 import { DriftKChart, type RibbonHref } from "@/features/drift-watch/components/DriftKChart";
+import { CHART_WINDOW_KEYS } from "@/features/drift-watch/lib/driftChartWindow";
 import { formatTs } from "@/features/drift-watch/lib/driftFormat";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
 
@@ -126,13 +129,21 @@ const HIGHLIGHT = episodeKey(INPUT, "-", OPEN_DETECTED);
 
 let fetchSpy: ReturnType<typeof vi.fn>;
 
+interface MountExtras {
+  /** Rendered beside the chart, inside the same URL adapter. */
+  readonly children?: ReactNode;
+  readonly onUrlUpdate?: OnUrlUpdateFunction;
+}
+
 function mount(
   s: DriftSeries = series(),
   episode: DriftWatchEpisode | null = PAGE_EPISODE,
   ribbonHref?: RibbonHref,
+  extras: MountExtras = {},
 ) {
   render(
-    <NuqsTestingAdapter hasMemory>
+    <NuqsTestingAdapter hasMemory onUrlUpdate={extras.onUrlUpdate}>
+      {extras.children}
       <DriftKChart
         inputId={INPUT}
         series={s}
@@ -154,6 +165,52 @@ const xRangeOf = (c?: Captured) => call<[number, number]>(c?.options.scales?.x?.
 const strokeOf = (c: Captured | undefined, i: number) =>
   call<string>(c?.options.series?.[i]?.stroke);
 
+/**
+ * jsdom has no PointerEvent, so testing-library would fire a bare Event and drop `clientX`.
+ * A MouseEvent subclass with `pointerId` is enough for the year strip's handlers.
+ */
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+  constructor(type: string, init: MouseEventInit & { pointerId?: number } = {}) {
+    super(type, init);
+    this.pointerId = init.pointerId ?? 1;
+  }
+}
+const hadPointerEvent = "PointerEvent" in window;
+/** 2 px per day of the 364-day year. */
+const STRIP_WIDTH_PX = 728;
+const PX_PER_DAY = 2;
+
+beforeAll(() => {
+  if (!hadPointerEvent) window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
+});
+afterAll(() => {
+  if (!hadPointerEvent) Reflect.deleteProperty(window, "PointerEvent");
+});
+
+/** Give the year strip a width, so a pointer drag maps pixels to days. */
+const stripHasWidth = () =>
+  vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, STRIP_WIDTH_PX, 48));
+
+/** Writes the chart window keys through nuqs, as a back/forward or a link would, not the strip. */
+function UrlWindowWriter({ fromMs, toMs }: { readonly fromMs: number; readonly toMs: number }) {
+  const [, setUrl] = useQueryStates({
+    [CHART_WINDOW_KEYS.from]: parseAsString,
+    [CHART_WINDOW_KEYS.to]: parseAsString,
+  });
+  return (
+    <button
+      type="button"
+      data-testid="url-window-writer"
+      onClick={() =>
+        void setUrl({ [CHART_WINDOW_KEYS.from]: iso(fromMs), [CHART_WINDOW_KEYS.to]: iso(toMs) })
+      }
+    />
+  );
+}
+
 beforeEach(() => {
   charts = [];
   fetchSpy = vi.fn();
@@ -162,6 +219,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("DriftKChart", () => {
@@ -365,5 +423,105 @@ describe("DriftKChart", () => {
     const visible = sets.filter((c) => c?.options.axes?.[0]?.show !== false);
     expect(visible).toHaveLength(1);
     expect(visible[0]).toBe(lastChart(SCORE_HEIGHT));
+  });
+
+  it("keeps the same options object on both charts while the window is dragged", () => {
+    stripHasWidth();
+    mount();
+    const main0 = lastChart(MAIN_HEIGHT);
+    const score0 = lastChart(SCORE_HEIGHT);
+    const mainOptions = main0?.options;
+    const scoreOptions = score0?.options;
+    expect(mainOptions).toBeDefined();
+    expect(scoreOptions).toBeDefined();
+    const rangeBefore = [...xRangeOf(main0)];
+    const xBefore = main0?.data[0];
+    const seen = charts.length;
+
+    const box = screen.getByTestId("year-window");
+    fireEvent.pointerDown(box, { clientX: 400, pointerId: 1 });
+    fireEvent.pointerMove(box, { clientX: 400 - 10 * PX_PER_DAY, pointerId: 1 });
+    fireEvent.pointerMove(box, { clientX: 400 - 20 * PX_PER_DAY, pointerId: 1 });
+
+    const during = charts.slice(seen);
+    const mains = during.filter((c) => c.height === MAIN_HEIGHT);
+    const scores = during.filter((c) => c.height === SCORE_HEIGHT);
+    expect(mains.length).toBeGreaterThanOrEqual(2);
+    expect(scores.length).toBeGreaterThanOrEqual(2);
+    for (const c of mains) expect(c.options).toBe(mainOptions);
+    for (const c of scores) expect(c.options).toBe(scoreOptions);
+
+    const main = lastChart(MAIN_HEIGHT);
+    const score = lastChart(SCORE_HEIGHT);
+    expect(main?.data[0]).not.toEqual(xBefore);
+    expect(score?.data[0]).toEqual(main?.data[0]);
+    const rangeAfter = xRangeOf(main);
+    expect(rangeAfter).not.toEqual(rangeBefore);
+    expect(rangeAfter).toEqual([rangeBefore[0] - 20 * 86_400, rangeBefore[1] - 20 * 86_400]);
+    expect(xRangeOf(score)).toEqual(rangeAfter);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the same options object when the labelled alert floor changes side", () => {
+    stripHasWidth();
+    // The deviation is above zero until 30 days before the year's end, below it after.
+    const flip = YEAR_TO - 30 * DAY;
+    const pts = points().map((p) => ({ ...p, dev: Date.parse(p.ts) < flip ? 1 : -1 }));
+    mount(series({ kind: "virtual_sensor", points: pts }), null);
+    const floorLabel = () => screen.getByText("alert floor");
+    // The default window ends at the year's end, below zero: the lower floor carries the label.
+    expect(floorLabel()).toHaveAttribute("data-series", "4");
+    const options = lastChart(MAIN_HEIGHT)?.options;
+    const seen = charts.length;
+
+    // 40 days back: the window now ends above zero.
+    const box = screen.getByTestId("year-window");
+    fireEvent.pointerDown(box, { clientX: 400, pointerId: 1 });
+    fireEvent.pointerMove(box, { clientX: 400 - 40 * PX_PER_DAY, pointerId: 1 });
+    expect(floorLabel()).toHaveAttribute("data-series", "3");
+
+    const mains = charts.slice(seen).filter((c) => c.height === MAIN_HEIGHT);
+    expect(mains.length).toBeGreaterThanOrEqual(1);
+    for (const c of mains) expect(c.options).toBe(options);
+  });
+
+  it("falls back to the URL window after a cancelled drag", async () => {
+    stripHasWidth();
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    const linked = { fromMs: YEAR_FROM + 100 * DAY, toMs: YEAR_FROM + 140 * DAY };
+    mount(series(), PAGE_EPISODE, undefined, {
+      children: <UrlWindowWriter {...linked} />,
+      onUrlUpdate,
+    });
+    const urlWindow = [(YEAR_TO - 91 * DAY) / 1000, YEAR_TO / 1000];
+    expect(xRangeOf(lastChart(MAIN_HEIGHT))).toEqual(urlWindow);
+
+    const box = screen.getByTestId("year-window");
+    fireEvent.pointerDown(box, { clientX: 400, pointerId: 1 });
+    fireEvent.pointerMove(box, { clientX: 400 - 10 * PX_PER_DAY, pointerId: 1 });
+    const moved = [urlWindow[0] - 10 * 86_400, urlWindow[1] - 10 * 86_400];
+    expect(xRangeOf(lastChart(MAIN_HEIGHT))).toEqual(moved);
+    expect(xRangeOf(lastChart(SCORE_HEIGHT))).toEqual(moved);
+
+    fireEvent.pointerCancel(box, { pointerId: 1 });
+    expect(xRangeOf(lastChart(MAIN_HEIGHT))).toEqual(urlWindow);
+    expect(xRangeOf(lastChart(SCORE_HEIGHT))).toEqual(urlWindow);
+    // Give a throttled URL write the time to land: none may come from the drag.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(onUrlUpdate).not.toHaveBeenCalled();
+
+    // The URL changes without the strip (back/forward, a link): both charts follow it.
+    fireEvent.click(screen.getByTestId("url-window-writer"));
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
+    const written = onUrlUpdate.mock.calls.at(-1)?.[0].searchParams;
+    expect(written?.get(CHART_WINDOW_KEYS.from)).toBe(iso(linked.fromMs));
+    const expected = [linked.fromMs / 1000, linked.toMs / 1000];
+    await waitFor(() => expect(xRangeOf(lastChart(MAIN_HEIGHT))).toEqual(expected));
+    expect(xRangeOf(lastChart(SCORE_HEIGHT))).toEqual(expected);
+  });
+
+  it("labels the score axis in sigma", () => {
+    mount();
+    expect(lastChart(SCORE_HEIGHT)?.options.axes?.[1]?.label).toBe("σ");
   });
 });

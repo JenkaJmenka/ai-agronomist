@@ -5,15 +5,19 @@ import type uPlot from "uplot";
 
 import { chartTokens } from "@/components/charts/chartTheme";
 import { UPlotChart } from "@/components/charts/UPlotChart";
+import type { ScoreChartData } from "@/features/drift-watch/lib/driftChartData";
+import { formatTs } from "@/features/drift-watch/lib/driftFormat";
 import {
   LINE_COLOR_TOKEN,
   labelTops,
+  PLOT_LEFT_PX,
   type PlotGeometry,
   readPlotGeometry,
   sameGeometry,
-} from "@/features/drift-watch/components/DriftMainChart";
-import type { ScoreChartData } from "@/features/drift-watch/lib/driftChartData";
-import { formatTs } from "@/features/drift-watch/lib/driftFormat";
+  THRESHOLD_LABEL_LIFT_PX,
+  Y_AXIS_LABEL_PX,
+  Y_AXIS_SIZE_PX,
+} from "@/features/drift-watch/lib/plotGeometry";
 
 const HEIGHT = 110;
 const DASH = [6, 4];
@@ -40,7 +44,9 @@ export function DriftScoreStrip({ score, detectedTs, xRange, syncKey }: DriftSco
   setGeometryRef.current = setGeometry;
 
   const { hasThreshold } = score;
-  const [xMin, xMax] = xRange;
+  // Read when uPlot asks: a moving window reaches the chart through setData, not a rebuild.
+  const rangeRef = useRef(xRange);
+  rangeRef.current = xRange;
   const options = useMemo<Omit<uPlot.Options, "width" | "height">>(() => {
     const series: uPlot.Series[] = [
       {},
@@ -77,9 +83,17 @@ export function DriftScoreStrip({ score, detectedTs, xRange, syncKey }: DriftSco
     }
     return {
       padding: [8, 8, 0, 0],
-      scales: { x: { time: true, range: () => [xMin, xMax] } },
+      scales: { x: { time: true, range: () => [rangeRef.current[0], rangeRef.current[1]] } },
       series,
-      axes: [{ show: true }, { label: "σ", size: 64, labelSize: 20 }],
+      axes: [
+        { show: true },
+        {
+          // s_pos, s_neg and h are sums of residuals standardised by sigma: src/models/drift_watch.py:868, src/api/schemas/drift_watch.py:264-265.
+          label: "σ",
+          size: Y_AXIS_SIZE_PX,
+          labelSize: Y_AXIS_LABEL_PX,
+        },
+      ],
       legend: { show: false },
       cursor: { sync: { key: syncKey } },
       hooks: {
@@ -91,7 +105,7 @@ export function DriftScoreStrip({ score, detectedTs, xRange, syncKey }: DriftSco
         ],
       },
     };
-  }, [hasThreshold, xMin, xMax, syncKey]);
+  }, [hasThreshold, syncKey]);
 
   if (!score.hasScore) {
     return (
@@ -106,7 +120,7 @@ export function DriftScoreStrip({ score, detectedTs, xRange, syncKey }: DriftSco
 
   return (
     <div data-testid="chart-score" className="space-y-1">
-      <div className="flex gap-3 text-xs text-text-muted" style={{ paddingLeft: 84 }}>
+      <div className="flex gap-3 text-xs text-text-muted" style={{ paddingLeft: PLOT_LEFT_PX }}>
         <span>Drift score (alert when above the line)</span>
         {detectedTs ? (
           <span data-testid="score-detected">detected {formatTs(detectedTs)}</span>
@@ -121,7 +135,7 @@ export function DriftScoreStrip({ score, detectedTs, xRange, syncKey }: DriftSco
             className="pointer-events-none absolute whitespace-nowrap text-xs"
             style={{
               color: LINE_COLOR_TOKEN.chart3,
-              top: top - 8,
+              top: top - THRESHOLD_LABEL_LIFT_PX,
               ...(rect
                 ? { left: rect.left + rect.width - 4, transform: "translate(-100%, -50%)" }
                 : { right: 12, transform: "translateY(-50%)" }),

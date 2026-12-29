@@ -103,9 +103,11 @@ export function DriftKChart({
     [inputId, series.episodes, year, highlightKey],
   );
 
+  // Parsed once per series: a moving window only compares numbers.
+  const pointTimes = useMemo(() => series.points.map((p) => Date.parse(p.ts)), [series.points]);
   const shownPoints = useMemo(
-    () => (shown ? pointsInWindow(series.points, shown) : []),
-    [series.points, shown],
+    () => (shown ? pointsInWindow(series.points, shown, pointTimes) : []),
+    [series.points, shown, pointTimes],
   );
   const ribbons = useMemo(
     () => (shown ? episodeRibbons(inputId, series.episodes, shown, highlightKey) : []),
