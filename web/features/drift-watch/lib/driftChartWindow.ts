@@ -1,5 +1,5 @@
 /**
- * The visible window of the Drift Watch chart page inside its year (ADR-117 D2, D3, D4).
+ * The visible window of the Drift Watch chart page inside its year (ADR-117 D2, D4, A1, A2).
  *
  * Pure functions: no React, no DOM, no clock. "The year" is the series' own span (the 52 weeks
  * ending at the input's last processed timestamp), always passed in by the caller.
@@ -16,8 +16,12 @@ export const HOUR_MS = 3_600_000;
 export const DAY_MS = 24 * HOUR_MS;
 /** Smallest window the user can choose. */
 export const MIN_WINDOW_MS = 7 * DAY_MS;
-/** Window shown when the URL has none: 13 weeks. */
-export const DEFAULT_WINDOW_MS = 13 * 7 * DAY_MS;
+/** Window shown when the URL has none: 3 weeks (ADR-117 A1). */
+export const DEFAULT_WINDOW_MS = 21 * DAY_MS;
+/** The default window starts this long before the episode's start (ADR-117 A1). */
+export const DEFAULT_LEAD_MS = 3 * DAY_MS;
+/** Widest window drawn from the raw readings; a wider one draws the 24 h mean (ADR-117 A2). */
+export const RAW_MAX_WINDOW_MS = 21 * DAY_MS;
 /** Query keys of the window in the chart page URL. */
 export const CHART_WINDOW_KEYS = { from: "chartFrom", to: "chartTo" } as const;
 
@@ -52,19 +56,23 @@ export function clampWindow(win: ChartWindow, year: ChartWindow): ChartWindow {
 }
 
 /**
- * The last DEFAULT_WINDOW_MS of the year; when `focusMs` is finite and outside it,
- * DEFAULT_WINDOW_MS centred on `focusMs`. Clamped to the year.
+ * The window shown when the URL has none (ADR-117 A1): with a finite `focusMs` (the episode's
+ * start) DEFAULT_WINDOW_MS starting DEFAULT_LEAD_MS before it; without one the last
+ * DEFAULT_WINDOW_MS of the year. Clamped to the year.
  */
 export function defaultWindow(year: ChartWindow, focusMs: number | null | undefined): ChartWindow {
-  let win: ChartWindow = { fromMs: year.toMs - DEFAULT_WINDOW_MS, toMs: year.toMs };
-  if (
-    typeof focusMs === "number" &&
-    Number.isFinite(focusMs) &&
-    (focusMs < win.fromMs || focusMs > win.toMs)
-  ) {
-    win = { fromMs: focusMs - DEFAULT_WINDOW_MS / 2, toMs: focusMs + DEFAULT_WINDOW_MS / 2 };
+  if (typeof focusMs === "number" && Number.isFinite(focusMs)) {
+    const fromMs = focusMs - DEFAULT_LEAD_MS;
+    return clampWindow({ fromMs, toMs: fromMs + DEFAULT_WINDOW_MS }, year);
   }
-  return clampWindow(win, year);
+  return clampWindow({ fromMs: year.toMs - DEFAULT_WINDOW_MS, toMs: year.toMs }, year);
+}
+
+export type ChartResolution = "raw" | "mean24h";
+
+/** "raw" for a window of at most RAW_MAX_WINDOW_MS, else "mean24h" (ADR-117 A2). */
+export function chartResolution(win: ChartWindow): ChartResolution {
+  return spanOf(win) <= RAW_MAX_WINDOW_MS ? "raw" : "mean24h";
 }
 
 /** The URL's window clamped to the year when it parses and overlaps the year, else the default. */

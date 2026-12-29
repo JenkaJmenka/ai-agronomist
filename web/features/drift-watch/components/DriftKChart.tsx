@@ -20,7 +20,11 @@ import {
   pointsInWindow,
   scoreChartData,
 } from "@/features/drift-watch/lib/driftChartData";
-import type { ChartWindow } from "@/features/drift-watch/lib/driftChartWindow";
+import {
+  type ChartResolution,
+  type ChartWindow,
+  chartResolution,
+} from "@/features/drift-watch/lib/driftChartWindow";
 import { formatTs } from "@/features/drift-watch/lib/driftFormat";
 import {
   dataEndMs,
@@ -30,6 +34,7 @@ import {
   gapNow,
 } from "@/features/drift-watch/lib/driftHeadline";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
+import { meanPoints } from "@/features/drift-watch/lib/driftSmoothing";
 
 export type RibbonHref = (episode: DriftSeriesEpisode, window: ChartWindow) => string;
 
@@ -55,7 +60,8 @@ function yearOf(series: DriftSeries): ChartWindow | null {
 /**
  * Layout K of the drift chart page (ADR-117 D5-D9): three numbers, the year strip, the main
  * chart and the drift-score strip on one time axis. It never fetches: moving the window slices
- * the series it was given.
+ * the series it was given. A paired window wider than 3 weeks draws the 24 h mean (ADR-117 A2);
+ * the numbers, the year line, the ribbons and the score always use the raw readings.
  */
 export function DriftKChart({
   inputId,
@@ -105,9 +111,22 @@ export function DriftKChart({
 
   // Parsed once per series: a moving window only compares numbers.
   const pointTimes = useMemo(() => series.points.map((p) => Date.parse(p.ts)), [series.points]);
-  const shownPoints = useMemo(
+  // The trailing 24 h mean of a paired series, once per series, never per window move (A2).
+  const meanSeries = useMemo(
+    () => (mode === "paired" ? meanPoints(series.points, pointTimes) : series.points),
+    [mode, series.points, pointTimes],
+  );
+  const resolution: ChartResolution =
+    mode === "deviation" || !shown ? "raw" : chartResolution(shown);
+  // The raw readings of the window: the score always, the main chart up to 3 weeks.
+  const rawShown = useMemo(
     () => (shown ? pointsInWindow(series.points, shown, pointTimes) : []),
     [series.points, shown, pointTimes],
+  );
+  const shownPoints = useMemo(
+    () =>
+      resolution === "raw" || !shown ? rawShown : pointsInWindow(meanSeries, shown, pointTimes),
+    [resolution, rawShown, meanSeries, shown, pointTimes],
   );
   const ribbons = useMemo(
     () => (shown ? episodeRibbons(inputId, series.episodes, shown, highlightKey) : []),
@@ -117,12 +136,12 @@ export function DriftKChart({
   const score = useMemo(
     () =>
       scoreChartData(
-        shownPoints,
+        rawShown,
         direction,
         series.h,
         series.episodes.map((e) => e.first_detected_ts),
       ),
-    [shownPoints, direction, series.h, series.episodes],
+    [rawShown, direction, series.h, series.episodes],
   );
 
   const hrefFor = useMemo(() => {
@@ -179,6 +198,7 @@ export function DriftKChart({
           ongoing={episode?.ongoing ?? false}
           endedText={episode ? formatTs(episode.last_confirmed_ts) : null}
           ribbonHref={hrefFor}
+          resolution={resolution}
         />
         <DriftScoreStrip
           score={score}

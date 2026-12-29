@@ -1,6 +1,7 @@
 import type { ChartMode } from "@/features/drift-watch/lib/driftChartData";
 import {
   formatDayCount,
+  formatSignedAdaptive,
   formatSignedValue,
   type GapNow,
 } from "@/features/drift-watch/lib/driftHeadline";
@@ -40,7 +41,7 @@ export function DriftHeadlineNumbers({
     },
     {
       testId: "headline-speed",
-      value: formatSignedValue(speedPerDay, u ? `${u}/day` : "per day"),
+      value: formatSignedAdaptive(speedPerDay, u ? `${u}/day` : "per day"),
       caption: "speed of drift",
       critical: false,
     },

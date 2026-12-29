@@ -3,14 +3,17 @@ import { describe, expect, it } from "vitest";
 import {
   CHART_WINDOW_KEYS,
   type ChartWindow,
+  chartResolution,
   clampWindow,
   DAY_MS,
+  DEFAULT_LEAD_MS,
   DEFAULT_WINDOW_MS,
   defaultWindow,
   HOUR_MS,
   MIN_WINDOW_MS,
   moveWindow,
   parseWindow,
+  RAW_MAX_WINDOW_MS,
   resizeWindow,
   resolveWindow,
   toIsoHour,
@@ -24,30 +27,46 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const span = (w: ChartWindow) => w.toMs - w.fromMs;
 
 describe("drift chart window", () => {
-  it("falls back to the last 13 weeks when the URL has no window", () => {
-    expect(DEFAULT_WINDOW_MS).toBe(13 * WEEK);
+  it("falls back to the last 3 weeks when the URL has no window and there is no episode", () => {
+    expect(DEFAULT_WINDOW_MS).toBe(21 * DAY_MS);
     expect(CHART_WINDOW_KEYS).toEqual({ from: "chartFrom", to: "chartTo" });
-    const last = { fromMs: YEAR.toMs - 13 * WEEK, toMs: YEAR.toMs };
+    const last = { fromMs: YEAR.toMs - 21 * DAY_MS, toMs: YEAR.toMs };
     expect(resolveWindow(null, null, YEAR, null)).toEqual(last);
     expect(resolveWindow(undefined, "", YEAR, undefined)).toEqual(last);
-    // A focus already inside the last 13 weeks keeps the default.
-    expect(resolveWindow(null, null, YEAR, YEAR.toMs - 2 * WEEK)).toEqual(last);
     expect(defaultWindow(YEAR, Number.NaN)).toEqual(last);
+    expect(defaultWindow(YEAR, Number.POSITIVE_INFINITY)).toEqual(last);
+    // A year shorter than 3 weeks: the whole year.
+    const short = { fromMs: Y0, toMs: Y0 + 10 * DAY_MS };
+    expect(defaultWindow(short, null)).toEqual(short);
   });
 
-  it("centres the default window on an episode outside the last 13 weeks and clamps it to the year", () => {
-    const focus = Y0 + 100 * DAY_MS;
-    const half = (13 * WEEK) / 2;
-    expect(defaultWindow(YEAR, focus)).toEqual({ fromMs: focus - half, toMs: focus + half });
-    expect(resolveWindow(null, null, YEAR, focus)).toEqual({
-      fromMs: focus - half,
-      toMs: focus + half,
+  it("starts the default window 3 days before the episode start and clamps it to the year", () => {
+    expect(DEFAULT_LEAD_MS).toBe(3 * DAY_MS);
+    // Mid-year: 3 days before the start, 21 days long.
+    const mid = Y0 + 100 * DAY_MS;
+    const midWindow = { fromMs: mid - 3 * DAY_MS, toMs: mid + 18 * DAY_MS };
+    expect(defaultWindow(YEAR, mid)).toEqual(midWindow);
+    expect(resolveWindow(null, null, YEAR, mid)).toEqual(midWindow);
+    // In the last 10 days of the year: shifted back to end at the year's end, span kept.
+    const late = YEAR.toMs - 5 * DAY_MS;
+    expect(defaultWindow(YEAR, late)).toEqual({
+      fromMs: YEAR.toMs - 21 * DAY_MS,
+      toMs: YEAR.toMs,
     });
-    // Near the year's start: shifted inside, span kept.
-    expect(defaultWindow(YEAR, Y0 + 10 * DAY_MS)).toEqual({ fromMs: Y0, toMs: Y0 + 13 * WEEK });
-    // A year shorter than 13 weeks: the whole year.
-    const short = { fromMs: Y0, toMs: Y0 + 30 * DAY_MS };
-    expect(defaultWindow(short, Y0 + DAY_MS)).toEqual(short);
+    // 18 days before the end the window just fits: not shifted.
+    const fits = YEAR.toMs - 18 * DAY_MS;
+    expect(defaultWindow(YEAR, fits)).toEqual({ fromMs: fits - 3 * DAY_MS, toMs: YEAR.toMs });
+    // In the first 2 days: starts at the year's start, span kept.
+    expect(defaultWindow(YEAR, Y0 + DAY_MS)).toEqual({ fromMs: Y0, toMs: Y0 + 21 * DAY_MS });
+  });
+
+  it("draws raw lines up to 3 weeks and the 24 h mean above", () => {
+    expect(RAW_MAX_WINDOW_MS).toBe(21 * DAY_MS);
+    const from = Y0 + 50 * DAY_MS;
+    expect(chartResolution({ fromMs: from, toMs: from + MIN_WINDOW_MS })).toBe("raw");
+    expect(chartResolution({ fromMs: from, toMs: from + 21 * DAY_MS })).toBe("raw");
+    expect(chartResolution({ fromMs: from, toMs: from + 21 * DAY_MS + HOUR_MS })).toBe("mean24h");
+    expect(chartResolution({ fromMs: from, toMs: from + 6 * WEEK })).toBe("mean24h");
   });
 
   it("rejects an unparseable, reversed or out-of-year window", () => {

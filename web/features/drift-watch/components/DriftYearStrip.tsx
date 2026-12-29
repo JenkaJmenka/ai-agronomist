@@ -10,7 +10,7 @@ import {
   resizeWindow,
   windowFractions,
 } from "@/features/drift-watch/lib/driftChartWindow";
-import { PLOT_LEFT_PX } from "@/features/drift-watch/lib/plotGeometry";
+import { PLOT_LEFT_PX, PLOT_RIGHT_PX } from "@/features/drift-watch/lib/plotGeometry";
 import { type SparklinePoint, sparklinePath } from "@/features/drift-watch/lib/sparkline";
 
 /** SVG user units; the SVG stretches to the strip's width. */
@@ -148,8 +148,8 @@ export function DriftYearStrip({
       <div className="text-xs text-text-muted" style={{ paddingLeft: PLOT_LEFT_PX }}>
         Full year
       </div>
-      {/* The plot starts where the K charts' plot area does (checked in e2e/drift-chart.spec.ts). */}
-      <div style={{ paddingLeft: PLOT_LEFT_PX }}>
+      {/* The plot starts and ends where the K charts' plot areas do (e2e/drift-chart.spec.ts). */}
+      <div style={{ paddingLeft: PLOT_LEFT_PX, paddingRight: PLOT_RIGHT_PX }}>
         <div
           ref={plotRef}
           data-testid="year-plot"

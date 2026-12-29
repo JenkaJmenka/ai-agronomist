@@ -20,15 +20,24 @@ export const RIBBON_HEIGHT_PX = 6;
 
 /** Width of the K charts' y axis (ticks and values), in CSS pixels. */
 export const Y_AXIS_SIZE_PX = 64;
-/** Room uPlot reserves for the y axis label beside the axis, in CSS pixels. */
-export const Y_AXIS_LABEL_PX = 20;
-/** Where the K charts' plot area starts inside their container: axis plus its label. */
-export const PLOT_LEFT_PX = Y_AXIS_SIZE_PX + Y_AXIS_LABEL_PX;
+/**
+ * Where the K charts' plot area starts inside their container: the axis alone. uPlot draws no
+ * axis label; the title is a horizontal span above the axis column (ADR-117 A5).
+ */
+export const PLOT_LEFT_PX = Y_AXIS_SIZE_PX;
+/** The gutter right of the plot that holds the line labels, in CSS pixels (ADR-117 A4). */
+export const PLOT_RIGHT_PX = 160;
+/** Gap between the plot and a label in the gutter, or a y title and the plot, in CSS pixels. */
+export const LABEL_OFFSET_PX = 8;
+/** Line height of a y title (text-xs), in CSS pixels. */
+export const Y_TITLE_LINE_PX = 16;
+/** Gap between a y title's bottom edge and the top of the plot, in CSS pixels (at least 8). */
+export const Y_TITLE_GAP_PX = 10;
+/** Room above the plot a y title needs. */
+export const Y_TITLE_ROOM_PX = Y_TITLE_LINE_PX + Y_TITLE_GAP_PX + 4;
 
 /** Vertical gap kept between two line labels, in CSS pixels. */
 export const LABEL_GAP_PX = 14;
-/** The score strip's threshold label sits this far above its line, in CSS pixels. */
-export const THRESHOLD_LABEL_LIFT_PX = 8;
 
 export type LineColor = "chart1" | "chart2" | "chart3" | "grid";
 

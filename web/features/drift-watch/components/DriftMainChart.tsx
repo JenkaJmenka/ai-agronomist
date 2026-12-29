@@ -7,20 +7,24 @@ import { chartTokens } from "@/components/charts/chartTheme";
 import { UPlotChart } from "@/components/charts/UPlotChart";
 import type { DriftSeriesPoint } from "@/features/drift-watch/api/driftWatch";
 import { DriftEpisodeRibbon } from "@/features/drift-watch/components/DriftEpisodeRibbon";
+import { DriftGutterLabel } from "@/features/drift-watch/components/DriftGutterLabel";
+import { DriftYTitle } from "@/features/drift-watch/components/DriftYTitle";
 import {
   type ChartMode,
   type EpisodeRibbon,
   mainChartData,
 } from "@/features/drift-watch/lib/driftChartData";
+import type { ChartResolution } from "@/features/drift-watch/lib/driftChartWindow";
 import {
   LINE_COLOR_TOKEN,
   type LineColor,
   labelTops,
+  PLOT_RIGHT_PX,
   type PlotGeometry,
   readPlotGeometry,
   sameGeometry,
-  Y_AXIS_LABEL_PX,
   Y_AXIS_SIZE_PX,
+  Y_TITLE_ROOM_PX,
 } from "@/features/drift-watch/lib/plotGeometry";
 
 export interface LineLabel {
@@ -29,8 +33,8 @@ export interface LineLabel {
   readonly color: LineColor;
 }
 
-/** Space above the plot for the highlighted ribbon's text. */
-const TOP_PAD_PX = 22;
+/** Space above the plot for the highlighted ribbon's text and the y title (ADR-117 A5). */
+const TOP_PAD_PX = Math.max(22, Y_TITLE_ROOM_PX);
 const HEIGHT = 360;
 const DASH = [6, 4];
 
@@ -66,11 +70,17 @@ interface DriftMainChartProps {
   readonly ongoing: boolean;
   readonly endedText: string | null;
   readonly ribbonHref?: (ribbon: EpisodeRibbon) => string | undefined;
+  /**
+   * "raw" readings or their trailing "mean24h" (ADR-117 A2). It reaches uPlot through the data
+   * only: the options never depend on it, so a switch never rebuilds the chart.
+   */
+  readonly resolution: ChartResolution;
 }
 
 /**
  * The large chart of layout K (ADR-117 D5, D6): target and reference with the gap filled, or the
- * deviation filled to its zero line with the alert floors. Labels sit beside the lines; no legend.
+ * deviation filled to its zero line with the alert floors. Labels sit in a gutter right of the
+ * plot (A4), the unit above the y axis (A5); no legend.
  */
 export function DriftMainChart({
   points,
@@ -85,6 +95,7 @@ export function DriftMainChart({
   ongoing,
   endedText,
   ribbonHref,
+  resolution,
 }: DriftMainChartProps) {
   const [geometry, setGeometry] = useState<PlotGeometry | null>(null);
   const setGeometryRef = useRef(setGeometry);
@@ -129,7 +140,7 @@ export function DriftMainChart({
             line("- alert floor", "chart3", 1, DASH),
           ];
     return {
-      padding: [TOP_PAD_PX, 8, 0, 0],
+      padding: [TOP_PAD_PX, PLOT_RIGHT_PX, 0, 0],
       scales: { x: { time: true, range: () => [rangeRef.current[0], rangeRef.current[1]] } },
       series,
       // Two bands so the gap is filled on either side of the crossing.
@@ -139,7 +150,8 @@ export function DriftMainChart({
       ],
       axes: [
         { show: showXAxis },
-        { label: unit, size: Y_AXIS_SIZE_PX, labelSize: Y_AXIS_LABEL_PX },
+        // No uPlot label: the unit is a horizontal span above the axis (DriftYTitle).
+        { size: Y_AXIS_SIZE_PX },
       ],
       legend: { show: false },
       cursor: { sync: { key: syncKey } },
@@ -152,14 +164,15 @@ export function DriftMainChart({
         ],
       },
     };
-  }, [mode, unit, syncKey, showXAxis]);
+  }, [mode, syncKey, showXAxis]);
 
   const tops = labelTops(geometry, labels.length, HEIGHT);
   const rect = geometry?.rect ?? null;
+  const yTitle = unit.trim();
   const what = mode === "paired" ? "target and reference" : "deviation from normal";
 
   return (
-    <div data-testid="chart-main" data-mode={mode}>
+    <div data-testid="chart-main" data-mode={mode} data-resolution={resolution}>
       <div
         role="img"
         aria-label={`${targetChannel} in ${unit || "native units"}: ${what}`}
@@ -173,24 +186,24 @@ export function DriftMainChart({
           endedText={endedText}
           ribbonHref={ribbonHref}
         />
+        {yTitle ? <DriftYTitle rect={rect}>{yTitle}</DriftYTitle> : null}
         {labels.map((label, i) => (
-          <span
+          <DriftGutterLabel
             key={label.text}
-            data-testid="line-label"
-            data-series={label.seriesIdx}
-            className="pointer-events-none absolute whitespace-nowrap text-xs font-medium"
-            style={{
-              color: LINE_COLOR_TOKEN[label.color],
-              top: tops[i],
-              ...(rect
-                ? { left: rect.left + rect.width - 4, transform: "translate(-100%, -50%)" }
-                : { right: 12, transform: "translateY(-50%)" }),
-            }}
-          >
-            {label.text}
-          </span>
+            text={label.text}
+            seriesIdx={label.seriesIdx}
+            color={LINE_COLOR_TOKEN[label.color]}
+            top={tops[i]}
+            rect={rect}
+            className="font-medium"
+          />
         ))}
       </div>
+      {resolution === "mean24h" ? (
+        <p data-testid="main-resolution" className="mt-1 text-xs text-text-muted">
+          Lines show the 24 h mean. Narrow the window to 3 weeks or less to see the hourly readings.
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DriftChartThumbnail } from "@/features/drift-watch/components/DriftChartThumbnail";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
+import { linePaths } from "@/features/drift-watch/lib/miniChart";
 
 vi.mock("@/lib/useScope", () => ({
   useScope: vi.fn(() => ({ tenant: "tenant_1", gh: "gh_A" })),
@@ -47,6 +48,14 @@ function mount(payload: unknown, focus: { episodeKey: string; episodeTs: string 
       <DriftChartThumbnail inputId="in_x" channel="chan_x" focus={focus} />
     </QueryClientProvider>,
   );
+}
+
+/** The vertices of an M/L path. */
+function vertices(d: string | null): { x: number; y: number }[] {
+  return (d ?? "").split(/(?=[ML])/).map((part) => {
+    const [x, y] = part.slice(1).trim().split(" ").map(Number);
+    return { x, y };
+  });
 }
 
 afterEach(() => {
@@ -133,5 +142,77 @@ describe("DriftChartThumbnail", () => {
     const empty = await screen.findByTestId("thumbnail-none");
     expect(empty.getAttribute("title")).toBe("No data in the last 13 weeks");
     expect(screen.queryByTestId("drift-thumbnail")).toBeNull();
+  });
+
+  it("draws the 24 h mean as thin lines with the gap shaded for a 13-week paired series", async () => {
+    const hourMs = 3600_000;
+    const endMs = Date.parse("2026-11-30T23:00:00Z");
+    const startMs = endMs - 13 * 7 * 24 * hourMs;
+    const driftFromMs = endMs - 20 * 24 * hourMs;
+    const points = [];
+    for (let ms = startMs; ms <= endMs; ms += hourMs) {
+      const swing = Math.sin((ms / (24 * hourMs)) * 2 * Math.PI);
+      const drift = Math.max(0, (ms - driftFromMs) / (24 * hourMs)) * 0.1;
+      points.push({
+        ts: new Date(ms).toISOString(),
+        target: 20 + swing + drift,
+        reference: 20 + swing,
+      });
+    }
+    mount(
+      series({
+        window_start: new Date(startMs).toISOString(),
+        window_end: new Date(endMs).toISOString(),
+        points,
+      }),
+    );
+    await screen.findByTestId("drift-thumbnail");
+    const target = vertices(screen.getByTestId("thumbnail-target").getAttribute("d"));
+    const reference = vertices(screen.getByTestId("thumbnail-reference").getAttribute("d"));
+    const driftX = ((driftFromMs - startMs) / (endMs - startMs)) * 400;
+    const before = target.filter((v) => v.x < driftX);
+    expect(before.length).toBeGreaterThan(1000);
+    const ys = before.map((v) => v.y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(3);
+    // Same x in both paths: target and reference agree before the drift.
+    const refAt = new Map(reference.map((v) => [v.x, v.y]));
+    for (const v of before) expect(Math.abs(v.y - (refAt.get(v.x) ?? Number.NaN))).toBeLessThan(1);
+    // At the last vertex the target is far above the reference (smaller y is higher).
+    const lastTarget = target.at(-1);
+    const lastReference = reference.at(-1);
+    expect(lastTarget?.x).toBe(400);
+    expect((lastReference?.y ?? 0) - (lastTarget?.y ?? 0)).toBeGreaterThan(10);
+    const area = screen.getByTestId("thumbnail-area");
+    expect(area.getAttribute("style")).toContain("var(--sev-warning)");
+  });
+
+  it("keeps the raw lines for a series of 3 weeks or less", async () => {
+    const hourMs = 3600_000;
+    const startMs = Date.parse("2026-10-01T00:00:00Z");
+    const endMs = startMs + 21 * 24 * hourMs;
+    const points = [];
+    for (let ms = startMs; ms <= endMs; ms += 6 * hourMs) {
+      const swing = Math.sin((ms / (24 * hourMs)) * 2 * Math.PI);
+      points.push({ ts: new Date(ms).toISOString(), target: 21 + swing, reference: 20 + swing });
+    }
+    mount(
+      series({
+        window_start: new Date(startMs).toISOString(),
+        window_end: new Date(endMs).toISOString(),
+        points,
+      }),
+    );
+    await screen.findByTestId("drift-thumbnail");
+    const raw = linePaths(
+      [points.map((p) => p.target), points.map((p) => p.reference)],
+      points.map((p) => Date.parse(p.ts)),
+      { startMs, endMs },
+      400,
+      114,
+    );
+    expect(screen.getByTestId("thumbnail-target").getAttribute("d")).toBe(raw[0]);
+    expect(screen.getByTestId("thumbnail-reference").getAttribute("d")).toBe(raw[1]);
+    // Starts at the first reading: no 18 h gap as a mean would leave.
+    expect(raw[0]).toMatch(/^M0 /);
   });
 });

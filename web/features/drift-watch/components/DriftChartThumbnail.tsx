@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 
 import { Skeleton } from "@/components/ui/Skeleton";
-import type { DriftSeries } from "@/features/drift-watch/api/driftWatch";
+import type { DriftSeries, DriftSeriesPoint } from "@/features/drift-watch/api/driftWatch";
 import type { DriftFocus } from "@/features/drift-watch/hooks/useDriftDeepLink";
 import { useDriftWatchSeries } from "@/features/drift-watch/hooks/useDriftWatch";
 import {
@@ -12,6 +12,8 @@ import {
   episodeRibbons,
   RIBBON_LABEL_TOKEN,
 } from "@/features/drift-watch/lib/driftChartData";
+import { RAW_MAX_WINDOW_MS } from "@/features/drift-watch/lib/driftChartWindow";
+import { MEAN_SPAN_MS, meanPoints } from "@/features/drift-watch/lib/driftSmoothing";
 import {
   areaBetweenPath,
   linePaths,
@@ -50,6 +52,21 @@ interface Geometry {
 const finite = (v: number | null | undefined): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
 
+/**
+ * The 24 h mean points, empty in the first MEAN_SPAN_MS after the first reading. The thumbnail
+ * always starts at its series' start, where a mean over 18-24 h still holds part of a daily swing
+ * and would draw a hook at the left edge (found in DK-7).
+ */
+function fullDayMeans(points: readonly DriftSeriesPoint[], times: readonly number[]) {
+  const firstMs = times.reduce(
+    (lo, t) => (Number.isFinite(t) && t < lo ? t : lo),
+    Number.POSITIVE_INFINITY,
+  );
+  return meanPoints(points, times).map((p, i) =>
+    times[i] - firstMs < MEAN_SPAN_MS ? { ...p, target: null, reference: null } : p,
+  );
+}
+
 function geometryOf(series: DriftSeries, inputId: string, highlightKey: string | null) {
   const startMs = Date.parse(series.window_start);
   const endMs = Date.parse(series.window_end);
@@ -57,9 +74,15 @@ function geometryOf(series: DriftSeries, inputId: string, highlightKey: string |
   const win = { startMs, endMs };
   const times = series.points.map((p) => Date.parse(p.ts));
   const mode = chartMode(series);
+  // Hourly lines of 13 weeks paint a solid block in 400 units: a span wider than 3 weeks draws
+  // the trailing 24 h mean, as the main chart does (ADR-117 A2, A3).
+  const paired =
+    mode === "paired" && endMs - startMs > RAW_MAX_WINDOW_MS
+      ? fullDayMeans(series.points, times)
+      : series.points;
   const columns: MiniColumn[] =
     mode === "paired"
-      ? [series.points.map((p) => finite(p.target)), series.points.map((p) => finite(p.reference))]
+      ? [paired.map((p) => finite(p.target)), paired.map((p) => finite(p.reference))]
       : [series.points.map((p) => finite(p.dev)), series.points.map(() => 0)];
   // In deviation mode the second column is the zero line, so zero is always in the range.
   const range = sharedRange(columns);
@@ -100,9 +123,9 @@ const lineProps = {
 } as const;
 
 /**
- * A small, non-interactive picture of the main drift chart for the side panel (ADR-117 D10):
- * target and reference with the gap filled for a paired input, else the deviation with its
- * zero line; the open episode as a thin bar on top.
+ * A small, non-interactive picture of the main drift chart for the side panel (ADR-117 D10, A3):
+ * target and reference with the gap filled for a paired input (their 24 h mean over a span
+ * longer than 3 weeks), else the deviation with its zero line; the open episode as a thin bar.
  */
 export function DriftChartThumbnail({ inputId, channel, focus }: DriftChartThumbnailProps) {
   const { tenant, gh } = useScope();

@@ -9,6 +9,7 @@ import {
   driftSpan,
   driftSpeedPerDay,
   formatDayCount,
+  formatSignedAdaptive,
   formatSignedValue,
   gapNow,
 } from "@/features/drift-watch/lib/driftHeadline";
@@ -150,5 +151,28 @@ describe("drift headline numbers", () => {
 
     expect(formatSignedValue(null, "u")).toBe(DASH);
     expect(formatDayCount(null)).toBe(DASH);
+  });
+
+  it("formats the drift speed with 2 to 3 significant digits", () => {
+    const unit = "u/day";
+    expect(formatSignedAdaptive(0.05, unit)).toBe("+0.05 u/day");
+    expect(formatSignedAdaptive(0.0512, unit)).toBe("+0.051 u/day");
+    expect(formatSignedAdaptive(0.00421, unit)).toBe("+0.0042 u/day");
+    expect(formatSignedAdaptive(0.26, unit)).toBe("+0.26 u/day");
+    expect(formatSignedAdaptive(-0.3, unit)).toBe("-0.3 u/day");
+    expect(formatSignedAdaptive(1.234, unit)).toBe("+1.23 u/day");
+    expect(formatSignedAdaptive(12.34, unit)).toBe("+12.3 u/day");
+    expect(formatSignedAdaptive(123.4, unit)).toBe("+123 u/day");
+    expect(formatSignedAdaptive(0.0004, unit)).toBe("0 u/day");
+    expect(formatSignedAdaptive(-0.0004, unit)).toBe("0 u/day");
+    expect(formatSignedAdaptive(0, unit)).toBe("0 u/day");
+    expect(formatSignedAdaptive(null, unit)).toBe(DASH);
+    expect(formatSignedAdaptive(Number.NaN, unit)).toBe(DASH);
+    // Rounding into the next size class prints by the rounded value's class.
+    expect(formatSignedAdaptive(9.996, unit)).toBe("+10 u/day");
+    expect(formatSignedAdaptive(99.96, unit)).toBe("+100 u/day");
+    // No unit, no trailing space; never an exponent.
+    expect(formatSignedAdaptive(0.0012, "")).toBe("+0.0012");
+    expect(formatSignedAdaptive(-1234567, " ")).toBe("-1234567");
   });
 });
