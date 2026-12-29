@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { parseAsString, useQueryStates } from "nuqs";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
@@ -15,6 +15,7 @@ import { DriftKChart, type RibbonHref } from "@/features/drift-watch/components/
 import { CHART_WINDOW_KEYS } from "@/features/drift-watch/lib/driftChartWindow";
 import { formatTs } from "@/features/drift-watch/lib/driftFormat";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
+import { LABEL_OFFSET_PX, PLOT_RIGHT_PX } from "@/features/drift-watch/lib/plotGeometry";
 
 type ChartOptions = Omit<uPlot.Options, "width" | "height">;
 interface Captured {
@@ -32,7 +33,7 @@ vi.mock("@/components/charts/UPlotChart", () => ({
 }));
 
 const MAIN_HEIGHT = 360;
-const SCORE_HEIGHT = 110;
+const SCORE_HEIGHT = 132;
 const lastChart = (height: number): Captured | undefined =>
   charts.filter((c) => c.height === height).at(-1);
 
@@ -41,6 +42,9 @@ const DAY = 24 * HOUR;
 const YEAR_FROM = Date.parse("2025-12-01T00:00:00Z");
 const YEAR_TO = YEAR_FROM + 364 * DAY;
 const ONSET = YEAR_TO - 20 * DAY;
+/** The default window: 3 days before the page episode's start, 21 days long (ADR-117 A1). */
+const DEFAULT_FROM = ONSET - 3 * DAY;
+const DEFAULT_TO = DEFAULT_FROM + 21 * DAY;
 const iso = (ms: number) => new Date(ms).toISOString();
 const INPUT = "in_1";
 const CHANNEL = "chan_x";
@@ -63,7 +67,7 @@ function points(withScore = true) {
 }
 
 const OPEN_DETECTED = iso(ONSET + 5 * DAY);
-const OTHER_DETECTED = iso(YEAR_TO - 60 * DAY);
+const OTHER_DETECTED = iso(YEAR_TO - 22 * DAY);
 const EPISODES: DriftSeriesEpisode[] = [
   // The page's episode: open, not labelled, downward.
   {
@@ -73,11 +77,11 @@ const EPISODES: DriftSeriesEpisode[] = [
     direction: "-",
     label: null,
   },
-  // Another one inside the default 13-week window.
+  // Another one inside the default 3-week window, before the page's episode.
   {
     first_detected_ts: OTHER_DETECTED,
-    onset_ts: iso(YEAR_TO - 62 * DAY),
-    last_confirmed_ts: iso(YEAR_TO - 55 * DAY),
+    onset_ts: iso(YEAR_TO - 22.5 * DAY),
+    last_confirmed_ts: iso(YEAR_TO - 21 * DAY),
     direction: "+",
     label: "confirmed_drift",
   },
@@ -165,6 +169,39 @@ const xRangeOf = (c?: Captured) => call<[number, number]>(c?.options.scales?.x?.
 const strokeOf = (c: Captured | undefined, i: number) =>
   call<string>(c?.options.series?.[i]?.stroke);
 
+/** Plot rectangles the fake draws report, and the fake y scales: main (25 - v) * 30, score (10 - v) * 5. */
+const MAIN_RECT = { left: 64, top: 30, width: 800, height: 300 };
+const SCORE_RECT = { left: 64, top: 30, width: 800, height: 52 };
+
+/** Run each chart's draw hook with a fake plot, as uPlot does after a draw. */
+function drawBoth() {
+  const fake = (
+    c: Captured | undefined,
+    rect: typeof MAIN_RECT,
+    valToPos: (v: number) => number,
+  ) => {
+    const draw = c?.options.hooks?.draw?.[0] as (u: uPlot) => void;
+    act(() => draw({ bbox: rect, data: c?.data ?? [], valToPos } as unknown as uPlot));
+  };
+  fake(lastChart(MAIN_HEIGHT), MAIN_RECT, (v) => (25 - v) * 30);
+  fake(lastChart(SCORE_HEIGHT), SCORE_RECT, (v) => (10 - v) * 5);
+}
+
+/** The fixture with a daily swing of amplitude 1 on target, reference and dev. */
+function swingSeries(over: Partial<DriftSeries> = {}): DriftSeries {
+  const pts = points().map((p) => {
+    const swing = Math.sin((Date.parse(p.ts) / DAY) * 2 * Math.PI);
+    return { ...p, target: p.target + swing, reference: 20 + swing, dev: p.dev + swing };
+  });
+  return series({ points: pts, ...over });
+}
+
+/** The raw points of a series with fromMs <= ts <= toMs. */
+const rawIn = (s: DriftSeries, fromMs: number, toMs: number) =>
+  s.points.filter((p) => Date.parse(p.ts) >= fromMs && Date.parse(p.ts) <= toMs) as ReturnType<
+    typeof points
+  >;
+
 /**
  * jsdom has no PointerEvent, so testing-library would fire a bare Event and drop `clientX`.
  * A MouseEvent subclass with `pointerId` is enough for the year strip's handlers.
@@ -240,11 +277,11 @@ describe("DriftKChart", () => {
     for (const band of bands) {
       expect(call<string>(band.fill)).toBe(chartTokens().episodeBand);
     }
-    // Window data: the last 13 weeks, target column then reference column.
+    // Window data: the default window, target column then reference column.
     const x = (main?.data[0] ?? []) as number[];
-    expect(x[x.length - 1]).toBe(YEAR_TO / 1000);
-    expect(x[0]).toBeGreaterThanOrEqual((YEAR_TO - 91 * DAY) / 1000);
-    expect(((main?.data[1] ?? []) as number[]).at(-1)).toBeCloseTo(22, 6);
+    expect(x[x.length - 1]).toBe(DEFAULT_TO / 1000);
+    expect(x[0]).toBeGreaterThanOrEqual(DEFAULT_FROM / 1000);
+    expect(((main?.data[1] ?? []) as number[]).at(-1)).toBeCloseTo(21.8, 6);
     expect(((main?.data[2] ?? []) as number[]).at(-1)).toBe(20);
     expect(main?.options.legend?.show).toBe(false);
     expect(screen.queryByTestId("chart-legend")).not.toBeInTheDocument();
@@ -287,7 +324,7 @@ describe("DriftKChart", () => {
     expect(byText.reference?.style.color).toBe("var(--chart-2)");
     expect(byText["alert threshold"]?.style.color).toBe("var(--chart-3)");
 
-    // After a draw, each label sits at its line's last value, at the right edge of the plot.
+    // After a draw, each label sits at its line's last value, in the gutter right of the plot.
     const main = lastChart(MAIN_HEIGHT);
     const draw = main?.options.hooks?.draw?.[0] as (u: uPlot) => void;
     const fakePlot = {
@@ -298,9 +335,9 @@ describe("DriftKChart", () => {
     act(() => draw(fakePlot));
     const target = screen.getByText("chan_x (target)");
     const reference = screen.getByText("reference");
-    expect(target.style.top).toBe(`${22 + (25 - 22) * 30}px`);
+    expect(target.style.top).toBe(`${22 + (25 - 21.8) * 30}px`);
     expect(reference.style.top).toBe(`${22 + (25 - 20) * 30}px`);
-    expect(target.style.left).toBe(`${80 + 800 - 4}px`);
+    expect(target.style.left).toBe(`${80 + 800 + 8}px`);
   });
 
   it("shows one ribbon per stored episode in the window and names the open episode ongoing", () => {
@@ -320,7 +357,7 @@ describe("DriftKChart", () => {
     expect(other).toHaveAttribute("aria-label", expect.stringMatching(/upward.*confirmed drift/));
     expect(href).toHaveBeenCalledWith(
       expect.objectContaining({ first_detected_ts: OTHER_DETECTED }),
-      { fromMs: YEAR_TO - 91 * DAY, toMs: YEAR_TO },
+      { fromMs: DEFAULT_FROM, toMs: DEFAULT_TO },
     );
   });
 
@@ -370,7 +407,7 @@ describe("DriftKChart", () => {
     expect(screen.getByText("gap now (target vs reference)")).toBeInTheDocument();
     expect(screen.getByTestId("headline-days")).toHaveTextContent("20 days");
     expect(screen.getByText("since drift started")).toBeInTheDocument();
-    expect(screen.getByTestId("headline-speed")).toHaveTextContent("+0.1 u/day");
+    expect(screen.getByTestId("headline-speed").textContent).toBe("+0.1 u/day");
     expect(screen.getByText("speed of drift")).toBeInTheDocument();
     cleanup();
 
@@ -384,7 +421,7 @@ describe("DriftKChart", () => {
     mount();
     const before = xRangeOf(lastChart(MAIN_HEIGHT));
     expect(xRangeOf(lastChart(SCORE_HEIGHT))).toEqual(before);
-    expect(before).toEqual([(YEAR_TO - 91 * DAY) / 1000, YEAR_TO / 1000]);
+    expect(before).toEqual([DEFAULT_FROM / 1000, DEFAULT_TO / 1000]);
     expect(lastChart(MAIN_HEIGHT)?.options.cursor?.sync?.key).toBe(
       lastChart(SCORE_HEIGHT)?.options.cursor?.sync?.key,
     );
@@ -493,7 +530,7 @@ describe("DriftKChart", () => {
       children: <UrlWindowWriter {...linked} />,
       onUrlUpdate,
     });
-    const urlWindow = [(YEAR_TO - 91 * DAY) / 1000, YEAR_TO / 1000];
+    const urlWindow = [DEFAULT_FROM / 1000, DEFAULT_TO / 1000];
     expect(xRangeOf(lastChart(MAIN_HEIGHT))).toEqual(urlWindow);
 
     const box = screen.getByTestId("year-window");
@@ -520,8 +557,117 @@ describe("DriftKChart", () => {
     expect(xRangeOf(lastChart(SCORE_HEIGHT))).toEqual(expected);
   });
 
-  it("labels the score axis in sigma", () => {
+  it("titles each y axis horizontally outside uPlot: the unit on the main chart and σ on the score strip", () => {
     mount();
-    expect(lastChart(SCORE_HEIGHT)?.options.axes?.[1]?.label).toBe("σ");
+    for (const c of [lastChart(MAIN_HEIGHT), lastChart(SCORE_HEIGHT)]) {
+      expect(c?.options.axes?.[1]).toBeDefined();
+      expect(c?.options.axes?.[1]?.label).toBeUndefined();
+      expect(c?.options.axes?.[1]?.labelSize).toBeUndefined();
+    }
+    // Not rendered before the first draw.
+    expect(screen.queryAllByTestId("y-title")).toHaveLength(0);
+    drawBoth();
+    const mainTitles = within(screen.getByTestId("chart-main")).getAllByTestId("y-title");
+    const scoreTitles = within(screen.getByTestId("chart-score")).getAllByTestId("y-title");
+    expect(mainTitles).toHaveLength(1);
+    expect(scoreTitles).toHaveLength(1);
+    expect(mainTitles[0].textContent).toBe("u");
+    expect(scoreTitles[0].textContent).toBe("σ");
+    for (const [title, rect] of [
+      [mainTitles[0], MAIN_RECT],
+      [scoreTitles[0], SCORE_RECT],
+    ] as const) {
+      // Right-aligned with the tick values, its bottom edge at least 8 px above the plot.
+      expect(title.className).toContain("text-right");
+      expect(title.className).toContain("text-xs");
+      expect(title.style.width).toBe(`${rect.left - LABEL_OFFSET_PX}px`);
+      const top = Number.parseFloat(title.style.top);
+      const lineHeight = Number.parseFloat(title.style.lineHeight);
+      expect(top + lineHeight).toBeLessThanOrEqual(rect.top - 8);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(title.style.transform).toBe("");
+    }
+    cleanup();
+
+    mount(series({ unit: "" }));
+    drawBoth();
+    expect(within(screen.getByTestId("chart-main")).queryAllByTestId("y-title")).toHaveLength(0);
+    expect(within(screen.getByTestId("chart-score")).getAllByTestId("y-title")).toHaveLength(1);
+  });
+
+  it("puts the line labels in the right gutter outside the plot", () => {
+    mount();
+    expect(lastChart(MAIN_HEIGHT)?.options.padding?.[1]).toBe(PLOT_RIGHT_PX);
+    expect(lastChart(SCORE_HEIGHT)?.options.padding?.[1]).toBe(PLOT_RIGHT_PX);
+    drawBoth();
+    const mainLabels = within(screen.getByTestId("chart-main")).getAllByTestId("line-label");
+    const scoreLabels = within(screen.getByTestId("chart-score")).getAllByTestId("line-label");
+    expect(mainLabels.map((l) => l.textContent)).toEqual(["chan_x (target)", "reference"]);
+    expect(scoreLabels.map((l) => l.textContent)).toEqual(["alert threshold"]);
+    for (const [labelEls, rect] of [
+      [mainLabels, MAIN_RECT],
+      [scoreLabels, SCORE_RECT],
+    ] as const) {
+      for (const el of labelEls) {
+        expect(el.style.left).toBe(`${rect.left + rect.width + LABEL_OFFSET_PX}px`);
+        expect(el.style.right).toBe("");
+        expect(el.style.transform).toBe("translateY(-50%)");
+        expect(el.style.maxWidth).toBe(`${PLOT_RIGHT_PX - 2 * LABEL_OFFSET_PX}px`);
+        expect(el.className).toContain("text-ellipsis");
+        expect(el.getAttribute("title")).toBe(el.textContent);
+      }
+    }
+    // The threshold label sits at the height of its line (h = 4), no longer lifted above it.
+    expect(scoreLabels[0].style.top).toBe(`${SCORE_RECT.top + (10 - 4) * 5}px`);
+  });
+
+  it("draws the raw lines for a window of 3 weeks or less and the 24 h mean for a longer one", async () => {
+    const s = swingSeries();
+    const wide = { fromMs: YEAR_FROM + 100 * DAY, toMs: YEAR_FROM + 142 * DAY };
+    mount(s, PAGE_EPISODE, undefined, { children: <UrlWindowWriter {...wide} /> });
+    const chart = screen.getByTestId("chart-main");
+    expect(chart).toHaveAttribute("data-resolution", "raw");
+    expect(screen.queryByTestId("main-resolution")).not.toBeInTheDocument();
+    const inDefault = rawIn(s, DEFAULT_FROM, DEFAULT_TO);
+    expect(inDefault.length).toBeGreaterThan(80);
+    expect(lastChart(MAIN_HEIGHT)?.data[1]).toEqual(inDefault.map((p) => p.target));
+    // A downward episode: the score is the raw s_neg of the window.
+    expect(lastChart(SCORE_HEIGHT)?.data[1]).toEqual(inDefault.map((p) => p.s_neg));
+    const options = lastChart(MAIN_HEIGHT)?.options;
+    expect(options).toBeDefined();
+
+    fireEvent.click(screen.getByTestId("url-window-writer"));
+    await waitFor(() => expect(chart).toHaveAttribute("data-resolution", "mean24h"));
+    expect(screen.getByTestId("main-resolution")).toHaveTextContent(
+      "Lines show the 24 h mean. Narrow the window to 3 weeks or less to see the hourly readings.",
+    );
+    const main = lastChart(MAIN_HEIGHT);
+    const inWide = rawIn(s, wide.fromMs, wide.toMs);
+    expect(main?.data[0]).toEqual(inWide.map((p) => Date.parse(p.ts) / 1000));
+    const reference = (main?.data[2] ?? []) as (number | null)[];
+    expect(reference).toHaveLength(inWide.length);
+    expect(reference.every((v) => typeof v === "number")).toBe(true);
+    const refs = reference as number[];
+    expect(Math.max(...refs) - Math.min(...refs)).toBeLessThan(1e-6);
+    // The raw reference swings by 2 over the same window.
+    const rawRefs = inWide.map((p) => p.reference);
+    expect(Math.max(...rawRefs) - Math.min(...rawRefs)).toBeGreaterThan(1.9);
+    expect(main?.options).toBe(options);
+    expect(lastChart(SCORE_HEIGHT)?.data[1]).toEqual(inWide.map((p) => p.s_neg));
+  });
+
+  it("keeps raw lines in deviation mode at any window width", async () => {
+    const s = swingSeries({ kind: "virtual_sensor" });
+    const wide = { fromMs: YEAR_FROM + 100 * DAY, toMs: YEAR_FROM + 142 * DAY };
+    mount(s, null, undefined, { children: <UrlWindowWriter {...wide} /> });
+    fireEvent.click(screen.getByTestId("url-window-writer"));
+    await waitFor(() =>
+      expect(xRangeOf(lastChart(MAIN_HEIGHT))).toEqual([wide.fromMs / 1000, wide.toMs / 1000]),
+    );
+    expect(screen.getByTestId("chart-main")).toHaveAttribute("data-mode", "deviation");
+    expect(screen.getByTestId("chart-main")).toHaveAttribute("data-resolution", "raw");
+    expect(screen.queryByTestId("main-resolution")).not.toBeInTheDocument();
+    const inWide = rawIn(s, wide.fromMs, wide.toMs);
+    expect(lastChart(MAIN_HEIGHT)?.data[1]).toEqual(inWide.map((p) => p.dev));
   });
 });

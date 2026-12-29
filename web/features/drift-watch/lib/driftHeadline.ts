@@ -143,6 +143,41 @@ export function formatSignedValue(value: number | null, unit: string): string {
   return u ? `${text} ${u}` : text;
 }
 
+/** Decimals for a magnitude, ADR-117 A6: 2 to 3 significant digits. Null below 0.001. */
+function adaptiveDecimals(a: number): number | null {
+  if (a >= 100) return 0;
+  if (a >= 10) return 1;
+  if (a >= 0.1) return 2;
+  if (a >= 0.01) return 3;
+  if (a >= 0.001) return 4;
+  return null;
+}
+
+/**
+ * Signed value with its unit and 2 to 3 significant digits, e.g. "+0.05 u/day", "+1.23", "+123"
+ * (ADR-117 A6). Same sign and unit rule as `formatSignedValue`; trailing zeros are dropped, never
+ * an exponent. Below 0.001 (and 0) it reads "0" without a sign. A value that rounding lifts into
+ * the next size class (9.996 -> 10) is printed by the class of the rounded value.
+ */
+export function formatSignedAdaptive(value: number | null, unit: string): string {
+  if (value === null || !Number.isFinite(value)) return DASH;
+  const u = unit.trim();
+  const withUnit = (text: string) => (u ? `${text} ${u}` : text);
+  let decimals = adaptiveDecimals(Math.abs(value));
+  if (decimals === null) return withUnit("0");
+  let rounded = Number(Math.abs(value).toFixed(decimals));
+  const settled = adaptiveDecimals(rounded);
+  if (settled !== null && settled < decimals) {
+    decimals = settled;
+    rounded = Number(Math.abs(value).toFixed(decimals));
+  }
+  const digits = rounded
+    .toFixed(decimals)
+    .replace(/(\.\d*?)0+$/, "$1")
+    .replace(/\.$/, "");
+  return withUnit(`${value < 0 ? "-" : "+"}${digits}`);
+}
+
 /** "1 day", "5 days"; a dash for null. */
 export function formatDayCount(days: number | null): string {
   if (days === null || !Number.isFinite(days)) return DASH;

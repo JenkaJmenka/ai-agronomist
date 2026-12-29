@@ -5,21 +5,24 @@ import type uPlot from "uplot";
 
 import { chartTokens } from "@/components/charts/chartTheme";
 import { UPlotChart } from "@/components/charts/UPlotChart";
+import { DriftGutterLabel } from "@/features/drift-watch/components/DriftGutterLabel";
+import { DriftYTitle } from "@/features/drift-watch/components/DriftYTitle";
 import type { ScoreChartData } from "@/features/drift-watch/lib/driftChartData";
 import { formatTs } from "@/features/drift-watch/lib/driftFormat";
 import {
   LINE_COLOR_TOKEN,
   labelTops,
   PLOT_LEFT_PX,
+  PLOT_RIGHT_PX,
   type PlotGeometry,
   readPlotGeometry,
   sameGeometry,
-  THRESHOLD_LABEL_LIFT_PX,
-  Y_AXIS_LABEL_PX,
   Y_AXIS_SIZE_PX,
+  Y_TITLE_ROOM_PX,
 } from "@/features/drift-watch/lib/plotGeometry";
 
-const HEIGHT = 110;
+/** Tall enough for the y title above the plot and a plot of about 50 px (ADR-117 A5). */
+const HEIGHT = 132;
 const DASH = [6, 4];
 const DOT_SIZE = 8;
 const THRESHOLD_IDX = 2;
@@ -82,17 +85,13 @@ export function DriftScoreStrip({ score, detectedTs, xRange, syncKey }: DriftSco
       );
     }
     return {
-      padding: [8, 8, 0, 0],
+      padding: [Y_TITLE_ROOM_PX, PLOT_RIGHT_PX, 0, 0],
       scales: { x: { time: true, range: () => [rangeRef.current[0], rangeRef.current[1]] } },
       series,
       axes: [
         { show: true },
-        {
-          // s_pos, s_neg and h are sums of residuals standardised by sigma: src/models/drift_watch.py:868, src/api/schemas/drift_watch.py:264-265.
-          label: "σ",
-          size: Y_AXIS_SIZE_PX,
-          labelSize: Y_AXIS_LABEL_PX,
-        },
+        // No uPlot label: the title is a horizontal span above the axis (DriftYTitle).
+        { size: Y_AXIS_SIZE_PX },
       ],
       legend: { show: false },
       cursor: { sync: { key: syncKey } },
@@ -128,21 +127,18 @@ export function DriftScoreStrip({ score, detectedTs, xRange, syncKey }: DriftSco
       </div>
       <div role="img" aria-label="Drift score with the alert threshold" className="relative">
         <UPlotChart data={score.data} options={options} height={HEIGHT} />
+        <DriftYTitle rect={rect}>
+          {/* s_pos, s_neg and h are sums of residuals standardised by sigma: src/models/drift_watch.py:868, src/api/schemas/drift_watch.py:264-265. */}
+          σ
+        </DriftYTitle>
         {hasThreshold ? (
-          <span
-            data-testid="line-label"
-            data-series={THRESHOLD_IDX}
-            className="pointer-events-none absolute whitespace-nowrap text-xs"
-            style={{
-              color: LINE_COLOR_TOKEN.chart3,
-              top: top - THRESHOLD_LABEL_LIFT_PX,
-              ...(rect
-                ? { left: rect.left + rect.width - 4, transform: "translate(-100%, -50%)" }
-                : { right: 12, transform: "translateY(-50%)" }),
-            }}
-          >
-            alert threshold
-          </span>
+          <DriftGutterLabel
+            text="alert threshold"
+            seriesIdx={THRESHOLD_IDX}
+            color={LINE_COLOR_TOKEN.chart3}
+            top={top}
+            rect={rect}
+          />
         ) : null}
       </div>
     </div>

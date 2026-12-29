@@ -5,11 +5,11 @@ import {
   LABEL_GAP_PX,
   labelTops,
   PLOT_LEFT_PX,
+  PLOT_RIGHT_PX,
   type PlotGeometry,
   RIBBON_HEIGHT_PX,
   readPlotGeometry,
   sameGeometry,
-  Y_AXIS_LABEL_PX,
   Y_AXIS_SIZE_PX,
 } from "@/features/drift-watch/lib/plotGeometry";
 
@@ -75,9 +75,9 @@ describe("plot geometry", () => {
     expect(high).toBe(g.rect.top + RIBBON_HEIGHT_PX + LABEL_GAP_PX / 2);
   });
 
-  it("derives the plot left edge from the axis sizes", () => {
-    expect(PLOT_LEFT_PX).toBe(Y_AXIS_SIZE_PX + Y_AXIS_LABEL_PX);
+  it("starts the plot at the y axis width and reserves a right gutter", () => {
+    expect(PLOT_LEFT_PX).toBe(Y_AXIS_SIZE_PX);
     expect(Y_AXIS_SIZE_PX).toBe(64);
-    expect(Y_AXIS_LABEL_PX).toBe(20);
+    expect(PLOT_RIGHT_PX).toBe(160);
   });
 });

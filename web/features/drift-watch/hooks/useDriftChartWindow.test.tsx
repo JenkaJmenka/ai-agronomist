@@ -51,8 +51,8 @@ describe("useDriftChartWindow", () => {
 
   it("reads the default window when the URL has none", async () => {
     const { result, onUrlUpdate } = renderWindowHook("");
-    // The last 13 weeks of the year.
-    expect(result.current.window).toEqual({ fromMs: YEAR.toMs - 91 * DAY_MS, toMs: YEAR.toMs });
+    // The last 3 weeks of the year.
+    expect(result.current.window).toEqual({ fromMs: YEAR.toMs - 21 * DAY_MS, toMs: YEAR.toMs });
     await settle();
     expect(onUrlUpdate).not.toHaveBeenCalled();
     expect(setterCalls).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ describe("useDriftChartWindow", () => {
     const { result, onUrlUpdate } = renderWindowHook(
       "?chartFrom=not-a-date&chartTo=2026-03-01T00:00:00Z",
     );
-    expect(result.current.window).toEqual({ fromMs: YEAR.toMs - 91 * DAY_MS, toMs: YEAR.toMs });
+    expect(result.current.window).toEqual({ fromMs: YEAR.toMs - 21 * DAY_MS, toMs: YEAR.toMs });
     await settle();
     expect(onUrlUpdate).not.toHaveBeenCalled();
   });
