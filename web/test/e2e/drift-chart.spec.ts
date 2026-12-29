@@ -136,3 +136,42 @@ test("opens a drift episode chart, moves the window with the keyboard and keeps 
   expect(url.searchParams.get("input_id")).toBe(INPUT.input_id);
   expect(url.searchParams.get("episode")).toBe(DETECTED);
 });
+
+test("opens the full-width chart from the panel and comes back to the same episode", async ({
+  page,
+}) => {
+  await mockBff(page);
+  await page.goto("/drift-watch?tenant=tenant_1&gh=gh_A");
+
+  const row = page.getByTestId("drift-episode-row");
+  await expect(row).toHaveCount(1);
+  // The first cell holds no control, so the click opens the row's episode.
+  await row.locator("td").first().click();
+
+  const panel = page.getByTestId("drift-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("drift-thumbnail")).toBeVisible();
+  const open = panel.getByTestId("drift-open-full");
+  await expect(open).toHaveText("Open full width");
+  await open.click();
+
+  await expect(page).toHaveURL(/\/drift-watch\/chart\?/);
+  const chartUrl = new URL(page.url());
+  expect(chartUrl.pathname).toBe("/drift-watch/chart");
+  expect(chartUrl.searchParams.get("input_id")).toBe(INPUT.input_id);
+  expect(chartUrl.searchParams.get("episode")).toBe(DETECTED);
+  expect(chartUrl.searchParams.get("direction")).toBe("+");
+  await expect(page.getByTestId("chart-main")).toBeVisible();
+
+  await page.getByTestId("chart-back").click();
+  await expect(page).toHaveURL(/\/drift-watch\?/);
+  const backUrl = new URL(page.url());
+  expect(backUrl.pathname).toBe("/drift-watch");
+  expect(backUrl.searchParams.get("input_id")).toBe(INPUT.input_id);
+  expect(backUrl.searchParams.get("episode")).toBe(DETECTED);
+  expect(backUrl.searchParams.get("direction")).toBe("+");
+  const back = page.getByTestId("drift-panel");
+  await expect(back).toBeVisible();
+  await expect(back.getByRole("heading")).toHaveText(`Episode · ${INPUT.target_channel} ↑`);
+  await expect(back.getByTestId("drift-thumbnail")).toBeVisible();
+});

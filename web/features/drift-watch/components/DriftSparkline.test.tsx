@@ -72,9 +72,20 @@ describe("DriftSparkline", () => {
     expect(path.getAttribute("style") ?? "").toContain("var(--chart-1)");
 
     const span = screen.getByTestId("sparkline-span");
-    expect(Number(span.getAttribute("x"))).toBeCloseTo(24, 5);
-    expect(Number(span.getAttribute("width"))).toBeCloseTo(24, 5);
+    expect(Number(span.getAttribute("x"))).toBeCloseTo(48, 5);
+    expect(Number(span.getAttribute("width"))).toBeCloseTo(48, 5);
     expect(span.getAttribute("style") ?? "").toContain("var(--sev-warning)");
+  });
+
+  it("is 240 by 56", async () => {
+    mount(
+      series(),
+      <DriftSparkline inputId="in_x" channel="chan_x" spanFrom={at(2)} spanTo={at(4)} />,
+    );
+    const svg = await screen.findByTestId("drift-sparkline");
+    expect(svg.getAttribute("width")).toBe("240");
+    expect(svg.getAttribute("height")).toBe("56");
+    expect(svg.getAttribute("viewBox")).toBe("0 0 240 56");
   });
 
   it("sends one series request for two sparklines of the same input", async () => {

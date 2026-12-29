@@ -7,8 +7,8 @@ import { useDriftWatchSeries } from "@/features/drift-watch/hooks/useDriftWatch"
 import { sparklinePath, sparklineSpan, zeroY } from "@/features/drift-watch/lib/sparkline";
 import { useScope } from "@/lib/useScope";
 
-const WIDTH = 120;
-const HEIGHT = 28;
+const WIDTH = 240;
+const HEIGHT = 56;
 /** ADR-088 D4: the panel's 13-week input mode uses the same query key, so the cache is shared. */
 const SPARKLINE_WEEKS = 13;
 
@@ -50,7 +50,7 @@ export function DriftSparkline({ inputId, channel, spanFrom, spanTo }: DriftSpar
   if (query.isPending) {
     return (
       <div data-testid="sparkline-loading">
-        <Skeleton className="h-7 w-[120px]" />
+        <Skeleton className="h-14 w-[240px]" />
       </div>
     );
   }
