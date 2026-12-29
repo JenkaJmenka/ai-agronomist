@@ -184,3 +184,54 @@ yet; DK-5 makes the switch. Each is stacked on the one before, and the stack lan
 4. §4: sidebar highlight on the chart page; no review buttons on the chart page.
 5. D1: measure the 52-week request on Railway after the merge; the daily-mean `step` task only if it is slow.
 6. §2: there is no AI advice in the Drift Watch panel in this checkout.
+
+## 6. Amendment 2026-12-29: what the built page showed (task DK-7)
+
+Source: light-mode screenshots of the built stack DK-1..DK-6,
+`/mnt/project-files/drift-charts-options/built/built-page-v1.png` and `built-panel-v1.png` (Eugene). Five
+defects, one fix task (DK-7, stacked on `agent/DK-6`, same PR). The decisions below are Eugene's unless
+marked "architect".
+
+**A1. D3 changed: the default window is 3 weeks, anchored on the episode.** It starts 3 days before the
+episode's start (`onset_estimate_ts ?? first_detected_ts`) and is 21 days long, clamped to the year. In
+input mode (no episode) it is the last 21 days of the year. The 13-week default and the "centre on the
+episode" rule are gone. Smallest window (7 days) and largest (the year) are unchanged.
+*Why:* at 13 weeks the main chart drew about 90 daily swings as a solid band and the gap could not be seen.
+*Cost:* for an episode older than 18 days the default window ends before the end of the data; the year
+strip shows the rest and the three numbers are still computed on the whole series. "3 days" is the
+architect's reading of "a few days".
+
+**A2. D5 changed: raw lines up to 3 weeks, the 24 h mean above.** In paired mode a window of at most
+21 days draws the raw series as before. A longer window draws, for target and for reference, the mean of
+the finite readings of the trailing 24 h at each point (two smooth lines, the gap filled as before), with a
+note under the chart that says so. The mean is computed once per series, not per window move, and the
+uPlot options do not change when the resolution changes (DK-6 M1 holds).
+
+| Option | For | Against |
+|---|---|---|
+| **Trailing 24 h mean at every point (chosen, architect)** | Removes a daily swing exactly; the line's end is the same 24 h the "gap now" number averages (D9), so chart and number agree; no partial-day artefact at the end of the data | The line lags the readings by about 12 h; no value for the first 18 h of the series or after a gap |
+| Mean per UTC day (`dailyMeans`, already used by the year strip) | Fewer points; code exists | The last, partial day is biased by the swing, exactly where "now" is read |
+| Min/max envelope per day | Shows the swing size | Two bands overlap and hide the gap again |
+
+A point gets a mean only when the readings in its trailing 24 h reach back at least 18 h; otherwise it is
+empty (architect). Deviation mode (D6) is unchanged at every width: `dev` is a residual without the daily
+swing, and averaging would hide short excursions against the alert floor (architect).
+
+**A3. D10 follows A2 (root cause of the "solid green block").** The thumbnail's fill was not wrong: it
+drew 13 weeks of raw hourly lines into 400 units, so the target line itself painted a block. The thumbnail
+now applies the A2 rule to its own series span (13 weeks, so the 24 h mean): two thin lines, the gap
+shaded. It stays at 13 weeks, so it still shares the panel's request.
+
+**A4. D5 changed: labels in a right gutter.** Both K charts and the year strip reserve the same gutter to
+the right of the plot. Line labels and "alert threshold" sit in it at the height of their line's last
+value, cut with an ellipsis (full text as tooltip) when a channel name is longer than the gutter.
+*Alternative rejected:* a white halo over the lines — still covers the newest data, the part read first.
+
+**A5. D5/D8 changed: y-axis titles.** uPlot draws no axis label. The unit (main chart) and `σ` (score
+strip) are horizontal text above the top-left corner of each plot, in the axis column. The plot area now
+starts at the axis width alone; the three rows keep one left edge and get one right edge.
+
+**A6. D9 changed: precision of the speed.** The speed is printed with 2 to 3 significant digits
+(`+0.05 u/day`, `+1.23`, `+12.3`, `+123`; below 0.001 it reads `0`). The gap keeps one decimal.
+*Open point (architect):* a gap under 0.05 units has the same defect (`+0.0`); not changed here because the
+goal names the speed only.
