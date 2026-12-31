@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import threading
 import time
 from collections.abc import AsyncGenerator, Callable, Generator
@@ -35,6 +34,7 @@ from src.api.services import drift_watch_series_cache
 from src.db.models import Base
 from src.db.session import get_db
 from src.models import drift_watch as drift_watch_model
+from tests.api._drift_watch_series_helpers import field, timing_lines
 from tests.api.test_drift_watch_alert_writer import T, _rows, _upload
 from tests.api.test_drift_watch_series_route import KEY, URL
 
@@ -119,20 +119,6 @@ async def _wait_for(event: threading.Event, what: str) -> None:
     while not event.is_set():
         assert time.monotonic() < deadline, f"timed out waiting for {what}"
         await asyncio.sleep(0.01)
-
-
-def _timing_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [
-        rec.getMessage() for rec in caplog.records
-        if rec.name == "src.api.routes.drift_watch"
-        and rec.getMessage().startswith("drift-watch series timing:")
-    ]
-
-
-def _field(line: str, key: str) -> str:
-    m = re.search(rf"(?:^|\s){key}=(\S+)(?:\s|$)", line)
-    assert m is not None, f"{key} missing from {line!r}"
-    return m.group(1)
 
 
 # --- off the loop -------------------------------------------------------------
@@ -238,10 +224,10 @@ async def test_replays_run_one_at_a_time(
     assert ra.json()["points"] and rb.json()["points"]
     assert len(calls) == 2
     assert highest[0] == 1
-    lines = _timing_lines(caplog)
+    lines = timing_lines(caplog)
     assert len(lines) == 2, lines
-    assert [_field(line, "cache") for line in lines] == ["miss", "miss"]
-    queue = [int(_field(line, "queue_ms")) for line in lines]
+    assert [field(line, "cache") for line in lines] == ["miss", "miss"]
+    queue = [int(field(line, "queue_ms")) for line in lines]
     assert max(queue) > 0, lines
 
 
@@ -283,13 +269,13 @@ async def test_two_identical_cold_requests_replay_once(
     assert r1.json()["points"]
     assert r1.json() == r2.json()
     assert len(calls) == 1
-    lines = _timing_lines(caplog)
+    lines = timing_lines(caplog)
     assert len(lines) == 2, lines
-    states = sorted((_field(line, "cache"), line) for line in lines)
+    states = sorted((field(line, "cache"), line) for line in lines)
     assert [s for s, _ in states] == ["hit", "miss"]
     hit_line = states[0][1]
-    assert _field(hit_line, "replay_ms") == "0"
-    assert int(_field(hit_line, "queue_ms")) > 0
+    assert field(hit_line, "replay_ms") == "0"
+    assert int(field(hit_line, "queue_ms")) > 0
 
 
 # --- released -----------------------------------------------------------------
@@ -309,3 +295,148 @@ async def test_the_turn_is_free_after_a_failed_replay(
     r2 = await asyncio.wait_for(client.get(URL), REQUEST_TIMEOUT_S)
     assert r2.status_code == 200, r2.text
     assert r2.json()["points"]
+
+
+# --- ADR-118 D10 (task DP-5) ---------------------------------------------------
+
+
+async def test_a_request_queued_behind_a_woken_waiter_finds_the_stored_series(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """N1: a request that queued while the turn was free still looks again.
+
+    Between a holder's release and its first waiter's wake-up the lock is not
+    locked, yet ``acquire()`` queues a newcomer behind that waiter. The test
+    builds exactly that moment. A (default window) holds the turn, its replay
+    parked; B (July) waits for the turn; C (July) has run its fingerprint
+    query and waits on ``gate``. ``gate`` opens inside A's ``put``, so C's
+    wake-up is scheduled before B's (A releases the turn right after its put,
+    in the same step). C runs first, finds no July series, sees a free lock
+    with B still in its waiter list, and queues behind B. B replays July and
+    stores it; C must then answer from the cache.
+    """
+    real = drift_watch_model.replay_series
+    guard = threading.Lock()
+    calls: list[int] = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    def parked(*args: Any, **kwargs: Any) -> Any:
+        with guard:
+            calls.append(1)
+            first_call = len(calls) == 1
+        t0 = time.monotonic()
+        if first_call:
+            entered.set()
+            if not release.wait(PARK_TIMEOUT_S):
+                raise TimeoutError("parked replay was never released")
+        out = real(*args, **kwargs)
+        time.sleep(max(0.0, 0.3 - (time.monotonic() - t0)))
+        return out
+
+    _patch_replay(monkeypatch, parked)
+
+    gate = asyncio.Event()
+    queried = [threading.Event() for _ in range(3)]
+    fp_calls: list[int] = []
+    real_fingerprint = route.raw_fingerprint
+
+    async def gated_fingerprint(*args: Any, **kwargs: Any) -> Any:
+        fp_calls.append(1)
+        n = len(fp_calls)
+        out = await real_fingerprint(*args, **kwargs)
+        if n <= len(queried):
+            queried[n - 1].set()
+        if n == 3:
+            # Same task, no extra hop: C wakes in the step gate.set() schedules.
+            async with asyncio.timeout(PARK_TIMEOUT_S):
+                await gate.wait()
+        return out
+
+    monkeypatch.setattr("src.api.routes.drift_watch.raw_fingerprint", gated_fingerprint)
+
+    real_put = drift_watch_series_cache.put
+
+    def put_then_open(key: Any, value: Any) -> None:
+        real_put(key, value)
+        gate.set()
+
+    monkeypatch.setattr(drift_watch_series_cache, "put", put_then_open)
+
+    with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
+        tasks = [asyncio.ensure_future(client.get(URL))]
+        try:
+            await _wait_for(entered, "A's replay to start")
+            tasks.append(asyncio.ensure_future(client.get(URL, params=WINDOW_JULY)))
+            await _wait_for(queried[1], "B's fingerprint")
+            await asyncio.sleep(0.2)
+            tasks.append(asyncio.ensure_future(client.get(URL, params=WINDOW_JULY)))
+            await _wait_for(queried[2], "C's fingerprint query")
+            await asyncio.sleep(0.2)
+            assert not any(t.done() for t in tasks)
+            assert not gate.is_set()
+        finally:
+            release.set()
+        ra, rb, rc = await asyncio.wait_for(asyncio.gather(*tasks), REQUEST_TIMEOUT_S)
+    assert ra.status_code == 200, ra.text
+    assert rb.status_code == 200, rb.text
+    assert rc.status_code == 200, rc.text
+    assert rb.json()["points"]
+    assert rb.json() == rc.json()
+    assert len(calls) == 2, f"replays: {len(calls)} (A and B expected)"
+    lines = timing_lines(caplog)
+    assert len(lines) == 3, lines
+    states = sorted((field(line, "cache"), line) for line in lines)
+    assert [s for s, _ in states] == ["hit", "miss", "miss"], lines
+    hit_line = states[0][1]
+    assert field(hit_line, "replay_ms") == "0"
+    assert int(field(hit_line, "queue_ms")) > 0, hit_line
+
+
+async def test_a_cancelled_request_passes_the_turn_on_when_its_replay_ends(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fingerprints: list[threading.Event],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """N4: a request cancelled during its replay holds the turn until the thread ends."""
+    real = drift_watch_model.replay_series
+    calls: list[int] = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    def parked(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            entered.set()
+            if not release.wait(PARK_TIMEOUT_S):
+                raise TimeoutError("parked replay was never released")
+        return real(*args, **kwargs)
+
+    _patch_replay(monkeypatch, parked)
+    with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
+        first = asyncio.ensure_future(client.get(URL))
+        try:
+            await _wait_for(entered, "the first replay to start")
+            first.cancel()
+            await asyncio.wait({first}, timeout=5.0)
+            assert first.cancelled(), "the first client task did not end cancelled"
+            second = asyncio.ensure_future(client.get(URL, params=WINDOW_JULY))
+            await _wait_for(fingerprints[1], "the second request's fingerprint")
+            await asyncio.sleep(0.3)
+            assert len(calls) == 1, "the second replay started while the first still ran"
+            assert not second.done()
+        finally:
+            release.set()
+        r2 = await asyncio.wait_for(second, REQUEST_TIMEOUT_S)
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["points"]
+    assert len(calls) == 2
+    # A cancelled handler never reaches the log call: the one line is the second's.
+    lines = timing_lines(caplog)
+    assert len(lines) == 1, lines
+    assert field(lines[0], "window_h") != str(13 * 168), lines
+    assert field(lines[0], "cache") == "miss"
+    assert int(field(lines[0], "queue_ms")) > 0, lines

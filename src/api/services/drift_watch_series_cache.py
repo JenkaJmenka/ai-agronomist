@@ -17,8 +17,13 @@ case the key cannot see (a raw row rewritten in place; see
 The cache is per process by design: the API runs as a single replica
 (CLAUDE.md, Deployment constraint; ADR-009 §0.3). Both bounds are module
 constants, not settings: nothing outside this file changes them. No lock is
-used: the handler does not await between its ``get`` and its ``put`` apart
-from database calls, and computing one key twice is harmless.
+used. The cache is read and written on the event-loop thread only: the replay
+runs in a worker thread (ADR-118 D9) but never touches the cache, so no two
+calls here interleave. Between its first ``get`` and its ``put`` a request
+does await (database calls, the replay turn, the replay thread), so another
+request may store the same key meanwhile; a request therefore looks again
+once it holds the replay turn, and when two still compute one key, the second
+``put`` only replaces an equal value, which is harmless.
 """
 
 from __future__ import annotations

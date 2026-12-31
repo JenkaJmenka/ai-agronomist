@@ -21,8 +21,9 @@ import logging
 import math
 import time
 import weakref
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any, AsyncIterator, List, Optional
+from typing import TYPE_CHECKING, Annotated, Any, AsyncIterator, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, delete, select
@@ -44,6 +45,7 @@ from src.api.services.drift_watch_alerts import (
 )
 from src.api.services import drift_watch_series_cache as series_cache
 from src.api.services.drift_watch_service import (
+    FrameTimings,
     _spec_columns,
     load_hourly_frame,
     raw_fingerprint,
@@ -75,6 +77,9 @@ from src.api.schemas.drift_watch import (
     DriftSeriesPoint,
     DriftWatchSeriesResponse,
 )
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -583,18 +588,17 @@ _REPLAY_TURNS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Loc
 class _ReplayTurn:
     """The held turn: how long it was waited for, and the replay running in it."""
 
-    __slots__ = ("waited", "waited_s", "replay")
+    __slots__ = ("waited_s", "replay")
 
-    def __init__(self, waited: bool, waited_s: float) -> None:
-        self.waited = waited
+    def __init__(self, waited_s: float) -> None:
         self.waited_s = waited_s
-        self.replay: Optional[asyncio.Future] = None
+        self.replay: Optional[asyncio.Future[pd.DataFrame]] = None
 
 
-def _end_orphaned_replay(lock: asyncio.Lock) -> Any:
+def _end_orphaned_replay(lock: asyncio.Lock) -> Callable[[asyncio.Future[Any]], None]:
     """Done callback of a replay whose request was cancelled: free the turn."""
 
-    def done(fut: asyncio.Future) -> None:
+    def done(fut: asyncio.Future[Any]) -> None:
         if not fut.cancelled() and fut.exception() is not None:
             logger.warning(
                 "drift-watch series: replay of a cancelled request failed: %r",
@@ -618,10 +622,12 @@ async def _replay_turn() -> AsyncIterator[_ReplayTurn]:
     lock = _REPLAY_TURNS.get(loop)
     if lock is None:
         lock = _REPLAY_TURNS[loop] = asyncio.Lock()
-    waited = lock.locked()
+    # ADR-118 D10 (N1): nothing is decided from whether the lock looks held.
+    # Right after a release it reads free while acquire() still queues a
+    # newcomer behind the woken waiter; the wait is measured whatever it was.
     t_wait = time.perf_counter()
     await lock.acquire()
-    turn = _ReplayTurn(waited, time.perf_counter() - t_wait if waited else 0.0)
+    turn = _ReplayTurn(time.perf_counter() - t_wait)
     try:
         yield turn
     finally:
@@ -741,7 +747,7 @@ async def get_drift_watch_series(
     mismatch = 0
     onsets: List[tuple] = []
     reason: Optional[str] = None
-    frame_timings: dict = {}
+    frame_timings: FrameTimings = {}
     frame_h = 0
     replay_s = 0.0
     points_s = 0.0
@@ -771,10 +777,10 @@ async def get_drift_watch_series(
             # replay itself in a worker thread, so the event loop stays free.
             async with _replay_turn() as turn:
                 queue_s = turn.waited_s
-                if turn.waited:
-                    # Look again: the request we waited behind may have stored
-                    # this very series.
-                    cached = series_cache.get(cache_key)
+                # Look again, always: any request that held the turn before
+                # this one may have stored this very series meanwhile (ADR-118
+                # D10, N1).
+                cached = series_cache.get(cache_key)
                 if cached is None:
                     cache_state = "miss"
                     frame = await load_hourly_frame(

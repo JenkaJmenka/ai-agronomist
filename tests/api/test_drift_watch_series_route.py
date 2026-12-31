@@ -7,9 +7,7 @@ reads 3 C low for the last 10 days (a +3 C step in ``dev``).
 from __future__ import annotations
 
 import datetime as dt
-import json
 import logging
-import math
 import re
 from typing import Generator
 
@@ -22,11 +20,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from src.api.auth import clear_test_api_keys, register_test_api_key
 from src.api.main import app
 from src.api.services import drift_watch_series_cache
-from src.api.services.drift_watch_service import _spec_columns, load_hourly_frame
-from src.config import DRIFT_WATCH_BASELINE_WEEKS
-from src.models.drift_watch import CalibrationResult, replay_series, spec_from_dict
 from src.db.models import Base, DriftWatchEpisode, DriftWatchFeedback, DriftWatchInput
 from src.db.session import get_db
+from tests.api._drift_watch_series_helpers import (
+    default_window_frame,
+    direct_replay_points,
+    field,
+    timing_lines,
+)
 from tests.api.test_drift_watch_alert_writer import DATA_END, G, N, T, _rows, _upload
 
 KEY = {"X-API-Key": "secret-series"}
@@ -168,18 +169,13 @@ def test_series_logs_one_timing_line_with_every_phase(
         r = client.get(URL, headers=KEY)
     assert r.status_code == 200
     body = r.json()
-    lines = [
-        rec.getMessage() for rec in caplog.records
-        if rec.name == "src.api.routes.drift_watch"
-        and rec.getMessage().startswith("drift-watch series timing:")
-    ]
+    lines = timing_lines(caplog)
     assert len(lines) == 1, lines
     vals = {}
     for key in _TIMING_KEYS:
-        m = re.search(rf"(?:^|\s){key}=(\S+)(?:\s|$)", lines[0])
-        assert m is not None, f"{key} missing from {lines[0]!r}"
-        assert re.fullmatch(r"\d+", m.group(1)), f"{key}={m.group(1)} is not a whole number"
-        vals[key] = int(m.group(1))
+        value = field(lines[0], key)
+        assert re.fullmatch(r"\d+", value), f"{key}={value} is not a whole number"
+        vals[key] = int(value)
     assert vals["points"] == len(body["points"]) > 0
     assert vals["raw_rows"] > 0
     assert vals["window_h"] == 13 * 168
@@ -200,11 +196,7 @@ def test_series_logs_one_timing_line_with_every_phase(
         r2 = client.get(URL, headers=KEY)
     assert r2.status_code == 200
     assert r2.json() == body
-    lines2 = [
-        rec.getMessage() for rec in caplog.records
-        if rec.name == "src.api.routes.drift_watch"
-        and rec.getMessage().startswith("drift-watch series timing:")
-    ]
+    lines2 = timing_lines(caplog)
     assert len(lines2) == 1, lines2
     assert cache_fields(lines2[0])[1] == "hit"
     for key in ("db_read_ms", "frame_ms", "replay_ms", "points_ms"):
@@ -226,58 +218,13 @@ async def test_series_points_equal_a_direct_replay(
     """
     with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
         body = client.get(URL, headers=KEY).json()
-    timing = [
-        rec.getMessage() for rec in caplog.records
-        if rec.getMessage().startswith("drift-watch series timing:")
-    ]
+    timing = timing_lines(caplog)
     assert len(timing) == 1
     m = re.search(r"\sframe_h=(\d+)\s", timing[0])
     assert m is not None
-    row = (
-        await seeded.execute(
-            select(DriftWatchInput).where(
-                DriftWatchInput.tenant_id == T,
-                DriftWatchInput.greenhouse_id == G,
-                DriftWatchInput.input_id == "temp_paired",
-            )
-        )
-    ).scalar_one()
-    spec = spec_from_dict(json.loads(row.spec_json))
-    cal = CalibrationResult.from_dict(json.loads(row.calibration_json))
-    win_end = dt.datetime.fromisoformat(
-        json.loads(row.state_json)["last_processed_ts"]
-    )
-    if win_end.tzinfo is None:
-        win_end = win_end.replace(tzinfo=dt.timezone.utc)
-    win_end = win_end.astimezone(dt.timezone.utc)
-    win_start = win_end - dt.timedelta(weeks=13)
-    frame = await load_hourly_frame(
-        seeded, T, G,
-        win_start - dt.timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2),
-        win_end + dt.timedelta(hours=1),
-        _spec_columns(spec),
-    )
+    frame = await default_window_frame(seeded)
     assert int(m.group(1)) == len(frame) > 0
-    full = replay_series(frame, spec, cal)
-    win = full[(full["ts"] >= win_start) & (full["ts"] <= win_end)]
-
-    def fin(v: object) -> object:
-        f = float(v)  # type: ignore[arg-type]
-        return f if math.isfinite(f) else None
-
-    expected = [
-        {
-            "ts": r.ts.to_pydatetime(),
-            "target": fin(r.target),
-            "reference": fin(r.reference),
-            "residual": fin(r.residual),
-            "dev": fin(r.dev),
-            "s_pos": fin(r.s_pos),
-            "s_neg": fin(r.s_neg),
-            "alarm_dir": r.alarm_dir if r.alarm_dir in ("+", "-") else None,
-        }
-        for r in win.itertuples(index=False)
-    ]
+    expected = await direct_replay_points(seeded)
     got = []
     for p in body["points"]:
         ts = dt.datetime.fromisoformat(p["ts"].replace("Z", "+00:00"))

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import math
 from collections.abc import Callable, Generator
 from typing import Any
 
@@ -20,16 +19,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services import drift_watch_series_cache as cache
-from src.api.services.drift_watch_service import (
-    _spec_columns,
-    load_hourly_frame,
-    raw_fingerprint,
-)
+from src.api.services.drift_watch_service import raw_fingerprint
 from src.config import DRIFT_WATCH_BASELINE_WEEKS
 from src.db.models import DriftWatchFeedback, DriftWatchInput, RawReading
 from src.models import drift_watch as drift_watch_model
-from src.models.drift_watch import CalibrationResult, replay_series, spec_from_dict
 from tests.api import test_drift_watch_series_route as route_tests
+from tests.api._drift_watch_series_helpers import direct_replay_points
 from tests.api.test_drift_watch_alert_writer import DATA_END, G, T
 from tests.api.test_drift_watch_series_route import KEY, URL
 
@@ -84,44 +79,6 @@ def _ts(p: dict[str, Any]) -> dt.datetime:
     return ts if ts.tzinfo else ts.replace(tzinfo=dt.timezone.utc)
 
 
-async def _direct_replay_points(s: AsyncSession) -> list[dict[str, Any]]:
-    """The default window's points as DP-1's test_series_points_equal_a_direct_replay builds them."""
-    row = await _input_row(s)
-    spec = spec_from_dict(json.loads(row.spec_json))
-    cal = CalibrationResult.from_dict(json.loads(row.calibration_json))
-    win_end = dt.datetime.fromisoformat(json.loads(row.state_json)["last_processed_ts"])
-    if win_end.tzinfo is None:
-        win_end = win_end.replace(tzinfo=dt.timezone.utc)
-    win_end = win_end.astimezone(dt.timezone.utc)
-    win_start = win_end - dt.timedelta(weeks=13)
-    frame = await load_hourly_frame(
-        s, T, G,
-        win_start - dt.timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2),
-        win_end + dt.timedelta(hours=1),
-        _spec_columns(spec),
-    )
-    full = replay_series(frame, spec, cal)
-    win = full[(full["ts"] >= win_start) & (full["ts"] <= win_end)]
-
-    def fin(v: object) -> object:
-        f = float(v)  # type: ignore[arg-type]
-        return f if math.isfinite(f) else None
-
-    return [
-        {
-            "ts": r.ts.to_pydatetime(),
-            "target": fin(r.target),
-            "reference": fin(r.reference),
-            "residual": fin(r.residual),
-            "dev": fin(r.dev),
-            "s_pos": fin(r.s_pos),
-            "s_neg": fin(r.s_neg),
-            "alarm_dir": r.alarm_dir if r.alarm_dir in ("+", "-") else None,
-        }
-        for r in win.itertuples(index=False)
-    ]
-
-
 # --- identity ---------------------------------------------------------------
 
 
@@ -148,7 +105,7 @@ async def test_a_cached_body_equals_a_cold_one(
     assert hit == cold
     assert first == cold
 
-    expected = await _direct_replay_points(seeded)
+    expected = await direct_replay_points(seeded)
     got = [{**p, "ts": _ts(p)} for p in hit["points"]]
     assert len(got) == len(expected) > 0
     for g_pt, e_pt in zip(got, expected):

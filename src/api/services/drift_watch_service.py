@@ -38,11 +38,14 @@ import logging
 import math
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, TypedDict
 
 import pandas as pd
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    from sqlalchemy.sql.elements import ColumnElement
 
 from src.config import (
     DRIFT_WATCH_BASELINE_WEEKS,
@@ -187,7 +190,7 @@ def _raw_frame_conditions(
     greenhouse_id: str,
     since: datetime,
     until: datetime,
-) -> tuple:
+) -> tuple[ColumnElement[bool], ...]:
     """Row conditions of the raw rows a drift frame is built from.
 
     The one source of the WHERE of :func:`load_hourly_frame` and
@@ -210,7 +213,7 @@ async def raw_fingerprint(
     greenhouse_id: str,
     since: datetime,
     until: datetime,
-) -> tuple:
+) -> tuple[int, Optional[datetime], Optional[int]]:
     """``(row count, latest timestamp, highest id)`` of the frame's raw rows.
 
     One aggregate query over the rows :func:`load_hourly_frame` reads for the
@@ -230,6 +233,14 @@ async def raw_fingerprint(
     return (count, max_ts, max_id)
 
 
+class FrameTimings(TypedDict, total=False):
+    """What :func:`load_hourly_frame` writes into its ``timings`` argument."""
+
+    db_read_s: float
+    frame_s: float
+    raw_rows: int
+
+
 async def load_hourly_frame(
     db: AsyncSession,
     tenant_id: str,
@@ -238,7 +249,7 @@ async def load_hourly_frame(
     until: datetime,
     columns: list[str],
     *,
-    timings: Optional[dict] = None,
+    timings: Optional[FrameTimings] = None,
 ) -> pd.DataFrame:
     """Load an hourly-mean DataFrame from ``RawReading.data`` for the given columns.
 
@@ -254,7 +265,7 @@ async def load_hourly_frame(
         since: Lower bound (inclusive) on ``RawReading.timestamp`` (UTC).
         until: Upper bound (exclusive) on ``RawReading.timestamp`` (UTC).
         columns: Column names to extract from the ``data`` JSON blob.
-        timings: Optional dict, filled on every return path with
+        timings: Optional :class:`FrameTimings`, filled on every return path with
             ``db_read_s`` (execute + fetch of all rows), ``frame_s``
             (everything after the fetch up to the return) and ``raw_rows``
             (rows fetched). Measurement only; ``None`` changes nothing.

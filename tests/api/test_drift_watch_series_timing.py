@@ -29,6 +29,7 @@ import random
 import re
 import time
 import tracemalloc
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 import pytest
@@ -42,6 +43,7 @@ from src.api.services import drift_watch_series_cache
 from src.api.services.drift_watch_service import run_drift_watch_shadow
 from src.db.models import Base, RawReading
 from src.db.session import get_db
+from tests.api._drift_watch_series_helpers import timing_lines
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("DRIFT_SERIES_TIMING") != "1",
@@ -131,19 +133,15 @@ async def _seed(session: AsyncSession, cadence: int) -> None:
     )
 
 
-def _override_for(session: AsyncSession):
-    async def override():
+def _override_for(session: AsyncSession) -> Callable[[], AsyncGenerator[AsyncSession, None]]:
+    async def override() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
     return override
 
 
 def _parse_line(caplog: pytest.LogCaptureFixture) -> dict[str, Any]:
-    lines = [
-        r.getMessage() for r in caplog.records
-        if r.name == "src.api.routes.drift_watch"
-        and r.getMessage().startswith("drift-watch series timing:")
-    ]
+    lines = timing_lines(caplog)
     assert len(lines) == 1, lines
     out: dict[str, Any] = {}
     for key in _LOGGED:
