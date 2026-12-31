@@ -8,6 +8,11 @@ the last 10 days), runs the upload path so the input has a calibration and a
 state, then sends the three requests the chart page sends (13, 3 and 52 weeks),
 each twice in a row, and prints one markdown table of the phases the route logs.
 
+ADR-118 D2 (task DP-2): the first run of each request follows a clear() of the
+series cache and is labelled ``miss``; the second is labelled ``hit``. The table
+has the route's ``fingerprint_ms`` and ``cache``. Per cadence it also prints the
+traced memory (tracemalloc) one 52-week cache entry holds.
+
 Run:
     DRIFT_SERIES_TIMING=1 scripts/agents/venv-python.sh -m pytest \
         tests/api/test_drift_watch_series_timing.py -s -q
@@ -16,12 +21,14 @@ Run:
 from __future__ import annotations
 
 import datetime as dt
+import gc
 import logging
 import math
 import os
 import random
 import re
 import time
+import tracemalloc
 from typing import Any
 
 import pytest
@@ -31,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.api.auth import clear_test_api_keys, register_test_api_key
 from src.api.main import app
+from src.api.services import drift_watch_series_cache
 from src.api.services.drift_watch_service import run_drift_watch_shadow
 from src.db.models import Base, RawReading
 from src.db.session import get_db
@@ -54,12 +62,13 @@ ROW_NOISE_SD = 0.05  # small seeded per-row noise at 12 rows per hour
 COLUMNS = (
     "cadence", "request", "run", "raw_rows", "frame_h", "points", "db_read_ms",
     "frame_ms", "replay_ms", "points_ms", "episodes_ms", "encode_ms", "wall_ms",
-    "body_bytes",
+    "body_bytes", "fingerprint_ms", "cache",
 )
 _LOGGED = (
     "window_h", "frame_h", "raw_rows", "points", "db_read_ms", "frame_ms",
-    "replay_ms", "points_ms", "episodes_ms", "total_ms",
+    "replay_ms", "points_ms", "episodes_ms", "total_ms", "fingerprint_ms",
 )
+RUN_LABELS = {1: "miss", 2: "hit"}
 
 
 def _iso(ts: dt.datetime) -> str:
@@ -129,19 +138,51 @@ def _override_for(session: AsyncSession):
     return override
 
 
-def _parse_line(caplog: pytest.LogCaptureFixture) -> dict[str, int]:
+def _parse_line(caplog: pytest.LogCaptureFixture) -> dict[str, Any]:
     lines = [
         r.getMessage() for r in caplog.records
         if r.name == "src.api.routes.drift_watch"
         and r.getMessage().startswith("drift-watch series timing:")
     ]
     assert len(lines) == 1, lines
-    out: dict[str, int] = {}
+    out: dict[str, Any] = {}
     for key in _LOGGED:
         m = re.search(rf"(?:^|\s){key}=(\d+)(?:\s|$)", lines[0])
         assert m is not None, f"{key} missing from {lines[0]!r}"
         out[key] = int(m.group(1))
+    m = re.search(r"\scache=(hit|miss|none)$", lines[0])
+    assert m is not None, f"cache missing from {lines[0]!r}"
+    out["cache"] = m.group(1)
     return out
+
+
+def _entry_memory(client: TestClient, headers: dict[str, str]) -> dict[str, int]:
+    """Traced memory one 52-week cache entry holds (bytes).
+
+    ``growth``: traced memory after a 52-week miss (response dropped) minus
+    before it, the cache empty before. ``released``: traced memory dropped by
+    clear() right after. The second is the entry alone; the first also holds
+    whatever else the request left allocated.
+    """
+    params = dict(REQUESTS[2][1])
+    drift_watch_series_cache.clear()
+    gc.collect()
+    tracemalloc.start()
+    try:
+        gc.collect()
+        before = tracemalloc.get_traced_memory()[0]
+        r = client.get(URL, params=params, headers=headers)
+        assert r.status_code == 200, r.text
+        assert drift_watch_series_cache.size() == 1
+        del r
+        gc.collect()
+        with_entry = tracemalloc.get_traced_memory()[0]
+        drift_watch_series_cache.clear()
+        gc.collect()
+        after_clear = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+    return {"growth": with_entry - before, "released": with_entry - after_clear}
 
 
 @pytest.mark.asyncio
@@ -154,6 +195,7 @@ async def test_timing_harness(
     register_test_api_key(T, API_KEY)
     headers = {"X-API-Key": API_KEY}
     table: list[dict[str, Any]] = []
+    memory: dict[int, dict[str, int]] = {}
     try:
         for cadence in CADENCES:
             engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -173,6 +215,8 @@ async def test_timing_harness(
                     with TestClient(app) as client:
                         for name, params in REQUESTS:
                             for run in (1, 2):
+                                if run == 1:
+                                    drift_watch_series_cache.clear()
                                 caplog.clear()
                                 with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
                                     t0 = time.perf_counter()
@@ -183,10 +227,11 @@ async def test_timing_harness(
                                 assert body["points"], f"no points for {name}"
                                 logged = _parse_line(caplog)
                                 assert logged["points"] == len(body["points"])
+                                assert logged["cache"] == RUN_LABELS[run], logged
                                 table.append({
                                     "cadence": cadence,
                                     "request": name,
-                                    "run": run,
+                                    "run": RUN_LABELS[run],
                                     "raw_rows": logged["raw_rows"],
                                     "frame_h": logged["frame_h"],
                                     "points": logged["points"],
@@ -198,8 +243,15 @@ async def test_timing_harness(
                                     "encode_ms": wall_ms - logged["total_ms"],
                                     "wall_ms": wall_ms,
                                     "body_bytes": len(r.content),
+                                    "fingerprint_ms": logged["fingerprint_ms"],
+                                    "cache": logged["cache"],
                                 })
                                 print(f"[harness] {table[-1]}", flush=True)
+                        memory[cadence] = _entry_memory(client, headers)
+                        print(
+                            f"[harness] cadence={cadence}: one 52-week entry, traced memory "
+                            f"{memory[cadence]}", flush=True,
+                        )
                 finally:
                     app.dependency_overrides.clear()
             await engine.dispose()
@@ -213,8 +265,17 @@ async def test_timing_harness(
     for row in table:
         lines.append("| " + " | ".join(str(row[c]) for c in COLUMNS) + " |")
     print("\n" + "\n".join(lines) + "\n", flush=True)
+    mem_lines = [
+        "| cadence | 52-week entry: traced growth (bytes) | released by clear() (bytes) |",
+        "|---|---|---|",
+    ]
+    for cadence in CADENCES:
+        m = memory[cadence]
+        mem_lines.append(f"| {cadence} | {m['growth']} | {m['released']} |")
+    print("\n".join(mem_lines) + "\n", flush=True)
 
     assert len(table) == len(CADENCES) * len(REQUESTS) * 2
     for row in table:
         for c in COLUMNS:
             assert row[c] is not None and str(row[c]) != "", (c, row)
+    assert set(memory) == set(CADENCES)
