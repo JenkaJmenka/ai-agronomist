@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, List, Optional
 
@@ -616,6 +617,7 @@ async def get_drift_watch_series(
     replay; ``replay_mismatch`` counts disagreements between the two.
     Default window: the 13 weeks up to the input's last processed timestamp.
     """
+    t_total = time.perf_counter()
     enforce_tenant_access(auth_tenant, tenant_id)
     row = (
         await db.execute(
@@ -668,6 +670,10 @@ async def get_drift_watch_series(
     mismatch = 0
     onsets: List[tuple] = []
     reason: Optional[str] = None
+    frame_timings: dict = {}
+    frame_h = 0
+    replay_s = 0.0
+    points_s = 0.0
     if cal is None:
         reason = "input has no calibration yet"
     else:
@@ -676,11 +682,16 @@ async def get_drift_watch_series(
             win_start - timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2),
             win_end + timedelta(hours=1),
             _spec_columns(spec),
+            timings=frame_timings,
         )
+        frame_h = len(frame)
         if frame.empty:
             reason = "no raw readings in the window"
         else:
+            t_replay = time.perf_counter()
             full = replay_series(frame, spec, cal)
+            t_points = time.perf_counter()
+            replay_s = t_points - t_replay
             win = full[(full["ts"] >= win_start) & (full["ts"] <= win_end)]
             for r in win.itertuples(index=False):
                 points.append(
@@ -701,7 +712,9 @@ async def get_drift_watch_series(
                 o for o in _replayed_onsets(full) if win_start <= o[0] <= win_end
             ]
             onsets = all_onsets_in_window
+            points_s = time.perf_counter() - t_points
 
+    t_episodes = time.perf_counter()
     ep_rows = (
         await db.execute(
             select(DriftWatchEpisode).where(
@@ -774,6 +787,23 @@ async def get_drift_watch_series(
                 DriftReplayOnset(ts=ot, direction=od, reason=onset_reason)
             )
 
+    episodes_s = time.perf_counter() - t_episodes
+    logger.info(
+        "drift-watch series timing: tenant=%s greenhouse=%s input=%s window_h=%d "
+        "frame_h=%d raw_rows=%d points=%d db_read_ms=%d frame_ms=%d replay_ms=%d "
+        "points_ms=%d episodes_ms=%d total_ms=%d",
+        tenant_id, greenhouse_id, input_id,
+        round((win_end - win_start).total_seconds() / 3600),
+        frame_h,
+        frame_timings.get("raw_rows", 0),
+        len(points),
+        round(frame_timings.get("db_read_s", 0.0) * 1000),
+        round(frame_timings.get("frame_s", 0.0) * 1000),
+        round(replay_s * 1000),
+        round(points_s * 1000),
+        round(episodes_s * 1000),
+        round((time.perf_counter() - t_total) * 1000),
+    )
     return DriftWatchSeriesResponse(
         input_id=row.input_id,
         kind=spec.kind.value,

@@ -7,6 +7,10 @@ reads 3 C low for the last 10 days (a +3 C step in ``dev``).
 from __future__ import annotations
 
 import datetime as dt
+import json
+import logging
+import math
+import re
 from typing import Generator
 
 import pytest
@@ -17,6 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.api.auth import clear_test_api_keys, register_test_api_key
 from src.api.main import app
+from src.api.services.drift_watch_service import _spec_columns, load_hourly_frame
+from src.config import DRIFT_WATCH_BASELINE_WEEKS
+from src.models.drift_watch import CalibrationResult, replay_series, spec_from_dict
 from src.db.models import Base, DriftWatchEpisode, DriftWatchFeedback, DriftWatchInput
 from src.db.session import get_db
 from tests.api.test_drift_watch_alert_writer import DATA_END, G, N, T, _rows, _upload
@@ -136,3 +143,110 @@ def test_replay_onsets_episode_matches_stored_episode(client: TestClient) -> Non
     assert all(o["reason"] == "episode" for o in oos), (
         f"some OOS onsets not matched to an episode: {[o for o in oos if o['reason'] != 'episode']}"
     )
+
+
+_TIMING_KEYS = (
+    "window_h", "frame_h", "raw_rows", "points", "db_read_ms", "frame_ms",
+    "replay_ms", "points_ms", "episodes_ms", "total_ms",
+)
+
+
+def test_series_logs_one_timing_line_with_every_phase(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """ADR-118 D1: one INFO line per 200 response with every phase in whole ms."""
+    with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
+        r = client.get(URL, headers=KEY)
+    assert r.status_code == 200
+    body = r.json()
+    lines = [
+        rec.getMessage() for rec in caplog.records
+        if rec.name == "src.api.routes.drift_watch"
+        and rec.getMessage().startswith("drift-watch series timing:")
+    ]
+    assert len(lines) == 1, lines
+    vals = {}
+    for key in _TIMING_KEYS:
+        m = re.search(rf"(?:^|\s){key}=(\S+)(?:\s|$)", lines[0])
+        assert m is not None, f"{key} missing from {lines[0]!r}"
+        assert re.fullmatch(r"\d+", m.group(1)), f"{key}={m.group(1)} is not a whole number"
+        vals[key] = int(m.group(1))
+    assert vals["points"] == len(body["points"]) > 0
+    assert vals["raw_rows"] > 0
+    assert vals["window_h"] == 13 * 168
+    assert vals["total_ms"] >= vals["replay_ms"]
+
+
+@pytest.mark.asyncio
+async def test_series_points_equal_a_direct_replay(
+    client: TestClient, seeded: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The timing statements change no number: the body equals a direct replay.
+
+    On this fixture the CUSUM state converges long before the window, so the
+    window's points alone do not depend on the frame start; the route's logged
+    ``frame_h`` is compared with the test's own frame to pin the bounds too.
+    """
+    with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
+        body = client.get(URL, headers=KEY).json()
+    timing = [
+        rec.getMessage() for rec in caplog.records
+        if rec.getMessage().startswith("drift-watch series timing:")
+    ]
+    assert len(timing) == 1
+    m = re.search(r"\sframe_h=(\d+)\s", timing[0])
+    assert m is not None
+    row = (
+        await seeded.execute(
+            select(DriftWatchInput).where(
+                DriftWatchInput.tenant_id == T,
+                DriftWatchInput.greenhouse_id == G,
+                DriftWatchInput.input_id == "temp_paired",
+            )
+        )
+    ).scalar_one()
+    spec = spec_from_dict(json.loads(row.spec_json))
+    cal = CalibrationResult.from_dict(json.loads(row.calibration_json))
+    win_end = dt.datetime.fromisoformat(
+        json.loads(row.state_json)["last_processed_ts"]
+    )
+    if win_end.tzinfo is None:
+        win_end = win_end.replace(tzinfo=dt.timezone.utc)
+    win_end = win_end.astimezone(dt.timezone.utc)
+    win_start = win_end - dt.timedelta(weeks=13)
+    frame = await load_hourly_frame(
+        seeded, T, G,
+        win_start - dt.timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2),
+        win_end + dt.timedelta(hours=1),
+        _spec_columns(spec),
+    )
+    assert int(m.group(1)) == len(frame) > 0
+    full = replay_series(frame, spec, cal)
+    win = full[(full["ts"] >= win_start) & (full["ts"] <= win_end)]
+
+    def fin(v: object) -> object:
+        f = float(v)  # type: ignore[arg-type]
+        return f if math.isfinite(f) else None
+
+    expected = [
+        {
+            "ts": r.ts.to_pydatetime(),
+            "target": fin(r.target),
+            "reference": fin(r.reference),
+            "residual": fin(r.residual),
+            "dev": fin(r.dev),
+            "s_pos": fin(r.s_pos),
+            "s_neg": fin(r.s_neg),
+            "alarm_dir": r.alarm_dir if r.alarm_dir in ("+", "-") else None,
+        }
+        for r in win.itertuples(index=False)
+    ]
+    got = []
+    for p in body["points"]:
+        ts = dt.datetime.fromisoformat(p["ts"].replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=dt.timezone.utc)
+        got.append({**p, "ts": ts})
+    assert len(got) == len(expected) > 0
+    for g_pt, e_pt in zip(got, expected):
+        assert g_pt == e_pt

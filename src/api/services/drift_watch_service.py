@@ -189,6 +189,8 @@ async def load_hourly_frame(
     since: datetime,
     until: datetime,
     columns: list[str],
+    *,
+    timings: Optional[dict] = None,
 ) -> pd.DataFrame:
     """Load an hourly-mean DataFrame from ``RawReading.data`` for the given columns.
 
@@ -204,12 +206,17 @@ async def load_hourly_frame(
         since: Lower bound (inclusive) on ``RawReading.timestamp`` (UTC).
         until: Upper bound (exclusive) on ``RawReading.timestamp`` (UTC).
         columns: Column names to extract from the ``data`` JSON blob.
+        timings: Optional dict, filled on every return path with
+            ``db_read_s`` (execute + fetch of all rows), ``frame_s``
+            (everything after the fetch up to the return) and ``raw_rows``
+            (rows fetched). Measurement only; ``None`` changes nothing.
 
     Returns:
         ``pd.DataFrame`` indexed by UTC timestamps at hourly cadence with
         one column per requested column plus an ``hour`` column (0–23).
         Returns an empty ``DataFrame`` if no rows are found.
     """
+    t_read = time.perf_counter()
     stmt = (
         select(RawReading.timestamp, RawReading.data)
         .where(
@@ -223,8 +230,16 @@ async def load_hourly_frame(
     )
     result = await db.execute(stmt)
     rows = result.all()
+    t_frame = time.perf_counter()
+
+    def _record_timings() -> None:
+        if timings is not None:
+            timings["db_read_s"] = t_frame - t_read
+            timings["frame_s"] = time.perf_counter() - t_frame
+            timings["raw_rows"] = len(rows)
 
     if not rows:
+        _record_timings()
         return pd.DataFrame()
 
     records: list[dict[str, Any]] = []
@@ -238,6 +253,7 @@ async def load_hourly_frame(
         records.append(record)
 
     if not records:
+        _record_timings()
         return pd.DataFrame()
 
     df = pd.DataFrame(records)
@@ -247,6 +263,7 @@ async def load_hourly_frame(
     # Resample to hourly means; non-numeric columns are already float/NaN.
     hourly = df.resample("1h").mean()
     hourly["hour"] = hourly.index.hour
+    _record_timings()
     return hourly
 
 
