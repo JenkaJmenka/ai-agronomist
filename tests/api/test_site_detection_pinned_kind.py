@@ -12,8 +12,15 @@ The upload goes through the real ``run_cold_run_upload`` with persistence: the
 exact rule ``stuck_fault`` writes its ``anomaly_episodes`` rows (the pieces of the
 month), the inventory is refreshed and the site detectors run. The timer tests
 upload with the site detectors off, then call ``run_site_detectors`` twice
-(trigger ``timer``). The alerting switches are as shipped. "Without the new
-kind" is the runner's registry without it.
+(trigger ``timer``). "Without the new kind" is the runner's registry without it.
+
+The alerting switches are as shipped: the kind's switch is True since the gate
+of ADR-101 section 11.10 (Eugene, 2026-12-28), so the upload and the two timer
+runs store the month as one alert row linked to one ``anomaly_episodes`` row
+(detector and fault type = the kind's id, severity ``unclassified``), next to the
+exact rule's rows (F21). The ``test_in_shadow_`` tests set the kind's switch to
+False for the test and keep the comparison of the other kinds' rows in shadow;
+their cached results are not shared with the alert tests.
 """
 
 from __future__ import annotations
@@ -28,6 +35,7 @@ from sqlalchemy import select
 from src.api.services import site_detection_runner as runner_mod
 from src.api.services.cold_run_upload import run_cold_run_upload
 from src.api.services.site_detection_runner import run_site_detectors
+from src.config import SITE_DETECTOR_ALERTING_ENABLED
 from src.db.models import AnomalyEpisodeRecord, SiteDetectorEpisode
 from src.models.psychrometric_validator import calculate_humidity_deficit
 from src.models.site_detection.registry import registered_detectors
@@ -176,6 +184,30 @@ async def _linked_anomaly_rows(db: Any) -> tuple[int, int]:
     return len(linked), len(anomaly)
 
 
+async def linked_kind_rows(db: Any) -> list[dict[str, Any]]:
+    """Each episode row of the kind with the anomaly_episodes row it links to, by onset."""
+    rows = (
+        await db.execute(
+            select(SiteDetectorEpisode, AnomalyEpisodeRecord)
+            .join(AnomalyEpisodeRecord, SiteDetectorEpisode.anomaly_episode_id == AnomalyEpisodeRecord.id)
+            .where(SiteDetectorEpisode.detector_id == KIND)
+            .order_by(SiteDetectorEpisode.onset_ts)
+        )
+    ).all()
+    return [
+        {
+            "episode_id": e.id, "episode_end": _utc(e.end_ts), "detector": a.detector, "fault_type": a.fault_type,
+            "severity": a.severity, "path": a.path, "onset": _utc(a.onset_ts), "end": _utc(a.end_ts),
+        }
+        for e, a in rows
+    ]
+
+
+def _set_kind_switch(monkeypatch: pytest.MonkeyPatch, kind_switch: Optional[bool]) -> None:
+    if kind_switch is not None:
+        monkeypatch.setitem(SITE_DETECTOR_ALERTING_ENABLED, KIND, kind_switch)
+
+
 async def _cold_upload(db: Any, csv: Path) -> None:
     adapter = CSVAdapter({"filepath": str(csv)})
     adapter.connect()
@@ -191,10 +223,14 @@ async def _cold_upload(db: Any, csv: Path) -> None:
     await db.commit()
 
 
-async def upload(csv: Path, monkeypatch: pytest.MonkeyPatch, detectors: Optional[list[Any]]) -> dict[str, Any]:
-    """The real upload with the site detectors on; ``detectors`` replaces the runner's registry when given."""
+async def upload(
+    csv: Path, monkeypatch: pytest.MonkeyPatch, detectors: Optional[list[Any]], kind_switch: Optional[bool] = None
+) -> dict[str, Any]:
+    """The real upload with the site detectors on; ``detectors`` replaces the runner's registry when given,
+    ``kind_switch`` the kind's alerting switch when given."""
     if detectors is not None:
         monkeypatch.setattr(runner_mod, "registered_detectors", lambda: tuple(detectors))
+    _set_kind_switch(monkeypatch, kind_switch)
     site = SiteDb()
     await site.__aenter__()
     try:
@@ -206,22 +242,28 @@ async def upload(csv: Path, monkeypatch: pytest.MonkeyPatch, detectors: Optional
                 "states": await detector_states(db),
                 "anomalies": await anomaly_rows(db),
                 "links": await _linked_anomaly_rows(db),
+                "linked": await linked_kind_rows(db),
             }
     finally:
         await site.__aexit__()
         monkeypatch.undo()
 
 
-async def two_runs(csv: Path, monkeypatch: pytest.MonkeyPatch, detectors: list[Any]) -> dict[str, Any]:
+async def two_runs(
+    csv: Path, monkeypatch: pytest.MonkeyPatch, detectors: list[Any], kind_switch: Optional[bool] = None
+) -> dict[str, Any]:
     """The upload with the site detectors off, then run_site_detectors over [first row, CUT] and [CUT, last row]."""
     site = SiteDb()
     await site.__aenter__()
     try:
+        _set_kind_switch(monkeypatch, kind_switch)
         monkeypatch.setenv("SITE_DETECTORS_ENABLED", "false")
         async with site.factory() as db:
             await _cold_upload(db, csv)
         monkeypatch.delenv("SITE_DETECTORS_ENABLED", raising=False)
         after: list[list[EpisodeRow]] = []
+        links: list[tuple[int, int]] = []
+        linked: list[list[dict[str, Any]]] = []
         for start, end in ((FIRST, CUT), (CUT, LAST)):
             async with site.factory() as db:
                 await run_site_detectors(
@@ -231,7 +273,9 @@ async def two_runs(csv: Path, monkeypatch: pytest.MonkeyPatch, detectors: list[A
                 await db.commit()
             async with site.factory() as db:
                 after.append(await episodes(db))
-        return {"after": after}
+                links.append(await _linked_anomaly_rows(db))
+                linked.append(await linked_kind_rows(db))
+        return {"after": after, "links": links, "linked": linked}
     finally:
         await site.__aexit__()
 
@@ -250,31 +294,77 @@ async def cached(name: str, make: Any) -> Any:
 # --------------------------------------------------------------------------- #
 
 
-async def test_an_upload_with_a_month_at_the_limit_stores_one_shadow_row_and_no_alert_row(
+def assert_alert_form(linked: list[dict[str, Any]], path: str) -> None:
+    """Every linked anomaly_episodes row is the kind's alert row of ``path``."""
+    for a in linked:
+        assert (a["detector"], a["fault_type"], a["severity"], a["path"]) == (KIND, KIND, "unclassified", path), a
+        assert a["end"] == a["episode_end"], a
+
+
+async def test_an_upload_with_a_month_at_the_limit_stores_one_alert_row_linked_to_one_anomaly_row(
     generated_csv: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     result = await cached("upload_with", lambda: upload(generated_csv, monkeypatch, None))
     states = {k: s for k, s in result["states"].items() if k[0] == KIND}
     assert list(states) == [(KIND, f"relative_humidity:{KEY_RH}")]
     (state,) = states.values()
-    assert state.state == "shadow" and state.state_reason == "shadow: alerting not enabled"
+    assert (state.state, state.state_reason) == ("alerting", None), (state.state_reason, state.budget)
     assert state.params["usable"] is True and state.params["cap_source"] == "exact_gate"
     mine = [e for e in result["episodes"] if e.detector_id == KIND]
     assert len(mine) == 1, [(e.onset, e.end) for e in mine]
     (row,) = mine
-    assert row.mode == "shadow"
+    assert row.mode == "alert"
     assert row.channel == KEY_RH
     assert (row.onset, row.end, row.ongoing) == (MONTH_FIRST, MONTH_LAST, False)
     assert row.evidence["interruptions"] == len(DIPS)
     assert row.evidence["probable_cause"] == "sensor_fault"
-    assert result["links"] == (0, 0)
+    assert result["links"] == (1, 1)
+    (linked,) = result["linked"]
+    assert linked["episode_id"] == row.id
+    assert (linked["onset"], linked["end"]) == (MONTH_FIRST, MONTH_LAST)
+    assert_alert_form(result["linked"], "upload")
 
 
-async def test_rows_of_the_other_kinds_and_the_exact_rule_are_equal_with_and_without_the_new_kind(
+async def test_the_exact_rule_rows_stay_next_to_the_alert_row(
     generated_csv: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # F21 (ADR-101 section 11.10.4): the duplicate suppression concerns stuck_tolerant
+    # only, so the exact rule's pieces of the month stay and the kind's row is written.
+    result = await cached("upload_with", lambda: upload(generated_csv, monkeypatch, None))
+    exact_at_limit = [
+        a for a in result["anomalies"]
+        if "stuck_fault" in str(a[1]).split("+") and a[0] == KEY_RH and MONTH_FIRST <= a[3] and a[4] <= MONTH_LAST
+    ]
+    assert exact_at_limit, "the exact rule wrote no row at the limit inside the month"
+    kind_rows = [a for a in result["anomalies"] if a[1] == KIND]
+    assert len(kind_rows) == 1, kind_rows
+    (kind_row,) = kind_rows
+    assert kind_row[0] == KEY_RH and (kind_row[3], kind_row[4]) == (MONTH_FIRST, MONTH_LAST)
+    assert all(kind_row[3] <= a[3] and a[4] <= kind_row[4] for a in exact_at_limit)
+
+
+async def test_in_alert_one_upload_changes_no_row_of_another_kind(
+    generated_csv: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One upload calibrates every kind before any alert row of the kind exists,
+    # so its alert row cannot change another kind's calibration weeks (F22 acts later).
     with_kind = await cached("upload_with", lambda: upload(generated_csv, monkeypatch, None))
-    without = await upload(generated_csv, monkeypatch, without_kind())
+    without = await cached("upload_without", lambda: upload(generated_csv, monkeypatch, without_kind()))
+    assert any(a[1] == KIND for a in with_kind["anomalies"])
+    assert not any(a[1] == KIND for a in without["anomalies"])
+    others_with = [a for a in with_kind["anomalies"] if a[1] != KIND]
+    assert others_with, "no anomaly row of another detector: nothing is compared"
+    assert others_with == [a for a in without["anomalies"] if a[1] != KIND]
+    assert row_view(with_kind["episodes"]) == row_view(without["episodes"])
+    assert state_view(with_kind["states"]) == state_view(without["states"])
+    assert state_view(with_kind["states"]), "no other kind has a state: nothing is compared"
+
+
+async def test_in_shadow_rows_of_the_other_kinds_and_the_exact_rule_are_equal_with_and_without_the_new_kind(
+    generated_csv: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_kind = await cached("upload_with_shadow", lambda: upload(generated_csv, monkeypatch, None, kind_switch=False))
+    without = await upload(generated_csv, monkeypatch, without_kind(), kind_switch=False)
     assert any(e.detector_id == KIND for e in with_kind["episodes"])
     assert not any(e.detector_id == KIND for e in without["episodes"])
     assert not any(k[0] == KIND for k in without["states"])
@@ -297,6 +387,7 @@ async def test_two_runs_over_one_stay_keep_one_row(generated_csv: Path, monkeypa
     # The first run ends inside a dip: the stay ends at the dip's start.
     assert first[0].onset == MONTH_FIRST
     assert first[0].end == usb.row_timestamp(DIPS[1][0] - 1) and first[0].ongoing is False
+    assert first[0].mode == "alert"
     # The second run's frame starts a week before CUT, after the stored onset:
     # only the continuation keeps it.
     assert first[0].onset < CUT - 168 * HOUR
@@ -305,17 +396,27 @@ async def test_two_runs_over_one_stay_keep_one_row(generated_csv: Path, monkeypa
     assert row.onset == first[0].onset
     assert row.id == first[0].id
     assert row.end == MONTH_LAST and row.ongoing is False
-    assert row.mode == "shadow"
+    assert row.mode == "alert"
     assert row.evidence["duration_hours"] == (MONTH_LAST - MONTH_FIRST) / HOUR
+    assert result["links"][-1] == (1, 1)
+    (linked,) = result["linked"][-1]
+    assert linked["episode_id"] == row.id
+    assert linked["end"] == row.end == MONTH_LAST
+    assert_alert_form(result["linked"][-1], "live")
 
 
-async def test_a_later_run_gives_the_other_kinds_the_same_rows_with_and_without_the_new_kind(
+async def test_in_shadow_a_later_run_gives_the_other_kinds_the_same_rows_with_and_without_the_new_kind(
     generated_csv: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The stored rows reach at least a week before the second run's span.
     assert FIRST <= CUT - 168 * HOUR
-    with_kind = await cached("runs_with", lambda: two_runs(generated_csv, monkeypatch, list(registered_detectors())))
-    without = await cached("runs_without", lambda: two_runs(generated_csv, monkeypatch, without_kind()))
+    with_kind = await cached(
+        "runs_with_shadow",
+        lambda: two_runs(generated_csv, monkeypatch, list(registered_detectors()), kind_switch=False),
+    )
+    without = await cached(
+        "runs_without_shadow", lambda: two_runs(generated_csv, monkeypatch, without_kind(), kind_switch=False)
+    )
     final_with, final_without = with_kind["after"][-1], without["after"][-1]
     # The input gives another kind an episode that crosses the second span_start.
     crossing = [

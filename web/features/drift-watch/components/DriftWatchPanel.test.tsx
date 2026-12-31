@@ -12,6 +12,11 @@ vi.mock("@/lib/useScope", () => ({
 
 vi.mock("@/components/charts/UPlotChart", () => ({ UPlotChart: () => null }));
 
+// jsdom has no app router: the "Open full width" link carries these params.
+vi.mock("next/navigation", () => ({
+  useSearchParams: vi.fn(() => new URLSearchParams("tenant=tenant_1&gh=gh_A&period=7d")),
+}));
+
 const INPUT: DriftWatchInput = {
   input_id: "in_p",
   kind: "paired_probes",
@@ -92,36 +97,46 @@ afterEach(() => {
 });
 
 describe("DriftWatchPanel", () => {
-  it("shows the chart, window buttons, details, input summary and review buttons for an episode", async () => {
+  it("shows the thumbnail, the Open full width link, details, input summary and review buttons for an episode", async () => {
     renderPanel();
     const panel = screen.getByTestId("drift-panel");
     expect(within(panel).getByRole("heading")).toHaveTextContent("Episode · chan_p ↑");
     const p = within(panel);
-    expect(p.getByTestId("drift-series-panel")).toBeInTheDocument();
-    expect(p.getByTestId("window-13")).toBeInTheDocument();
-    expect(p.getByTestId("window-26")).toBeInTheDocument();
-    expect(p.getByTestId("window-52")).toBeInTheDocument();
+    const link = p.getByTestId("drift-open-full");
+    expect(link).toHaveTextContent("Open full width");
+    const href = new URL(link.getAttribute("href") ?? "", "http://x");
+    expect(href.pathname).toBe("/drift-watch/chart");
+    expect(href.searchParams.get("input_id")).toBe("in_p");
+    expect(href.searchParams.get("episode")).toBe("2026-11-20T00:00:00Z");
+    expect(href.searchParams.get("direction")).toBe("+");
+    expect(href.searchParams.get("tenant")).toBe("tenant_1");
+    expect(href.searchParams.get("gh")).toBe("gh_A");
+    expect(p.queryByTestId(/^window-/)).toBeNull();
     expect(p.getByTestId("drift-episode-details")).toHaveTextContent("+0.500");
     expect(p.getByTestId("episode-message")).toHaveTextContent("Two sources disagree.");
     expect(p.getByTestId("drift-input-summary")).toHaveTextContent("Calibrated on 20 weeks");
     expect(p.getByTestId("feedback-confirmed")).toBeInTheDocument();
     expect(p.getByTestId("feedback-false-alarm")).toBeInTheDocument();
     expect(p.getByTestId("drift-panel-summary")).toHaveTextContent("ongoing");
-    await waitFor(() => expect(p.getByTestId("chart-residual")).toBeInTheDocument());
+    await waitFor(() => expect(p.getByTestId("drift-thumbnail")).toBeInTheDocument());
   });
 
-  it("shows the chart and input summary without review buttons for an input", async () => {
+  it("shows the thumbnail, the link to the input chart and the input summary without review buttons for an input", async () => {
     renderPanel({ mode: "input", episode: null });
     const panel = screen.getByTestId("drift-panel");
     const p = within(panel);
     expect(p.getByRole("heading")).toHaveTextContent("Input · chan_p");
-    expect(p.getByTestId("drift-series-panel")).toBeInTheDocument();
+    const href = new URL(p.getByTestId("drift-open-full").getAttribute("href") ?? "", "http://x");
+    expect(href.pathname).toBe("/drift-watch/chart");
+    expect(href.searchParams.get("input_id")).toBe("in_p");
+    expect(href.searchParams.has("episode")).toBe(false);
+    expect(href.searchParams.has("direction")).toBe(false);
     expect(p.getByTestId("drift-input-summary")).toHaveTextContent("0.25/mo");
     expect(p.getByTestId("drift-input-summary")).toHaveTextContent("1 of 3 in 13 weeks");
     expect(p.queryByTestId("drift-episode-details")).toBeNull();
     expect(p.queryByTestId("feedback-confirmed")).toBeNull();
     expect(p.queryByTestId("feedback-false-alarm")).toBeNull();
-    await waitFor(() => expect(p.getByTestId("chart-residual")).toBeInTheDocument());
+    await waitFor(() => expect(p.getByTestId("drift-thumbnail")).toBeInTheDocument());
   });
 
   it("clears input_id, episode and direction on close", async () => {

@@ -7,7 +7,15 @@ by ``run_site_detectors``), with one more column: a heating setpoint channel
 that is far below the air in the clean weeks and is raised above it for three
 days of the fault week (a shortfall of several days). The humidity is also held
 for a day across ``CUT`` (the start of the second run's span), so another kind
-has an episode that crosses it. The alerting switches are as shipped.
+has an episode that crosses it.
+
+The alerting switches are as shipped: the kind's switch is True since the gate
+of ADR-101 section 11.10 (Eugene, 2026-12-28), so the upload and the two timer
+runs store the shortfall as alert rows, each linked to an ``anomaly_episodes``
+row (detector and fault type = the kind's id, severity ``unclassified``). The
+``test_in_shadow_`` tests set the kind's switch to False for the test and keep
+the comparison of the other kinds' rows in shadow; their cached results are not
+shared with the alert tests.
 """
 
 from __future__ import annotations
@@ -21,6 +29,7 @@ import pytest
 from sqlalchemy import select
 
 from src.api.services.site_detection_runner import run_site_detectors
+from src.config import SITE_DETECTOR_ALERTING_ENABLED
 from src.db.models import AnomalyEpisodeRecord, SiteDetectorEpisode
 from src.models.site_detection.registry import registered_detectors
 from tests.api.test_site_detection_agreement import (
@@ -106,6 +115,43 @@ async def _linked_anomaly_rows(db: Any) -> tuple[int, int]:
     return len(linked), len(anomaly)
 
 
+def _utc(ts: Optional[dt.datetime]) -> Optional[dt.datetime]:
+    if ts is None:
+        return None
+    return ts.replace(tzinfo=dt.timezone.utc) if ts.tzinfo is None else ts.astimezone(dt.timezone.utc)
+
+
+async def linked_kind_rows(db: Any) -> list[dict[str, Any]]:
+    """Each episode row of the kind with the anomaly_episodes row it links to, by onset."""
+    rows = (
+        await db.execute(
+            select(SiteDetectorEpisode, AnomalyEpisodeRecord)
+            .join(AnomalyEpisodeRecord, SiteDetectorEpisode.anomaly_episode_id == AnomalyEpisodeRecord.id)
+            .where(SiteDetectorEpisode.detector_id == KIND)
+            .order_by(SiteDetectorEpisode.onset_ts)
+        )
+    ).all()
+    return [
+        {
+            "episode_id": e.id, "episode_end": _utc(e.end_ts), "detector": a.detector, "fault_type": a.fault_type,
+            "severity": a.severity, "path": a.path, "onset": _utc(a.onset_ts), "end": _utc(a.end_ts),
+        }
+        for e, a in rows
+    ]
+
+
+def assert_alert_form(linked: list[dict[str, Any]], path: str) -> None:
+    """Every linked anomaly_episodes row is the kind's alert row of ``path``."""
+    for a in linked:
+        assert (a["detector"], a["fault_type"], a["severity"], a["path"]) == (KIND, KIND, "unclassified", path), a
+        assert a["end"] == a["episode_end"], a
+
+
+def in_shadow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The kind's alerting switch False for this test only."""
+    monkeypatch.setitem(SITE_DETECTOR_ALERTING_ENABLED, KIND, False)
+
+
 async def upload(frame: pd.DataFrame, detectors: Optional[list[Any]]) -> dict[str, Any]:
     """What a persisted upload does for the site detectors (store, refresh inventory, run, trigger 'upload')."""
     site = SiteDb()
@@ -125,6 +171,7 @@ async def upload(frame: pd.DataFrame, detectors: Optional[list[Any]]) -> dict[st
                 "episodes": await episodes(db),
                 "states": await detector_states(db),
                 "links": await _linked_anomaly_rows(db),
+                "linked": await linked_kind_rows(db),
             }
     finally:
         await site.__aexit__()
@@ -140,6 +187,8 @@ async def two_runs(frame: pd.DataFrame, detectors: list[Any]) -> dict[str, Any]:
             span = span_of(frame)
             await refresh_inventory(db, span)
         after: list[list[EpisodeRow]] = []
+        links: list[tuple[int, int]] = []
+        linked: list[list[dict[str, Any]]] = []
         for start, end in ((span[0], CUT), (CUT, span[1])):
             async with site.factory() as db:
                 await run_site_detectors(
@@ -149,7 +198,9 @@ async def two_runs(frame: pd.DataFrame, detectors: list[Any]) -> dict[str, Any]:
                 await db.commit()
             async with site.factory() as db:
                 after.append(await episodes(db))
-        return {"after": after}
+                links.append(await _linked_anomaly_rows(db))
+                linked.append(await linked_kind_rows(db))
+        return {"after": after, "links": links, "linked": linked}
     finally:
         await site.__aexit__()
 
@@ -168,20 +219,26 @@ async def cached(name: str, make: Any) -> Any:
 # --------------------------------------------------------------------------- #
 
 
-async def test_an_upload_with_a_setpoint_channel_stores_shadow_rows_only() -> None:
+async def test_an_upload_with_a_setpoint_channel_stores_alert_rows_linked_to_anomaly_rows() -> None:
     result = await upload(setpoint_site(), None)
     state = result["states"][(KIND, KEY_T)]
-    assert state.state == "shadow" and state.state_reason == "shadow: alerting not enabled"
+    assert (state.state, state.state_reason) == ("alerting", None), (state.state_reason, state.budget)
     assert state.channels == [KEY_T]
     mine = [e for e in result["episodes"] if e.detector_id == KIND]
     assert mine, "the kind found no episode in the shortfall"
-    assert {e.mode for e in mine} == {"shadow"}
+    assert {e.mode for e in mine} == {"alert"}
     assert {e.channel for e in mine} == {KEY_T}
     assert any(SHORTFALL[0] <= e.onset < SHORTFALL[1] for e in mine)
-    assert result["links"] == (0, 0)
+    linked_count, anomaly_count = result["links"]
+    assert linked_count == anomaly_count == len(mine), result["links"]
+    assert {a["episode_id"] for a in result["linked"]} == {e.id for e in mine}
+    assert_alert_form(result["linked"], "upload")
 
 
-async def test_rows_of_the_other_kinds_are_equal_with_and_without_the_new_kind() -> None:
+async def test_in_shadow_rows_of_the_other_kinds_are_equal_with_and_without_the_new_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    in_shadow(monkeypatch)
     frame = setpoint_site()
     with_kind = await upload(frame, None)
     without = await upload(frame, without_kind())
@@ -197,6 +254,7 @@ async def test_two_runs_over_one_shortfall_keep_one_row() -> None:
     first, second = ([e for e in rows if e.detector_id == KIND] for rows in result["after"])
     assert len(first) == 1
     assert first[0].ongoing is True and first[0].end is None
+    assert first[0].mode == "alert"
     # The second run's frame starts two windows before CUT: the stored onset is
     # earlier than anything that run reads, so only the continuation keeps it.
     assert first[0].onset < CUT - 48 * HOUR
@@ -205,14 +263,22 @@ async def test_two_runs_over_one_shortfall_keep_one_row() -> None:
     assert row.onset == first[0].onset
     assert row.id == first[0].id
     assert row.end is not None and row.end > CUT and row.ongoing is False
-    assert row.mode == "shadow"
+    assert row.mode == "alert"
+    assert result["links"][-1] == (1, 1)
+    (linked,) = result["linked"][-1]
+    assert linked["episode_id"] == row.id
+    assert linked["end"] == row.end
+    assert_alert_form(result["linked"][-1], "live")
 
 
-async def test_a_later_run_gives_the_other_kinds_the_same_rows_with_and_without_the_new_kind() -> None:
+async def test_in_shadow_a_later_run_gives_the_other_kinds_the_same_rows_with_and_without_the_new_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    in_shadow(monkeypatch)
     frame = setpoint_site()
     assert frame.index.min() <= CUT - 48 * HOUR
-    with_kind = await cached("with", lambda: two_runs(frame, list(registered_detectors())))
-    without = await cached("without", lambda: two_runs(frame, without_kind()))
+    with_kind = await cached("with_shadow", lambda: two_runs(frame, list(registered_detectors())))
+    without = await cached("without_shadow", lambda: two_runs(frame, without_kind()))
     final_with, final_without = with_kind["after"][-1], without["after"][-1]
     # The input gives another kind an episode that crosses the second span_start.
     crossing = [

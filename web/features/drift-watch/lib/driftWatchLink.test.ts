@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildDriftChartHref,
   buildDriftWatchHref,
   matchesLinkedEpisode,
 } from "@/features/drift-watch/lib/driftWatchLink";
@@ -50,5 +51,44 @@ describe("buildDriftWatchHref", () => {
     expect(matchesLinkedEpisode(ep, ref)).toBe(true);
     expect(matchesLinkedEpisode(ep, { ...ref, direction: "-" })).toBe(false);
     expect(matchesLinkedEpisode({ ...ep, input_id: "other" }, ref)).toBe(false);
+  });
+});
+
+describe("buildDriftChartHref", () => {
+  it("builds the chart URL with the episode keys and the window", () => {
+    const carry = new URLSearchParams("tenant=old&from=2026-01-01&chartFrom=stale&junk=1");
+    const target = {
+      tenant: "tenant_1",
+      gh: "gh_B",
+      inputId: "in_1",
+      episode: "2026-06-01T12:00:00+00:00",
+      direction: "+",
+    };
+    const href = buildDriftChartHref(target, carry, {
+      from: "2026-05-01T00:00:00Z",
+      to: "2026-07-31T00:00:00Z",
+    });
+    const [path, query] = href.split("?");
+    expect(path).toBe("/drift-watch/chart");
+    // "+" in the direction and in the offset stays percent-encoded.
+    expect(query).toContain("episode=2026-06-01T12%3A00%3A00%2B00%3A00");
+    expect(query).toContain("direction=%2B");
+    expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+      tenant: "tenant_1",
+      gh: "gh_B",
+      from: "2026-01-01",
+      input_id: "in_1",
+      episode: "2026-06-01T12:00:00+00:00",
+      direction: "+",
+      chartFrom: "2026-05-01T00:00:00Z",
+      chartTo: "2026-07-31T00:00:00Z",
+    });
+
+    // Without a window no window key is written, not even one carried in.
+    const bare = new URLSearchParams(buildDriftChartHref(target, carry).split("?")[1]);
+    expect(bare.has("chartFrom")).toBe(false);
+    expect(bare.has("chartTo")).toBe(false);
+    expect(bare.get("episode")).toBe("2026-06-01T12:00:00+00:00");
+    expect(buildDriftChartHref({ tenant: "t", gh: "g" })).toBe("/drift-watch/chart?tenant=t&gh=g");
   });
 });

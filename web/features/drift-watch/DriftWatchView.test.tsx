@@ -233,7 +233,7 @@ describe("DriftWatchView — inputs", () => {
 
     const panel = await screen.findByTestId("drift-panel");
     expect(within(panel).getByRole("heading")).toHaveTextContent("Input · chan_beta");
-    expect(within(panel).getByTestId("drift-series-panel")).toBeInTheDocument();
+    expect(within(panel).getByTestId("drift-open-full")).toBeInTheDocument();
     expect(within(panel).queryByTestId("feedback-confirmed")).toBeNull();
     const url = lastUrl();
     expect(url?.get("input_id")).toBe("input-002");
@@ -408,7 +408,7 @@ describe("DriftWatchView — episodes", () => {
     await waitFor(() =>
       expect(within(panel).getByRole("heading")).toHaveTextContent("Input · chan_beta"),
     );
-    expect(within(panel).getByTestId("drift-series-panel")).toBeInTheDocument();
+    expect(within(panel).getByTestId("drift-open-full")).toBeInTheDocument();
     await waitFor(() =>
       expect(within(panel).getByTestId("drift-input-summary")).toHaveTextContent(
         "Only 8 weeks of history",
@@ -782,8 +782,7 @@ describe("DriftWatchView — deep link to an episode", () => {
     render(createElement(DriftWatchView), { wrapper });
 
     const panel = await screen.findByTestId("drift-panel");
-    const band = await within(panel).findByTestId("episode-band");
-    expect(band.getAttribute("data-highlighted")).toBe("true");
+    expect(await within(panel).findByTestId("drift-thumbnail")).toBeInTheDocument();
 
     // SHADOW_EPISODE has ended: the default 'ongoing' filter hides it (ADR-091 D1).
     await waitFor(() => expect(screen.getAllByTestId("drift-episode-row")).toHaveLength(2));

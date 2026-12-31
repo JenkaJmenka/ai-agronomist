@@ -195,9 +195,6 @@ export type DriftSeries = z.infer<typeof driftSeriesSchema>;
 export type DriftSeriesPoint = z.infer<typeof driftSeriesPointSchema>;
 export type DriftSeriesEpisode = z.infer<typeof driftSeriesEpisodeSchema>;
 
-export const DRIFT_WINDOW_WEEKS = [13, 26, 52] as const;
-export type DriftWindowWeeks = (typeof DRIFT_WINDOW_WEEKS)[number];
-
 const MS_PER_WEEK = 7 * 24 * 3600 * 1000;
 
 /** Weeks the backend returns when no start/end is sent (`_SERIES_DEFAULT_WEEKS`). */
