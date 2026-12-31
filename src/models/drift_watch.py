@@ -1443,8 +1443,12 @@ def replay_series(
     trace: List[_HourTrace] = []
     for i in range(n):
         if not derived:
+            # _rolling_refit assigns state.calibration only when a refit
+            # succeeds. A refused refit returns an equal calibration, so the
+            # segment's residual stays valid and is not recomputed.
+            cal_in_force = state.calibration
             refitted = _maybe_rolling_refit(state, df, spec, cal)
-            if refitted is not cal:
+            if state.calibration is not cal_in_force:
                 cal = refitted
                 seg_residual = None
         if seg_residual is None:
