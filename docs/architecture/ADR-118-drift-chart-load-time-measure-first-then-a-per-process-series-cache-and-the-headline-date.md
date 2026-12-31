@@ -3,7 +3,8 @@
 - Status: Proposed (plan only). §3 is the architect's; the points in §6 stay open until Eugene answers.
 - Date: 2026-12-31
 - Deciders: Eugene (goal, the rules in §1); architect (everything in §3)
-- Tasks: DK-10, DK-11 (frontend-engineer); DP-1, DP-2 (backend-engineer). The cold-path task is **not written yet** (D3).
+- Tasks: DK-10, DK-11 (frontend-engineer); DP-1, DP-2 (backend-engineer). Cold path, added 2026-12-31 after DP-1's
+  table (D9): DP-3 (ml-engineer), DP-4 (backend-engineer).
 - Amends: ADR-117 D1 and §7.1 (a backend change is now planned), D5 (fill colour), D9/H1 (a second line under the gap caption).
   ADR-117 A1 (default window) is **not** changed; see §6 point 1.
 
@@ -178,18 +179,93 @@ is D3. Nothing in `web/` is planned for it.
 DK-10 and DK-11 edit different files and can run in parallel. DP-2 waits for DP-1: both edit the series route, and
 DP-2 measures its hit path with DP-1's harness.
 
+### D9. The cold request, decided from DP-1's table (tasks DP-3, DP-4) — amendment of 2026-12-31
+
+(The goal asked for this as "D5"; D5 to D8 were taken, so it is D9.)
+
+*Measured* (`docs/handoff/drift-watch-series-timing.md`, DP-1, 2026-12-31, in-memory SQLite, one run): the replay
+is the largest phase in all twelve rows, 68.9-97.1 % of the wall time; a 52-week request spends 2.8-4.0 s in it.
+*Reported by Eugene, not measured here:* 25-30 s of replay for 52 weeks on production. The DP-2 cache makes a
+repeat visit take 10-51 ms in the same harness, and leaves the first request as slow as before. By D3's rule
+("the largest share first") the next task is the replay loop; the event-loop line of D3's table follows it.
+
+**DP-3 (ml-engineer): `replay_series` cheaper per hour, output identical to the last bit.** The worker profiles
+first and takes the smallest change the profile supports. Read, not run (`src/models/drift_watch.py:1444-1479`,
+`:776-817`, `:837-1004`): each hour builds a one-row `pd.Series`, parses stored timestamp strings back into
+`pd.Timestamp` several times, and reads three values through `.iloc`; and while a refit is due but refused (too
+little baseline, `:699-720`), `_maybe_rolling_refit` returns a new object every hour, so `:1447-1456` recomputes the
+residual of the whole remaining frame every hour. Which of these holds the time is the profile's answer, not this
+ADR's.
+
+How "identical" is pinned:
+
+| Option | For | Against |
+|---|---|---|
+| **A frozen copy of today's code in `tests/`, compared bit for bit in the same process (chosen)** | Independent of machine, Python and BLAS build: both sides run on the same one. The copy is checked against the base mechanically (same syntax tree). It also times old against new in one run, so "cheaper" needs no second checkout | About 500 lines of old code live under `tests/models/` until someone removes them |
+| A committed golden file of numbers | Small | The handoff shows the same request giving 415,326 bytes on Python 3.13 and 415,347 on 3.12: the last digits move with the build, so a file written on the worker's machine can fail on CI for no fault of the code — or would need a tolerance, which is not "identical" |
+| Compare with hour-by-hour `DriftWatch.update` only (the existing test) | No copy | Pins the alarms, not `target`, `reference`, `dev`, `s_pos`, `s_neg` bit for bit; and `update` shares the helpers that may change |
+
+The frozen copy holds the five functions that decide the order of work (`replay_series`, `_score_hours`,
+`_maybe_rolling_refit`, `_rolling_refit`, `DriftWatch.update`). The functions that compute numbers (`_fit_ridge`,
+`_predict_ridge`, `_residual_with_reference` and the rest named in the task) are not changed at all. Because
+`_score_hours` and the refit helpers also serve the upload path, the same task pins `DriftWatch.update`: equal
+events and equal state against the frozen copy, hourly and in weekly batches. Cases: the harness data (the frame of
+the 52-week request), several refits, refused refits, NaN hours, a derived input, a physics input, bounds, an empty
+frame. No speed target is set; the test prints old and new seconds on request and the verifier reads them.
+
+*Rejected for now:* a vectorised CUSUM (the accumulator has resets and episode state; an equal result would have to
+be proven hour by hour — a larger change than the rule allows before the cheap ones are measured); numba or any new
+dependency; a replay shared between windows (changes the numbers, D2).
+
+**DP-4 (backend-engineer): the replay runs in a worker thread, one at a time.** Today the handler is `async` and
+calls `replay_series` inline (`src/api/routes/drift_watch.py:722`), so for the whole replay the single replica
+answers nothing: no other page, no live reading, no health check.
+
+| Option | For | Against |
+|---|---|---|
+| **`asyncio.to_thread`, at most one replay at a time per process, and a second look at the cache after waiting (chosen)** | The event loop stays free. The replays still finish one after another, as today, so the first sparkline of a list appears after one replay, not after all of them. A reload during a slow load finds the first request's result instead of computing it again | A dozen lines more than a bare `to_thread`; one more key in the log line (`queue_ms`) |
+| Bare `asyncio.to_thread` | Three lines | The replay is Python under the GIL: N cold requests would run in N threads, each N times slower, all finishing together. And a duplicate request, which today waits and then hits the cache, would compute a second time beside the first |
+| A process pool | Real parallelism | The frame and the calibration would be pickled across; the cache is per process (D2); more memory on one replica. Not the smallest change |
+| Make the route a sync `def` (Starlette's thread pool) | No explicit call | The route's database calls are `await`ed on an async session; it would mean a second session type |
+
+Only the `replay_series` call moves; the frame load and the point building stay where they are (they are 1-9 % in the
+table). Numbers do not change: the same function gets the same arguments.
+
+DP-3 follows DP-2 (merged). DP-4 follows DP-3: it re-runs the harness once with both changes and adds the result to
+the handoff file, which is backend-engineer's.
+
+| Task | Owner | What | After |
+|---|---|---|---|
+| DP-3 | ml-engineer | `replay_series` cheaper per hour; frozen-copy test; `update` pinned | DP-2 |
+| DP-4 | backend-engineer | Replay off the event loop, one at a time; harness re-run | DP-3 |
+
+No migration, no setting, no schema or OpenAPI change, no new dependency.
+
 ## 4. Consequences
 
 - No API, schema, OpenAPI or migration change; no new environment variable. The single-replica constraint is used,
   not touched.
 - A series can be up to 10 minutes behind an in-place rewrite of raw rows that no upload run recorded.
 - The first open after an upload or a deploy stays as slow as today until the D3 task lands.
+- D9: after DP-4 a cold series request no longer stops the replica, but it is not faster by that: one replay still
+  uses one core. Only DP-3 shortens it, and by how much is not known before its profile.
+- D9: a request that waits for its turn keeps its database connection (it has already run two queries). The pool is
+  5 + 5 with a 15 s wait (`src/db/session.py:74-76`). More than ten cold series requests at once can therefore make
+  another request fail. The same holds today, where the waiting handlers are suspended at their first query; DP-4
+  reports it and does not change it.
+- D9: a frozen copy of the replay code lives in `tests/models/` and has to be removed or refreshed by a task if the
+  replay's numbers are ever changed on purpose.
 
 ## 5. Not verified by the architect
 
 Every timing; the production cadence and row width; whether DK-8/DK-9 are on `origin/main` and deployed; whether the
 comma is reproducible; the pixel strength of two overlapping bands at 0.24; memory per cache entry; the cost of the
 fingerprint query on Postgres; the number of uvicorn workers.
+
+For D9 (nothing run, the architect has no shell): which lines of the replay hold the time; whether any change
+keeps the output identical (a row's residual may depend on where the vectorised pass starts — the test decides);
+how long the frozen-copy test takes on CI (the limit is 300 s per test, `backend-tests.yml:92`); how many series
+requests the list page sends at once; the production split of the 25-30 s.
 
 ## 6. Open points for Eugene
 
@@ -199,3 +275,8 @@ fingerprint query on Postgres; the number of uvicorn workers.
 3. D2: 10 minutes and 16 entries are the architect's values.
 4. D3: one production log line of a 52-week request (after DP-1 is deployed) is needed to write the cold-path task.
 5. D5: if DK-11 cannot reproduce the comma, a hard reload of production decides whether it is still there.
+6. D9: if DP-3's measured gain leaves the first 52-week load too slow, the next candidates each cost something the
+   rules exclude today: a persisted replay (a migration), or fewer hours replayed for the year strip (other
+   numbers). The architect recommends deciding after DP-3's figures, not before.
+7. D9: should a waiting series request give its database connection back while it waits? Not planned; it needs its
+   own task.
