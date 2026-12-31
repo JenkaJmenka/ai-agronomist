@@ -347,3 +347,32 @@ use `toFixed`. Every number of the Drift Watch feature, the tick values of both 
 goes through one function in `lib/driftFormat.ts`: a dot, no grouping.
 *Not in this task:* the charts of other pages (`web/components/charts/`) keep uPlot's default; dates and
 times stay in the browser's locale.
+
+### 7.3 After the code review of DK-8 (task DK-9, 2026-12-31)
+
+Source: `docs/review/agent-DK-8.md` (PASS WITH NOTES). Eugene's rule: every review comment is applied in
+the same PR, so DK-9 runs on top of `agent/DK-8`. Findings N3, N4, T1 and T2 change no decision. Two do:
+
+**L1a. The year's bounds are fixed for the visit (L1 point 3 narrowed; review N2).** The bounds are taken
+from the anchor (`window_end`) of the *first* last-13-weeks response of a visit and kept while tenant,
+greenhouse, input and episode stay the same. A later refetch of the last 13 weeks that returns a newer
+`window_end` updates the numbers but does not move the year. The anchor is still the server's, never the
+browser clock. Before, every moved `window_end` changed the year's query key: the loaded year was dropped,
+the strip went back to its skeleton and a second 62-week replay (and possibly a window replay) hit the
+one replica.
+
+| Option | For | Against |
+|---|---|---|
+| **Bounds fixed per visit (chosen, architect)** | No second year replay; the strip and the window never jump under the user; the bounds object is stable, which also settles review N4 | Data that arrives during a visit shows in the numbers but not in the year strip until the page is reloaded or another input is opened |
+| `placeholderData: keepPreviousData` on the year query | Smallest edit; the strip follows the data | The second 62-week replay is still sent for each new hour; the strip would be drawn against new bounds from a series with the old ones (L2 broken for a while); with the year "started" flag reset and the window request disabled by the placeholder, the new year may never start |
+
+**L1b. The window's own request is rounded outward (L1 point 2 made exact; review N1).** "Whole hours"
+means: start rounded down, end rounded up, so the response always holds the window it was asked for. The
+server echoes `start`/`end` as `window_start`/`window_end` (`src/api/routes/drift_watch.py:649-654`) and
+rounding to the nearest hour could return a series that did not cover a window with minutes in it (an
+edited or old link), leaving the skeleton up until the year arrived. A window is at most 52 weeks, so the
+rounded request is at most 52 weeks and 2 hours, under the route's 53-week limit (`:559`, `:657`). The
+URL still writes the nearest hour (`toIsoHour`, unchanged).
+
+*Not in DK-9 (reported by the review, no finding id):* one shared constant for the three `13`-week
+values (`TAIL_WEEKS`, `THUMBNAIL_WEEKS`, `SPARKLINE_WEEKS`); P1 (branch base) is the orchestrator's.
