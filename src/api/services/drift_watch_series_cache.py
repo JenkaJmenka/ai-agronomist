@@ -16,7 +16,7 @@ case the key cannot see (a raw row rewritten in place; see
 
 The cache is per process by design: the API runs as a single replica
 (CLAUDE.md, Deployment constraint; ADR-009 §0.3). Both bounds are module
-constants, not settings, and are not read from the environment. No lock is
+constants, not settings: nothing outside this file changes them. No lock is
 used: the handler does not await between its ``get`` and its ``put`` apart
 from database calls, and computing one key twice is harmless.
 """
