@@ -71,3 +71,109 @@ and encode.
 
 No local Postgres test database could be used without a new setting: the installed cluster (16/main) is down and
 `POSTGRES_TEST_URL` is not set. This file therefore has no second table.
+
+## With the cache (DP-2)
+
+What changed (ADR-118 D2): the series route keeps `points`, the replayed onsets and `reason` in a per-process cache
+(`src/api/services/drift_watch_series_cache.py`: `SERIES_CACHE_MAX_ENTRIES = 16`, least recently used out first;
+`SERIES_CACHE_MAX_AGE_S = 600`, an entry is dropped 600 s after it was stored, a hit does not extend it). The key is
+tenant, greenhouse, input, `spec_json`, `calibration_json`, the raw `last_processed_ts` of `state_json`, the input
+row's `updated_at`, `win_start`, `win_end` and a fingerprint of the raw rows in the frame range:
+`raw_fingerprint()` in `src/api/services/drift_watch_service.py`, one aggregate query (row count, latest timestamp,
+highest id) with the WHERE of `load_hourly_frame` (both take it from `_raw_frame_conditions`). The input row, the
+episodes, the labels, `replay_mismatch` and the onset reasons are computed on every request, hit or miss.
+
+The log line ends with `fingerprint_ms=<n> cache=hit|miss|none` (`none`: the input has no calibration, no
+fingerprint is taken). On a hit `db_read_ms`, `frame_ms`, `replay_ms` and `points_ms` are 0, and so are `raw_rows`
+and `frame_h` (nothing was read).
+
+One run of the same harness, changed for DP-2: the first run of each request follows `clear()` of the cache and is
+labelled `miss`, the second is labelled `hit`; columns `fingerprint_ms` and `cache` added. Measured values only.
+
+- Commit measured: `f20328298cd2b8ca1ae367c8e6b9faac5bc6549f` (branch `agent/DP-2`)
+- Date: 2026-12-31 (run 17:45:39Z – 17:46:42Z, harness test 59.39 s, exit 0)
+- Machine: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores (cloud VM)
+- Versions: **Python 3.12.3** (the DP-1 run used 3.13.18; this checkout had no venv and numpy < 2.0 has no 3.13
+  wheel, so the worktree venv was built on 3.12), pandas 2.2.3, SQLAlchemy 2.1.10, FastAPI 0.165.0, pydantic 2.14.4
+- The database is in-memory SQLite: `db_read_ms` and `fingerprint_ms` are not production's.
+
+### Table (exactly as printed)
+
+| cadence | request | run | raw_rows | frame_h | points | db_read_ms | frame_ms | replay_ms | points_ms | episodes_ms | encode_ms | wall_ms | body_bytes | fingerprint_ms | cache |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 13 weeks (default) | miss | 3865 | 3865 | 2185 | 23 | 12 | 1474 | 20 | 4 | 85 | 1625 | 415347 | 4 | miss |
+| 1 | 13 weeks (default) | hit | 0 | 0 | 2185 | 0 | 0 | 0 | 0 | 2 | 7 | 13 | 415347 | 3 | hit |
+| 1 | 3 weeks | miss | 2185 | 2185 | 505 | 10 | 6 | 903 | 4 | 2 | 7 | 937 | 97900 | 2 | miss |
+| 1 | 3 weeks | hit | 0 | 0 | 505 | 0 | 0 | 0 | 0 | 2 | 5 | 10 | 97900 | 2 | hit |
+| 1 | 52 weeks | miss | 10417 | 10417 | 8737 | 213 | 18 | 3271 | 40 | 3 | 12 | 3565 | 1653261 | 4 | miss |
+| 1 | 52 weeks | hit | 0 | 0 | 8737 | 0 | 0 | 0 | 0 | 2 | 12 | 20 | 1653261 | 4 | hit |
+| 12 | 13 weeks (default) | miss | 46380 | 3865 | 2185 | 199 | 58 | 1518 | 17 | 5 | 8 | 1832 | 415581 | 15 | miss |
+| 12 | 13 weeks (default) | hit | 0 | 0 | 2185 | 0 | 0 | 0 | 0 | 2 | 7 | 24 | 415581 | 14 | hit |
+| 12 | 3 weeks | miss | 26220 | 2185 | 505 | 127 | 41 | 955 | 4 | 2 | 6 | 1150 | 97888 | 8 | miss |
+| 12 | 3 weeks | hit | 0 | 0 | 505 | 0 | 0 | 0 | 0 | 2 | 5 | 17 | 97888 | 9 | hit |
+| 12 | 52 weeks | miss | 125004 | 10417 | 8737 | 991 | 363 | 2900 | 38 | 3 | 13 | 4377 | 1654254 | 34 | miss |
+| 12 | 52 weeks | hit | 0 | 0 | 8737 | 0 | 0 | 0 | 0 | 2 | 13 | 51 | 1654254 | 34 | hit |
+
+`body_bytes` of a hit equals its miss in every row (the harness compares only sizes; the identity of the bodies is
+pinned by `tests/api/test_drift_watch_series_cache.py`).
+
+### Hit beside miss (wall_ms of the same table)
+
+| cadence | request | miss wall_ms | hit wall_ms | hit fingerprint_ms |
+|---|---|---|---|---|
+| 1 | 13 weeks (default) | 1625 | 13 | 3 |
+| 1 | 3 weeks | 937 | 10 | 2 |
+| 1 | 52 weeks | 3565 | 20 | 4 |
+| 12 | 13 weeks (default) | 1832 | 24 | 14 |
+| 12 | 3 weeks | 1150 | 17 | 9 |
+| 12 | 52 weeks | 4377 | 51 | 34 |
+
+The fingerprint query runs on every calibrated request, hit or miss; in this run it took 2–34 ms on SQLite and grows
+with the raw rows in the frame range (34 ms at 125,004 rows). Its cost on Postgres is not measured.
+
+### Memory of one 52-week entry (tracemalloc)
+
+Measured after the table, per cadence: the cache cleared, `tracemalloc` started, one 52-week request (a miss; the
+response dropped), then `clear()`. *Growth* = traced memory after the request − before it; *released* = traced
+memory freed by `clear()` right after, i.e. the entry alone (8,737 `DriftSeriesPoint` objects plus the onsets).
+
+| cadence | 52-week entry: traced growth (bytes) | released by clear() (bytes) |
+|---|---|---|
+| 1 | 11356056 | 11116570 |
+| 12 | 11380718 | 11116794 |
+
+About 11.1 MB per 52-week entry (≈ 1.27 kB per point). At the bound of 16 entries the cache can hold up to about
+178 MB if every entry were a 52-week series (16 × 11,116,794 bytes; arithmetic, not measured). A 13-week entry holds
+2,185 points, a quarter of that.
+
+### Raw-row write paths: does each change the fingerprint or the input row's `updated_at`?
+
+Read on this checkout, no code changed. The fingerprint is (count, latest timestamp, highest id) of the non-synthetic
+rows of the scope in `[win_start − (DRIFT_WATCH_BASELINE_WEEKS + 2) weeks, win_end + 1 h)`. An `ON CONFLICT DO
+UPDATE` keeps the row's id and timestamp, so an in-place rewrite never changes it; an insert of a new row in the range
+always raises the count and the highest id; a delete of a row in the range lowers the count.
+
+| # | Path | What it does to `raw_readings` | Fingerprint | Input `updated_at` |
+|---|---|---|---|---|
+| 1 | `src/db/upsert.py:146` `bulk_upsert_rows` via `src/api/services/csv_persist.py` `persist_readings_chunk` (`upsert_raw`, `update_cols=("source","data")`), called by `src/api/services/cold_run_upload.py:354` (sync upload) and `src/workers/upload_consumer.py:385` (worker upload) | New timestamps inserted; existing timestamps rewritten in place (`source`, `data`) | Changes when the upload inserts a row in the frame range; **unchanged for a rewrite only** | Changes when the drift shadow runs and succeeds afterwards (`cold_run_upload.py:437`, `upload_consumer.py:687` → `_run_shadow` → `_score_new_data` sets `updated_at` at `drift_watch_service.py`, `input_row.updated_at = datetime.now(...)`, whenever the 12-week context frame up to the upload end has rows, which it has after an upload). **Unchanged** when `DRIFT_WATCH_SHADOW_ENABLED` is off, when the shadow raises (swallowed, `run_drift_watch_shadow`), when the upload has no sequence timestamps (`_dw_ts` empty: the shadow is not called), or when the input's channels are no longer discovered |
+| 2 | `src/db/upsert.py:146` `bulk_upsert_rows` via `src/api/routes/upload.py:180` (`POST /api/upload`, `update_cols=["source","data"]`) | Same insert-or-rewrite as #1 | Changes on an insert in the range; **unchanged for a rewrite only** | **Never**: this route does not call the drift shadow |
+| 3 | `src/api/services/csv_persist.py` `apply_anomaly_scores` (ORM `row.data = merged`, after the upserts of #1) | Rewrites `data` in place, adding the keys `anomaly_columns` / `anomaly_detectors` | **Unchanged** | Unchanged by itself (the shadow of #1 runs after it) |
+| 4 | `src/api/services/tenant_data_wipe.py:149` `wipe_tenant_data` (`DELETE /api/upload/data`) | Deletes every raw row of the scope | Changes (count → 0) unless the range was already empty | Unchanged (the drift-watch input rows are not deleted) |
+| 5 | `src/api/services/tenant_data_wipe.py:296` `wipe_live_demo_data` (`DELETE /api/upload/live-data`) | Deletes the rows with `source` `live` / `live:%` | Changes when a deleted row lay in the frame range; unchanged otherwise (then the frame did not include it) | Unchanged |
+| 6 | `src/api/services/synthetic_anomalies.py:237` (`DELETE /api/upload/inject-test-anomalies`) | Deletes `synthetic:%` rows | Unchanged, and correctly so: synthetic rows are outside the fingerprint and outside the frame | Unchanged |
+| 7 | `src/api/services/synthetic_anomaly_persistence.py:109` (inject) | Inserts `synthetic:` rows, `ON CONFLICT DO NOTHING` (never overwrites a real row) | Unchanged, correctly (excluded rows) | Unchanged |
+| 8 | `src/live/persistence.py:384-391` `PersistenceBatcher` flush | Inserts `live` rows, `ON CONFLICT DO NOTHING` (never rewrites) | Changes when a new row lies in the frame range | Unchanged |
+
+Paths that change **neither** the fingerprint nor `updated_at`, so the 600 s age limit is the only bound (ADR-118 D2):
+
+- **#2, `POST /api/upload` re-sending timestamps that already exist** — rows rewritten in place, no shadow. The one
+  path where the series numbers can be stale.
+- **#1 when it only rewrites existing timestamps and the shadow does not update the input** (shadow disabled, the
+  shadow raised, no sequence timestamps, or the input's channels not discovered). Same staleness as #2.
+- **#3 `apply_anomaly_scores`** — rewrites `data` in place, but only adds `anomaly_columns` / `anomaly_detectors`,
+  which are not drift channels (`_spec_columns`), so no cached number depends on it: nothing stale is served.
+- #6 and #7 change neither, and nothing the frame reads changes either.
+
+No path can serve a stale series for longer than `SERIES_CACHE_MAX_AGE_S`: `get()` drops every entry whose age has
+reached 600 s, a hit does not reset the age, and the age is checked on every read. A request that misses always
+reads the database afresh.
