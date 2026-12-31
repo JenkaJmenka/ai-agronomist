@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.api.auth import clear_test_api_keys, register_test_api_key
 from src.api.main import app
+from src.api.services import drift_watch_series_cache
 from src.api.services.drift_watch_service import _spec_columns, load_hourly_frame
 from src.config import DRIFT_WATCH_BASELINE_WEEKS
 from src.models.drift_watch import CalibrationResult, replay_series, spec_from_dict
@@ -31,6 +32,14 @@ from tests.api.test_drift_watch_alert_writer import DATA_END, G, N, T, _rows, _u
 KEY = {"X-API-Key": "secret-series"}
 URL = f"/api/drift-watch/inputs/{T}/{G}/temp_paired/series"
 STEP_START = DATA_END - dt.timedelta(hours=24 * 10 - 2)
+
+
+@pytest.fixture(autouse=True)
+def _clear_series_cache() -> Generator[None, None, None]:
+    """ADR-118 D2: no test reads a series cached by another test."""
+    drift_watch_series_cache.clear()
+    yield
+    drift_watch_series_cache.clear()
 
 
 @pytest_asyncio.fixture
@@ -175,6 +184,32 @@ def test_series_logs_one_timing_line_with_every_phase(
     assert vals["raw_rows"] > 0
     assert vals["window_h"] == 13 * 168
     assert vals["total_ms"] >= vals["replay_ms"]
+
+    # ADR-118 D2: the line ends with fingerprint_ms and cache; a repeat is a hit
+    # that skipped the read, the frame, the replay and the points.
+    def cache_fields(line: str) -> tuple[int, str]:
+        m = re.search(r"\sfingerprint_ms=(\d+) cache=(hit|miss|none)$", line)
+        assert m is not None, f"fingerprint_ms/cache missing from the end of {line!r}"
+        return int(m.group(1)), m.group(2)
+
+    assert cache_fields(lines[0])[1] == "miss"
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
+        r2 = client.get(URL, headers=KEY)
+    assert r2.status_code == 200
+    assert r2.json() == body
+    lines2 = [
+        rec.getMessage() for rec in caplog.records
+        if rec.name == "src.api.routes.drift_watch"
+        and rec.getMessage().startswith("drift-watch series timing:")
+    ]
+    assert len(lines2) == 1, lines2
+    assert cache_fields(lines2[0])[1] == "hit"
+    for key in ("db_read_ms", "frame_ms", "replay_ms", "points_ms"):
+        m = re.search(rf"\s{key}=(\d+)\s", lines2[0])
+        assert m is not None and m.group(1) == "0", f"{key} on a hit: {lines2[0]!r}"
+    m = re.search(r"\spoints=(\d+)\s", lines2[0])
+    assert m is not None and int(m.group(1)) == len(body["points"])
 
 
 @pytest.mark.asyncio

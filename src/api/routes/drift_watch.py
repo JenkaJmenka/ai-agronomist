@@ -39,7 +39,12 @@ from src.api.services.drift_watch_alerts import (
     oos_counts_for_input,
     refresh_alert_state,
 )
-from src.api.services.drift_watch_service import _spec_columns, load_hourly_frame
+from src.api.services import drift_watch_series_cache as series_cache
+from src.api.services.drift_watch_service import (
+    _spec_columns,
+    load_hourly_frame,
+    raw_fingerprint,
+)
 from src.config import (
     DRIFT_WATCH_ALERT_ENABLE_MAX_COUNT,
     DRIFT_WATCH_ALERT_MIN_OFFSET_MULT,
@@ -643,6 +648,7 @@ async def get_drift_watch_series(
     if row.calibration_json:
         cal = CalibrationResult.from_dict(json.loads(row.calibration_json))
     last_ts: Optional[datetime] = None
+    lp: Any = None
     if row.state_json:
         lp = json.loads(row.state_json).get("last_processed_ts")
         if lp:
@@ -674,45 +680,72 @@ async def get_drift_watch_series(
     frame_h = 0
     replay_s = 0.0
     points_s = 0.0
+    fingerprint_s = 0.0
+    cache_state = "none"
     if cal is None:
         reason = "input has no calibration yet"
     else:
-        frame = await load_hourly_frame(
-            db, tenant_id, greenhouse_id,
-            win_start - timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2),
-            win_end + timedelta(hours=1),
-            _spec_columns(spec),
-            timings=frame_timings,
+        frame_since = win_start - timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2)
+        frame_until = win_end + timedelta(hours=1)
+        # ADR-118 D2: the replay result depends only on these inputs; the
+        # fingerprint sees a raw row added or removed in the frame range.
+        t_fp = time.perf_counter()
+        fingerprint = await raw_fingerprint(
+            db, tenant_id, greenhouse_id, frame_since, frame_until
         )
-        frame_h = len(frame)
-        if frame.empty:
-            reason = "no raw readings in the window"
+        fingerprint_s = time.perf_counter() - t_fp
+        cache_key = (
+            tenant_id, greenhouse_id, input_id,
+            row.spec_json, row.calibration_json, lp, row.updated_at,
+            win_start, win_end, fingerprint,
+        )
+        cached = series_cache.get(cache_key)
+        if cached is not None:
+            cache_state = "hit"
+            cached_points, cached_onsets, reason = cached
+            points = list(cached_points)
+            onsets = list(cached_onsets)
         else:
-            t_replay = time.perf_counter()
-            full = replay_series(frame, spec, cal)
-            t_points = time.perf_counter()
-            replay_s = t_points - t_replay
-            win = full[(full["ts"] >= win_start) & (full["ts"] <= win_end)]
-            for r in win.itertuples(index=False):
-                points.append(
-                    DriftSeriesPoint(
-                        ts=r.ts.to_pydatetime(),
-                        target=_fin(r.target),
-                        reference=_fin(r.reference),
-                        residual=_fin(r.residual),
-                        dev=_fin(r.dev),
-                        s_pos=_fin(r.s_pos),
-                        s_neg=_fin(r.s_neg),
-                        alarm_dir=r.alarm_dir if r.alarm_dir in ("+", "-") else None,
+            cache_state = "miss"
+            frame = await load_hourly_frame(
+                db, tenant_id, greenhouse_id,
+                frame_since,
+                frame_until,
+                _spec_columns(spec),
+                timings=frame_timings,
+            )
+            frame_h = len(frame)
+            if frame.empty:
+                reason = "no raw readings in the window"
+            else:
+                t_replay = time.perf_counter()
+                full = replay_series(frame, spec, cal)
+                t_points = time.perf_counter()
+                replay_s = t_points - t_replay
+                win = full[(full["ts"] >= win_start) & (full["ts"] <= win_end)]
+                for r in win.itertuples(index=False):
+                    points.append(
+                        DriftSeriesPoint(
+                            ts=r.ts.to_pydatetime(),
+                            target=_fin(r.target),
+                            reference=_fin(r.reference),
+                            residual=_fin(r.residual),
+                            dev=_fin(r.dev),
+                            s_pos=_fin(r.s_pos),
+                            s_neg=_fin(r.s_neg),
+                            alarm_dir=r.alarm_dir if r.alarm_dir in ("+", "-") else None,
+                        )
                     )
-                )
-            if not points:
-                reason = "no scorable hours in the window"
-            all_onsets_in_window = [
-                o for o in _replayed_onsets(full) if win_start <= o[0] <= win_end
-            ]
-            onsets = all_onsets_in_window
-            points_s = time.perf_counter() - t_points
+                if not points:
+                    reason = "no scorable hours in the window"
+                all_onsets_in_window = [
+                    o for o in _replayed_onsets(full) if win_start <= o[0] <= win_end
+                ]
+                onsets = all_onsets_in_window
+                points_s = time.perf_counter() - t_points
+            # Tuples: a later request gets its own lists and cannot change
+            # what is stored.
+            series_cache.put(cache_key, (tuple(points), tuple(onsets), reason))
 
     t_episodes = time.perf_counter()
     ep_rows = (
@@ -791,7 +824,7 @@ async def get_drift_watch_series(
     logger.info(
         "drift-watch series timing: tenant=%s greenhouse=%s input=%s window_h=%d "
         "frame_h=%d raw_rows=%d points=%d db_read_ms=%d frame_ms=%d replay_ms=%d "
-        "points_ms=%d episodes_ms=%d total_ms=%d",
+        "points_ms=%d episodes_ms=%d total_ms=%d fingerprint_ms=%d cache=%s",
         tenant_id, greenhouse_id, input_id,
         round((win_end - win_start).total_seconds() / 3600),
         frame_h,
@@ -803,6 +836,8 @@ async def get_drift_watch_series(
         round(points_s * 1000),
         round(episodes_s * 1000),
         round((time.perf_counter() - t_total) * 1000),
+        round(fingerprint_s * 1000),
+        cache_state,
     )
     return DriftWatchSeriesResponse(
         input_id=row.input_id,

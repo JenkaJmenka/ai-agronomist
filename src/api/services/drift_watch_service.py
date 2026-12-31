@@ -182,6 +182,54 @@ def build_specs(available_columns: set[str]) -> list[DriftInputSpec]:
     return specs
 
 
+def _raw_frame_conditions(
+    tenant_id: str,
+    greenhouse_id: str,
+    since: datetime,
+    until: datetime,
+) -> tuple:
+    """Row conditions of the raw rows a drift frame is built from.
+
+    The one source of the WHERE of :func:`load_hourly_frame` and
+    :func:`raw_fingerprint`, so the fingerprint always describes exactly the
+    rows the frame reads: one scope, ``since`` inclusive, ``until`` exclusive,
+    synthetic sources excluded.
+    """
+    return (
+        RawReading.tenant_id == tenant_id,
+        RawReading.greenhouse_id == greenhouse_id,
+        RawReading.timestamp >= since,
+        RawReading.timestamp < until,
+        non_synthetic_source(RawReading.source),
+    )
+
+
+async def raw_fingerprint(
+    db: AsyncSession,
+    tenant_id: str,
+    greenhouse_id: str,
+    since: datetime,
+    until: datetime,
+) -> tuple:
+    """``(row count, latest timestamp, highest id)`` of the frame's raw rows.
+
+    One aggregate query over the rows :func:`load_hourly_frame` reads for the
+    same arguments. Used as part of the drift series cache key (ADR-118 D2):
+    a row added or removed in the range changes it. A row rewritten in place
+    (same id, same timestamp) does not; the cache's age limit bounds that case.
+    """
+    count, max_ts, max_id = (
+        await db.execute(
+            select(
+                func.count(RawReading.id),
+                func.max(RawReading.timestamp),
+                func.max(RawReading.id),
+            ).where(*_raw_frame_conditions(tenant_id, greenhouse_id, since, until))
+        )
+    ).one()
+    return (count, max_ts, max_id)
+
+
 async def load_hourly_frame(
     db: AsyncSession,
     tenant_id: str,
@@ -219,13 +267,7 @@ async def load_hourly_frame(
     t_read = time.perf_counter()
     stmt = (
         select(RawReading.timestamp, RawReading.data)
-        .where(
-            RawReading.tenant_id == tenant_id,
-            RawReading.greenhouse_id == greenhouse_id,
-            RawReading.timestamp >= since,
-            RawReading.timestamp < until,
-            non_synthetic_source(RawReading.source),
-        )
+        .where(*_raw_frame_conditions(tenant_id, greenhouse_id, since, until))
         .order_by(RawReading.timestamp)
     )
     result = await db.execute(stmt)
