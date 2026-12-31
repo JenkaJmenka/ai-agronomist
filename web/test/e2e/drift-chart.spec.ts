@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page, type Route, test } from "@playwright/test";
 
 /**
  * Drift chart K on its own page (ADR-117 D2-D4, A1-A6): one paired input, one
@@ -87,7 +87,28 @@ const SERIES = {
   reason: null,
 };
 
-async function mockBff(page: Page) {
+/** The series requests the page sent, and a way to hold some of them (ADR-117 L1). */
+interface SeriesMock {
+  /** Every series request in the order sent, held ones included. */
+  readonly requests: URL[];
+  /** Answer every held request and stop holding. */
+  readonly release: () => Promise<void>;
+}
+
+/** Weeks between a request's start and end; null for the server default (no start/end). */
+function spanWeeks(url: URL): number | null {
+  const start = url.searchParams.get("start");
+  const end = url.searchParams.get("end");
+  return start && end ? (Date.parse(end) - Date.parse(start)) / WEEK : null;
+}
+
+/** The year request: start and end 52 weeks apart. */
+const isYearRequest = (url: URL) => spanWeeks(url) === 52;
+
+async function mockBff(page: Page, hold: (url: URL) => boolean = () => false): Promise<SeriesMock> {
+  const requests: URL[] = [];
+  const held: Route[] = [];
+  let holding = true;
   // Registered first, so the specific routes below take precedence.
   await page.route("**/api/bff/**", (route) => route.fulfill({ json: {} }));
   await page.route(/\/api\/bff\/drift-watch\/inputs(\?|$)/, (route) =>
@@ -96,9 +117,24 @@ async function mockBff(page: Page) {
   await page.route(/\/api\/bff\/drift-watch\/episodes(\?|$)/, (route) =>
     route.fulfill({ json: [EPISODE] }),
   );
-  await page.route(/\/api\/bff\/drift-watch\/inputs\/[^?]+\/series(\?|$)/, (route) =>
-    route.fulfill({ json: seriesFor(new URL(route.request().url())) }),
-  );
+  await page.route(/\/api\/bff\/drift-watch\/inputs\/[^?]+\/series(\?|$)/, (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url);
+    if (holding && hold(url)) {
+      held.push(route);
+      return;
+    }
+    return route.fulfill({ json: seriesFor(url) });
+  });
+  return {
+    requests,
+    release: async () => {
+      holding = false;
+      for (const route of held.splice(0)) {
+        await route.fulfill({ json: seriesFor(new URL(route.request().url())) });
+      }
+    },
+  };
 }
 
 /**
@@ -228,18 +264,26 @@ test("drags the window with the mouse without rebuilding the charts", async ({ p
 test("opens the full-width chart from the panel and comes back to the same episode", async ({
   page,
 }) => {
-  await mockBff(page);
+  const series = await mockBff(page);
   // `refresh` is one of DASHBOARD_QUERY_KEYS (web/lib/dashboardQuery.ts): it survives the round trip.
   await page.goto("/drift-watch?tenant=tenant_1&gh=gh_A&refresh=60");
 
   const row = page.getByTestId("drift-episode-row");
   await expect(row).toHaveCount(1);
+  // The row's sparkline has loaded the last 13 weeks before the click.
+  await expect(row.getByTestId("drift-sparkline")).toBeVisible();
+  const requestsBefore = series.requests.length;
   // The first cell holds no control, so the click opens the row's episode.
   await row.locator("td").first().click();
 
   const panel = page.getByTestId("drift-panel");
   await expect(panel).toBeVisible();
   await expect(panel.getByTestId("drift-thumbnail")).toBeVisible();
+  // The thumbnail reuses the sparkline's series: no request of its own (ADR-117 L4).
+  console.log(
+    `series requests: ${requestsBefore} before the click, ${series.requests.length} after`,
+  );
+  expect(series.requests.length).toBe(requestsBefore);
   // 13 weeks of hourly lines: the thumbnail draws their 24 h mean, flat before the drift, and the
   // gap shaded, not a solid block (ADR-117 A3). The drift starts at x of about 343 of 400.
   await expect(panel.getByTestId("thumbnail-area")).toHaveCount(1);
@@ -408,4 +452,107 @@ test("shows a readable chart by default and the 24 h mean for a wider window", a
   for (const id of CHART_IDS) {
     await expect(page.getByTestId(id).locator('.uplot[data-e2e-mark="kept"]')).toHaveCount(1);
   }
+});
+
+const EPISODE_QUERY = new URLSearchParams({
+  tenant: "tenant_1",
+  gh: "gh_A",
+  input_id: INPUT.input_id,
+  episode: DETECTED,
+  direction: "+",
+});
+
+/** Mark each uPlot root of the K charts; a rebuild replaces the node and loses the mark. */
+async function markCharts(page: Page) {
+  await page.evaluate((ids) => {
+    for (const id of ids) {
+      const root = document.querySelector<HTMLElement>(`[data-testid="${id}"] .uplot`);
+      if (root) root.dataset.e2eMark = "kept";
+    }
+  }, CHART_IDS);
+}
+
+test("draws the numbers and the charts while the year is still loading", async ({ page }) => {
+  const series = await mockBff(page, isYearRequest);
+  await page.goto(`/drift-watch/chart?${EPISODE_QUERY.toString()}`);
+
+  for (const id of ["headline-gap", "chart-main", "chart-score"]) {
+    await expect(page.getByTestId(id)).toBeVisible();
+  }
+  for (const id of CHART_IDS) {
+    await expect(page.getByTestId(id).locator(".uplot")).toHaveCount(1);
+  }
+  await expect(page.getByTestId("year-strip-loading")).toBeVisible();
+  await expect(page.getByTestId("year-window")).toHaveCount(0);
+  await expect(page.getByTestId("headline-gap-caption")).toContainText("gap at end of data");
+  await expect(page.getByTestId("drift-k")).toHaveAttribute("data-source", "tail");
+  expect(series.requests.some(isYearRequest)).toBe(true);
+  await markCharts(page);
+
+  await series.release();
+  await expect(page.getByTestId("year-window")).toBeVisible();
+  await expect(page.getByTestId("year-strip-loading")).toHaveCount(0);
+  for (const id of CHART_IDS) {
+    await expect(page.getByTestId(id).locator('.uplot[data-e2e-mark="kept"]')).toHaveCount(1);
+  }
+
+  const handle = page.getByTestId("year-handle-to");
+  await handle.focus();
+  await handle.press("ArrowLeft");
+  await expect(page).toHaveURL(/chartFrom=/);
+  await expect(page).toHaveURL(/chartTo=/);
+});
+
+test("loads the selected window alone when it is older than the last 13 weeks", async ({
+  page,
+}) => {
+  const series = await mockBff(page, isYearRequest);
+  const chartFrom = new Date(YEAR_END_MS - 30 * WEEK).toISOString();
+  const chartTo = new Date(YEAR_END_MS - 27 * WEEK).toISOString();
+  const query = new URLSearchParams(EPISODE_QUERY);
+  query.set("chartFrom", chartFrom);
+  query.set("chartTo", chartTo);
+  await page.goto(`/drift-watch/chart?${query.toString()}`);
+
+  await expect(page.getByTestId("chart-main")).toBeVisible();
+  await expect(page.getByTestId("drift-k")).toHaveAttribute("data-source", "window");
+  await expect(page.getByTestId("year-strip-loading")).toBeVisible();
+  const windowRequests = series.requests.filter(
+    (url) => url.searchParams.get("start") === chartFrom && url.searchParams.get("end") === chartTo,
+  );
+  console.log(
+    `series requests: ${series.requests.map((u) => u.search || "(default)").join(" | ")}`,
+  );
+  expect(windowRequests).toHaveLength(1);
+  await series.release();
+});
+
+/** Screenshot of the main chart's canvas in a fresh context of the given browser locale. */
+async function mainCanvasIn(browser: Browser, locale: string): Promise<Buffer> {
+  const use = test.info().project.use;
+  const context = await browser.newContext({
+    locale,
+    viewport: { width: 1280, height: 900 },
+    baseURL: use.baseURL,
+    storageState: use.storageState,
+  });
+  try {
+    const page = await context.newPage();
+    expect(await page.evaluate(() => navigator.language)).toBe(locale);
+    await mockBff(page);
+    await page.goto(`/drift-watch/chart?${EPISODE_QUERY.toString()}`);
+    await expect(page.getByTestId("year-window")).toBeVisible();
+    const main = page.getByTestId("chart-main");
+    await expect(main.getByTestId("y-title")).toHaveCount(1);
+    return await main.locator("canvas").first().screenshot();
+  } finally {
+    await context.close();
+  }
+}
+
+test("prints the y axis with a dot in a comma locale", async ({ browser }) => {
+  const comma = await mainCanvasIn(browser, "de-DE");
+  const dot = await mainCanvasIn(browser, "en-US");
+  console.log(`canvas screenshots: de-DE ${comma.length} bytes, en-US ${dot.length} bytes`);
+  expect(comma.equals(dot)).toBe(true);
 });

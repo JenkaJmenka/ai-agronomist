@@ -125,7 +125,9 @@ const EPISODE_LINK = new URLSearchParams({
   direction: "+",
 }).toString();
 
-function seriesCalls(fetchMock: ReturnType<typeof mount>): URL[] {
+function seriesCalls(fetchMock: {
+  readonly mock: { readonly calls: ReadonlyArray<readonly unknown[]> };
+}): URL[] {
   return fetchMock.mock.calls
     .map((call) => new URL(String(call[0]), "http://x"))
     .filter((url) => url.pathname.endsWith("/series"));
