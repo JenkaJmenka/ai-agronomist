@@ -266,3 +266,24 @@ export async function fetchDriftWatchSeries(params: {
     }),
   );
 }
+
+/**
+ * Replayed series for one input over an explicit range: ONE request with `start` and `end` as
+ * ISO strings (ADR-117 L1). The caller owns the range; it is never read from the browser clock.
+ */
+export async function fetchDriftWatchSeriesRange(params: {
+  tenant: string;
+  gh: string;
+  inputId: string;
+  startMs: number;
+  endMs: number;
+}): Promise<DriftSeries> {
+  const path = [params.tenant, params.gh, params.inputId].map(encodeURIComponent).join("/");
+  return getSeries(
+    path,
+    new URLSearchParams({
+      start: new Date(params.startMs).toISOString(),
+      end: new Date(params.endMs).toISOString(),
+    }),
+  );
+}

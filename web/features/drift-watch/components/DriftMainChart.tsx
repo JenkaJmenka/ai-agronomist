@@ -15,6 +15,7 @@ import {
   mainChartData,
 } from "@/features/drift-watch/lib/driftChartData";
 import type { ChartResolution } from "@/features/drift-watch/lib/driftChartWindow";
+import { axisTickValues } from "@/features/drift-watch/lib/driftFormat";
 import {
   LINE_COLOR_TOKEN,
   type LineColor,
@@ -151,7 +152,7 @@ export function DriftMainChart({
       axes: [
         { show: showXAxis },
         // No uPlot label: the unit is a horizontal span above the axis (DriftYTitle).
-        { size: Y_AXIS_SIZE_PX },
+        { size: Y_AXIS_SIZE_PX, values: axisTickValues },
       ],
       legend: { show: false },
       cursor: { sync: { key: syncKey } },

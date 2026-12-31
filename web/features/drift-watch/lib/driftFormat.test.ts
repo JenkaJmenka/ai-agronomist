@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DriftWatchEpisode, DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
 import {
+  axisTickValues,
   DASH,
   detectionText,
   directionArrow,
   falseAlarmText,
+  formatDate,
+  formatDecimal,
+  formatTs,
   offsetText,
   outOfSampleText,
 } from "@/features/drift-watch/lib/driftFormat";
@@ -80,5 +84,43 @@ describe("directionArrow", () => {
   it("maps a direction to an arrow", () => {
     expect(directionArrow("+")).toBe("↑");
     expect(directionArrow("-")).toBe("↓");
+  });
+});
+
+describe("number and date formatting (ADR-117 H1, H4)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("prints decimals with a dot and no grouping", () => {
+    vi.stubGlobal("navigator", { ...navigator, language: "de-DE" });
+    expect(formatDecimal(22.5, 1)).toBe("22.5");
+    expect(formatDecimal(1234.5, 1)).toBe("1234.5");
+    expect(formatDecimal(-1.25, 2)).toBe("-1.25");
+    expect(formatDecimal(3, 0)).toBe("3");
+  });
+
+  it("prints axis ticks with a dot and only the decimals the step needs", () => {
+    vi.stubGlobal("navigator", { ...navigator, language: "de-DE" });
+    expect(navigator.language).toBe("de-DE");
+    expect(axisTickValues(null, [20, 22.5, 25], 1, 50, 2.5)).toEqual(["20", "22.5", "25"]);
+    expect(axisTickValues(null, [1000, 1500], 1, 50, 500)).toEqual(["1000", "1500"]);
+    expect(axisTickValues(null, [0, 0.05, 0.1], 1, 50, 0.05)).toEqual(["0", "0.05", "0.1"]);
+    // Never more than 4 decimals.
+    expect(axisTickValues(null, [0.123456], 1, 50, 0.000001)).toEqual(["0.1235"]);
+  });
+
+  it("prints the date of a timestamp as formatTs does", () => {
+    const x = "2026-12-10T08:30:00Z";
+    // Noon UTC is the same calendar day from UTC-12 to UTC+11: day, month and two-digit year in
+    // whatever order the locale prints them, and no time part.
+    const noon = formatDate("2026-12-10T12:00:00Z");
+    expect((noon.match(/\d+/g) ?? []).sort()).toEqual(["10", "12", "26"]);
+    expect(noon).not.toContain(":");
+    expect(formatTs(x).startsWith(formatDate(x))).toBe(true);
+    expect(formatTs(x)).not.toBe(formatDate(x));
+    // Epoch milliseconds print the same day as the ISO string.
+    expect(formatDate(Date.parse(x))).toBe(formatDate(x));
+    expect(formatDate("not-a-date")).toBe("not-a-date");
   });
 });
