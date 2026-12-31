@@ -1,10 +1,13 @@
 # ADR-118: Drift chart load time — measure first, then a per-process series cache; the headline date; three small points
 
-- Status: Proposed (plan only). §3 is the architect's; the points in §6 stay open until Eugene answers.
+- Status: Built and reviewed, not merged. DK-10, DK-11 and DP-1 to DP-4 are on `claude/project-thread-5xwm93`; the
+  code review (`docs/review/claude-project-thread-5xwm93.md`, 2026-12-31) is PASS WITH NOTES; DP-5 (D10) applies its
+  notes in the same PR. §3 is the architect's; the points in §6 stay open until Eugene answers.
 - Date: 2026-12-31
-- Deciders: Eugene (goal, the rules in §1); architect (everything in §3)
+- Deciders: Eugene (goal, the rules in §1; "all review comments are applied in the same PR"); architect (everything
+  in §3)
 - Tasks: DK-10, DK-11 (frontend-engineer); DP-1, DP-2 (backend-engineer). Cold path, added 2026-12-31 after DP-1's
-  table (D9): DP-3 (ml-engineer), DP-4 (backend-engineer).
+  table (D9): DP-3 (ml-engineer), DP-4 (backend-engineer). Review notes (D10): DP-5 (backend-engineer).
 - Amends: ADR-117 D1 and §7.1 (a backend change is now planned), D5 (fill colour), D9/H1 (a second line under the gap caption).
   ADR-117 A1 (default window) is **not** changed; see §6 point 1.
 
@@ -241,6 +244,67 @@ the handoff file, which is backend-engineer's.
 
 No migration, no setting, no schema or OpenAPI change, no new dependency.
 
+### D10. The code review's notes (task DP-5) — amendment of 2026-12-31
+
+The review of the branch (`docs/review/claude-project-thread-5xwm93.md`) has ten notes and no blocking finding.
+Eugene's rule: every review comment is applied in the same PR. Where each note goes:
+
+| Note | What | Where it goes |
+|---|---|---|
+| N1 | A request that did wait can skip the second cache look and log `queue_ms=0` | DP-5, code |
+| N3 | The cache module's docstring gives a reason that DP-4 made untrue | DP-5, docstring |
+| N4 | The cancellation branch of the turn has no test | DP-5, test |
+| N5 | Type hints | DP-5, annotations |
+| N8 | Duplicated test helpers | DP-5, one helper module |
+| N2, N7, N9 | Cache memory; the two bounds; the fingerprint's cost on Postgres | §6 points 8, 3 and 9. No code |
+| N6 | Task records | The orchestrator's. This header's status line is updated here |
+| N10 | The 10-minute staleness window | Already accepted in §4. No action |
+
+**One task, one owner (Eugene).** DP-5 is backend-engineer's. Its source files are under `src/api/`. Its test files
+are the tests that DP-1, DP-2 and DP-4 (all backend-engineer) wrote for this same change, so they are listed in its
+`files_scope` as the tests of its own change. It starts from the PR branch (`base_ref`), not from `origin/main`,
+because DP-4 is not merged yet.
+
+**N1: look again always, and measure the wait always.** Read at `src/api/routes/drift_watch.py:621-624` and
+`:773-777`: `waited = lock.locked()` is taken before `await lock.acquire()`. Between a holder's release and the
+next waiter's wake-up the lock reads as free, but `acquire()` still queues a newcomer behind that waiter. The
+newcomer waits a whole replay and is told it did not.
+
+| Option | For | Against |
+|---|---|---|
+| **After `acquire()`, always call `series_cache.get` again; `queue_s` is the measured time of `acquire()`, with no condition (chosen; the review's fix)** | No state to get wrong: the flag goes. The extra look is one dict lookup on a path that is about to replay for seconds | `queue_ms` is now a measurement on every miss. A request that did not wait measures well under a millisecond, so the whole-number log value stays 0 |
+| Derive "will wait" from the lock's waiter list | Keeps the flag | Reads a private attribute of `asyncio.Lock` |
+| Leave it | No change | The log line that D3 and §6 point 7 decide from can be wrong, and an identical request can replay twice under the turn |
+
+This is the only behaviour change of DP-5. The numbers on the page do not change: a hit returns what the same code
+stored. The format of the log line does not change.
+
+**N1's test names the exact state.** The race needs a request that reaches the turn after the holder released and
+before the first waiter woke. DP-5's spec gives a construction that reaches it in one event loop without timing
+luck (the holder's `series_cache.put` opens a gate the third request waits on, so that request is resumed first).
+The architect did not run it. The verifier decides by mutation: with the old condition back, the test must fail.
+
+**N4: a test that cancels the request while its replay is parked.** It checks that a second cold request does not
+start its replay before the parked one ends, and that it then answers 200. The verifier mutates both ways the branch
+can be wrong (release at once; never release). *Not covered:* an orphaned replay that raises
+(`drift_watch.py:598-602`). The review did not ask for it; it is the same callback and the same `lock.release()`.
+
+**N5: one correction to the review.** The review asks for `tuple[int, Optional[datetime], Optional[int]]` at
+`drift_watch_service.py:190` and `:213`. Line 213 is `raw_fingerprint`, and that type is right for it. Line 190 is
+`_raw_frame_conditions`, which returns SQL conditions, so it gets `tuple[ColumnElement[bool], ...]`. The timings
+dict becomes a `TypedDict` with optional keys (`db_read_s`, `frame_s`, `raw_rows`), defined beside
+`load_hourly_frame`, which fills it. No type checker runs in CI (no `mypy` or `pyright` in `.github/workflows/`), so
+the hints are checked by reading.
+
+**N8: one helper module, `tests/api/_drift_watch_series_helpers.py`** (the name follows the `_..._helpers.py` and
+`_..._fixtures.py` files already in `tests/api/`). It holds the picker of the timing log line, the reader of one
+`key=value`, and the "direct replay → expected points" builder. No test is added, removed or renamed for N8. The
+timing harness is skipped in CI, so DP-5 runs it once to prove its parser still reads the line.
+
+| Task | Owner | What | After |
+|---|---|---|---|
+| DP-5 | backend-engineer | Review notes N1, N3, N4, N5, N8 | DP-4 |
+
 ## 4. Consequences
 
 - No API, schema, OpenAPI or migration change; no new environment variable. The single-replica constraint is used,
@@ -255,6 +319,10 @@ No migration, no setting, no schema or OpenAPI change, no new dependency.
   reports it and does not change it.
 - D9: a frozen copy of the replay code lives in `tests/models/` and has to be removed or refreshed by a task if the
   replay's numbers are ever changed on purpose.
+- D10: `queue_ms` is the measured wait for the turn on every miss. A value above 0 now always means the request
+  waited; before DP-5 a request that waited could log 0.
+- D10: until §6 points 3, 8 and 9 are answered, the cache ships with 16 entries and 10 minutes, its memory per
+  process is bounded only by arithmetic, and hit latency on production is not known.
 
 ## 5. Not verified by the architect
 
@@ -267,12 +335,19 @@ keeps the output identical (a row's residual may depend on where the vectorised 
 how long the frozen-copy test takes on CI (the limit is 300 s per test, `backend-tests.yml:92`); how many series
 requests the list page sends at once; the production split of the 25-30 s.
 
+For D10 (nothing run): that the construction in DP-5's spec reaches the N1 race state; that cancelling the client
+task of `httpx.ASGITransport` cancels the handler through the app's middleware; whether
+`claude/project-thread-5xwm93` holds `agent/DP-4` as `dispatch.sh` requires; the review's line numbers were checked
+against this checkout by reading, and they match.
+
 ## 6. Open points for Eugene
 
 1. D4: should the default window of an **ongoing** episode end at the end of the data (ADR-117 A1 changed)? The
    architect recommends yes, as its own small task after DK-10.
 2. D4: should "gap at end of data" need a minimum of readings in its 24 h, as the mean line does?
-3. D2: 10 minutes and 16 entries are the architect's values.
+3. D2: 10 minutes and 16 entries are the architect's values. **Still open, and shipped as they are** (review N7):
+   `SERIES_CACHE_MAX_AGE_S = 600` and `SERIES_CACHE_MAX_ENTRIES = 16`
+   (`src/api/services/drift_watch_series_cache.py:31-32`). Decide together with point 8.
 4. D3: one production log line of a 52-week request (after DP-1 is deployed) is needed to write the cold-path task.
 5. D5: if DK-11 cannot reproduce the comma, a hard reload of production decides whether it is still there.
 6. D9: if DP-3's measured gain leaves the first 52-week load too slow, the next candidates each cost something the
@@ -280,3 +355,14 @@ requests the list page sends at once; the production split of the 25-30 s.
    numbers). The architect recommends deciding after DP-3's figures, not before.
 7. D9: should a waiting series request give its database connection back while it waits? Not planned; it needs its
    own task.
+8. D2, review N2 — cache memory. Open, no code planned. *Measured* (DP-2's harness,
+   `docs/handoff/drift-watch-series-timing.md`, "Memory of one 52-week entry"): about 11.1 MB per 52-week entry,
+   about 1.27 kB per point. *Arithmetic, not measured:* 16 such entries are about 178 MB in the one process.
+   *Not checked by anyone:* the memory limit of the Railway container. The cache cannot return a wrong number; the
+   risk is an out-of-memory restart of the only replica. Eugene: (a) what is the container's limit; (b) keep 16, or
+   lower the bound. If the bound has to stay and the memory does not fit, the next task stores the window's columns
+   compactly and builds the points on a hit (backend-engineer); it is not written until (a) is known.
+9. D2, review N9 — the fingerprint query on Postgres. Open, a measurement, no code planned. It runs on every
+   calibrated request, hit or miss. In the SQLite harness it takes 2-34 ms and grows with the rows in range. Its
+   cost on Postgres is not measured. After the deploy, read `fingerprint_ms` from one 52-week line of the Railway
+   log (the same line point 4 asks for). Until then "a hit takes 10-51 ms" is a SQLite figure only.
