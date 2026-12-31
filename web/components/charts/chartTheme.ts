@@ -13,6 +13,12 @@ import type uPlot from "uplot";
 /** Alpha for the anomaly-time-span overlay painted behind the series. */
 const ANOMALY_BAND_ALPHA = 0.12;
 
+/**
+ * Alpha for the gap between target and reference on the drift chart (ADR-118 D6): twice the
+ * episode band, the strength the side-panel thumbnail uses for the same gap.
+ */
+const GAP_FILL_ALPHA = 0.24;
+
 /** Used during SSR and in jsdom, where the stylesheet is not applied. */
 const LIGHT_FALLBACK = {
   text: "#566864", // --text-muted
@@ -54,6 +60,11 @@ interface ChartTokens {
   readonly episodeBand: string;
   /** Edge lines of the episode span. */
   readonly episodeBandEdge: string;
+  /**
+   * `sevWarning` at `GAP_FILL_ALPHA` — the gap between target and reference on the drift chart
+   * (ADR-118 D6). Concrete rgba(), canvas-safe.
+   */
+  readonly gapFill: string;
 }
 
 /** Resolved once per theme — getComputedStyle forces style recalc. */
@@ -104,6 +115,7 @@ export function chartTokens(): ChartTokens {
     sevWarning,
     episodeBand: hexToRgba(sevWarning, ANOMALY_BAND_ALPHA),
     episodeBandEdge: sevWarning,
+    gapFill: hexToRgba(sevWarning, GAP_FILL_ALPHA),
   };
   return cached;
 }

@@ -281,7 +281,7 @@ describe("DriftKChart", () => {
       [2, 1],
     ]);
     for (const band of bands) {
-      expect(call<string>(band.fill)).toBe(chartTokens().episodeBand);
+      expect(call<string>(band.fill)).toBe(chartTokens().gapFill);
     }
     // Window data: the default window, target column then reference column.
     const x = (main?.data[0] ?? []) as number[];
@@ -292,6 +292,18 @@ describe("DriftKChart", () => {
     expect(main?.options.legend?.show).toBe(false);
     expect(screen.queryByTestId("chart-legend")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: /chan_x in u: target and reference/ })).toBeTruthy();
+  });
+
+  it("fills the gap of the main chart with the gap fill token", () => {
+    mount();
+    const bands = lastChart(MAIN_HEIGHT)?.options.bands ?? [];
+    expect(bands).toHaveLength(2);
+    expect(chartTokens().gapFill).not.toBe(chartTokens().episodeBand);
+    for (const band of bands) {
+      expect(typeof band.fill).toBe("function");
+      expect(call<string>(band.fill)).toBe(chartTokens().gapFill);
+      expect(call<string>(band.fill)).not.toBe(chartTokens().episodeBand);
+    }
   });
 
   it("draws the deviation with zero line and alert floors for a non-paired input", () => {

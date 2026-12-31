@@ -129,7 +129,8 @@ export function DriftMainChart({
   labelledRef.current = labels.map((l) => l.seriesIdx);
 
   const options = useMemo<Omit<uPlot.Options, "width" | "height">>(() => {
-    const fill = () => chartTokens().episodeBand;
+    // Read at draw time, so a theme flip repaints without a rebuild (ADR-118 D6).
+    const fill = () => chartTokens().gapFill;
     const series: uPlot.Series[] =
       mode === "paired"
         ? [{}, line("target", "chart1", 2), line("reference", "chart2", 1.5, DASH)]

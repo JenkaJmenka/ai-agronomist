@@ -99,6 +99,15 @@ describe("chartTokens", () => {
     expect(episodeBand).toMatch(/^rgba\(18, 52, 86, 0?\.\d+\)$/);
   });
 
+  it("resolves the gap fill as the warning colour at twice the episode band strength", () => {
+    // Light fallback: no stylesheet applies in jsdom (sev-warning #9a5b00).
+    clearChartTokenCache();
+
+    const { gapFill, episodeBand } = chartTokens();
+    expect(gapFill).toBe("rgba(154, 91, 0, 0.24)");
+    expect(episodeBand).toBe("rgba(154, 91, 0, 0.12)");
+  });
+
   it("falls back to a concrete colour for every token when no stylesheet applies", () => {
     // SSR and jsdom: getComputedStyle returns "" for every custom property, and
     // "" reaches uPlot as its own default of solid black. The fallback *values*
