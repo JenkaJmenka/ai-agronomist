@@ -112,7 +112,11 @@ describe("number and date formatting (ADR-117 H1, H4)", () => {
 
   it("prints the date of a timestamp as formatTs does", () => {
     const x = "2026-12-10T08:30:00Z";
-    expect(formatDate(x).length).toBeGreaterThan(0);
+    // Noon UTC is the same calendar day from UTC-12 to UTC+11: day, month and two-digit year in
+    // whatever order the locale prints them, and no time part.
+    const noon = formatDate("2026-12-10T12:00:00Z");
+    expect((noon.match(/\d+/g) ?? []).sort()).toEqual(["10", "12", "26"]);
+    expect(noon).not.toContain(":");
     expect(formatTs(x).startsWith(formatDate(x))).toBe(true);
     expect(formatTs(x)).not.toBe(formatDate(x));
     // Epoch milliseconds print the same day as the ISO string.

@@ -4,6 +4,7 @@ import { type DriftSeries, seriesWindow } from "@/features/drift-watch/api/drift
 import {
   chartSource,
   coversWindow,
+  requestHours,
   speedSeries,
   yearBounds,
 } from "@/features/drift-watch/lib/driftChartSource";
@@ -77,6 +78,21 @@ describe("drift chart source (ADR-117 L1-L3)", () => {
     expect(coversWindow({ ...TAIL, reason: "Not calibrated yet." }, INSIDE_TAIL)).toBe(false);
     expect(coversWindow(null, INSIDE_TAIL)).toBe(false);
     expect(coversWindow(undefined, INSIDE_TAIL)).toBe(false);
+  });
+
+  it("asks for whole hours that hold a window that is not hour-aligned", () => {
+    const HOUR = 3_600_000;
+    // From HH:40 to HH:20 of a later hour.
+    const win = { fromMs: OLDER.fromMs + 40 * 60_000, toMs: OLDER.toMs + 20 * 60_000 };
+    const asked = requestHours(win);
+    expect(asked.fromMs).toBe(OLDER.fromMs);
+    expect(asked.toMs).toBe(OLDER.toMs + HOUR);
+    // The server echoes start and end: that series holds the window it was asked for.
+    expect(coversWindow(series(asked.fromMs, asked.toMs), win)).toBe(true);
+    // An hour-aligned window is asked for as it is.
+    const aligned = requestHours(OLDER);
+    expect(aligned.fromMs).toBe(OLDER.fromMs);
+    expect(aligned.toMs).toBe(OLDER.toMs);
   });
 
   it("puts the year at the 52 weeks ending at the anchor and shifts it to hold an older episode", () => {

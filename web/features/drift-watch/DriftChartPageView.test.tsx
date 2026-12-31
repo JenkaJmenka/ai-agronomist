@@ -151,7 +151,8 @@ const isDefault = (url: URL) => !url.searchParams.has("start") && !url.searchPar
 /**
  * Mount with a series mock that answers each request with its own range (window_start/end equal
  * to start/end when sent, else the last 13 weeks), holds the requests `hold` matches until
- * `release` is called, and answers 500 to those `fail` matches.
+ * `release` is called, and answers 500 to those `fail` matches. `answerDefault` changes what later
+ * default requests (no start, no end) answer; `client` is the page's QueryClient.
  */
 function mountHeld(
   search: string,
@@ -159,6 +160,10 @@ function mountHeld(
   fail: (url: URL) => boolean = () => false,
 ) {
   const held: Held[] = [];
+  let defaultOver: Record<string, unknown> = {};
+  const answerDefault = (over: Record<string, unknown>) => {
+    defaultOver = over;
+  };
   const fetchMock = vi.fn((url: string, _init?: RequestInit) => {
     const parsed = new URL(String(url), "http://x");
     const path = parsed.pathname;
@@ -169,7 +174,9 @@ function mountHeld(
     const start = parsed.searchParams.get("start");
     const end = parsed.searchParams.get("end");
     const body =
-      start && end ? seriesPayload({ window_start: start, window_end: end }) : seriesPayload();
+      start && end
+        ? seriesPayload({ window_start: start, window_end: end })
+        : seriesPayload(defaultOver);
     const answer = fail(parsed)
       ? { ok: false, status: 500, json: () => Promise.resolve({}) }
       : { ok: true, status: 200, json: () => Promise.resolve(body) };
@@ -195,7 +202,7 @@ function mountHeld(
       for (const h of due) h.release();
     });
   };
-  return { fetchMock, release };
+  return { fetchMock, release, client, answerDefault };
 }
 
 /** Let pending promises and effects run, so a request that would follow has been sent. */
@@ -401,5 +408,54 @@ describe("DriftChartPageView", () => {
     expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "tail");
     expect(screen.queryByTestId("year-window")).toBeNull();
     expect(screen.queryByTestId("year-strip-loading")).toBeNull();
+  });
+
+  it("draws a window that is not hour-aligned from its own request", async () => {
+    const search = new URLSearchParams(EPISODE_LINK);
+    search.set("chartFrom", iso(YEAR_END_MS - 30 * WEEK + 40 * 60_000));
+    search.set("chartTo", iso(YEAR_END_MS - 27 * WEEK + 20 * 60_000));
+    const { fetchMock, release } = mountHeld(search.toString(), (url) => !isDefault(url));
+    await waitFor(() => expect(seriesCalls(fetchMock)).toHaveLength(2));
+    const second = seriesCalls(fetchMock)[1] as URL;
+    // Rounded outward: the start down to its hour, the end up to the next.
+    expect(second.searchParams.get("start")).toBe(iso(YEAR_END_MS - 30 * WEEK));
+    expect(second.searchParams.get("end")).toBe(iso(YEAR_END_MS - 27 * WEEK + HOUR));
+    expect(isYear(second)).toBe(false);
+
+    await release((url) => url.searchParams.get("start") === iso(YEAR_END_MS - 30 * WEEK));
+    expect(await screen.findByTestId("chart-main")).toBeInTheDocument();
+    expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "window");
+    expect(screen.queryByTestId("chart-window-loading")).toBeNull();
+    // The year is still held: the window was drawn from its own request.
+    await waitFor(() => expect(seriesCalls(fetchMock).some(isYear)).toBe(true));
+    expect(screen.queryByTestId("year-window")).toBeNull();
+    expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "window");
+  });
+
+  it("keeps the loaded year when a refetch of the last 13 weeks moves the end of the data", async () => {
+    const { fetchMock, client, answerDefault } = mountHeld(EPISODE_LINK, () => false);
+    expect(await screen.findByTestId("year-window")).toBeInTheDocument();
+    const laterEnd = iso(YEAR_END_MS + HOUR);
+    answerDefault({ window_start: iso(YEAR_END_MS + HOUR - 13 * WEEK), window_end: laterEnd });
+    const before = seriesCalls(fetchMock).length;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["drift-watch", "series"] });
+    });
+    await settle();
+    const calls = seriesCalls(fetchMock);
+    // The refetch did go out and the tail now ends one hour later.
+    expect(calls.length).toBeGreaterThan(before);
+    const tail = client
+      .getQueriesData<{ window_end: string }>({ queryKey: ["drift-watch", "series"] })
+      .map(([, data]) => data?.window_end);
+    expect(tail).toContain(laterEnd);
+
+    expect(screen.getByTestId("year-window")).toBeInTheDocument();
+    expect(screen.queryByTestId("year-strip-loading")).toBeNull();
+    expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "tail");
+    expect(calls.some((url) => url.searchParams.get("end") === laterEnd)).toBe(false);
+    const years = calls.filter(isYear);
+    expect(years.length).toBeGreaterThan(0);
+    for (const url of years) expect(url.searchParams.get("end")).toBe(iso(YEAR_END_MS));
   });
 });
