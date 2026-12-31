@@ -13,6 +13,9 @@
   not end a stay). That pass adds `T-PIN-1b` and re-plans `T-PIN-1c` and `T-PIN-2`.
   **Amended 2026-12-31 (§11.11):** a slope-and-size condition on `pair_air_canopy` is measured offline first
   (rule SL1, probe only, no `src/` change). That pass adds `T-SL-1` and `T-SL-1c`.
+  **Amended 2026-12-31 (§11.12):** Eugene, 31 Dec 19:24: the system learns to join the pieces of one event.
+  Rule MG1 (pair-check episodes of one binding not more than one day cycle apart are one episode), measured
+  by a probe first. That pass adds `T-MG-1`, `T-MG-1c` and the gated product task `T-MG-2`.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -3426,4 +3429,232 @@ they were not checked.
   far from the same hours on other days".
 - One site, one file, one binding. With 4 to 8 clean weeks an hour of day has 28 to 56 clean values per table.
 - The run time is not known: the fold loop calibrates the kind once per clean week.
+- No score and no test count is briefed.
+
+### 11.12 Amendment of 2026-12-31: the pieces of one event are joined into one episode (rule MG1; probe `T-MG-1`, record `T-MG-1c`, product task `T-MG-2`; Mac runs M12 and M13)
+
+Goal: the brief `analysis/detection-refactor/merge-pieces-brief-2026-12-31.md`. Decision source: Eugene,
+31 Dec 19:24, typed «Так вчимо систему обʼєднувати шматки однієї події», answering the coordinator's
+question (R02 shows 49 episodes instead of one: do we teach the system to merge the pieces of one event?).
+**The gate covers joining pieces. It does not cover hiding `pair_air_canopy` (§9 item 17, held), a production
+variable, or the removal of stored rows.**
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; `decisions-log-2026-12-24.md` entries 33 to 39; `root-cause-trace-2026-12-23.md`
+§A.1 to §A.4; §11.8.9, §11.10, §11.11 of this ADR; `src/models/site_detection/residual_rule.py`, `budget.py`
+(all), `pair_checks.py` (all), `setpoint_check.py:150-309`, `stuck_tolerant.py:1-135`, `:330-450`,
+`site_context.py:212-253`, `:299-351`; `src/api/services/site_detection_runner.py:296-782`, `:889-1215`,
+`site_detection_data.py:216-374`, `site_detector_store.py:220-286`; `src/models/episode_grouper.py:1-125`;
+`src/config.py:2975-3024`; `tests/research/control_set/episodes.py` (all), `score.py:40-170`, `cases.json`
+(R02, R03, R11, R12), `tests/research/results/control_set_score.json` (the case entries); the task records
+`T-SL-1`, `T-SL-1c`, `T-PIN-2`; Grep over `src/` and `tests/` for `merge_runs`, every `*EPISODE_GAP*` name,
+`episodes_from_alerts`, `continues_episodes`, `episode_gap_hours`, `detects_with_context` and the pair kinds.
+**Not read:** `tests/research/control_set/slope_probe.py`. **It is not in this checkout** (the log says PR 472
+merged it at `735871da`); what is said of it below is the text of `T-SL-1`. Also not read: the M11 report
+(not committed, log entry 39); `run_product_pairs`'s `evaluate()`; the F1 evidence pack; the web card; the
+detector-series endpoint; the timer.
+
+#### 11.12.1 Answer 1: which kinds have pieces of one event, and which a merge cannot help
+
+Per-case matched counts by source, from the committed score (`control_set_score.json`; the brief gives 50 for
+R02 today with one `setpoint_not_reached` more; no figure here is a target):
+
+| Case | Expects | `pair_air_canopy` | `stuck_tolerant` | `statistical` | other |
+|---|---|---|---|---|---|
+| R02 (cold weeks, 12 Nov to 25 Dec) | 1, any type | 43 | 5 | 1 | `setpoint_not_reached` 1 (brief) |
+| R03 (26 to 30 Dec) | 0 of the pair | 4 | | | |
+| R11 (normal winter week) | 0, any type | 7 | 11 | | `spike_mad` 1 |
+| R12 (normal spring week) | 0, any type | 1 | 4 | 1 | |
+
+- **F34. `pair_air_canopy` is the kind with pieces of one event, and they are nightly.** The trace proved it
+  (A-F3, A8): the band is per hour of day, the difference leaves it at night and returns by day, and alert
+  samples merge at 60 min (`residual_rule.py:189-194`, `budget.py:38-39`). At tenant_1 the calibrated window
+  is 60 min (trace A1), so a merge at the rule's window would change nothing there.
+- **F35. `setpoint_not_reached` and `pinned_at_limit` already join** (D24a, D25a). Not touched.
+- **F36. `stuck_tolerant`: not known.** Its runs merge at 60 min and across missing or undecided samples
+  (`stuck_tolerant.py:365-396`); a cleared sample ends a run. Whether its 5 rows in R02 are pieces of one
+  freeze or rows on different channels is not in the score. The probe reports the gaps between its rows
+  (second reading). **No rule and no task for it here.**
+- **F37. `statistical` is another path** (`anomaly_episodes`, `EPISODE_GAP_SECONDS` = 600 s,
+  `episode_grouper.py:181`), narrowed by §11.7. One row in R02. Not touched.
+- **F38. A merge cannot make R02 pass.** R02 counts every type. With the pair's 43 joined into one, R02 still
+  holds that one, the setpoint episode, the rolling-z row and the stuck rows. Rows of different kinds on one
+  subject and period are a **grouping** (§6 R3, not built; `episode_grouper.py` groups alerts of one channel
+  and one detector only, `:9-10`). Likewise R03, R11 and R12 expect 0: a join lowers their count and cannot
+  reach 0. **The join removes repeated rows; it does not turn a failing case into a passing one.**
+
+#### 11.12.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D43 | The gap | **One day cycle: the period of the rule's own hour-of-day table** (`residual_rule.py:40`, `:63-90`; `pair_checks.py:88`). Not typed: it is the number of hour buckets the rule already has. Why: a sample is judged only against the same hour of other days. When a run of alert samples ends, the rule has said nothing yet about the hours it has not come back to. Only when every hour of day has been judged once more without an alert has the condition stopped by the rule's own measure. The form of D24a ("an episode ends only when a whole window passes with no flagged sample"), with the cycle in place of the window | **The rule's window** (60, 180 or 360 min; the exact form of D24a): no number either, but 60 min at tenant_1 is today's gap (F34): no effect. **From the clean weeks** (D25a's form, the longest clean silence between two episodes): clean weeks hold at most a few episodes by the budget, so that gap is noise, not a property of an event. **A typed gap** (12 h, 18 h): read off the nights of one site. **Raising `SITE_DETECTOR_EPISODE_GAP_MINUTES`**: changes every kind (E of §11.8.9). **"Same sign of the residual" as a further condition** (trace A-B2): the continuation across runs (D46) cannot check it without reading stored evidence, so the two paths would differ; the probe counts joins of opposite sign instead |
+| D44 | What is joined | **Episodes, after detection; never alert samples, never the calibration.** `calibrate_k`, the window choice, `k`, the hour table and `clean_budget` keep the 60 min gap and are byte for byte today's (`residual_rule.py:197-228`, `pair_checks.py:251-292`). The join takes the list `detect` returns today and joins neighbours. So no alert sample is added or removed, every piece lies inside exactly one joined episode, and an episode with no neighbour within a day is exactly today's episode, evidence included | **`merge_runs` at the cycle inside `_detect_one`** (the one-line form of D24a): with a season map the episodes are filtered by the month of their onset after `_detect_one` (`site_context.py:212-221`); a joined episode that starts in another season's month would be dropped with the pieces it holds. **The join inside `calibrate_k` too**: the budget would be met at a lower `k`, which makes new alert samples. That is a second change, and not a join |
+| D45 | Which pieces may be joined | Two neighbours (by onset) of one binding when the later one starts not later than the earlier one's end plus one day cycle (`<=`, the runner's own comparison, `site_detection_runner.py:986`), **and** both were found under the same band (evidence `k`, `window_minutes`, `season`, `calibration` equal, absent equals absent; `shadow_only` equal), **and**, for `pair_air_canopy` with a site context, both onsets are outside every marked period or inside the same one | **No band condition**: the joined evidence would carry one `k` for pieces of two. **No period condition**: the runner drops a crop-assuming episode by its onset (`:1036-1043`); a chain that starts inside a marked period would take the pieces after the period's end with it. That would lose real rows |
+| D46 | Across runs (timer, later uploads) | The three pair kinds declare `continues_episodes = True` and `episode_gap_hours` = the cycle, and offer `continued_from` (the mechanism of ADR-107 D7, used by §11.8.9 Decision 3). The lookback stays (the longest window): the join across runs reads stored rows, not older readings | **Upload only**: a live site would keep nightly rows while an upload of the same data shows one: a contradiction between the paths (§8.2). **A lookback of one cycle**: a wider frame for every kind (F10) and no gain |
+| D47 | Which kinds | All three pair kinds: the join is a property of the shared rule (`_PairCheck`). Measured on `pair_air_canopy` only: tenant_1 has no redundant pair, and `pair_psychrometric` is shadow | **`pair_air_canopy` only**: one rule with two episode definitions |
+| D48 | The budget count | The out-of-fold week counts of the runner (`:468-478`) count what `detect` returns, so they count **joined rows**. That is the honest count of what a grower would get per clean week. It can only fall or stay. The probe reports both counts per clean week and whether the budget verdict flips (F40) | **Counting pieces in the runner**: a second count beside the rows, a runner change, and the budget would describe rows nobody is shown |
+| D49 | Evidence of a joined episode | The first piece's evidence, with: `duration_hours` from the first onset to the last end; `sample_count` the sum; `residual_mean`, `share_beyond_k` and the two `clean_band` values the means weighted by each piece's `sample_count`; two new keys, `pieces` (count) and `active_hours` (sum of the pieces' durations). Only joined episodes carry the new keys | **Recomputing over the whole span**: by day the difference is inside its band; the mean would be diluted and `share_beyond_k` would fall below the rule's own share. **Showing `pieces` on the card**: three more tasks (schema, snapshot, web); not asked. The evidence service passes known keys only (`detector_evidence_service.py:36-37`) |
+| D50 | Order | Probe first (`T-MG-1`, Mac run M12), reading fixed in §11.12.4; the product task `T-MG-2` only on `go`, with the committed report as its STEP 0; its PR merges only on M13 (§11.12.7) | Building first: the brief asks for the probe first |
+| D51 | Owners | `T-MG-1`, `T-MG-1c`: qa-engineer (`tests/`). `T-MG-2`: ml-engineer (`src/models/`), with the tests of its own change. **No backend task**: the runner, the store, the alert writer and the explainer are not edited | A runner-side join (backend): two owners for one rule, and research callers of `detect` would still get pieces |
+
+#### 11.12.3 Rule MG1, exactly
+
+- **Cycle** = one hour per bucket of the hour-of-day table, as a time: 24 h. In code it is derived from the
+  table's length, not written as a number.
+- **Pieces** = the episodes the kind returns today for one binding, in order of onset. Span of a piece =
+  `[onset, end]` (an ongoing piece ends at the frame's last sample). The onset already lies one window before
+  the first alert sample (`pair_checks.py:332`).
+- **Band of a piece** = (`k`, `window_minutes`, `season`, `calibration`) of its evidence and its `shadow_only`.
+- Two neighbouring pieces A, B are **joined** when `B.onset <= end of the chain so far + cycle`, their bands
+  are equal, and (crop-assuming kind with a context) their onsets have the same marked period or none.
+- A **joined episode**: onset and `detected` of its first piece; end and `ongoing` of its last; evidence by D49.
+- **Across runs**: `_continue_stored` with `episode_gap_hours` = the cycle (same comparison, `:986`).
+- On stored rows (the probe): the same rule on `site_detector_episodes` rows, the band read from the stored
+  evidence. The probe cannot see `shadow_only`; `calibration` stands for it (`site_context.py:216-217`).
+
+#### 11.12.4 The pre-registered reading of the probe (Mac run M12)
+
+Counts only, checked by `setpoint_probe.check_counts_only` before the file is written. One verdict word, the
+first that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `no_binding` | no stored `pair_air_canopy` row with usable params, no file span, or no episode of the kind | architect pass; nothing built |
+| `not_comparable` | a stored episode has no label, or the out-of-fold "before" differs from the stored `week_counts` in some clean week | architect pass on the printed lines; the figures are not used |
+| `no_labels` | no piece is labelled true | architect pass; nothing built |
+| `piece_lost` | a piece does not lie inside exactly one joined episode | cannot happen by the rule: the probe is wrong. Stop |
+| `lost_case` | a real case that passes on the pieces fails on the joined episodes | **no product task**; architect pass with the case lines |
+| `wider` | a real case matches more episodes after the join than before (a joined episode reaches a window no piece reached) | **no product task**; architect pass |
+| `no_gain` | R02's matched count of the kind is not lower after the join | nothing built: the rule does not join what the brief asked about |
+| `go` | every piece covered, no case worse, R02's count of the kind lower | `T-MG-2` may be dispatched. With `budget_flip` true (F40), its PR also waits for Eugene on that sentence |
+
+Reported on every word, and no condition of it: R02, R03, R11, R12 before and after (kind and total, result);
+pieces by label (true, false, unclear; the rules of ADR-047 D4 on this run's rows, as D40) and how many of
+each lie in a joined episode of two or more; joined episodes by what they hold (`true_only`, `with_true`,
+`false_only`, `unclear_only`, `false_and_unclear`); the length band of each joined episode of two or more
+pieces; the silences between neighbouring pieces in bands; joins of opposite residual sign; neighbours within
+a cycle that are **not** joined because the band differs; per clean week, out of fold: stored, pieces, joined;
+`budget_met_before`, `budget_met_after`, `budget_flip`; for every other site kind the silences between
+neighbouring rows of one binding in the same bands (F36). **41 true, 118 pieces, 43 in R02 are M11's and the
+score's figures and no target. Nothing of MG1 changes after the run, on any word.**
+
+Expected by the architect (reasoning, not measured): `go`; R02 stays `fail` (F38).
+
+#### 11.12.5 Answer 2: calibration, F22 and the budget
+
+- **F39. The weeks an alert row blocks do not change (F22).** A week is blocked when an alert-mode row
+  **overlaps** it (`site_detection_data.py:323-333`), not by onset. A joined row covers its pieces and silences
+  of at most a day. A week is seven days: every week the joined row overlaps holds part of a piece, which
+  blocked it before. Deduced, not measured; M13 step 3 measures.
+- **F40. The budget gets easier to meet; this is a behaviour change.** Out of fold, each clean week is one
+  frame, so pieces join inside a week only; the count falls or stays (D48). A binding held in `shadow` for
+  "budget not met" can become `alerting` where the kind's switch is `True` and no force-off holds. The
+  demotion (more than 3 alert rows by onset in each of the two newest weeks, `:1086-1110`) also counts joined
+  rows: at tenant_1 the binding ends "shadow: over budget" today because of the nightly rows (trace A-F4);
+  joined, it may stay `alerting`. **In production nothing shows while the force-off lists the pair kinds
+  (log entry 36). The day that variable changes, the joined counts decide the state.**
+- **F41. `k` and the window do not move** (D44). A task test pins it.
+- **F42. Shadow rows still block nothing.** In production the joined rows are shadow rows.
+
+#### 11.12.6 Answer 6: what is lost, and what changes for the grower
+
+**Lost: nothing real, by the rule's form.** Every alert sample of today lies inside an episode after the join;
+no episode is dropped; the probe counts it (`piece_lost`). M11's rule dropped 38 of 41 true episodes because it
+was a filter. MG1 is not a filter.
+
+What changes, listed apart; none of it is a simplification:
+
+| # | Change | Where it shows |
+|---|---|---|
+| B1 | Fewer rows: nights of one condition are one row | episode list, review queue, alert rows (one `anomaly_episodes` row per joined episode) |
+| B2 | The row is longer: start = the first piece's start, end = the last piece's end. **It includes the hours between the pieces, when the difference was inside its band.** The row does not say which nights | list, Monitoring band, difference chart (the chart still shows each night) |
+| B3 | Numbers on the card are averages over the pieces; the duration is the whole span | evidence card |
+| B4 | One LLM explanation per joined row instead of one per night. A row whose evidence changed is explained again on the next upload (ADR-037) | explainer; fewer calls. How the pack cuts a series of weeks was not read |
+| B5 | An unrelated break of the same pair that starts within a day of the last one is the same row | list |
+| B6 | Budget and demotion count joined rows (F40) | binding state, wherever the force-off does not hold |
+| B7 | On the timer a long piece no longer gets a new row per run (D46) | live sites |
+| B8 | **Stored piece rows are not removed.** The store keys a row by onset (`site_detector_store.py:233`). After the change a new run extends the first piece's row; the rows of the later pieces stay as they are, inside it. They leave only when the site's data is cleared and uploaded again | list of a site that has old rows |
+
+**Production today:** `SITE_DETECTOR_ALERTING_FORCE_OFF` lists the three pair kinds, so new joined rows are
+shadow and not in the list. Rows written in alert mode before 29 Dec keep their mode (B8 applies to them).
+
+Open with Eugene, not planned: whether old piece rows are removed (a deletion of rows that may carry
+explanations and operator verdicts); whether the card shows the number of pieces.
+
+#### 11.12.7 Tasks, Mac runs and pins
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-MG-1` | qa-engineer | The probe `merge_probe.py` and its tests: MG1 on the stored rows of the real upload, labels by ADR-047 D4, counts-only report, verdict word | none (tests only) |
+| `T-MG-1c` | qa-engineer | Commit the M12 report as the orchestrator placed it | none (a record) |
+| `T-MG-2` | ml-engineer | MG1 in `pair_checks.py` (D44 to D49), tests. STEP 0 reads the committed M12 report and stops unless it reads `go` | **B1 to B7** |
+
+`T-MG-1c` needs `T-MG-1`; `T-MG-2` needs both merged.
+
+**M12** (free, read-only, one upload into a scratch site; a person on Eugene's Mac; needs Eugene's typed
+words; the orchestrator asks), after `T-MG-1` is merged:
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.merge_probe --out-dir "$HOME/grovsen-control-set-m12"
+```
+
+Bring back the printed lines and `control_set_merge_probe.json`; the orchestrator places it at
+`tasks/m12/control_set_merge_probe.json`. The reading is the first line's `verdict=` word against §11.12.4.
+M11's file could not be committed because its relay was not byte-exact (log entry 39); `T-MG-1c` therefore
+accepts a file with the same parsed content and reports whether the bytes are equal.
+
+**M13, the orchestrator's merge condition for the PR of `T-MG-2`** (free; same Mac, one session; not a
+verifier check). Commands: (1) `run_all --no-switch-arms` on `origin/main` and on the branch; (2) the probe on
+the branch; (3) on the branch, the same file uploaded a second time into one scratch site; (4)
+`run_product_pairs` on `origin/main` and on the branch. First line that applies:
+
+| What M13 shows | Then |
+|---|---|
+| `set_version` or `cases_sha256` differ between the runs, or the count of the kind's episodes on `main` (`meta.episodes_by_source`) differs from M12's piece count | not comparable; reported; nothing tuned |
+| A case that passes on `main` fails on the branch, or any case matches more episodes on the branch | the PR stays open; architect pass |
+| The branch's count of the kind in R02, or its total of the kind, differs from M12's joined counts; or the probe on the branch still finds pieces to join | the kind and the probe disagree; back to the architect with both counts |
+| `run_product_pairs`: a fault family of a pair kind is found less often on the branch | the PR stays open for Eugene with the two reports (the gate evidence of PR-G3 moved) |
+| None of the above | the PR goes to Eugene with: the R02, R03, R11, R12 lines; the joined episodes with their length bands and what they hold; B1 to B8; F40 with the binding's state on both runs; step 3's result (reported, not a condition: calibration weeks, state and row count on the second upload) |
+
+Pins, by Grep over `src/` and `tests/` before the plan:
+
+- **Not moved:** `merge_runs` and `SITE_DETECTOR_EPISODE_GAP_MINUTES` (pinned at
+  `tests/models/test_site_detection_contracts.py:140-149`; read by `stuck_tolerant.py:382`,
+  `pinned_at_limit.py:84`, `relation_breaks.py:362`, and tests of those kinds); `episodes_from_alerts`
+  (`tests/models/test_site_detection_residual_rule.py`); `EPISODE_GAP_SECONDS` and
+  `ANOMALY_EPISODE_GAP_SECONDS` (another path, F37); `SITE_REGIME_EPISODE_GAP_HOURS`. No constant of
+  `src/config.py` is added or changed.
+- **No new kind, no switch change:** the registry and switch pins (`test_site_detection_contracts.py:44-51`,
+  `test_site_detection_pair_checks.py:156-158`, `test_site_detection_switch.py`, `_kill_switch.py`),
+  `types.json`, `test_schema.py` and `cases.json` do not move.
+- **No test pins that a pair kind lacks** `continues_episodes`, `episode_gap_hours` or `detects_with_context`
+  (the two lists at `test_site_detection_pinned_at_limit.py:384` and `_setpoint_check.py:304` are about their
+  own kinds).
+- **May move, in the scope of `T-MG-2`:** `tests/models/test_site_detection_pair_checks.py`,
+  `test_site_detection_pair_context.py`, `test_site_detection_crop_assumption.py`, only where a test fails for
+  the one reason that two of its episodes less than a day apart are now one. 48 files under `tests/` name a
+  pair kind; which of the others count pair episodes less than a day apart is not known without a run. The
+  task has a stop rule for them (the lesson of ADR-115 and ADR-116).
+- Research code with its own 60 min (`tests/research/injection/test_metrics.py:69`, `lstm/score_detector.py:62`,
+  `relation/rule_v2.py:71`) merges its own alerts and is not the product's gap. `run_product_pairs` counts the
+  product's rows: M13 step 4.
+
+#### 11.12.8 Limits
+
+- Nothing was run. No count here is measured by this pass.
+- MG1 was chosen after the trace showed nightly pieces: not a blind rule. It types no number and reads no
+  label; M12 is its only test, on one site, one file, one binding.
+- "One day cycle" joins any two episodes of one pair within a day, related or not (B5). At a site with a
+  noisy pair the joined episode can run for weeks and holds false pieces with true ones; the probe counts what
+  each joined episode holds, and the labels are rules, not a person's judgement (ADR-047).
+- Across runs the join is by time only: the band and the marked period are not checked there, and a row left
+  ongoing is continued from its `updated_at` (the limit of §11.8.9 Decision 3).
+- `pair_psychrometric` and `pair_redundant` get the rule unmeasured (D47).
+- The generated cases are not scored by the probe; M13 step 1 scores them.
+- How `run_product_pairs` matches an episode to a fault was not read. A joined episode keeps its first piece's
+  `detected`; a fault that begins within a day after an earlier piece is then "detected" before it began.
+  M13 step 4 measures; the reading is fixed above.
+- Not verified (no shell): that `slope_probe.py` on `origin/main` offers reusable functions for the binding,
+  the labels and the fold loop (`T-MG-1` reads it in STEP 0); that the stored evidence of every pair row holds
+  `k` and `window_minutes`; which existing tests fail under MG1; the Mac paths (those of `T-SL-1`).
 - No score and no test count is briefed.
