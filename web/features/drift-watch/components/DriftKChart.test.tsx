@@ -13,7 +13,7 @@ import type {
 } from "@/features/drift-watch/api/driftWatch";
 import { DriftKChart, type RibbonHref } from "@/features/drift-watch/components/DriftKChart";
 import { CHART_WINDOW_KEYS } from "@/features/drift-watch/lib/driftChartWindow";
-import { formatTs } from "@/features/drift-watch/lib/driftFormat";
+import { axisTickValues, formatDate, formatTs } from "@/features/drift-watch/lib/driftFormat";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
 import { LABEL_OFFSET_PX, PLOT_RIGHT_PX } from "@/features/drift-watch/lib/plotGeometry";
 
@@ -404,7 +404,9 @@ describe("DriftKChart", () => {
     const gap = screen.getByTestId("headline-gap");
     expect(gap).toHaveTextContent("+2.0 u");
     expect(gap.className).toContain("text-sev-critical");
-    expect(screen.getByText("gap now (target vs reference)")).toBeInTheDocument();
+    expect(screen.getByTestId("headline-gap-caption").textContent).toBe(
+      `gap at end of data, ${formatDate(YEAR_TO)} (target vs reference)`,
+    );
     expect(screen.getByTestId("headline-days")).toHaveTextContent("20 days");
     expect(screen.getByText("since drift started")).toBeInTheDocument();
     expect(screen.getByTestId("headline-speed").textContent).toBe("+0.1 u/day");
@@ -451,6 +453,55 @@ describe("DriftKChart", () => {
     expect(screen.getByTestId("series-mismatch-note")).toHaveTextContent(
       "The lines are a replay from calibration. Replay alarms that are not recorded episodes are not shown.",
     );
+  });
+
+  it("gives both y axes the one dot-decimal tick formatter", () => {
+    mount();
+    const main = lastChart(MAIN_HEIGHT);
+    const score = lastChart(SCORE_HEIGHT);
+    expect(main?.options.axes?.[1]?.values).toBe(axisTickValues);
+    expect(score?.options.axes?.[1]?.values).toBe(axisTickValues);
+  });
+
+  it("shows the year strip when the year arrives without new chart options", () => {
+    // The page's first paint: the last 13 weeks hold the default window; the year is pending.
+    const tailFrom = YEAR_TO - 13 * 7 * DAY;
+    const tail = series({
+      window_start: iso(tailFrom),
+      points: rawIn(series(), tailFrom, YEAR_TO),
+    });
+    const bounds = { fromMs: YEAR_FROM, toMs: YEAR_TO };
+    const page = (year: DriftSeries | null) => (
+      <NuqsTestingAdapter hasMemory>
+        <DriftKChart
+          inputId={INPUT}
+          series={tail}
+          episode={PAGE_EPISODE}
+          highlightKey={HIGHLIGHT}
+          yearBounds={bounds}
+          year={year}
+        />
+      </NuqsTestingAdapter>
+    );
+    const { rerender } = render(page(null));
+    expect(screen.getByTestId("year-strip-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("year-strip")).toBeNull();
+    expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "tail");
+    const mainOptions = lastChart(MAIN_HEIGHT)?.options;
+    const scoreOptions = lastChart(SCORE_HEIGHT)?.options;
+    expect(mainOptions).toBeDefined();
+    expect(scoreOptions).toBeDefined();
+    const seen = charts.length;
+
+    rerender(page(series()));
+    expect(screen.getByTestId("year-strip")).toBeInTheDocument();
+    expect(screen.queryByTestId("year-strip-loading")).toBeNull();
+    expect(screen.getByTestId("year-window")).toBeInTheDocument();
+    // The charts were drawn again with the same options objects: only data may change (DK-6 M1).
+    expect(charts.length).toBeGreaterThan(seen);
+    expect(lastChart(MAIN_HEIGHT)?.options).toBe(mainOptions);
+    expect(lastChart(SCORE_HEIGHT)?.options).toBe(scoreOptions);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("draws the time axis labels once", () => {

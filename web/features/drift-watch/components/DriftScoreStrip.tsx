@@ -8,7 +8,7 @@ import { UPlotChart } from "@/components/charts/UPlotChart";
 import { DriftGutterLabel } from "@/features/drift-watch/components/DriftGutterLabel";
 import { DriftYTitle } from "@/features/drift-watch/components/DriftYTitle";
 import type { ScoreChartData } from "@/features/drift-watch/lib/driftChartData";
-import { formatTs } from "@/features/drift-watch/lib/driftFormat";
+import { axisTickValues, formatTs } from "@/features/drift-watch/lib/driftFormat";
 import {
   LINE_COLOR_TOKEN,
   labelTops,
@@ -91,7 +91,7 @@ export function DriftScoreStrip({ score, detectedTs, xRange, syncKey }: DriftSco
       axes: [
         { show: true },
         // No uPlot label: the title is a horizontal span above the axis (DriftYTitle).
-        { size: Y_AXIS_SIZE_PX },
+        { size: Y_AXIS_SIZE_PX, values: axisTickValues },
       ],
       legend: { show: false },
       cursor: { sync: { key: syncKey } },

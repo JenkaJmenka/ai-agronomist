@@ -10,7 +10,7 @@ import type {
 } from "@/features/drift-watch/api/driftWatch";
 import type { ChartMode } from "@/features/drift-watch/lib/driftChartData";
 import { DAY_MS, HOUR_MS } from "@/features/drift-watch/lib/driftChartWindow";
-import { DASH } from "@/features/drift-watch/lib/driftFormat";
+import { DASH, formatDecimal } from "@/features/drift-watch/lib/driftFormat";
 
 const finite = (value: number | null | undefined): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -30,6 +30,8 @@ export function dataEndMs(points: readonly DriftSeriesPoint[]): number | null {
 export interface GapNow {
   readonly value: number | null;
   readonly critical: boolean;
+  /** End of the data the mean was taken up to (epoch ms); null without points. */
+  readonly endMs: number | null;
 }
 
 /**
@@ -41,7 +43,7 @@ export function gapNow(
   mode: ChartMode,
 ): GapNow {
   const end = dataEndMs(series.points);
-  if (end === null) return { value: null, critical: false };
+  if (end === null) return { value: null, critical: false, endMs: null };
   const recent = series.points.filter((p) => {
     const ms = Date.parse(p.ts);
     return Number.isFinite(ms) && ms > end - DAY_MS && ms <= end;
@@ -63,7 +65,21 @@ export function gapNow(
   return {
     value: mean(gaps),
     critical: meanAbs !== null && meanAbs >= series.alert_floor,
+    endMs: end,
   };
+}
+
+/**
+ * True when the gap, as printed (one decimal), has the sign opposite to the episode's direction
+ * (ADR-117 H2): above 0 for a "-" episode, below 0 for a "+" one. False for null, for a value
+ * that prints as 0.0 and without a direction.
+ */
+export function gapOpposesEpisode(value: number | null, direction: string | null): boolean {
+  if (value === null || !Number.isFinite(value)) return false;
+  const rounded = Math.round(value * 10) / 10;
+  if (direction === "-") return rounded > 0;
+  if (direction === "+") return rounded < 0;
+  return false;
 }
 
 export interface DriftSpan {
@@ -138,7 +154,7 @@ export function driftSpeedPerDay(
 export function formatSignedValue(value: number | null, unit: string): string {
   if (value === null || !Number.isFinite(value)) return DASH;
   const rounded = Math.round(value * 10) / 10;
-  const text = `${rounded < 0 ? "-" : "+"}${Math.abs(rounded).toFixed(1)}`;
+  const text = `${rounded < 0 ? "-" : "+"}${formatDecimal(Math.abs(rounded), 1)}`;
   const u = unit.trim();
   return u ? `${text} ${u}` : text;
 }
@@ -165,14 +181,13 @@ export function formatSignedAdaptive(value: number | null, unit: string): string
   const withUnit = (text: string) => (u ? `${text} ${u}` : text);
   let decimals = adaptiveDecimals(Math.abs(value));
   if (decimals === null) return withUnit("0");
-  let rounded = Number(Math.abs(value).toFixed(decimals));
+  let rounded = Number(formatDecimal(Math.abs(value), decimals));
   const settled = adaptiveDecimals(rounded);
   if (settled !== null && settled < decimals) {
     decimals = settled;
-    rounded = Number(Math.abs(value).toFixed(decimals));
+    rounded = Number(formatDecimal(Math.abs(value), decimals));
   }
-  const digits = rounded
-    .toFixed(decimals)
+  const digits = formatDecimal(rounded, decimals)
     .replace(/(\.\d*?)0+$/, "$1")
     .replace(/\.$/, "");
   return withUnit(`${value < 0 ? "-" : "+"}${digits}`);

@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DriftChartThumbnail } from "@/features/drift-watch/components/DriftChartThumbnail";
+import { DriftSparkline } from "@/features/drift-watch/components/DriftSparkline";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
 import { linePaths } from "@/features/drift-watch/lib/miniChart";
 
@@ -214,5 +215,76 @@ describe("DriftChartThumbnail", () => {
     expect(screen.getByTestId("thumbnail-reference").getAttribute("d")).toBe(raw[1]);
     // Starts at the first reading: no 18 h gap as a mean would leave.
     expect(raw[0]).toMatch(/^M0 /);
+  });
+
+  it("uses the series the table sparkline loaded and sends no request for an episode inside it", async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve(series()) }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DriftSparkline inputId="in_x" channel="chan_x" spanFrom={at(4)} spanTo={at(6)} />
+        <DriftChartThumbnail
+          inputId="in_x"
+          channel="chan_x"
+          focus={{ episodeKey: episodeKey("in_x", "+", at(4)), episodeTs: at(4) }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId("drift-sparkline")).toBeInTheDocument();
+    expect(await screen.findByTestId("drift-thumbnail")).toBeInTheDocument();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]), "http://x");
+    expect(url.searchParams.has("start")).toBe(false);
+  });
+
+  it("asks for 13 weeks around an episode older than the last 13 weeks", async () => {
+    const WEEK = 7 * 24 * 3600_000;
+    const end = Date.parse(at(10));
+    const episodeTs = new Date(end - 20 * WEEK).toISOString();
+    // The focused series: a falling deviation over the 13 weeks around the episode.
+    const fetchMock = vi.fn((input: string) => {
+      const url = new URL(String(input), "http://x");
+      const start = url.searchParams.get("start");
+      const stop = url.searchParams.get("end");
+      const body =
+        start && stop
+          ? series({
+              kind: "virtual_sensor",
+              window_start: start,
+              window_end: stop,
+              points: [
+                { ts: start, dev: 3 },
+                { ts: episodeTs, dev: 1 },
+                { ts: stop, dev: -1 },
+              ],
+            })
+          : series();
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DriftChartThumbnail
+          inputId="in_x"
+          channel="chan_x"
+          focus={{ episodeKey: episodeKey("in_x", "-", episodeTs), episodeTs }}
+        />
+      </QueryClientProvider>,
+    );
+    const svg = await screen.findByTestId("drift-thumbnail");
+    // Drawn from the focused series (deviation mode), not the shared paired one.
+    expect(svg.getAttribute("data-mode")).toBe("deviation");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const second = new URL(String((fetchMock.mock.calls[1] as unknown[])[0]), "http://x");
+    const startMs = Date.parse(second.searchParams.get("start") ?? "");
+    const endMs = Date.parse(second.searchParams.get("end") ?? "");
+    expect(endMs - startMs).toBe(13 * WEEK);
+    expect(startMs).toBeLessThanOrEqual(Date.parse(episodeTs));
+    expect(endMs).toBeGreaterThanOrEqual(Date.parse(episodeTs));
   });
 });

@@ -12,6 +12,7 @@ import {
   formatSignedAdaptive,
   formatSignedValue,
   gapNow,
+  gapOpposesEpisode,
 } from "@/features/drift-watch/lib/driftHeadline";
 
 const T0 = Date.parse("2026-10-01T00:00:00Z");
@@ -62,6 +63,7 @@ describe("drift headline numbers", () => {
     expect(gapNow({ points, alert_floor: 0.5 }, "deviation")).toEqual({
       value: 0,
       critical: true,
+      endMs: T0 + 47 * HOUR_MS,
     });
     expect(gapNow({ points, alert_floor: 0.4 }, "deviation").critical).toBe(true);
     expect(gapNow({ points, alert_floor: 0.51 }, "deviation").critical).toBe(false);
@@ -74,6 +76,7 @@ describe("drift headline numbers", () => {
     expect(gapNow({ points: paired, alert_floor: 0.5 }, "paired")).toEqual({
       value: 2,
       critical: false,
+      endMs: T0 + 29 * HOUR_MS,
     });
   });
 
@@ -131,12 +134,14 @@ describe("drift headline numbers", () => {
     expect(gapNow({ points: [], alert_floor: 0.5 }, "paired")).toEqual({
       value: null,
       critical: false,
+      endMs: null,
     });
     // Points without any finite value.
     const blank = hours(5).map((h) => pt(h, { target: null, reference: null, dev: null }));
     expect(gapNow({ points: blank, alert_floor: 0.5 }, "deviation")).toEqual({
       value: null,
       critical: false,
+      endMs: T0 + 4 * HOUR_MS,
     });
 
     expect(driftSpan(null, T0)).toBeNull();
@@ -174,5 +179,29 @@ describe("drift headline numbers", () => {
     // No unit, no trailing space; never an exponent.
     expect(formatSignedAdaptive(0.0012, "")).toBe("+0.0012");
     expect(formatSignedAdaptive(-1234567, " ")).toBe("-1234567");
+  });
+
+  it("returns the end of the data with the gap", () => {
+    // The last parseable point is at hour 35; a bad timestamp after it is skipped.
+    const points = [...hours(36).map((h) => pt(h, { dev: 1 })), { ts: "bad", dev: 9 }];
+    expect(gapNow({ points, alert_floor: 0.5 }, "deviation").endMs).toBe(T0 + 35 * HOUR_MS);
+    expect(gapNow({ points: [], alert_floor: 0.5 }, "deviation").endMs).toBeNull();
+  });
+
+  it("calls a gap opposite only when its printed sign is against the episode direction", () => {
+    // A downward episode with a positive gap, an upward one with a negative gap.
+    expect(gapOpposesEpisode(3.8, "-")).toBe(true);
+    expect(gapOpposesEpisode(-1, "+")).toBe(true);
+    // The gap follows the episode.
+    expect(gapOpposesEpisode(-2.1, "-")).toBe(false);
+    expect(gapOpposesEpisode(0.7, "+")).toBe(false);
+    // Values that print as 0.0 (or -0.0 before the sign rule) are never opposite.
+    expect(gapOpposesEpisode(0.04, "-")).toBe(false);
+    expect(gapOpposesEpisode(-0.04, "+")).toBe(false);
+    // The smallest value that prints as +0.1 is opposite.
+    expect(gapOpposesEpisode(0.05, "-")).toBe(true);
+    // No value or no direction.
+    expect(gapOpposesEpisode(null, "-")).toBe(false);
+    expect(gapOpposesEpisode(3.8, null)).toBe(false);
   });
 });
