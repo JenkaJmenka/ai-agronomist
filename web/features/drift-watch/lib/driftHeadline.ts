@@ -82,6 +82,19 @@ export function gapOpposesEpisode(value: number | null, direction: string | null
   return false;
 }
 
+/**
+ * True when the end of the data lies after the end of the shown chart window (ADR-118 D4), so the
+ * gap belongs to a moment the chart does not show. False unless both are finite numbers.
+ */
+export function gapAfterWindow(
+  endMs: number | null,
+  windowToMs: number | null | undefined,
+): boolean {
+  const end = finite(endMs);
+  const windowTo = finite(windowToMs);
+  return end !== null && windowTo !== null && end > windowTo;
+}
+
 export interface DriftSpan {
   readonly startMs: number;
   readonly endMs: number;

@@ -3,11 +3,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { DriftHeadlineNumbers } from "@/features/drift-watch/components/DriftHeadlineNumbers";
 import type { ChartMode } from "@/features/drift-watch/lib/driftChartData";
-import { DASH, formatDate } from "@/features/drift-watch/lib/driftFormat";
+import { DASH, formatDate, formatTs } from "@/features/drift-watch/lib/driftFormat";
 import type { GapNow } from "@/features/drift-watch/lib/driftHeadline";
 
 const END = Date.parse("2026-12-27T23:00:00Z");
 const FIRST_DETECTED = "2026-12-10T06:00:00Z";
+const DAY = 24 * 3_600_000;
 
 interface Props {
   readonly mode?: ChartMode;
@@ -15,6 +16,7 @@ interface Props {
   readonly direction?: string | null;
   readonly speedPerDay?: number | null;
   readonly speedPending?: boolean;
+  readonly windowEndMs?: number | null;
 }
 
 function mount({
@@ -23,6 +25,7 @@ function mount({
   direction = "-",
   speedPerDay = 0.12,
   speedPending,
+  windowEndMs,
 }: Props = {}) {
   render(
     <DriftHeadlineNumbers
@@ -34,6 +37,7 @@ function mount({
       speedPending={speedPending}
       ongoing
       episode={direction ? { direction, first_detected_ts: FIRST_DETECTED } : null}
+      windowEndMs={windowEndMs}
     />,
   );
 }
@@ -111,6 +115,37 @@ describe("DriftHeadlineNumbers", () => {
     const calm = screen.getByTestId("headline-gap");
     expect(calm).toHaveAttribute("data-critical", "false");
     expect(calm).not.toHaveClass("text-sev-critical");
+  });
+
+  it("adds a line when the end of the data is after the chart window", () => {
+    const windowEndMs = END - 4 * DAY;
+    mount({ direction: "-", gap: { value: 3.8 }, windowEndMs });
+    const line = screen.getByTestId("headline-gap-later");
+    expect(line.textContent).toBe(
+      `later than the chart below, which ends ${formatTs(windowEndMs)}`,
+    );
+    expect(line).toHaveClass("text-text-muted");
+    expect(screen.getByTestId("headline-gap-caption").textContent).toBe(
+      `gap at end of data, ${formatDate(END)} (target vs reference)`,
+    );
+    expect(screen.getByTestId("headline-gap")).toHaveTextContent("+3.8 u");
+    expect(screen.getByTestId("headline-gap-opposite")).toBeInTheDocument();
+  });
+
+  it("adds no line when the window holds the end of the data, the gap has no value or no window is given", () => {
+    mount({ windowEndMs: END });
+    expect(screen.getByTestId("headline-gap-caption")).toBeInTheDocument();
+    expect(screen.queryByTestId("headline-gap-later")).toBeNull();
+    cleanup();
+
+    mount({ gap: { value: null, endMs: END }, windowEndMs: END - 4 * DAY });
+    expect(screen.getByTestId("headline-gap-caption")).toBeInTheDocument();
+    expect(screen.queryByTestId("headline-gap-later")).toBeNull();
+    cleanup();
+
+    mount({ gap: { value: 3.8, endMs: END } });
+    expect(screen.getByTestId("headline-gap-caption")).toBeInTheDocument();
+    expect(screen.queryByTestId("headline-gap-later")).toBeNull();
   });
 
   it("marks the speed as pending until its series has arrived", () => {
