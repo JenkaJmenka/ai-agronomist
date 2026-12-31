@@ -122,6 +122,13 @@ async def _seed(session: AsyncSession, cadence: int) -> None:
     )
 
 
+def _override_for(session: AsyncSession):
+    async def override():
+        yield session
+
+    return override
+
+
 def _parse_line(caplog: pytest.LogCaptureFixture) -> dict[str, int]:
     lines = [
         r.getMessage() for r in caplog.records
@@ -161,10 +168,7 @@ async def test_timing_harness(
                     f"{time.perf_counter() - t_seed:.1f} s", flush=True,
                 )
 
-                async def override(s: AsyncSession = session):
-                    yield s
-
-                app.dependency_overrides[get_db] = override
+                app.dependency_overrides[get_db] = _override_for(session)
                 try:
                     with TestClient(app) as client:
                         for name, params in REQUESTS:
