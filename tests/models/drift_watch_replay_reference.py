@@ -31,7 +31,12 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-from src.config import DRIFT_WATCH_BASELINE_WEEKS, DRIFT_WATCH_QUIET_HOURS, DRIFT_WATCH_REFIT_INTERVAL_WEEKS
+from src.config import (
+    DRIFT_WATCH_BASELINE_WEEKS,
+    DRIFT_WATCH_ELEVATED_Z_CEIL,
+    DRIFT_WATCH_QUIET_HOURS,
+    DRIFT_WATCH_REFIT_INTERVAL_WEEKS,
+)
 from src.models.drift_watch import (
     REPLAY_COLUMNS,
     CalibrationResult,
