@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -131,6 +131,74 @@ function seriesCalls(fetchMock: ReturnType<typeof mount>): URL[] {
     .filter((url) => url.pathname.endsWith("/series"));
 }
 
+/** A series request held by the mock until the test releases it. */
+interface Held {
+  readonly url: URL;
+  readonly release: () => void;
+}
+
+const spanWeeks = (url: URL): number | null => {
+  const start = url.searchParams.get("start");
+  const end = url.searchParams.get("end");
+  return start && end ? (Date.parse(end) - Date.parse(start)) / WEEK : null;
+};
+/** The year request: start and end 52 weeks apart. */
+const isYear = (url: URL) => spanWeeks(url) === 52;
+const isDefault = (url: URL) => !url.searchParams.has("start") && !url.searchParams.has("end");
+
+/**
+ * Mount with a series mock that answers each request with its own range (window_start/end equal
+ * to start/end when sent, else the last 13 weeks), holds the requests `hold` matches until
+ * `release` is called, and answers 500 to those `fail` matches.
+ */
+function mountHeld(
+  search: string,
+  hold: (url: URL) => boolean,
+  fail: (url: URL) => boolean = () => false,
+) {
+  const held: Held[] = [];
+  const fetchMock = vi.fn((url: string, _init?: RequestInit) => {
+    const parsed = new URL(String(url), "http://x");
+    const path = parsed.pathname;
+    if (!path.endsWith("/series")) {
+      const body = path.endsWith("/inputs") ? [INPUT] : [EPISODE];
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    }
+    const start = parsed.searchParams.get("start");
+    const end = parsed.searchParams.get("end");
+    const body =
+      start && end ? seriesPayload({ window_start: start, window_end: end }) : seriesPayload();
+    const answer = fail(parsed)
+      ? { ok: false, status: 500, json: () => Promise.resolve({}) }
+      : { ok: true, status: 200, json: () => Promise.resolve(body) };
+    if (!hold(parsed)) return Promise.resolve(answer);
+    return new Promise((resolve) => {
+      held.push({ url: parsed, release: () => resolve(answer) });
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  nav.search = search;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <NuqsTestingAdapter searchParams={search} hasMemory>
+      <QueryClientProvider client={client}>
+        <DriftChartPageView />
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  const release = async (match: (url: URL) => boolean) => {
+    const due = held.filter((h) => match(h.url));
+    expect(due.length).toBeGreaterThan(0);
+    await act(async () => {
+      for (const h of due) h.release();
+    });
+  };
+  return { fetchMock, release };
+}
+
+/** Let pending promises and effects run, so a request that would follow has been sent. */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -146,7 +214,7 @@ describe("DriftChartPageView", () => {
       `First detected ${formatTs(DETECTED)} · offset +0.420 · ongoing`,
     );
     expect(screen.getByTestId("chart-main")).toBeInTheDocument();
-    expect(screen.getByTestId("year-strip")).toBeInTheDocument();
+    expect(await screen.findByTestId("year-strip")).toBeInTheDocument();
     expect(screen.getByTestId("headline-days")).not.toHaveTextContent(DASH);
     // No review buttons on this page (ADR-117 section 4).
     expect(screen.queryByRole("button", { name: /confirm|false alarm/i })).toBeNull();
@@ -248,5 +316,88 @@ describe("DriftChartPageView", () => {
     for (const dropped of ["chartFrom", "chartTo", "zz_unknown"]) {
       expect(url.searchParams.has(dropped)).toBe(false);
     }
+  });
+
+  it("draws the numbers and both charts from the first series while the year is pending", async () => {
+    const { fetchMock, release } = mountHeld(EPISODE_LINK, isYear);
+    const k = await screen.findByTestId("drift-k");
+    expect(screen.getByTestId("headline-gap").textContent).not.toBe(DASH);
+    expect(screen.getByTestId("headline-gap")).toHaveTextContent("u");
+    expect(screen.getByTestId("chart-main")).toBeInTheDocument();
+    expect(screen.getByTestId("chart-score")).toBeInTheDocument();
+    expect(k).toHaveAttribute("data-source", "tail");
+    expect(screen.getByTestId("year-strip-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("year-window")).toBeNull();
+    await waitFor(() => expect(seriesCalls(fetchMock)).toHaveLength(2));
+    await settle();
+    const calls = seriesCalls(fetchMock);
+    expect(calls).toHaveLength(2);
+    expect(isDefault(calls[0] as URL)).toBe(true);
+    expect(isYear(calls[1] as URL)).toBe(true);
+
+    await release(isYear);
+    expect(await screen.findByTestId("year-window")).toBeInTheDocument();
+    expect(screen.queryByTestId("year-strip-loading")).toBeNull();
+    expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "tail");
+    expect(screen.getByTestId("chart-main")).toBeInTheDocument();
+  });
+
+  it("does not ask for the year before the first series has arrived", async () => {
+    const { fetchMock, release } = mountHeld(EPISODE_LINK, isDefault);
+    await waitFor(() => expect(seriesCalls(fetchMock)).toHaveLength(1));
+    await settle();
+    expect(seriesCalls(fetchMock)).toHaveLength(1);
+    expect(isDefault(seriesCalls(fetchMock)[0] as URL)).toBe(true);
+    expect(screen.getByTestId("series-loading")).toBeInTheDocument();
+
+    await release(isDefault);
+    await waitFor(() => expect(seriesCalls(fetchMock)).toHaveLength(2));
+    const second = seriesCalls(fetchMock)[1];
+    expect(second?.searchParams.get("end")).toBe(iso(YEAR_END_MS));
+    expect(second?.searchParams.get("start")).toBe(iso(YEAR_END_MS - 52 * WEEK));
+  });
+
+  it("asks for the selected window alone when it is older than the last 13 weeks", async () => {
+    const chartFrom = iso(YEAR_END_MS - 30 * WEEK);
+    const chartTo = iso(YEAR_END_MS - 27 * WEEK);
+    const search = new URLSearchParams(EPISODE_LINK);
+    search.set("chartFrom", chartFrom);
+    search.set("chartTo", chartTo);
+    const { fetchMock, release } = mountHeld(search.toString(), (url) => !isDefault(url));
+    await waitFor(() => expect(seriesCalls(fetchMock)).toHaveLength(2));
+    await settle();
+    const calls = seriesCalls(fetchMock);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.searchParams.get("start")).toBe(chartFrom);
+    expect(calls[1]?.searchParams.get("end")).toBe(chartTo);
+    expect(calls.some(isYear)).toBe(false);
+    expect(screen.getByTestId("headline-gap").textContent).not.toBe(DASH);
+    expect(screen.getByTestId("chart-window-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("chart-main")).toBeNull();
+    expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "none");
+
+    await release((url) => spanWeeks(url) === 3);
+    expect(await screen.findByTestId("chart-main")).toBeInTheDocument();
+    expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "window");
+    expect(screen.queryByTestId("chart-window-loading")).toBeNull();
+    await waitFor(() => expect(seriesCalls(fetchMock).some(isYear)).toBe(true));
+
+    await release(isYear);
+    await waitFor(() =>
+      expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "year"),
+    );
+    expect(screen.getByTestId("year-window")).toBeInTheDocument();
+  });
+
+  it("keeps the charts and says the year failed when the year request fails", async () => {
+    mountHeld(EPISODE_LINK, () => false, isYear);
+    const error = await screen.findByTestId("year-strip-error");
+    expect(error).toHaveAttribute("role", "alert");
+    expect(error).toHaveTextContent("Could not load the full year:");
+    expect(error).toHaveTextContent("500");
+    expect(screen.getByTestId("chart-main")).toBeInTheDocument();
+    expect(screen.getByTestId("drift-k")).toHaveAttribute("data-source", "tail");
+    expect(screen.queryByTestId("year-window")).toBeNull();
+    expect(screen.queryByTestId("year-strip-loading")).toBeNull();
   });
 });

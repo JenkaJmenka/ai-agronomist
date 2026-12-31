@@ -12,8 +12,10 @@ import {
   fetchDriftWatchEpisodes,
   fetchDriftWatchInputs,
   fetchDriftWatchSeries,
+  fetchDriftWatchSeriesRange,
   postDriftWatchFeedback,
 } from "@/features/drift-watch/api/driftWatch";
+import type { ChartWindow } from "@/features/drift-watch/lib/driftChartWindow";
 import { STALE_TIME_MS } from "@/lib/query";
 
 /** Drift watch inputs (monitor specs) for the current tenant/greenhouse. */
@@ -91,5 +93,27 @@ export function useDriftWatchSeries(
     queryFn: () => fetchDriftWatchSeries({ tenant, gh, inputId, weeks, focusTs }),
     staleTime: STALE_TIME_MS.anomaliesInWindow,
     enabled,
+  });
+}
+
+/**
+ * Replayed drift series for one input over an explicit range: one request with start and end
+ * (ADR-117 L1). Its key sits under ["drift-watch", "series", tenant, gh, inputId], so a feedback
+ * mutation refetches it as well. Nothing is fetched while `range` is null or `enabled` is false.
+ */
+export function useDriftWatchSeriesRange(
+  tenant: string,
+  gh: string,
+  inputId: string,
+  range: ChartWindow | null,
+  enabled: boolean,
+) {
+  const startMs = range?.fromMs ?? Number.NaN;
+  const endMs = range?.toMs ?? Number.NaN;
+  return useQuery<DriftSeries, Error>({
+    queryKey: ["drift-watch", "series", tenant, gh, inputId, "range", startMs, endMs],
+    queryFn: () => fetchDriftWatchSeriesRange({ tenant, gh, inputId, startMs, endMs }),
+    staleTime: STALE_TIME_MS.anomaliesInWindow,
+    enabled: enabled && range !== null,
   });
 }

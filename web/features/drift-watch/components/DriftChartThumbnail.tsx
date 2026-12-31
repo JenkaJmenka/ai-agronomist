@@ -3,16 +3,23 @@
 import { useMemo } from "react";
 
 import { Skeleton } from "@/components/ui/Skeleton";
-import type { DriftSeries, DriftSeriesPoint } from "@/features/drift-watch/api/driftWatch";
+import {
+  type DriftSeries,
+  type DriftSeriesPoint,
+  seriesWindow,
+} from "@/features/drift-watch/api/driftWatch";
 import type { DriftFocus } from "@/features/drift-watch/hooks/useDriftDeepLink";
-import { useDriftWatchSeries } from "@/features/drift-watch/hooks/useDriftWatch";
+import {
+  useDriftWatchSeries,
+  useDriftWatchSeriesRange,
+} from "@/features/drift-watch/hooks/useDriftWatch";
 import {
   chartMode,
   type EpisodeRibbon,
   episodeRibbons,
   RIBBON_LABEL_TOKEN,
 } from "@/features/drift-watch/lib/driftChartData";
-import { RAW_MAX_WINDOW_MS } from "@/features/drift-watch/lib/driftChartWindow";
+import { type ChartWindow, RAW_MAX_WINDOW_MS } from "@/features/drift-watch/lib/driftChartWindow";
 import { MEAN_SPAN_MS, meanPoints } from "@/features/drift-watch/lib/driftSmoothing";
 import {
   areaBetweenPath,
@@ -23,7 +30,7 @@ import {
 } from "@/features/drift-watch/lib/miniChart";
 import { useScope } from "@/lib/useScope";
 
-/** The panel's series: the same 13-week query the panel's charts used, so the cache is shared. */
+/** The panel's series: the table sparkline's 13-week query, so the cache is shared (ADR-117 L4). */
 const THUMBNAIL_WEEKS = 13;
 /** viewBox units; the SVG is stretched to 100 % of the panel's width. */
 const VIEW_WIDTH = 400;
@@ -107,6 +114,25 @@ function geometryOf(series: DriftSeries, inputId: string, highlightKey: string |
   } satisfies Geometry;
 }
 
+/**
+ * The 13 weeks around an episode outside the shared series (ADR-117 L4), anchored on that
+ * series' window_end as `fetchDriftWatchSeries` does; null when the shared series holds the
+ * episode (or there is none, or it is not loaded yet).
+ */
+function focusedRange(
+  shared: DriftSeries | undefined,
+  episodeTs: string | null,
+): ChartWindow | null {
+  if (!shared || shared.reason || !episodeTs) return null;
+  const focusMs = Date.parse(episodeTs);
+  if (!Number.isFinite(focusMs)) return null;
+  const startMs = Date.parse(shared.window_start);
+  const endMs = Date.parse(shared.window_end);
+  if (startMs <= focusMs && focusMs <= endMs) return null;
+  const win = seriesWindow(endMs, THUMBNAIL_WEEKS, focusMs);
+  return win ? { fromMs: win.startMs, toMs: win.endMs } : null;
+}
+
 function NoThumbnail({ reason }: { readonly reason: string }) {
   return (
     <p className="text-sm text-text-muted" title={reason} data-testid="thumbnail-none">
@@ -129,14 +155,11 @@ const lineProps = {
  */
 export function DriftChartThumbnail({ inputId, channel, focus }: DriftChartThumbnailProps) {
   const { tenant, gh } = useScope();
-  const query = useDriftWatchSeries(
-    tenant,
-    gh,
-    inputId,
-    THUMBNAIL_WEEKS,
-    true,
-    focus?.episodeTs ?? null,
-  );
+  // The sparkline's series first; a second request only for an episode outside it.
+  const shared = useDriftWatchSeries(tenant, gh, inputId, THUMBNAIL_WEEKS, true, null);
+  const range = focusedRange(shared.data, focus?.episodeTs ?? null);
+  const focused = useDriftWatchSeriesRange(tenant, gh, inputId, range, range !== null);
+  const query = range ? focused : shared;
   const series = query.data;
   const highlightKey = focus?.episodeKey ?? null;
   const geometry = useMemo(

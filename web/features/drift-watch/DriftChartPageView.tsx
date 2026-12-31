@@ -7,11 +7,11 @@ import { Suspense, useCallback } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { DriftSeriesEpisode } from "@/features/drift-watch/api/driftWatch";
 import { DriftKChart, type RibbonHref } from "@/features/drift-watch/components/DriftKChart";
+import { useDriftChartSeries } from "@/features/drift-watch/hooks/useDriftChartSeries";
 import { useDriftPanelTarget } from "@/features/drift-watch/hooks/useDriftPanelTarget";
 import {
   useDriftWatchEpisodes,
   useDriftWatchInputs,
-  useDriftWatchSeries,
 } from "@/features/drift-watch/hooks/useDriftWatch";
 import { type ChartWindow, toIsoHour } from "@/features/drift-watch/lib/driftChartWindow";
 import { DASH, directionArrow, formatTs, offsetText } from "@/features/drift-watch/lib/driftFormat";
@@ -20,9 +20,6 @@ import {
   buildDriftWatchHref,
 } from "@/features/drift-watch/lib/driftWatchLink";
 import { useScope } from "@/lib/useScope";
-
-/** The year the page loads: 52 weeks ending at the input's last processed timestamp (ADR-117 D3). */
-const YEAR_WEEKS = 52;
 
 // ---------------------------------------------------------------------------
 // Main body
@@ -41,13 +38,13 @@ function DriftChartPageBody() {
   const episode = panel?.mode === "episode" ? panel.episode : null;
   const resolved = panel?.mode === "episode" || panel?.mode === "input";
   const inputId = resolved && panel ? panel.inputId : "";
-  const series = useDriftWatchSeries(
+  // The last 13 weeks paint first; the window alone and the year follow (ADR-117 L1).
+  const { tail, windowed, year, yearBounds } = useDriftChartSeries(
     tenant,
     gh,
     inputId,
-    YEAR_WEEKS,
     resolved,
-    episode?.first_detected_ts ?? null,
+    episode,
   );
 
   const ribbonHref = useCallback<RibbonHref>(
@@ -134,7 +131,7 @@ function DriftChartPageBody() {
         ...(episode.ongoing ? ["ongoing"] : []),
       ].join(" · ")
     : null;
-  const data = series.data;
+  const data = tail.data;
 
   return (
     <div className="space-y-6">
@@ -150,9 +147,9 @@ function DriftChartPageBody() {
         ) : null}
       </div>
 
-      {series.isError ? (
+      {tail.isError ? (
         <p role="alert" className="text-sm text-sev-critical">
-          Could not load the chart: {series.error.message}
+          Could not load the chart: {tail.error.message}
         </p>
       ) : !data ? (
         <div className="space-y-4" data-testid="series-loading">
@@ -174,6 +171,11 @@ function DriftChartPageBody() {
           episode={episode}
           highlightKey={panel.focus?.episodeKey ?? null}
           ribbonHref={ribbonHref}
+          yearBounds={yearBounds}
+          year={year.data ?? null}
+          windowed={windowed.data ?? null}
+          yearError={year.error?.message ?? null}
+          windowError={windowed.error?.message ?? null}
         />
       )}
     </div>
