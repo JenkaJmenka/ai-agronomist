@@ -11,6 +11,8 @@
   `T-PIN-1c` and `T-PIN-2`; it amends the wording of §3.1 row 11 and covers R01 only.
   **Amended 2026-12-28 (§11.9.8):** the Mac run M7 read `pieces`; rule D25a (a dip shorter than the cap does
   not end a stay). That pass adds `T-PIN-1b` and re-plans `T-PIN-1c` and `T-PIN-2`.
+  **Amended 2026-12-31 (§11.11):** a slope-and-size condition on `pair_air_canopy` is measured offline first
+  (rule SL1, probe only, no `src/` change). That pass adds `T-SL-1` and `T-SL-1c`.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -3251,3 +3253,177 @@ step 3, reported and not a condition, as written in §11.10.6.
 Not run by the architect (no shell). The helpers and the two existing tests were read in the main checkout and
 found by Grep at the same lines in the `T-SHOW-4` worktree; `origin/main` was not compared. The worker's STEP 0
 results stand as its report; STEP 0 stays in the spec and is cheap to repeat.
+
+### 11.11 Amendment of 2026-12-31: a slope-and-size condition on `pair_air_canopy`, measured offline first (rule SL1; `T-SL-1`, `T-SL-1c`; Mac run M11)
+
+Goal: the brief `analysis/detection-refactor/peer-slope-brief-2026-12-31.md`. Source of the idea:
+`research/anomaly-literature-full-study-2026-12-31.md` §3.1 (Rahman et al., Agronomy 2026, fault F6 "peer
+drift"). Eugene, 31 Dec: narrow the focus to "can the operator trust the sensors and the control"; start with
+a neighbour-sensor check on the control set, **no production change**.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, a switch, a flag or a Railway variable.** Read for this pass: the brief; the
+study §3.1; §4, §11.9 head, §11.10 of this ADR; `src/models/site_detection/pair_checks.py` (all),
+`residual_rule.py` (all), `site_context.py:180-253`, `budget.py` (names); `src/api/services/site_detection_runner.py:404-500`,
+`:517-782`, `:1310-1339`; `src/config.py:2978-3018`, `:3127-3145`; `tests/research/control_set/pinned_probe.py`
+(all), `episodes.py:1-256`, `:326-562`, `score.py:50-170`, `stuck_probe.py:284-312`, `:419-489`, `cases.json`
+(all), `types.json` (the pair entries); `tests/research/product/real_data_check.py:1-160`, `:340-400`,
+`:520-720`, `:778-884`, `:970-1073`, `:1090-1137`, `run_real_data_check.py:108-173`;
+`tests/research/results/real_data_check.md`, `product_pairs.md:11-64`; `scripts/agents/tasktool.py:30-166`.
+**Not read:** the paper itself (only the study's summary of it); `setpoint_probe.py` beyond its names;
+`tests/research/control_set/run.py` beyond its names; the fixture the probe tests upload; the Mac's files.
+
+#### 11.11.1 Facts taken from the brief (not re-derived) and what they mean here
+
+- `pair_redundant` is inactive at tenant_1 (no second indoor sensor of one quantity). The paper's residual is
+  "sensor minus the median of its peers"; that cannot be measured on the control-set file. The only pair
+  residual the file has is `pair_air_canopy`'s: canopy temperature minus air temperature.
+- That kind is the noisy one: R02 matched 50, of which `pair_air_canopy` 43 (the brief's figures, no target).
+- 41 of its episodes are "true" by the rules of ADR-047 D4 (rule P4, `real_data_check.py:688-695`). Eugene's
+  decision on hiding the kind is held (§9 item 17). **A change that loses one of them is not merged; its PR
+  stays open for Eugene.**
+- The paper's rule: OLS slope of the residual over a 60 min window; alarm only when the absolute slope **and**
+  the absolute end residual are both above their thresholds, two windows in a row; thresholds from clean
+  reference data, median + 3 × 1.4826 × MAD.
+
+#### 11.11.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D36 | Where the condition sits | **An offline probe only**: `tests/research/control_set/slope_probe.py`, in the pattern of `setpoint_probe.py` and `pinned_probe.py`. It reads the stored `pair_air_canopy` episodes of one real upload and the residual, applies the condition as a filter on whole episodes and reports counts. No file under `src/` changes | **A switch on the existing kind, off by default**: something new that stays switched off (against Eugene's rule of 23 Dec), and the kind alerts wherever the force-off does not hold. **A second shadow kind**: a second implementation of PH-3 (§6 R1, `pair_checks.py:22-27`). **A product change now**: no evidence yet that it loses nothing |
+| D37 | Residual and windows | The kind's own residual (`AirCanopyPairCheck.residual`, `pair_checks.py:608-613`) over the whole file. Windows are the **UTC clock hours** `[H, H + 60 min)`: one slope (OLS, residual per minute) and one end residual (the last finite sample) per hour. "Two windows in a row" = two adjacent clock hours | **A window sliding by one sample**: "two in a row" would then mean five minutes and add nothing; the study gives the paper's median delay as about 110 min, which fits two windows that do not overlap. 60 min is the paper's number and also the smallest window of the kind (`config.py:3127`); it is not swept |
+| D38 | Thresholds | **No typed number.** Per UTC hour of day, from the binding's own clean weeks, by the product's own function `residual_rule.hour_scale` (median and 1.4826 × MAD, with its floor): one table for the hourly slopes, one for the hourly end residuals. An hour **meets** the condition when both are further than λ = 3 scales from their clean median for that hour (`residual_rule.standardise`). λ = 3 is the paper's multiplier | **The paper's form, one threshold on the absolute value pooled over all hours**: canopy minus air has a daily shape (sun on the leaf) that a peer residual does not have; a pooled threshold would call every sunrise a slope and every warm noon a size. The per-hour form is the rule the kind already uses for its band (`residual_rule.py:63-90`). **The site context (day window, season map)**: not used for the thresholds; one more moving part, and the scratch site of the control set has no stored config |
+| D39 | Clean weeks, and how "false alarms per clean week" is counted | The clean weeks are the keys of `budget.week_counts` of the binding's stored row. Per clean week **out of fold**, as the runner does (`site_detection_runner.py:468-478`): the kind is calibrated on the other weeks and detects on the week; the condition's thresholds come from the other weeks too (`residual_rule.out_of_fold_z`). Before = the fold's episodes; after = those the condition keeps. The probe also compares its "before" with the stored counts and says so | **Stored episodes that start in a clean week**: in sample for the kind and for the thresholds, so the count flatters both |
+| D40 | Which episodes are "true" | The label of ADR-047 D4, computed on **this run's** stored episodes with the unchanged functions `real_data_check.measure_episodes` and `classify` (rules P1 to P5, limits fixed before any run). The probe reports the count it finds; **41 is not a target** | **Reading the 41 from the committed `real_data_check.json`**: that file is another run of another commit; its episode set need not be today's (calibration weeks moved since, §11.7). **A new label rule**: it would be written by the pass that wants a result |
+| D41 | The reading, fixed before the run | One verdict word, the first that applies (§11.11.4). A product change may be **planned** only on `go` | Reading the printed lines first and choosing the rule after |
+| D42 | Owner | **qa-engineer** for both tasks. `tests/` is its row; the row "ml-engineer (research)" names `tests/research/relation/`, `foundation/`, `lstm/` and named result files only, not `control_set/`. Same owner as `T-SP-1`, `T-PIN-1` and their `-1c` tasks | ml-engineer: no row gives it `tests/research/control_set/` |
+
+#### 11.11.3 Rule SL1, exactly (nothing of it is a parameter)
+
+- **Binding** = the `Bound` of the registered `pair_air_canopy` detector (`registry.registered_detectors`,
+  `plan_detector`) that has a stored `site_detectors` row with the same binding key. With several, the one
+  whose channels hold both expected channels of R03; the count is reported.
+- **Residual** `r` = `detector.residual(bound, frame)` on the whole file. **Cadence** = the median positive
+  interval of its index.
+- **Hour block** = the finite samples of `r` in `[H, H + 60 min)`, H a UTC clock hour. **Valid** when it holds
+  at least `RESIDUAL_RULE_MIN_WINDOW_FILL` × (60 min / cadence) finite samples and at least two.
+  `slope(H)` = the least-squares slope of `r` against time in minutes; `end(H)` = its last finite sample.
+- **Clean weeks** = the keys of `budget['week_counts']` of the stored row, each the frame
+  `[start, start + 7 days)` (`stuck_probe.week_frame`).
+- **Clean tables** = `hour_scale({week: slope series})` and `hour_scale({week: end series})`, each series
+  indexed by H, valid blocks only.
+- `z_slope(H)`, `z_end(H)` = `standardise` of the two series by their tables. **MET(H)** = valid and
+  `|z_slope(H)| > 3` and `|z_end(H)| > 3`.
+- An episode with span `[start, end]` (the normalised form of `episodes.read_episodes`) **touches** H when
+  `H <= end` and `H + 60 min > start`. It is **KEPT** when two adjacent hours H and H + 60 min both touch it and
+  both are MET. Else it is **DROPPED**, with the first reason that applies: `no_valid_block`, `size_never`
+  (no touched hour with `|z_end| > 3`), `slope_never`, `never_together`, `not_in_a_row`.
+- **Whole file**: the tables of all clean weeks. **Clean weeks**: out of fold (D39).
+- **Label** of an episode: D40.
+
+The probe filters whole episodes. A product rule would act per sample and could also move an episode's start
+and end; the probe does not show that.
+
+#### 11.11.4 The pre-registered reading (D41)
+
+The report is counts only (ids, names, counts, week numbers, booleans, band and reason words), checked by
+`setpoint_probe.check_counts_only` before it is written. Per real case that names a channel of the binding:
+the kind's episodes before, kept, dropped; true, false and unclear kept and dropped; the case result before
+and after. Over the file: the same totals, the drop reasons per label, one line per dropped true episode
+(week, length band, reason). Per clean week: stored count, before, after.
+
+| Word (first that applies) | Means | What follows |
+|---|---|---|
+| `no_binding` | no bound pair, no stored row, no clean week, or no file span | architect pass; nothing built |
+| `not_usable` | stored params not usable, or fewer than `SITE_DETECTOR_MIN_CLEAN_WEEKS` clean weeks with a valid block | architect pass; nothing built |
+| `not_comparable` | the probe's out-of-fold "before" differs from the stored `week_counts` in some week, or a stored episode has no label | architect pass on the printed lines; the figures are not used |
+| `no_labels` | no episode is labelled true: nothing to protect can be read | architect pass; nothing built |
+| `true_lost` | at least one true episode is dropped | **The condition is not adopted as a gate. No product task.** Eugene gets the `true_dropped` lines |
+| `lost_case` | a case that passes today fails without the dropped episodes | architect pass; nothing built |
+| `no_gain` | the clean weeks hold no fewer episodes after than before (sum, out of fold) | nothing built: the condition removes no false alarm where false alarms are counted |
+| `go` | no true episode lost, no case lost, fewer clean-week episodes | **A product change may be planned** (§11.11.6). It is not built by this pass |
+
+Second readings, reported on every word and no condition of it: false and unclear episodes dropped;
+`cases_gained`; R03, R11 and R12 before and after. **Nothing of SL1 is changed after the run, on any word.**
+The probe's own PR is a measure, not a change of detection: it merges on its verifier PASS and green CI
+whatever M11 later reads.
+
+#### 11.11.5 What is lost if the condition is adopted
+
+**It must be nothing real, and that is not shown yet.** From the rule's form alone (reasoning, not measured):
+
+- **F29. A steady offset has no slope.** The kind is a band on the difference (§4): it finds a difference that
+  moved and stays. SL1 asks for two adjacent hours in which the difference is still *moving* unusually fast.
+  An episode of many hours at a shifted level meets the size part all the way and the slope part only where
+  it begins or ends.
+- **F30. A step has one steep hour, not two.** A sudden jump puts its whole slope into the hour that holds
+  it; the next hour is flat at the new level. Two in a row needs a ramp of about two hours.
+- **F31. So the condition is the paper's test for a drift in progress, not for a shifted pair.** What the kind
+  was measured to find is the other shape: a canopy offset 23 of 24, an air step 24 of 24, a slow ramp only
+  when large (`product_pairs.md`, §4). Adopted as a gate, SL1 would keep the ramps and may drop offsets and
+  steps: the kind's strength. Whether the true episodes of the real file are of that shape is what M11
+  measures; the architect expects `true_lost` and has no figure for it.
+- **F32. The real file cannot clear the generated faults.** The offsets and steps of `product_pairs.md` are
+  injected into other frames. A `go` on M11 says nothing about them.
+- **F33. The paper's own limit**: 10 days, empty beds, almost every fault simulated (study §3.1). Its 99 %
+  precision is no evidence for a commercial house.
+
+If M11 reads `true_lost`, the answer to the brief is: adopting the condition loses real episodes, so it is not
+adopted. The slope may still be useful as a **word in the evidence** ("still moving" / "steady"), which hides
+nothing; that is not planned here.
+
+#### 11.11.6 What a `go` would allow, and what it would still need
+
+Not planned, listed so that nobody starts from `go` alone: (1) Eugene's gate, because the kind's switch is
+merged `True` (`config.py:3018`) and a change alters alerts wherever the force-off does not hold;
+(2) `run_product_pairs` re-measured with the condition: the recall on generated offsets and steps must not
+fall (F32); (3) an architect pass that Greps `tests/` and `src/` for every pin of the kind's episodes,
+evidence keys and params (79 files name the kind today) and puts them in one scope; the edit point is
+`src/models/site_detection/` (ml-engineer), the alert path backend-engineer.
+
+#### 11.11.7 Tasks, scope and pins
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-SL-1` | qa-engineer | The probe `slope_probe.py` and its tests: rule SL1 in test code on the real upload's stored rows, labels by ADR-047 D4, the counts-only report and the verdict word | none (tests only) |
+| `T-SL-1c` | qa-engineer | Commit the counts-only report of Mac run M11, byte for byte as the orchestrator placed it | none (a record) |
+
+Pins, by Grep over `tests/`, `src/`, `scripts/` and `.github/` before the plan:
+
+- **No new kind and no new source**: the registry pins (`tests/models/test_site_detection_contracts.py:44-51`,
+  `test_site_detection_pair_checks.py:158`), `types.json` and the pinned source set of `test_schema.py` do
+  not move. `cases.json` and `set_version` stay.
+- The probe names (`pinned_probe`, `setpoint_probe`, `stuck_probe`) occur only in their own files, their
+  tests, and two kind tests under `tests/models/` that call the probes they belong to. No test lists the
+  modules of `tests/research/control_set/`, and none reads `tests/research/results/control_set_*_probe.json`.
+- CI's collection floor is a minimum (`backend-tests.yml:104-112`); new tests do not touch it.
+- So `files_scope` of `T-SL-1` is exactly the two new files, and of `T-SL-1c` the one result file
+  (force-added: `.gitignore` has `results/`).
+
+#### 11.11.8 Mac run M11 (free, read-only; a person on Eugene's Mac; needs Eugene's typed words; the orchestrator asks)
+
+After `T-SL-1` is merged (or on its branch):
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.slope_probe --out-dir "$HOME/grovsen-control-set-m11"
+```
+
+One upload into a scratch site that is removed at the end; no paid call; nothing written inside the
+repository. Bring back the printed lines and `control_set_slope_probe.json`; the orchestrator places the file
+at `tasks/m11/control_set_slope_probe.json` of the main checkout and `T-SL-1c` commits it. The reading is the
+first line's `verdict=` word against the table of §11.11.4. The paths are those of the notes of `T-PIN-1`;
+they were not checked.
+
+#### 11.11.9 Limits
+
+- Nothing was run. No count of this section is measured; 41, 43 and 50 are the brief's and
+  `real_data_check.md`'s and are no target.
+- Whether today's upload still gives the episode set of `real_data_check.md` is not known; the probe labels
+  its own run (D40).
+- Whether the probe's out-of-fold "before" reproduces the stored `week_counts` is not known (week keys, frame
+  cuts and the site context are the runner's, read but not run); `not_comparable` catches a difference.
+- The labels are rules, not an agronomist's or an operator's judgement (ADR-047). "True" means "the gap is
+  far from the same hours on other days".
+- One site, one file, one binding. With 4 to 8 clean weeks an hour of day has 28 to 56 clean values per table.
+- The run time is not known: the fold loop calibrates the kind once per clean week.
+- No score and no test count is briefed.
