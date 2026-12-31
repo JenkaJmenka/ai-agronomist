@@ -75,6 +75,7 @@ Every anomaly type is documented in the [Anomaly Catalog](ANOMALY_CATALOG.md).
 | Site detectors (`pair_air_canopy`, `stuck_tolerant`) | Run in shadow. Alerting is **forced off** in production (`SITE_DETECTOR_ALERTING_FORCE_OFF`) until the conditions in ADR-081 §6 are met (BACKLOG-38) |
 | AI conclusion on episodes (LLM explainer) | **Off by default** (`LLM_ENABLED=false`). When on, it explains only episodes from new uploads and site-detector alerts, with low confidence for the latter |
 | AI review of an episode (Operator Feedback) | **Off by default** (`LLM_AI_REVIEW_ENABLED`). The *AI review* button opens a panel labelled "AI review, not a human agronomist". While the flag is off, a request shows "AI review is switched off." It is never a human agronomist's opinion |
+| Site checks `setpoint_not_reached` and `pinned_at_limit` | New episode kinds with their own names and a hedged reason line on the detector card (ADR-101 §11.10). The code switches alerting on for the two kinds (PR 467), but production keeps `SITE_DETECTOR_ALERTING_FORCE_OFF=all`, so nothing alerts yet |
 | Statistical rule on uploads | Since 25 Dec 2026 it alerts only on air temperature and air humidity (PR 444). It still scores every channel and screens calibration weeks, but raises no alert, episode or stored score on pipe temperatures, humidity deficit or canopy temperature |
 | Humidity stuck check (`stuck_tolerant`) | Learns humidity rest levels per season with a learned cap (ADR-090). Still in shadow, alerting off. Live shadow records can miss freezes longer than the detection window |
 | Sensor mapping assistant (AI suggestions on *Sensors & coverage*) | **Off by default** (`LLM_F2_ENABLED=false`) |
@@ -646,9 +647,26 @@ themselves are unchanged.
   and **Confirmed drift** and **False alarm** buttons.
 - **Input health:** a collapsed card with one row per drift input.
 - **Side panel:** click a row to open the shared side panel (see
-  [Side panel](#the-side-panel)) with the full chart (13, 26 or 52 weeks),
-  episode details, an input summary and the review buttons. Links with
-  `?input_id=` or `?episode=` open the panel directly.
+  [Side panel](#the-side-panel)) with a small chart thumbnail, episode details,
+  an input summary and the review buttons. Links with `?input_id=` or
+  `?episode=` open the panel directly.
+- **Open full width:** the thumbnail has an **Open full width** button. It opens
+  the chart page `/drift-watch/chart` with its own URL; the window is kept in the
+  URL.
+
+### The full-width chart page
+
+- **Three numbers on top:** the gap now, days since the drift started, and the
+  speed of the drift.
+- **Year strip:** a full-year strip with a draggable window. It replaces the old
+  13, 26 and 52 week buttons.
+- **Main chart:** target and reference, the gap filled between them, and an
+  episode ribbon. Windows up to 3 weeks draw hourly lines; longer windows draw
+  the 24 h mean. The default window is 3 weeks, starting a few days before the
+  episode.
+- **Drift-score strip:** a thin strip under the chart with the alert threshold.
+  One time axis is shared by both.
+- The table sparkline in *Episodes to review* is larger (240 x 56).
 
 Drift Watch alerts stay off for an input in shadow / test mode (see
 [Drift information cards](#drift-information-cards)).
