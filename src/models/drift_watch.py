@@ -834,6 +834,164 @@ class _HourTrace(NamedTuple):
     alarm_dir: Optional[str]
 
 
+def _score_hour(
+    state: DriftInputState,
+    ts: pd.Timestamp,
+    val: float,
+    spec: DriftInputSpec,
+    mu: float,
+    sigma: float,
+    k: float,
+    h: float,
+    quiet_hours: int,
+    episodes: List[DriftEpisode],
+    trace: Optional[List[_HourTrace]],
+) -> None:
+    """Score one hour: the loop body of :func:`_score_hours`, statement for statement.
+
+    Updates *state* in place, appends any episode event to *episodes* and,
+    if *trace* is given, one :class:`_HourTrace`. Does not touch
+    ``state.last_processed_ts`` (the caller sets it after its last hour).
+    :func:`replay_series` calls it directly, without building a one-row
+    ``pd.Series`` per hour; *val* must then be what iterating such a Series
+    yields (a Python ``float``).
+    """
+    z = (val - mu) / sigma
+    dev = float(val - mu)  # native units, signed (ADR-013 §5)
+
+    # Robust-offset buffers: an open episode absorbs every scored
+    # hour while it can still continue (last alarm within
+    # quiet_hours); once it cannot, its buffer is released.
+    for last_alarm, buf in (
+        (state.pos_last_alarm_ts, state.pos_episode_devs),
+        (state.neg_last_alarm_ts, state.neg_episode_devs),
+    ):
+        if last_alarm is None:
+            buf.clear()
+            continue
+        since = (ts - pd.Timestamp(last_alarm)).total_seconds() / 3600
+        if since <= quiet_hours:
+            buf.append(dev)
+        else:
+            buf.clear()
+
+    # Update accumulators
+    state.s_pos = max(0.0, state.s_pos + z - k)
+    state.s_neg = max(0.0, state.s_neg - z - k)
+    s_pos_pre_reset = state.s_pos
+    s_neg_pre_reset = state.s_neg
+    alarm_dir: Optional[str] = None
+
+    # Track last-zero timestamps. The pending buffer restarts at the
+    # zero hour, which is the onset estimate a later alarm reports.
+    if state.s_pos <= 0.0:
+        state.last_zero_pos_ts = str(ts)
+        state.pos_pending_devs = [dev]
+    else:
+        state.pos_pending_devs.append(dev)
+    if state.s_neg <= 0.0:
+        state.last_zero_neg_ts = str(ts)
+        state.neg_pending_devs = [dev]
+    else:
+        state.neg_pending_devs.append(dev)
+
+    # ── Positive direction episode logic ─────────────────────────
+    if state.s_pos > h:
+        is_new_episode = True
+        if state.pos_last_alarm_ts is not None:
+            hours_since = (
+                ts - pd.Timestamp(state.pos_last_alarm_ts)
+            ).total_seconds() / 3600
+            if hours_since <= quiet_hours:
+                is_new_episode = False
+
+        if is_new_episode:
+            state.next_episode_seq += 1
+            ep_id = f"{spec.input_id}_{state.next_episode_seq}"
+            state.pos_episode_id = ep_id
+            state.pos_episode_start = str(ts)
+            state.pos_episode_devs = list(state.pos_pending_devs)
+        else:
+            ep_id = state.pos_episode_id  # type: ignore[assignment]
+
+        onset = (pd.Timestamp(state.last_zero_pos_ts)
+                 if state.last_zero_pos_ts else ts)
+        episodes.append(DriftEpisode(
+            input_id=spec.input_id,
+            target_channel=spec.target_channel,
+            direction="+",
+            episode_id=ep_id,
+            first_detected_ts=(
+                pd.Timestamp(state.pos_episode_start)
+                if state.pos_episode_start else ts
+            ),
+            last_confirmed_ts=ts,
+            onset_estimate=onset,
+            current_offset_native=z * sigma,
+            peak_statistic=state.s_pos,
+            is_new=is_new_episode,
+            offset_robust=_robust_offset(state.pos_episode_devs, dev),
+        ))
+
+        alarm_dir = "+"
+        state.pos_last_alarm_ts = str(ts)
+        state.s_pos = 0.0
+        state.last_zero_pos_ts = str(ts)
+        state.pos_pending_devs = [dev]
+
+    # ── Negative direction episode logic ─────────────────────────
+    if state.s_neg > h:
+        is_new_episode = True
+        if state.neg_last_alarm_ts is not None:
+            hours_since = (
+                ts - pd.Timestamp(state.neg_last_alarm_ts)
+            ).total_seconds() / 3600
+            if hours_since <= quiet_hours:
+                is_new_episode = False
+
+        if is_new_episode:
+            state.next_episode_seq += 1
+            ep_id = f"{spec.input_id}_{state.next_episode_seq}"
+            state.neg_episode_id = ep_id
+            state.neg_episode_start = str(ts)
+            state.neg_episode_devs = list(state.neg_pending_devs)
+        else:
+            ep_id = state.neg_episode_id  # type: ignore[assignment]
+
+        onset = (pd.Timestamp(state.last_zero_neg_ts)
+                 if state.last_zero_neg_ts else ts)
+        episodes.append(DriftEpisode(
+            input_id=spec.input_id,
+            target_channel=spec.target_channel,
+            direction="-",
+            episode_id=ep_id,
+            first_detected_ts=(
+                pd.Timestamp(state.neg_episode_start)
+                if state.neg_episode_start else ts
+            ),
+            last_confirmed_ts=ts,
+            onset_estimate=onset,
+            current_offset_native=-z * sigma,
+            peak_statistic=state.s_neg,
+            is_new=is_new_episode,
+            offset_robust=_robust_offset(state.neg_episode_devs, dev),
+        ))
+
+        # Both directions cannot cross in one hour while k > 0 (an
+        # hour that raises s_pos lowers s_neg); "-" wins if they did.
+        alarm_dir = "-"
+        state.neg_last_alarm_ts = str(ts)
+        state.s_neg = 0.0
+        state.last_zero_neg_ts = str(ts)
+        state.neg_pending_devs = [dev]
+
+    if trace is not None:
+        trace.append(_HourTrace(
+            ts=ts, dev=dev, s_pos=s_pos_pre_reset,
+            s_neg=s_neg_pre_reset, alarm_dir=alarm_dir,
+        ))
+
+
 def _score_hours(
     state: DriftInputState,
     residual: pd.Series,
@@ -865,140 +1023,8 @@ def _score_hours(
     episodes: List[DriftEpisode] = []
 
     for ts, val in residual.items():
-        z = (val - mu) / sigma
-        dev = float(val - mu)  # native units, signed (ADR-013 §5)
-
-        # Robust-offset buffers: an open episode absorbs every scored
-        # hour while it can still continue (last alarm within
-        # quiet_hours); once it cannot, its buffer is released.
-        for last_alarm, buf in (
-            (state.pos_last_alarm_ts, state.pos_episode_devs),
-            (state.neg_last_alarm_ts, state.neg_episode_devs),
-        ):
-            if last_alarm is None:
-                buf.clear()
-                continue
-            since = (ts - pd.Timestamp(last_alarm)).total_seconds() / 3600
-            if since <= quiet_hours:
-                buf.append(dev)
-            else:
-                buf.clear()
-
-        # Update accumulators
-        state.s_pos = max(0.0, state.s_pos + z - k)
-        state.s_neg = max(0.0, state.s_neg - z - k)
-        s_pos_pre_reset = state.s_pos
-        s_neg_pre_reset = state.s_neg
-        alarm_dir: Optional[str] = None
-
-        # Track last-zero timestamps. The pending buffer restarts at the
-        # zero hour, which is the onset estimate a later alarm reports.
-        if state.s_pos <= 0.0:
-            state.last_zero_pos_ts = str(ts)
-            state.pos_pending_devs = [dev]
-        else:
-            state.pos_pending_devs.append(dev)
-        if state.s_neg <= 0.0:
-            state.last_zero_neg_ts = str(ts)
-            state.neg_pending_devs = [dev]
-        else:
-            state.neg_pending_devs.append(dev)
-
-        # ── Positive direction episode logic ─────────────────────────
-        if state.s_pos > h:
-            is_new_episode = True
-            if state.pos_last_alarm_ts is not None:
-                hours_since = (
-                    ts - pd.Timestamp(state.pos_last_alarm_ts)
-                ).total_seconds() / 3600
-                if hours_since <= quiet_hours:
-                    is_new_episode = False
-
-            if is_new_episode:
-                state.next_episode_seq += 1
-                ep_id = f"{spec.input_id}_{state.next_episode_seq}"
-                state.pos_episode_id = ep_id
-                state.pos_episode_start = str(ts)
-                state.pos_episode_devs = list(state.pos_pending_devs)
-            else:
-                ep_id = state.pos_episode_id  # type: ignore[assignment]
-
-            onset = (pd.Timestamp(state.last_zero_pos_ts)
-                     if state.last_zero_pos_ts else ts)
-            episodes.append(DriftEpisode(
-                input_id=spec.input_id,
-                target_channel=spec.target_channel,
-                direction="+",
-                episode_id=ep_id,
-                first_detected_ts=(
-                    pd.Timestamp(state.pos_episode_start)
-                    if state.pos_episode_start else ts
-                ),
-                last_confirmed_ts=ts,
-                onset_estimate=onset,
-                current_offset_native=z * sigma,
-                peak_statistic=state.s_pos,
-                is_new=is_new_episode,
-                offset_robust=_robust_offset(state.pos_episode_devs, dev),
-            ))
-
-            alarm_dir = "+"
-            state.pos_last_alarm_ts = str(ts)
-            state.s_pos = 0.0
-            state.last_zero_pos_ts = str(ts)
-            state.pos_pending_devs = [dev]
-
-        # ── Negative direction episode logic ─────────────────────────
-        if state.s_neg > h:
-            is_new_episode = True
-            if state.neg_last_alarm_ts is not None:
-                hours_since = (
-                    ts - pd.Timestamp(state.neg_last_alarm_ts)
-                ).total_seconds() / 3600
-                if hours_since <= quiet_hours:
-                    is_new_episode = False
-
-            if is_new_episode:
-                state.next_episode_seq += 1
-                ep_id = f"{spec.input_id}_{state.next_episode_seq}"
-                state.neg_episode_id = ep_id
-                state.neg_episode_start = str(ts)
-                state.neg_episode_devs = list(state.neg_pending_devs)
-            else:
-                ep_id = state.neg_episode_id  # type: ignore[assignment]
-
-            onset = (pd.Timestamp(state.last_zero_neg_ts)
-                     if state.last_zero_neg_ts else ts)
-            episodes.append(DriftEpisode(
-                input_id=spec.input_id,
-                target_channel=spec.target_channel,
-                direction="-",
-                episode_id=ep_id,
-                first_detected_ts=(
-                    pd.Timestamp(state.neg_episode_start)
-                    if state.neg_episode_start else ts
-                ),
-                last_confirmed_ts=ts,
-                onset_estimate=onset,
-                current_offset_native=-z * sigma,
-                peak_statistic=state.s_neg,
-                is_new=is_new_episode,
-                offset_robust=_robust_offset(state.neg_episode_devs, dev),
-            ))
-
-            # Both directions cannot cross in one hour while k > 0 (an
-            # hour that raises s_pos lowers s_neg); "-" wins if they did.
-            alarm_dir = "-"
-            state.neg_last_alarm_ts = str(ts)
-            state.s_neg = 0.0
-            state.last_zero_neg_ts = str(ts)
-            state.neg_pending_devs = [dev]
-
-        if trace is not None:
-            trace.append(_HourTrace(
-                ts=ts, dev=dev, s_pos=s_pos_pre_reset,
-                s_neg=s_neg_pre_reset, alarm_dir=alarm_dir,
-            ))
+        _score_hour(state, ts, val, spec, mu, sigma, k, h, quiet_hours,
+                    episodes, trace)
 
     state.last_processed_ts = str(residual.index[-1])
     return episodes
@@ -1437,10 +1463,17 @@ def replay_series(
     n = len(df)
     derived = cal.status == InputStatus.DERIVED.value
 
+    # Per hour, plain numpy reads and one _score_hour call replace the
+    # .iloc reads and the one-row pd.Series of _score_hours; the values
+    # are the same objects (see _score_hour for the float conversion).
+    index = df.index
+    target_vals = df[spec.target_channel].to_numpy()
+    quiet_hours = DRIFT_WATCH_QUIET_HOURS
     seg_offset = 0
-    seg_residual: Optional[pd.Series] = None
-    seg_reference: Optional[pd.Series] = None
+    seg_residual: Optional[np.ndarray] = None
+    seg_reference: Optional[np.ndarray] = None
     trace: List[_HourTrace] = []
+    episodes: List[DriftEpisode] = []
     for i in range(n):
         if not derived:
             # _rolling_refit assigns state.calibration only when a refit
@@ -1455,25 +1488,31 @@ def replay_series(
             # Residuals are row-wise, so one vectorised pass per model
             # segment equals scoring each hour separately.
             model, feat_names, fill_vals = _reconstruct_model(cal)
-            seg_residual, seg_reference = _residual_with_reference(
+            res_series, ref_series = _residual_with_reference(
                 df.iloc[i:], spec, model, feat_names, fill_vals,
             )
+            seg_residual = res_series.to_numpy()
+            seg_reference = ref_series.to_numpy()
             seg_offset = i
-        val = seg_residual.iloc[i - seg_offset]
+            mu, sigma, k, h = cal.scale_mu, cal.scale_sigma, cal.k, cal.h
+        val = seg_residual[i - seg_offset]
         if pd.isna(val):
             continue
-        ts = df.index[i]
-        ref = float(seg_reference.iloc[i - seg_offset])  # type: ignore[union-attr]
+        ts = index[i]
+        ref = float(seg_reference[i - seg_offset])  # type: ignore[index]
         if derived:
             hour = _HourTrace(ts, float(val - cal.scale_mu),
                               float("nan"), float("nan"), None)
         else:
             trace.clear()
-            _score_hours(state, pd.Series([val], index=[ts]), spec, cal, trace)
+            episodes.clear()
+            _score_hour(state, ts, float(val), spec, mu, sigma, k, h,
+                        quiet_hours, episodes, trace)
+            state.last_processed_ts = str(ts)
             hour = trace[0]
         rows.append({
             "ts": ts,
-            "target": float(df[spec.target_channel].iloc[i]),
+            "target": float(target_vals[i]),
             "reference": ref,
             "residual": float(val),
             "dev": hour.dev,
