@@ -20,7 +20,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.services import drift_watch_series_cache as cache
-from src.api.services.drift_watch_service import _spec_columns, load_hourly_frame
+from src.api.services.drift_watch_service import (
+    _spec_columns,
+    load_hourly_frame,
+    raw_fingerprint,
+)
 from src.config import DRIFT_WATCH_BASELINE_WEEKS
 from src.db.models import DriftWatchFeedback, DriftWatchInput, RawReading
 from src.models import drift_watch as drift_watch_model
@@ -256,7 +260,10 @@ async def test_a_changed_input_row_misses(
     assert len(replays) == 3
 
 
-def test_another_window_is_another_entry(client: TestClient, replays: list[int]) -> None:
+@pytest.mark.asyncio
+async def test_another_window_is_another_entry(
+    client: TestClient, seeded: AsyncSession, replays: list[int]
+) -> None:
     default = _get(client)
     july = _get(client, WINDOW_JULY)
     assert len(replays) == 2
@@ -264,6 +271,32 @@ def test_another_window_is_another_entry(client: TestClient, replays: list[int])
     assert _get(client) == default
     assert _get(client, WINDOW_JULY) == july
     assert len(replays) == 2
+
+    # The frame range starts DRIFT_WATCH_BASELINE_WEEKS + 2 weeks before
+    # win_start, so the two windows above also differ in their fingerprint.
+    # Two starts whose frame ranges both begin before the first raw row have
+    # the same fingerprint and the same end: only win_start tells them apart.
+    early = [{"start": "2026-02-01T00:00:00Z"}, {"start": "2026-03-01T00:00:00Z"}]
+    win_end = dt.datetime.fromisoformat(default["window_end"].replace("Z", "+00:00"))
+    win_end = win_end if win_end.tzinfo else win_end.replace(tzinfo=dt.timezone.utc)
+    frame_back = dt.timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2)
+    fingerprints = [
+        await raw_fingerprint(
+            seeded, T, G,
+            dt.datetime.fromisoformat(p["start"].replace("Z", "+00:00")) - frame_back,
+            win_end + dt.timedelta(hours=1),
+        )
+        for p in early
+    ]
+    assert fingerprints[0] == fingerprints[1]
+    feb = _get(client, early[0])
+    mar = _get(client, early[1])
+    assert len(replays) == 4
+    assert feb["window_end"] == mar["window_end"]
+    assert feb["points"][0]["ts"] != mar["points"][0]["ts"]
+    assert _get(client, early[0]) == feb
+    assert _get(client, early[1]) == mar
+    assert len(replays) == 4
 
 
 # --- bounds -----------------------------------------------------------------
