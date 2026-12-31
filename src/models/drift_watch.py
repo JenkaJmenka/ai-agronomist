@@ -1001,8 +1001,8 @@ def _score_hours(
 ) -> List[DriftEpisode]:
     """Run the episode CUSUM over *residual*, updating *state* in place.
 
-    The single per-hour scoring body behind :meth:`DriftWatch.update` and
-    :func:`replay_series`.
+    The scoring loop behind :meth:`DriftWatch.update`; its per-hour body,
+    :func:`_score_hour`, is the one :func:`replay_series` calls directly.
 
     Args:
         state: Mutable CUSUM/episode state.
@@ -1410,7 +1410,8 @@ def replay_series(
     ``DriftWatch.init_state(calibration)`` and scores every row of
     *hourly_df* in time order through the same helpers as
     :meth:`DriftWatch.update` (:func:`_maybe_rolling_refit`,
-    :func:`_residual_with_reference` and :func:`_score_hours`), as if
+    :func:`_residual_with_reference` and :func:`_score_hour`, the per-hour
+    body of :func:`_score_hours`), as if
     ``update`` were called once per hour with the frame up to that hour.
     The refit schedule therefore follows ``DRIFT_WATCH_REFIT_INTERVAL_WEEKS``
     at hourly resolution.
