@@ -177,3 +177,61 @@ Paths that change **neither** the fingerprint nor `updated_at`, so the 600 s age
 No path can serve a stale series for longer than `SERIES_CACHE_MAX_AGE_S`: `get()` drops every entry whose age has
 reached 600 s, a hit does not reset the age, and the age is checked on every read. A request that misses always
 reads the database afresh.
+
+## After DP-3 and DP-4
+
+What changed: DP-3 (ml-engineer, ADR-118 D9) made `replay_series` cheaper per hour with output identical to the
+last bit. DP-4 (ADR-118 D9) runs the replay in a worker thread (`asyncio.to_thread`) under a per-process turn: one
+replay at a time in arrival order, and a request that waited looks in the cache again before it replays. DP-4 by
+itself makes no request faster; it keeps the event loop free during a replay. The log line has one more key,
+`queue_ms=<n>`, directly before `cache=` (the time the request waited for its turn; 0 here, the harness sends one
+request at a time). The harness is unchanged and does not print `queue_ms`.
+
+One run of the harness, unchanged since DP-2. Measured values only.
+
+- Commit measured: `ff77bcd39f80b7c4eb3db14f34b7199bba1a7889` (branch `agent/DP-4`; DP-3 included; the commit that
+  adds this section changes only this file)
+- Date: 2026-12-31 (run started 19:06:06Z, harness test 32.30 s, exit 0)
+- Machine: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores (cloud VM), Linux 6.18.44 x86_64
+- Versions: Python 3.13.18, pandas 2.2.3, numpy 1.26.4, SQLAlchemy 2.1.10, aiosqlite 0.21.0, SQLite 3.55.0,
+  FastAPI 0.165.0, pydantic 2.14.4
+- **The database is in-memory SQLite, so `db_read_ms` and `fingerprint_ms` are not production's** (production is
+  PostgreSQL, over a network, with the real row width).
+
+### Table (exactly as printed)
+
+| cadence | request | run | raw_rows | frame_h | points | db_read_ms | frame_ms | replay_ms | points_ms | episodes_ms | encode_ms | wall_ms | body_bytes | fingerprint_ms | cache |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 13 weeks (default) | miss | 3865 | 3865 | 2185 | 18 | 7 | 343 | 10 | 3 | 77 | 463 | 415326 | 4 | miss |
+| 1 | 13 weeks (default) | hit | 0 | 0 | 2185 | 0 | 0 | 0 | 0 | 1 | 7 | 12 | 415326 | 2 | hit |
+| 1 | 3 weeks | miss | 2185 | 2185 | 505 | 10 | 5 | 235 | 4 | 2 | 6 | 266 | 97899 | 2 | miss |
+| 1 | 3 weeks | hit | 0 | 0 | 505 | 0 | 0 | 0 | 0 | 2 | 7 | 12 | 97899 | 2 | hit |
+| 1 | 52 weeks | miss | 10417 | 10417 | 8737 | 41 | 15 | 944 | 242 | 2 | 14 | 1265 | 1653090 | 4 | miss |
+| 1 | 52 weeks | hit | 0 | 0 | 8737 | 0 | 0 | 0 | 0 | 2 | 12 | 19 | 1653090 | 4 | hit |
+| 12 | 13 weeks (default) | miss | 46380 | 3865 | 2185 | 192 | 61 | 528 | 14 | 3 | 8 | 830 | 415627 | 12 | miss |
+| 12 | 13 weeks (default) | hit | 0 | 0 | 2185 | 0 | 0 | 0 | 0 | 2 | 9 | 31 | 415627 | 18 | hit |
+| 12 | 3 weeks | miss | 26220 | 2185 | 505 | 106 | 33 | 211 | 4 | 2 | 6 | 375 | 97878 | 8 | miss |
+| 12 | 3 weeks | hit | 0 | 0 | 505 | 0 | 0 | 0 | 0 | 1 | 5 | 15 | 97878 | 7 | hit |
+| 12 | 52 weeks | miss | 125004 | 10417 | 8737 | 739 | 404 | 918 | 33 | 3 | 12 | 2159 | 1654316 | 28 | miss |
+| 12 | 52 weeks | hit | 0 | 0 | 8737 | 0 | 0 | 0 | 0 | 2 | 12 | 43 | 1654316 | 27 | hit |
+
+| cadence | 52-week entry: traced growth (bytes) | released by clear() (bytes) |
+|---|---|---|
+| 1 | 11205623 | 11116508 |
+| 12 | 11223994 | 11116792 |
+
+### Miss rows beside the DP-2 run
+
+`replay_ms` and `wall_ms` of the `miss` rows, copied from the table of "With the cache (DP-2)" and from the table
+above, not adjusted. Both are **single runs on possibly different machines and Python versions**: DP-2 ran at
+`f20328298cd2` on an Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores, **Python 3.12.3**; this run at `ff77bcd39f80`
+on an Intel(R) Xeon(R) Processor @ 2.30GHz, 4 cores, **Python 3.13.18**. No ratio is claimed from them.
+
+| cadence | request | DP-2 replay_ms | DP-2 wall_ms | DP-3+DP-4 replay_ms | DP-3+DP-4 wall_ms |
+|---|---|---|---|---|---|
+| 1 | 13 weeks (default) | 1474 | 1625 | 343 | 463 |
+| 1 | 3 weeks | 903 | 937 | 235 | 266 |
+| 1 | 52 weeks | 3271 | 3565 | 944 | 1265 |
+| 12 | 13 weeks (default) | 1518 | 1832 | 528 | 830 |
+| 12 | 3 weeks | 955 | 1150 | 211 | 375 |
+| 12 | 52 weeks | 2900 | 4377 | 918 | 2159 |
