@@ -4,13 +4,13 @@ Tracks which merged changes the documentation already covers. The tech writer
 (skill `grovsen-tech-writer`) reads this file, lists merges after
 `last_documented`, updates the docs and moves the marker.
 
-last_documented: 4736e917  (main, 2026-12-25)
+last_documented: 5e6ce921  (main, 2026-12-31)
 
 ## What each document covers
 
 | Document | Covers up to | Notes |
 |----------|--------------|-------|
-| `docs/USER_GUIDE.md`, `README.md` | 4736e917 | Updated 2026-12-25 |
+| `docs/USER_GUIDE.md`, `README.md` | 5e6ce921 | Updated 2026-12-31 |
 | User guide PDF (project files, `agro-roadmap/`) | v5 (2026-12-27) | Light-mode prod screenshots 2026-12-27 added to v4 pages: episode evidence on Monitoring, Greenhouse Profile periods, Upload & Operations. Shots in `agro-roadmap/guide-v4-shots/`. Prod read OK after PR 441 (config and episode pages load) |
 | System explainer doc (EN + UA tabs) | 4736e917 | Updated 2026-12-27: statistical rule narrowing, regime periods, episode evidence |
 | Plan board | 2026-12-16 | Last week and This week rows updated |
@@ -27,8 +27,12 @@ last_documented: 4736e917  (main, 2026-12-25)
 
 | 2026-12-25 | #359, #361, #362 site-detector episodes and evidence on Monitoring; #375 delete all models, retrain checkbox; #387 empty and no-crop periods; #418 humidity rest levels (shadow); #444 statistical rule alerts only on air temperature and humidity | USER_GUIDE (feature status, 7, 12, 13, 16), README |
 
+| 2026-12-31 | #468 Drift Watch charts layout K on a full-width page; #454, #461, #463, #465, #467 two new site episode kinds (setpoint_not_reached, pinned_at_limit), alerting switch in code, prod still forced off | USER_GUIDE (feature status, 10a) |
+
 Skipped as internal (no user-visible change): test, ADR, task-state and
 research-result merges.
+
+Skipped 2026-12-31 (tests, plans, ADRs): #449-#453, #455-#460, #462, #464, #466. Guide v6 PDF not built: Chrome extension offline, new page not checked on prod.
 
 Skipped 2026-12-25 (not visible or no claim change): #354-356, #360, #368, #377-#383, #385, #395-#403 AI review runs and KB retest research; #357, #363-#374, #378 build, CI, dead-code and API cleanup; #358 relation discovery research code; #366, #369, #372, #376, #379, #381, #393, #394, #404-#417, #419-#440, #441-#443, #445, #446 control set, refactors, plans, tests, ADRs and internal table; #384-#392, #398, #406, #409 dead code removal. Guide v5 screenshots taken 2026-12-27.
 
