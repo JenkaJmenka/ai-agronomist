@@ -12,7 +12,7 @@ import {
   type DriftWatchEpisode,
   seriesWindow,
 } from "@/features/drift-watch/api/driftWatch";
-import type { ChartWindow } from "@/features/drift-watch/lib/driftChartWindow";
+import { type ChartWindow, HOUR_MS } from "@/features/drift-watch/lib/driftChartWindow";
 import type { DriftSpan } from "@/features/drift-watch/lib/driftHeadline";
 
 /** Weeks of the year the page loads (ADR-117 D3). */
@@ -49,6 +49,18 @@ export function yearBounds(anchorEndMs: number, focusMs: number | null): ChartWi
   const startMs = win?.startMs ?? anchorEndMs;
   const endMs = win?.endMs ?? anchorEndMs;
   return { fromMs: startMs, toMs: endMs };
+}
+
+/**
+ * The whole hours the window's own request asks for (ADR-117 L1b): the start rounded down, the
+ * end rounded up, so the series the server returns for them holds the window. An edge already
+ * on a whole hour does not move.
+ */
+export function requestHours(win: ChartWindow): ChartWindow {
+  return {
+    fromMs: Math.floor(win.fromMs / HOUR_MS) * HOUR_MS,
+    toMs: Math.ceil(win.toMs / HOUR_MS) * HOUR_MS,
+  };
 }
 
 /** True when the series has no reason and its own start..end holds the whole window. */

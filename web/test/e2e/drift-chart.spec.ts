@@ -280,9 +280,6 @@ test("opens the full-width chart from the panel and comes back to the same episo
   await expect(panel).toBeVisible();
   await expect(panel.getByTestId("drift-thumbnail")).toBeVisible();
   // The thumbnail reuses the sparkline's series: no request of its own (ADR-117 L4).
-  console.log(
-    `series requests: ${requestsBefore} before the click, ${series.requests.length} after`,
-  );
   expect(series.requests.length).toBe(requestsBefore);
   // 13 weeks of hourly lines: the thumbnail draws their 24 h mean, flat before the drift, and the
   // gap shaded, not a solid block (ADR-117 A3). The drift starts at x of about 343 of 400.
@@ -520,9 +517,6 @@ test("loads the selected window alone when it is older than the last 13 weeks", 
   const windowRequests = series.requests.filter(
     (url) => url.searchParams.get("start") === chartFrom && url.searchParams.get("end") === chartTo,
   );
-  console.log(
-    `series requests: ${series.requests.map((u) => u.search || "(default)").join(" | ")}`,
-  );
   expect(windowRequests).toHaveLength(1);
   await series.release();
 });
@@ -553,6 +547,5 @@ async function mainCanvasIn(browser: Browser, locale: string): Promise<Buffer> {
 test("prints the y axis with a dot in a comma locale", async ({ browser }) => {
   const comma = await mainCanvasIn(browser, "de-DE");
   const dot = await mainCanvasIn(browser, "en-US");
-  console.log(`canvas screenshots: de-DE ${comma.length} bytes, en-US ${dot.length} bytes`);
   expect(comma.equals(dot)).toBe(true);
 });
