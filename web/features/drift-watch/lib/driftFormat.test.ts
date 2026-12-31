@@ -123,4 +123,11 @@ describe("number and date formatting (ADR-117 H1, H4)", () => {
     expect(formatDate(Date.parse(x))).toBe(formatDate(x));
     expect(formatDate("not-a-date")).toBe("not-a-date");
   });
+
+  it("prints a timestamp given as milliseconds as it prints its ISO string", () => {
+    const x = "2026-12-27T18:45:00Z";
+    expect(formatTs(Date.parse(x))).toBe(formatTs(x));
+    expect(formatTs(Date.parse(x))).toContain(formatDate(x));
+    expect(formatTs(Date.parse(x))).not.toBe(String(Date.parse(x)));
+  });
 });

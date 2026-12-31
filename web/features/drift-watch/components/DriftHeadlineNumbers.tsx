@@ -1,10 +1,11 @@
 import type { ChartMode } from "@/features/drift-watch/lib/driftChartData";
-import { DASH, formatDate } from "@/features/drift-watch/lib/driftFormat";
+import { DASH, formatDate, formatTs } from "@/features/drift-watch/lib/driftFormat";
 import {
   formatDayCount,
   formatSignedAdaptive,
   formatSignedValue,
   type GapNow,
+  gapAfterWindow,
   gapOpposesEpisode,
 } from "@/features/drift-watch/lib/driftHeadline";
 
@@ -26,6 +27,8 @@ interface DriftHeadlineNumbersProps {
   readonly ongoing: boolean;
   /** The page's episode; null in input mode. */
   readonly episode?: HeadlineEpisode | null;
+  /** End of the shown chart window (epoch ms); given, a later end of data is said (ADR-118 D4). */
+  readonly windowEndMs?: number | null;
 }
 
 /** "gap at end of data, 27/12/26 (target vs reference)" (ADR-117 H1). */
@@ -53,10 +56,15 @@ export function DriftHeadlineNumbers({
   speedPending = false,
   ongoing,
   episode = null,
+  windowEndMs,
 }: DriftHeadlineNumbersProps) {
   const u = unit.trim();
   const opposite =
     episode && gapOpposesEpisode(gap.value, episode.direction) ? oppositeText(mode, episode) : null;
+  const later =
+    gap.value !== null && gapAfterWindow(gap.endMs, windowEndMs) && typeof windowEndMs === "number"
+      ? `later than the chart below, which ends ${formatTs(windowEndMs)}`
+      : null;
   const figures = [
     {
       testId: "headline-gap",
@@ -64,6 +72,7 @@ export function DriftHeadlineNumbers({
       caption: gapCaption(mode, gap.endMs),
       captionTestId: "headline-gap-caption",
       note: opposite,
+      later,
       critical: gap.critical && gap.value !== null,
       pending: false,
     },
@@ -73,6 +82,7 @@ export function DriftHeadlineNumbers({
       caption: ongoing ? "since drift started" : "drift lasted",
       captionTestId: undefined,
       note: null,
+      later: null,
       critical: false,
       pending: false,
     },
@@ -82,6 +92,7 @@ export function DriftHeadlineNumbers({
       caption: "speed of drift",
       captionTestId: undefined,
       note: null,
+      later: null,
       critical: false,
       pending: speedPending,
     },
@@ -104,6 +115,11 @@ export function DriftHeadlineNumbers({
           {f.note ? (
             <span data-testid="headline-gap-opposite" className="text-xs text-text-muted">
               {f.note}
+            </span>
+          ) : null}
+          {f.later ? (
+            <span data-testid="headline-gap-later" className="text-xs text-text-muted">
+              {f.later}
             </span>
           ) : null}
         </div>

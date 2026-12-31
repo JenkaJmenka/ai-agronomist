@@ -549,3 +549,70 @@ test("prints the y axis with a dot in a comma locale", async ({ browser }) => {
   const dot = await mainCanvasIn(browser, "en-US");
   expect(comma.equals(dot)).toBe(true);
 });
+
+/** A fraction printed with a dot, e.g. "20.5" or "-0.25". */
+const DOT_FRACTION = /^-?[0-9]+[.][0-9]+$/;
+/** A digit, a comma and a digit: a decimal (or grouping) comma. */
+const DIGIT_COMMA_DIGIT = /[0-9],[0-9]/;
+/** A fraction printed with either separator. */
+const ANY_FRACTION = /^-?[0-9]+[.,][0-9]+$/;
+
+/**
+ * Every string drawn with fillText on any canvas of the chart page, in a fresh context of the
+ * given browser locale (ADR-118 D5). The page's BFF routes are mocked as in the other tests.
+ */
+async function canvasTextIn(browser: Browser, locale: string): Promise<string[]> {
+  const use = test.info().project.use;
+  const context = await browser.newContext({
+    locale,
+    viewport: { width: 1280, height: 900 },
+    baseURL: use.baseURL,
+    storageState: use.storageState,
+  });
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      const drawn: string[] = [];
+      (window as unknown as { __drawnText: string[] }).__drawnText = drawn;
+      const original = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (
+        this: CanvasRenderingContext2D,
+        text: string,
+        x: number,
+        y: number,
+        maxWidth?: number,
+      ) {
+        drawn.push(String(text));
+        if (maxWidth === undefined) original.call(this, text, x, y);
+        else original.call(this, text, x, y, maxWidth);
+      };
+    });
+    expect(await page.evaluate(() => navigator.language)).toBe(locale);
+    await mockBff(page);
+    await page.goto(`/drift-watch/chart?${EPISODE_QUERY.toString()}`);
+    await expect(page.getByTestId("chart-main").locator(".uplot")).toHaveCount(1);
+    await expect(page.getByTestId("chart-score").locator(".uplot")).toHaveCount(1);
+    await expect(page.getByTestId("year-window")).toBeVisible();
+    const read = () =>
+      page.evaluate(() => [...(window as unknown as { __drawnText: string[] }).__drawnText]);
+    // The y ticks of this fixture include a fraction: wait until one has been drawn, with either
+    // separator, so a comma reaches the assertions below instead of a timeout.
+    await expect.poll(async () => (await read()).some((t) => ANY_FRACTION.test(t))).toBe(true);
+    const drawn = await read();
+    console.log(`canvas text in ${locale}: ${JSON.stringify([...new Set(drawn)])}`);
+    return drawn;
+  } finally {
+    await context.close();
+  }
+}
+
+test("draws no decimal comma on the chart canvases in a comma locale", async ({ browser }) => {
+  for (const locale of ["ru-RU", "de-DE"]) {
+    const drawn = await canvasTextIn(browser, locale);
+    expect(drawn.filter((t) => DOT_FRACTION.test(t)).length, locale).toBeGreaterThan(0);
+    expect(
+      drawn.filter((t) => DIGIT_COMMA_DIGIT.test(t)),
+      locale,
+    ).toEqual([]);
+  }
+});

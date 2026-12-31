@@ -11,6 +11,7 @@ import {
   formatDayCount,
   formatSignedAdaptive,
   formatSignedValue,
+  gapAfterWindow,
   gapNow,
   gapOpposesEpisode,
 } from "@/features/drift-watch/lib/driftHeadline";
@@ -179,6 +180,16 @@ describe("drift headline numbers", () => {
     // No unit, no trailing space; never an exponent.
     expect(formatSignedAdaptive(0.0012, "")).toBe("+0.0012");
     expect(formatSignedAdaptive(-1234567, " ")).toBe("-1234567");
+  });
+
+  it("calls the gap later than the chart only when the data end after the window", () => {
+    const windowTo = T0 + 18 * DAY_MS;
+    expect(gapAfterWindow(windowTo + 1, windowTo)).toBe(true);
+    expect(gapAfterWindow(windowTo, windowTo)).toBe(false);
+    expect(gapAfterWindow(windowTo - 1, windowTo)).toBe(false);
+    expect(gapAfterWindow(null, windowTo)).toBe(false);
+    expect(gapAfterWindow(windowTo + 1, null)).toBe(false);
+    expect(gapAfterWindow(windowTo + 1, undefined)).toBe(false);
   });
 
   it("returns the end of the data with the gap", () => {

@@ -62,12 +62,15 @@ export function formatDate(iso: string | number): string {
   });
 }
 
-/** Format an ISO datetime to "DD/MM/YY HH:MM" in local time. */
-export function formatTs(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso;
+/**
+ * Format an ISO datetime (or epoch milliseconds) to "DD/MM/YY HH:MM" in local time; the input
+ * when it does not parse.
+ */
+export function formatTs(iso: string | number): string {
+  const ms = typeof iso === "number" ? iso : Date.parse(iso);
+  if (!Number.isFinite(ms)) return String(iso);
   const time = new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  return `${formatDate(iso)} ${time}`;
+  return `${formatDate(ms)} ${time}`;
 }
 
 export function signed(value: number): string {

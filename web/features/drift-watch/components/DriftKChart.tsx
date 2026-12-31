@@ -170,6 +170,7 @@ export function DriftKChart({
         speedPending={headline.speedPending}
         ongoing={episode?.ongoing ?? true}
         episode={episode}
+        windowEndMs={shown.toMs}
       />
       {yearSeries ? (
         <DriftYearStrip
