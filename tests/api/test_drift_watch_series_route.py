@@ -187,10 +187,12 @@ def test_series_logs_one_timing_line_with_every_phase(
 
     # ADR-118 D2: the line ends with fingerprint_ms and cache; a repeat is a hit
     # that skipped the read, the frame, the replay and the points.
+    # ADR-118 D9: queue_ms (a whole number) sits directly before cache.
     def cache_fields(line: str) -> tuple[int, str]:
-        m = re.search(r"\sfingerprint_ms=(\d+) cache=(hit|miss|none)$", line)
-        assert m is not None, f"fingerprint_ms/cache missing from the end of {line!r}"
-        return int(m.group(1)), m.group(2)
+        m = re.search(r"\sfingerprint_ms=(\d+) queue_ms=(\d+) cache=(hit|miss|none)$", line)
+        assert m is not None, f"fingerprint_ms/queue_ms/cache missing from the end of {line!r}"
+        assert int(m.group(2)) >= 0
+        return int(m.group(1)), m.group(3)
 
     assert cache_fields(lines[0])[1] == "miss"
     caplog.clear()
