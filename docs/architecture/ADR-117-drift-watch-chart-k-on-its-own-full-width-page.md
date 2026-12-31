@@ -235,3 +235,115 @@ starts at the axis width alone; the three rows keep one left edge and get one ri
 (`+0.05 u/day`, `+1.23`, `+12.3`, `+123`; below 0.001 it reads `0`). The gap keeps one decimal.
 *Open point (architect):* a gap under 0.05 units has the same defect (`+0.0`); not changed here because the
 goal names the speed only.
+
+## 7. Amendment 2026-12-31: what production showed (task DK-8)
+
+Source: Eugene's check on production with real data,
+`/mnt/project-files/drift-charts-options/built/prod-check-2026-12-31.jpg` (episode temperature, direction
+down, offset -2.158, first detected 12/10, data ends 12/27). One task, DK-8 (frontend-engineer, base
+`origin/main`, no backend change). The required behaviour is Eugene's; the rules marked "architect" are
+the architect's and stay open until he answers.
+
+### 7.1 Slow load (D1 changed)
+
+**Measured (Eugene, production):** `/drift-watch/chart` shows a skeleton for about 45-60 s.
+
+**Cause (read in the code, not timed):** `fetchDriftWatchSeries` (`api/driftWatch.ts:248-268`) sends two
+requests one after the other, the server default of 13 weeks (only to learn the anchor `window_end`) and
+then the explicit 52 weeks, and the page draws nothing until the second one is back. The 13-week response
+is thrown away. The route replays cold over the window plus 10 weeks of history before it
+(`src/api/routes/drift_watch.py:674-683`, `DRIFT_WATCH_BASELINE_WEEKS = 8` plus 2), synchronously inside
+the async handler, so two series requests on the single API replica run one after the other.
+
+| Request | Hourly points returned (at most) | Weeks the server replays | Body, expected (not measured) |
+|---|---|---|---|
+| Server default, 13 weeks | 2,185 | 23 | about 0.3-0.45 MB |
+| Selected window, 3 weeks | 505 | 13 | about 75-100 KB |
+| Year, 52 weeks | 8,737 | 62 | about 1.3-1.8 MB |
+
+Today nothing is drawn before 23 + 62 = 85 replayed weeks. The body sizes assume 150-200 bytes per point
+(8 fields) and are estimates. If the time is proportional to the replayed weeks (an assumption), the
+13-week request is about a quarter of today's wait. Nothing here was timed by the architect.
+
+**L1. Three series, drawn as each arrives.**
+
+1. *Last 13 weeks* (the server default, no `start`/`end`). It is the first request today too, because it
+   is the only way to learn the anchor. It has the same query key as the table sparkline
+   (`DriftSparkline.tsx:34`), so a visit that comes from the list has it in the cache and paints at once.
+2. *The selected window alone* (explicit `start`/`end`, whole hours), only when the window (default or
+   from the URL) is not inside the last 13 weeks.
+3. *The year* (explicit 52 weeks, bounds from `seriesWindow` and the anchor), sent only after the series
+   that gives the first paint has settled, so it never queues ahead of it on the one replica.
+
+**Answer to "can the sparkline's 13-week series be the first paint": yes**, whenever the selected window
+lies inside it. That is the default window of every episode that started in the last 13 weeks minus
+3 days, the input mode, and the production case above. It also holds the end of the data, which the
+numbers need and a 3-week window of an older episode does not.
+
+| Option | For | Against |
+|---|---|---|
+| **13 weeks first, the window alone only when older (chosen, architect)** | No new request in the common case (today's first request is reused, often from the cache); the numbers have the end of the data; the anchor stays the server's | A cold direct open waits for 23 replayed weeks, not 13 |
+| The 3-week window first, always | Smallest first request | The default window is clamped to the year, which needs the anchor, so the 13-week request is sent anyway; two replays before the first paint instead of one; the numbers would wait for a third |
+| A cheaper year from the backend (daily `step`, or a cached replay) | Removes the cost at the source | A backend change; the goal excludes it. It is the next step if the year strip is still too slow |
+
+**L2. Which series draws what** (one series per picture, never two mixed):
+
+- Main chart and score strip: the last 13 weeks when they cover the shown window; else the year when it
+  has arrived; else the window's own series. While none is there the two charts show a skeleton.
+- Numbers: gap and days always from the last 13 weeks (they end at the end of the data). Speed from the
+  last 13 weeks when the episode starts inside them, else from the year; until the year arrives it shows
+  a placeholder.
+- Year strip: the year only. Until it arrives the strip shows its own skeleton and cannot be dragged; if
+  the year request fails the strip shows the error and the charts stay.
+- Ribbons, strip marks and detection dots: the stored episodes of the year when it has arrived, else of
+  the series that draws the chart.
+
+**L3. A window outside what is loaded.** Before the year arrives the window can change only through the
+URL (a ribbon link, back/forward, an edited link), because the strip is not there yet. Such a window gets
+its own request at once (rule 2) and the charts show a skeleton until it or the year arrives, whichever
+is first. After the year arrives every window is a slice of it and no request is sent, as before.
+
+*Cost (architect, not measured):* a cold replay's deviation and score for one hour depend on where the
+replay starts (rolling refits use the history before the window, `src/models/drift_watch.py:1383-1405`).
+The same hour can therefore read slightly differently in the 13-week, the window and the year series.
+L2 keeps the picture a function of the window alone in the common case; for a window older than 13 weeks
+the charts are redrawn from the year when it arrives and may shift. The headline numbers now come from
+the 13-week replay, not the 52-week one, so "+3.8" may differ in the last digit. To be looked at on
+production.
+
+**L4. Side-panel thumbnail.** It never asked for 52 weeks: it asks for 13 (`DriftChartThumbnail.tsx:27,
+132-139`). What it does wrong is the query key: in episode mode the key carries the episode time, so it
+does not share the sparkline's cached series and replays the same 13 weeks a second time, and a third
+request follows for an episode older than 13 weeks. Changed: the thumbnail reads the sparkline's series
+first and sends a request (13 weeks around the episode) only when the episode is outside it.
+
+**To measure on production after the merge (Eugene):** time to the main chart on a cold direct open and
+from the list; time to the year strip; body sizes of the three requests.
+
+### 7.2 Headline gap against the episode arrow (D9 changed)
+
+Both figures are right and belong to different times: the episode's offset is taken at detection (12/10),
+"gap now" is the mean of the last 24 h of data (12/27), and the sign changed in between. The arithmetic
+is not changed.
+
+**H1. Caption with its date.** "gap at end of data, <date> (target vs reference)"; in deviation mode
+"deviation at end of data, <date> (from normal)" (architect, by analogy). The date is the last timestamp
+of the last-13-weeks series, printed like the date in "First detected".
+
+**H2. Second line when the sign is opposite.** When there is an episode and the printed gap has the
+opposite sign to its direction: a muted line "opposite to the episode (down): gap has reversed since
+<first detected date>" ("up" for a + episode; "deviation has reversed" in deviation mode). No line when
+the gap prints as 0.0 (architect).
+*Open point (architect):* the direction is the sign of `dev` (residual minus the level in force), the
+paired gap is target minus reference. With a level far from zero the two could differ in sign without a
+reversal. The rule compares the printed number, as asked.
+
+**H3. Red** only when the 24 h mean of `|dev|` is at or above `alert_floor`: the rule of D9, unchanged,
+whether or not the second line is shown.
+
+**H4. One number formatter.** The y axis printed "22,5" because uPlot formats ticks with
+`Intl.NumberFormat(navigator.language)` (`node_modules/uplot/dist/uPlot.esm.js:442`), while the numbers
+use `toFixed`. Every number of the Drift Watch feature, the tick values of both K charts included, now
+goes through one function in `lib/driftFormat.ts`: a dot, no grouping.
+*Not in this task:* the charts of other pages (`web/components/charts/`) keep uPlot's default; dates and
+times stay in the browser's locale.
