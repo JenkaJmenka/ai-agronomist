@@ -50,6 +50,12 @@ Rule RN1, as fixed by ADR-101 section 11.13.4:
   window, ``k``) is fitted on the other clean weeks and detects on W's frame; the count is
   the episodes with their onset in W (None when the other weeks give no window and ``k``).
 
+Sides given by a code (ADR-119 D1, for rule RP1 of ``pipe_regime_probe``): ``fit_cells``, ``out_of_fold``,
+``_rule_of`` and ``run_arm`` take ``given_sides`` (empty by default). For a variable named in ``given_sides`` the
+sides are given by the sign of its column: ``high`` = a finite reading above 0 (:data:`GIVEN_CUT`), ``low`` = a
+finite reading at or below 0, no finite reading = the parent cell; the weeks condition is unchanged. Rule RN1 never
+passes it: with the empty default every cut is the clean median, as above.
+
 ``splits_made`` counts the made splits of the cells fitted on all clean weeks and
 ``splits_possible`` the splits the rule tried (one per parent cell and variable it
 reached; a rank cell of ``sun_humidity`` is not a split).
@@ -156,6 +162,9 @@ VARIABLES: tuple[tuple[str, str | None, str | None], ...] = (
 WORDS: tuple[str, ...] = tuple(v[0] for v in VARIABLES)
 
 HIGH, LOW, NO_SPLIT = "high", "low", "no_split"
+# The boundary between two side codes of a variable named in ``given_sides`` (ADR-119 D1): a code above it is the
+# side ``high``, a code at or below it the side ``low``. It is not a level of a reading.
+GIVEN_CUT = 0.0
 LOWER, EQUAL, HIGHER = "lower", "equal", "higher"
 
 # The label words of ADR-047 D4 (real_data_check.VERDICTS; a test pins the equality).
@@ -243,8 +252,12 @@ def _stack(frames: Mapping[Any, pd.DataFrame]) -> pd.DataFrame:
     return pd.concat(parts) if parts else pd.DataFrame({"r": [], "week": [], "hour": []})
 
 
-def _grow(node: dict[str, Any], part: pd.DataFrame, variables: Sequence[str], floor: float, min_weeks: int) -> None:
-    """Split ``node`` (whose clean samples are ``part``) by ``variables[0]`` at the median; recurse (D57, D58)."""
+def _grow(node: dict[str, Any], part: pd.DataFrame, variables: Sequence[str], floor: float, min_weeks: int,
+          given: frozenset[str] = frozenset()) -> None:
+    """Split ``node`` (whose clean samples are ``part``) by ``variables[0]`` at the median; recurse (D57, D58).
+
+    A variable in ``given`` is split at :data:`GIVEN_CUT` (its sides given by the sign of its code, ADR-119 D1);
+    the weeks condition is the same."""
     if not variables:
         return
     v, rest = variables[0], tuple(variables[1:])
@@ -252,7 +265,7 @@ def _grow(node: dict[str, Any], part: pd.DataFrame, variables: Sequence[str], fl
     vals = part[v].to_numpy(dtype="float64")
     fin = np.isfinite(vals)
     if fin.any():
-        cut = float(np.median(vals[fin]))
+        cut = GIVEN_CUT if v in given else float(np.median(vals[fin]))
         high = fin & (vals > cut)
         low = fin & (vals <= cut)
         weeks = part["week"].to_numpy()
@@ -262,14 +275,15 @@ def _grow(node: dict[str, Any], part: pd.DataFrame, variables: Sequence[str], fl
             for word, mask in ((HIGH, high), (LOW, low)):
                 centre, scale = _robust(r[mask])
                 child = _node(centre, max(scale, floor))
-                _grow(child, part.loc[mask], rest, floor, min_weeks)
+                _grow(child, part.loc[mask], rest, floor, min_weeks, given)
                 split[word] = child
             node["split"] = split
             return
-    _grow(node, part, rest, floor, min_weeks)
+    _grow(node, part, rest, floor, min_weeks, given)
 
 
-def fit_cells(clean: Mapping[Any, pd.DataFrame], *, variables: Sequence[str], by_hour: bool = True) -> dict[str, Any]:
+def fit_cells(clean: Mapping[Any, pd.DataFrame], *, variables: Sequence[str], by_hour: bool = True,
+              given_sides: Sequence[str] = ()) -> dict[str, Any]:
     """The cells of rule RN1 fitted on ``clean`` = ``{week: DataFrame with 'r' and one column per variable word}``.
 
     ``by_hour``: the roots are the 24 rows of ``residual_rule.hour_scale`` (called) and every root is split by
@@ -277,6 +291,11 @@ def fit_cells(clean: Mapping[Any, pd.DataFrame], *, variables: Sequence[str], by
     j/N quantiles, N = the number of rows of the ``hour_scale`` table) and each made rank cell is split by
     ``variables[1:]``. Returns ``{'by_hour', 'variables', 'table', 'floor', 'pooled', 'cuts', 'roots'}``; a node is
     ``{'centre', 'scale', 'split', 'tried'}`` and a made split ``{'variable', 'cut', 'high', 'low'}``.
+
+    ``given_sides`` (ADR-119 D1; empty by default, and rule RN1 never passes it): for a variable named there the
+    sides are given by the sign of its column (high = a finite reading above 0, low = a finite reading at or below
+    0, no finite reading = the parent cell); the weeks condition is unchanged. When it is not empty, a word that is
+    not in ``variables``, or the rank variable when ``by_hour`` is False, raises ``ValueError``.
     """
     from src.config import (
         RESIDUAL_RULE_SCALE_FLOOR_FRACTION,
@@ -285,6 +304,12 @@ def fit_cells(clean: Mapping[Any, pd.DataFrame], *, variables: Sequence[str], by
     from src.models.site_detection.residual_rule import hour_scale
 
     variables = tuple(variables)
+    if given_sides:
+        for word in given_sides:
+            if word not in variables:
+                raise ValueError(f"given side variable {word!r} is not in the variables {variables!r}")
+            if not by_hour and word == variables[0]:
+                raise ValueError(f"given side variable {word!r} is the rank variable of an arm without the hour")
     frames = {w: _frame(f, variables) for w, f in clean.items()}
     table = hour_scale({w: f["r"] for w, f in frames.items()})
     data = _stack(frames)
@@ -299,7 +324,7 @@ def fit_cells(clean: Mapping[Any, pd.DataFrame], *, variables: Sequence[str], by
         hours = data["hour"].to_numpy()
         for h in table.index:
             node = _node(float(table.at[h, "centre"]), float(table.at[h, "scale"]))
-            _grow(node, data.loc[hours == h], variables, floor, min_weeks)
+            _grow(node, data.loc[hours == h], variables, floor, min_weeks, frozenset(given_sides))
             cells["roots"][int(h)] = node
         return cells
     if not variables:
@@ -319,7 +344,7 @@ def fit_cells(clean: Mapping[Any, pd.DataFrame], *, variables: Sequence[str], by
             centre, scale = _robust(r[mask])
             node = _node(centre, max(scale, floor))
             node["made"] = True
-            _grow(node, data.loc[mask], inner, floor, min_weeks)
+            _grow(node, data.loc[mask], inner, floor, min_weeks, frozenset(given_sides))
         else:
             node = _node(pooled["centre"], pooled["scale"])
             node["made"] = False
@@ -396,12 +421,17 @@ def splits_of(cells: Mapping[str, Any]) -> tuple[int, int]:
 
 
 def out_of_fold(clean: Mapping[Any, pd.DataFrame], *, variables: Sequence[str],
-                by_hour: bool = True) -> dict[Any, pd.Series]:
-    """Each clean week's z by the cells (cuts, centres, scales) fitted on the OTHER clean weeks only."""
+                by_hour: bool = True, given_sides: Sequence[str] = ()) -> dict[Any, pd.Series]:
+    """Each clean week's z by the cells (cuts, centres, scales) fitted on the OTHER clean weeks only.
+
+    ``given_sides`` is forwarded to :func:`fit_cells` (ADR-119 D1; empty by default, and rule RN1 never passes it):
+    for a variable named there the sides are given by the sign of its column (high = a finite reading above 0,
+    low = a finite reading at or below 0, no finite reading = the parent cell); the weeks condition is unchanged."""
     out = {}
     for w, f in clean.items():
         others = {o: g for o, g in clean.items() if o != w}
-        out[w] = standardise_cells(f, fit_cells(others, variables=variables, by_hour=by_hour))
+        out[w] = standardise_cells(f, fit_cells(others, variables=variables, by_hour=by_hour,
+                                                given_sides=given_sides))
     return out
 
 
@@ -441,13 +471,18 @@ def detect_spans(z: pd.Series, *, window_minutes: float, k: float) -> list[tuple
     return [(onset, end, ongoing) for onset, _, end, ongoing in _spans(z, window_minutes, k)]
 
 
-def _rule_of(clean: Mapping[Any, pd.DataFrame], variables: Sequence[str], by_hour: bool) -> tuple[float, float] | None:
-    """The arm's (window, k) on ``clean``: None below ``SITE_DETECTOR_MIN_CLEAN_WEEKS`` weeks (the product's gate)."""
+def _rule_of(clean: Mapping[Any, pd.DataFrame], variables: Sequence[str], by_hour: bool,
+             given_sides: Sequence[str] = ()) -> tuple[float, float] | None:
+    """The arm's (window, k) on ``clean``: None below ``SITE_DETECTOR_MIN_CLEAN_WEEKS`` weeks (the product's gate).
+
+    ``given_sides`` is forwarded to :func:`out_of_fold` (ADR-119 D1; empty by default, and rule RN1 never passes
+    it): for a variable named there the sides are given by the sign of its column (high = a finite reading above 0,
+    low = a finite reading at or below 0, no finite reading = the parent cell); the weeks condition is unchanged."""
     from src.config import SITE_DETECTOR_MIN_CLEAN_WEEKS
 
     if len(clean) < max(int(SITE_DETECTOR_MIN_CLEAN_WEEKS), 2):
         return None
-    return choose_rule(out_of_fold(clean, variables=variables, by_hour=by_hour))
+    return choose_rule(out_of_fold(clean, variables=variables, by_hour=by_hour, given_sides=given_sides))
 
 
 def _episode(onset: Any, detected: Any, end: Any, ongoing: bool) -> dict[str, Any]:
@@ -456,10 +491,15 @@ def _episode(onset: Any, detected: Any, end: Any, ongoing: bool) -> dict[str, An
 
 
 def run_arm(frame: pd.DataFrame, week_starts: Sequence[Any], *, variables: Sequence[str],
-            by_hour: bool = True) -> dict[str, Any]:
+            by_hour: bool = True, given_sides: Sequence[str] = ()) -> dict[str, Any]:
     """One arm on ``frame`` (column ``r`` and the variable columns, whole file); returns the raw arm (HOLDS LEVELS):
     ``usable``, ``window``, ``k``, ``cells``, ``splits_made``, ``splits_possible``, ``episodes`` and ``folds``
-    (``[{'start', 'fold'}]`` per clean week)."""
+    (``[{'start', 'fold'}]`` per clean week).
+
+    ``given_sides`` is forwarded to :func:`fit_cells` and :func:`_rule_of` (ADR-119 D1; empty by default, and rule
+    RN1 never passes it): for a variable named there the sides are given by the sign of its column (high = a finite
+    reading above 0, low = a finite reading at or below 0, no finite reading = the parent cell); the weeks condition
+    is unchanged."""
     variables = tuple(variables)
     data = _frame(frame, variables)
     starts = [pd.Timestamp(_utc(w)) for w in week_starts]
@@ -469,10 +509,10 @@ def run_arm(frame: pd.DataFrame, week_starts: Sequence[Any], *, variables: Seque
                            "k": None, "cells": None, "splits_made": None, "splits_possible": None, "episodes": None,
                            "labels_complete": None, "folds": []}
     if clean:
-        cells = fit_cells(clean, variables=variables, by_hour=by_hour)
+        cells = fit_cells(clean, variables=variables, by_hour=by_hour, given_sides=given_sides)
         made, possible = splits_of(cells)
         arm.update(cells=cells, splits_made=made, splits_possible=possible)
-        rule = _rule_of(clean, variables, by_hour)
+        rule = _rule_of(clean, variables, by_hour, given_sides)
         if rule is not None:
             window, k = rule
             z = standardise_cells(data, cells)
@@ -481,9 +521,9 @@ def run_arm(frame: pd.DataFrame, week_starts: Sequence[Any], *, variables: Seque
     for w, f in frames.items():
         others = {o: g for o, g in clean.items() if o != w}
         fold = None
-        rule = _rule_of(others, variables, by_hour)
+        rule = _rule_of(others, variables, by_hour, given_sides)
         if rule is not None:
-            z = standardise_cells(f, fit_cells(others, variables=variables, by_hour=by_hour))
+            z = standardise_cells(f, fit_cells(others, variables=variables, by_hour=by_hour, given_sides=given_sides))
             fold = sum(1 for onset, _, _, _ in _spans(z, *rule) if w <= onset < w + WEEK)
         arm["folds"].append({"start": w, "fold": fold})
     return arm
