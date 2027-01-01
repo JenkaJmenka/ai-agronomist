@@ -32,6 +32,14 @@ alerts for the same frames; the injection is recomputed (deterministic), the
 product path is not run again. So every per-id figure comes from the same
 product runs as the total.
 
+Span match (ADR-101 section 11.12.10, D68 to D72). Besides the unchanged
+figures, the JSON gets one more top-level key, ``span_match``: per injected
+fault of the calibration and test weeks, the point match (today's hit) beside
+a span match (a row of the check that lists the fault's channel, overlaps its
+hit window and is not a row of the clean run), the word of the covering row
+and a lead band, built from the spans the recorder kept (no more product
+runs). The Markdown report does not read it.
+
 Output: the JSON at ``--out`` and, for a full run (no ``--only``), a Markdown
 report beside it (same stem, ``.md``). Both hold counts, rates, week numbers
 and settings only: never a reading value or a row of the tenant file.
@@ -40,6 +48,7 @@ and settings only: never a reading value or a row of the tenant file.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -53,9 +62,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from tests.research.control_set import merge_probe, stuck_probe
 from tests.research.injection import detector_api
-from tests.research.injection.faults import FAMILIES
-from tests.research.injection.metrics import Alert, budget
+from tests.research.injection.faults import FAMILIES, FaultEvent
+from tests.research.injection.metrics import Alert, budget, hit_window
 from tests.research.injection.weeks import CLEAN_WEEKS_CALIBRATION, CLEAN_WEEKS_TEST
 from tests.research.product import product_faults as pf
 from tests.research.product import run_product_stuck as rps
@@ -160,6 +170,7 @@ class RecordingDetector:
         self.repeats_identical = True
         self.alerts_by_frame: dict[str, list[Alert]] = {}
         self.episodes_by_frame: dict[str, list[tuple]] = {}
+        self.spans_by_frame: dict[str, list[tuple]] = {}
 
     def alerts(self, raw_frame: pd.DataFrame) -> list[Alert]:
         key = frame_digest(raw_frame)
@@ -170,6 +181,7 @@ class RecordingDetector:
             self.repeats_identical = False
         self.alerts_by_frame[key] = alerts
         self.episodes_by_frame[key] = episodes
+        self.spans_by_frame[key] = list(getattr(self.inner, "last_spans", []))
         return alerts
 
 
@@ -206,6 +218,190 @@ def budget_per_check(clean_episodes: Sequence[tuple], detector_ids: Sequence[str
         per[TOTAL]["per_week"] = b["total"]["per_week"]
         out[split] = per
     return out
+
+
+# ---------------------------------------------------------------------------
+# Span match (ADR-101 section 11.12.10, D68 to D72)
+# ---------------------------------------------------------------------------
+
+# A span is (detector_id, channel, channels, onset, detected, end, ongoing), SiteRunDetector.last_spans.
+SPAN_SPLITS: tuple[str, ...] = ("calibration", "test")
+ROW_WORDS: tuple[str, ...] = ("none", "in_window", "earlier_injected", "earlier_other", "after_window")
+# Report bands for (fault onset - row onset), not parameters: (word, lower end included).
+LEAD_BANDS: tuple[tuple[str, pd.Timedelta], ...] = (
+    ("under_1_h", pd.Timedelta(0)),
+    ("1_to_6_h", pd.Timedelta(hours=1)),
+    ("6_to_24_h", pd.Timedelta(hours=6)),
+    ("1_to_2_days", pd.Timedelta(days=1)),
+    ("2_to_7_days", pd.Timedelta(days=2)),
+    ("over_7_days", pd.Timedelta(days=7)),
+)
+LEAD_NOT_EARLIER = "not_earlier"
+LEAD_WORDS: tuple[str, ...] = (LEAD_NOT_EARLIER, *(w for w, _ in LEAD_BANDS))
+PAIR_CHECKS_PATH = "src/models/site_detection/pair_checks.py"
+MATCH_KEYS: tuple[str, ...] = ("point", "span", "row", "lead")
+
+
+def lead_band(lead: pd.Timedelta) -> str:
+    """The band word of ``lead`` = fault onset - row onset; a boundary belongs to the band it starts."""
+    if lead <= pd.Timedelta(0):
+        return LEAD_NOT_EARLIER
+    word = LEAD_BANDS[0][0]
+    for name, lower in LEAD_BANDS:
+        if lead >= lower:
+            word = name
+    return word
+
+
+def _inside(ts, window: tuple[pd.Timestamp, pd.Timestamp]) -> bool:
+    return bool(window[0] <= ts <= window[1])
+
+
+def row_word(detected, event: FaultEvent, events: Sequence[FaultEvent]) -> str:
+    """Where a covering row was first detected, against ``event`` and the other events of its frame."""
+    window = hit_window(event)
+    if _inside(detected, window):
+        return "in_window"
+    if any(_inside(detected, hit_window(e)) for e in events if e != event):
+        return "earlier_injected"
+    if detected < window[0]:
+        return "earlier_other"
+    return "after_window"
+
+
+def match_event(event: FaultEvent, spans: Sequence[tuple], clean_spans: Sequence[tuple],
+                events: Sequence[FaultEvent], detector_ids: Sequence[str]) -> dict:
+    """Per detector id and ``total``: ``{point, span, row, lead}`` of one injected fault (D68, D70)."""
+    lo, hi = hit_window(event)
+    channels = set(event.channels)
+    clean = set(clean_spans)
+    out: dict[str, dict] = {}
+    for did in (*detector_ids, TOTAL):
+        own = [s for s in spans if (did == TOTAL or s[0] == did) and channels & set(s[2])]
+        point = any(lo <= s[4] <= hi for s in own)
+        candidates = [s for s in own if s[3] <= hi and s[5] >= lo and s not in clean]
+        if not candidates:
+            out[did] = {"point": point, "span": False, "row": "none", "lead": None}
+            continue
+        row = max(candidates, key=lambda s: (s[3], s[4]))
+        out[did] = {"point": point, "span": True, "row": row_word(row[4], event, events),
+                    "lead": lead_band(_as_utc(event.onset) - row[3])}
+    return out
+
+
+def _as_utc(ts) -> pd.Timestamp:
+    t = pd.Timestamp(ts)
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
+def one_cycle_after_previous(event: FaultEvent, events: Sequence[FaultEvent]) -> bool:
+    """Not the first event of its week, and its onset is not later than the previous one's end + the cycle."""
+    same_week = [e for e in events if e.week == event.week]
+    i = same_week.index(event)
+    if i == 0:
+        return False
+    # The day cycle of rule MG1 (ADR-101 section 11.12.3), used here as a report flag only.
+    return bool(_as_utc(event.onset) <= _as_utc(same_week[i - 1].end) + merge_probe.CYCLE)
+
+
+def _split_of(week: int) -> str | None:
+    return next((split for split in SPAN_SPLITS if week in detector_api.SPLITS[split]), None)
+
+
+def _schedule_and_inject(raw: pd.DataFrame, family: str, variant: str, seed: int):
+    """The events and the injected frame of one variant, from the functions ``evaluate()`` uses."""
+    registry = contextlib.nullcontext() if family in RR1_FAMILIES else rps._product_registry()
+    with registry:
+        scheduled = detector_api.schedule_events(family, variant)
+        edited, injection = detector_api.inject(raw, scheduled, seed=seed)
+    return scheduled, injection, frame_digest(edited)
+
+
+def span_entries(scheduled: Sequence[FaultEvent], kept: Sequence[FaultEvent], spans: Sequence[tuple],
+                 clean_spans: Sequence[tuple], detector_ids: Sequence[str]) -> list[dict]:
+    """One entry per kept event of a calibration or test week, in schedule order (D72: week and slot only)."""
+    kept_set = set(kept)
+    out: list[dict] = []
+    for event in scheduled:
+        split = _split_of(event.week)
+        if split is None or event not in kept_set:
+            continue
+        same_week = [e for e in scheduled if e.week == event.week]
+        out.append({
+            "week": int(event.week),
+            "slot": same_week.index(event) + 1,
+            "split": split,
+            "one_cycle_after_previous": one_cycle_after_previous(event, scheduled),
+            "by_detector": match_event(event, spans, clean_spans, scheduled, detector_ids),
+        })
+    return out
+
+
+def span_summary(entries: Sequence[dict], detector_ids: Sequence[str]) -> dict:
+    """Counts per split and detector id (and ``total``) of the entries."""
+    out: dict[str, dict] = {}
+    for split in SPAN_SPLITS:
+        in_split = [e for e in entries if e["split"] == split]
+        per: dict[str, dict] = {}
+        for did in (*detector_ids, TOTAL):
+            rows = {w: 0 for w in ROW_WORDS}
+            leads = {w: 0 for w in LEAD_WORDS}
+            for e in in_split:
+                m = e["by_detector"][did]
+                rows[m["row"]] += 1
+                if m["lead"] is not None:
+                    leads[m["lead"]] += 1
+            per[did] = {
+                "events": len(in_split),
+                "point": sum(1 for e in in_split if e["by_detector"][did]["point"]),
+                "span": sum(1 for e in in_split if e["by_detector"][did]["span"]),
+                "rows": rows,
+                "leads": leads,
+                "one_cycle_after_previous": sum(1 for e in in_split if e["one_cycle_after_previous"]),
+            }
+        out[split] = per
+    return out
+
+
+def span_consistent(span_variants: dict, families: dict, detector_ids: Sequence[str]) -> bool:
+    """False when a summary's events or point differ from the block's events or hits (reported, not repaired)."""
+    for family, variants in span_variants.items():
+        for variant, block in variants.items():
+            by_detector = families[family]["variants"][variant]["by_detector"]
+            for split in SPAN_SPLITS:
+                for did in (*detector_ids, TOTAL):
+                    s, b = block["summary"][split][did], by_detector[did][split]
+                    if s["events"] != b["events"] or s["point"] != b["hits"]:
+                        return False
+    return True
+
+
+def product_sha256() -> dict:
+    """The sha256 of the pair-check file this process imported (the arm is named by content, D73)."""
+    from src.models.site_detection import pair_checks
+
+    return {PAIR_CHECKS_PATH: rps.file_sha256(pair_checks.__file__)}
+
+
+def span_match_block(raw: pd.DataFrame, recorder: RecordingDetector, clean_key: str, families: dict,
+                     seed: int, detector_ids: Sequence[str]) -> dict:
+    """``report['span_match']`` from the recorded spans; the injection is recomputed, no product run."""
+    clean_spans = recorder.spans_by_frame.get(clean_key, [])
+    span_variants: dict[str, dict] = {}
+    for family in ALL_FAMILIES:
+        for variant in (families.get(family) or {}).get("variants", {}):
+            scheduled, injection, key = _schedule_and_inject(raw, family, variant, seed)
+            kept = [r.event for r in injection.events if r.samples > 0]
+            entries = span_entries(scheduled, kept, recorder.spans_by_frame.get(key, []), clean_spans,
+                                   detector_ids)
+            span_variants.setdefault(family, {})[variant] = {
+                "events": entries, "summary": span_summary(entries, detector_ids)}
+    return {
+        "cycle_hours": int(merge_probe.CYCLE // pd.Timedelta(hours=1)),
+        "product_sha256": product_sha256(),
+        "consistent": span_consistent(span_variants, families, detector_ids),
+        "variants": span_variants,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -349,6 +545,10 @@ def run(raw: pd.DataFrame, selection: Sequence[tuple[str, str | None]] = (), *,
         report["clean_episode_rows"] = len(recorder.episodes_by_frame[clean_key])
         report["repeated_frames_identical"] = recorder.repeats_identical
         report["product_path_calls"] = recorder.calls
+        report["span_match"] = span_match_block(raw, recorder, clean_key, report["families"], seed, detector_ids)
+        if recorder.calls != report["product_path_calls"]:
+            raise RuntimeError("the span block ran the product path")
+        stuck_probe.check_counts_only(report["span_match"])
     report["run"] = {
         "replacement": "row replacement (SiteRunDetector.replace_rows), equal to a full re-upload "
                        "by test_row_replacement_equals_full_reupload",

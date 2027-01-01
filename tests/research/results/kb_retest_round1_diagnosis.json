@@ -1,0 +1,69 @@
+{
+ "source": {
+  "verdicts": {
+   "name": "kb_retest_verdicts.jsonl",
+   "sha256": "eb1484baba0735e849f6b906c2ce60f2f7b337b2532a9dd85fb583fa48d9b80b"
+  },
+  "raw": {
+   "name": "raw.jsonl",
+   "sha256": "c5353558649c8dcd7fe5d67330f5109f12537c94df0d09794f84aa4f9d3b0080"
+  }
+ },
+ "unknown_classes": {
+  "neutral": {
+   "1": {
+    "at_cap": 2,
+    "unknown_evidence_ref": 0,
+    "no_answer_object": 0,
+    "reason_too_long": 0,
+    "refs_count": 0,
+    "bad_value": 0,
+    "extra_or_missing_key": 0,
+    "other": 0
+   },
+   "2": {
+    "at_cap": 1,
+    "unknown_evidence_ref": 0,
+    "no_answer_object": 0,
+    "reason_too_long": 1,
+    "refs_count": 0,
+    "bad_value": 0,
+    "extra_or_missing_key": 0,
+    "other": 0
+   }
+  },
+  "neutral_kb": {
+   "1": {
+    "at_cap": 12,
+    "unknown_evidence_ref": 0,
+    "no_answer_object": 0,
+    "reason_too_long": 9,
+    "refs_count": 0,
+    "bad_value": 0,
+    "extra_or_missing_key": 0,
+    "other": 0
+   },
+   "2": {
+    "at_cap": 1,
+    "unknown_evidence_ref": 0,
+    "no_answer_object": 0,
+    "reason_too_long": 2,
+    "refs_count": 0,
+    "bad_value": 0,
+    "extra_or_missing_key": 0,
+    "other": 0
+   }
+  }
+ },
+ "notes_named": {
+  "neutral": 0,
+  "neutral_kb": 148
+ },
+ "cannot_tell_by_note": {
+  "N1": 18,
+  "N2": 72,
+  "N3": 72,
+  "N4": 65
+ },
+ "note": "counts only; no reason or raw text is written"
+}

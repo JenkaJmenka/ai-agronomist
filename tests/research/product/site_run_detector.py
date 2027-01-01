@@ -56,6 +56,10 @@ harness number):
        ``site_detector_episodes`` row of ``detector_ids``, whatever its mode;
        with ``alert_on=ALERT_ON_LISTED_CHANNELS`` (PR-13, pair checks) one
        such alert per channel the row's ``channels`` list names instead.
+       Beside these, ``last_spans`` keeps each row's span, in the order of
+       ``last_episodes``: (detector_id, channel, channels, onset, detected,
+       end, ongoing), ``end`` being the frame's last timestamp for a row left
+       ongoing or without ``end_ts`` (ADR-101 section 11.12.10, D68).
 
 With ``stored_config`` (ADR-090 sections 9.3 and 9.4), the upload runs without
 the row, as in every product-harness run before; ``prepare`` then adds one
@@ -216,6 +220,8 @@ class SiteRunDetector:
         self.stored_config = stored_config
         # (detector_id, channel, channels, detected_ts) per episode row of the last alerts() call.
         self.last_episodes: list[tuple[str, str, tuple[str, ...], pd.Timestamp]] = []
+        # (detector_id, channel, channels, onset, detected, end, ongoing) per row, same order (D68).
+        self.last_spans: list[tuple[str, str, tuple[str, ...], pd.Timestamp, pd.Timestamp, pd.Timestamp, bool]] = []
         self.name = "site_run:" + "+".join(self.detector_ids)
         self.scratch_dir: Path | None = None
         self.last_episode_rows = 0
@@ -570,13 +576,16 @@ class SiteRunDetector:
                     raise_on_error=True,
                 )
                 await db.commit()
-                rows = (
+                full_rows = (
                     await db.execute(
                         select(
                             SiteDetectorEpisode.detector_id,
                             SiteDetectorEpisode.channel,
                             SiteDetectorEpisode.detected_ts,
                             SiteDetectorEpisode.channels,
+                            SiteDetectorEpisode.onset_ts,
+                            SiteDetectorEpisode.end_ts,
+                            SiteDetectorEpisode.is_ongoing,
                         )
                         .where(
                             SiteDetectorEpisode.tenant_id == TENANT_ID,
@@ -586,10 +595,17 @@ class SiteRunDetector:
                         .order_by(SiteDetectorEpisode.detected_ts, SiteDetectorEpisode.channel)
                     )
                 ).all()
+            rows = [tuple(r[:4]) for r in full_rows]
             self.last_episode_rows = len(rows)
             self.last_episodes = [
                 (str(did), str(ch), tuple(str(c) for c in (chs or [ch])), pd.Timestamp(_utc(det)))
                 for did, ch, det, chs in rows
+            ]
+            frame_end = pd.Timestamp(span_end)
+            self.last_spans = [
+                (*episode[:3], pd.Timestamp(_utc(onset)), episode[3],
+                 frame_end if (ongoing or end is None) else pd.Timestamp(_utc(end)), bool(ongoing))
+                for episode, (_did, _ch, _det, _chs, onset, end, ongoing) in zip(self.last_episodes, full_rows)
             ]
             out: list[Alert] = []
             for did, ch, chs, det in self.last_episodes:

@@ -1,8 +1,9 @@
 """Anthropic provider: the only module that touches the anthropic SDK (ADR-018 §3.1).
 
 Structured output via a single tool whose input schema is the requested output
-schema. tool_choice is "auto" (ADR-032: some models reject type "tool"/"any");
-the system prompt is extended with an instruction to answer only through the
+schema. Task ai_review gets the forced tool (tool_choice type "tool", name
+"answer"; ADR-120); every other task keeps tool_choice "auto" (ADR-032: some
+models reject type "tool"/"any"). The system prompt is extended with an instruction to answer only through the
 tool. A response without that tool_use block is an LlmSchemaError. The SDK's own
 retries are off: the gateway retries.
 """
@@ -21,6 +22,8 @@ _TOOL_INSTRUCTION = (
     "The tool input is the answer object described above. "
     "Do not write any text outside the tool call."
 )
+# Tasks whose request forces the answer tool; every other task sends "auto" (ADR-120 D1).
+FORCED_TOOL_TASKS: frozenset[str] = frozenset({"ai_review"})
 
 
 class AnthropicProvider:
@@ -48,6 +51,10 @@ class AnthropicProvider:
             "description": "Give the answer by calling this tool, with the input in this exact structure.",
             "input_schema": req.output_schema.model_json_schema(),
         }
+        if req.task in FORCED_TOOL_TASKS:
+            tool_choice = {"type": "tool", "name": _TOOL_NAME}
+        else:
+            tool_choice = {"type": "auto"}
         started = time.monotonic()
         try:
             msg = await self._client.messages.create(
@@ -56,7 +63,7 @@ class AnthropicProvider:
                 system=req.system + "\n\n" + _TOOL_INSTRUCTION,
                 messages=[{"role": "user", "content": req.payload_json}],
                 tools=[tool],
-                tool_choice={"type": "auto"},
+                tool_choice=tool_choice,
                 timeout=req.timeout_s,
             )
         except sdk.APITimeoutError as exc:

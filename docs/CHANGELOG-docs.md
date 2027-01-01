@@ -4,13 +4,13 @@ Tracks which merged changes the documentation already covers. The tech writer
 (skill `grovsen-tech-writer`) reads this file, lists merges after
 `last_documented`, updates the docs and moves the marker.
 
-last_documented: cfab8022  (main, 2026-12-31)
+last_documented: ce7f9c68  (main, 2026-12-31)
 
 ## What each document covers
 
 | Document | Covers up to | Notes |
 |----------|--------------|-------|
-| `docs/USER_GUIDE.md`, `README.md` | cfab8022 | Updated 2026-12-31 |
+| `docs/USER_GUIDE.md`, `README.md` | ce7f9c68 | Updated 2026-12-31 |
 | User guide PDF (project files, `agro-roadmap/`) | v5 (2026-12-27) | Light-mode prod screenshots 2026-12-27 added to v4 pages: episode evidence on Monitoring, Greenhouse Profile periods, Upload & Operations. Shots in `agro-roadmap/guide-v4-shots/`. Prod read OK after PR 441 (config and episode pages load) |
 | System explainer doc (EN + UA tabs) | 4736e917 | Updated 2026-12-27: statistical rule narrowing, regime periods, episode evidence |
 | Plan board | 2026-12-16 | Last week and This week rows updated |
@@ -33,6 +33,8 @@ Skipped as internal (no user-visible change): test, ADR, task-state and
 research-result merges.
 
 | 2026-12-31 | #471, #474 Drift Watch full-width page: gap note, window-end line, darker gap fill; guide v6 PDF (12 p) with prod screenshots | USER_GUIDE 10a |
+
+| 2027-01-01 | Nothing to document: #477-#489 are plans, tests, research results and one AI-review request fix (#489, flag off, no UI or claim change) | none |
 
 Skipped 2026-12-31 (tests, plans, ADRs): #449-#453, #455-#460, #462, #464, #466, #470, #472, #473, #475. Guide v6 PDF built after PR 474.
 

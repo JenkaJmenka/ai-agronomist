@@ -1,0 +1,46 @@
+{
+  "meta": {
+    "commit": "0fe9b7bcf62a3bb0293652765d7fefcebe09e235",
+    "tracked_changes_at_run": false,
+    "limit": 4,
+    "include_unreviewed": true,
+    "include_unchecked_licence": false,
+    "kb_version": "kb-retest-2026-12-24.kb.2"
+  },
+  "notes": [
+    {
+      "note_id": "N1",
+      "chunk_id": "alert_playbooks/stuck-tolerant-relative-humidity#normal-saturation-rest",
+      "version": 1,
+      "content_hash": "a1454a2157161165757bd306b516e4e3a738d517b21ceac9a9f98f1a64437126",
+      "title": "How a normal rest at saturation looks in the data",
+      "review_status": "unreviewed"
+    },
+    {
+      "note_id": "N2",
+      "chunk_id": "alert_playbooks/stuck-tolerant-relative-humidity#rh-flat-while-air-temperature-moves",
+      "version": 1,
+      "content_hash": "922e990d244a3b5691a4357fcf64ab6d73c7bc48c582f13bfee24183eb409b16",
+      "title": "Flat relative humidity while the air temperature moves points to the probe",
+      "review_status": "unreviewed"
+    },
+    {
+      "note_id": "N3",
+      "chunk_id": "alert_playbooks/stuck-tolerant-relative-humidity#second-humidity-probe-moves",
+      "version": 1,
+      "content_hash": "f65d9cae18020afc74dd80e0e8e7e92d9751e434e9035678c39911b7e8e17087",
+      "title": "A second, independent humidity probe of the same air that moves points to this probe",
+      "review_status": "unreviewed"
+    },
+    {
+      "note_id": "N4",
+      "chunk_id": "alert_playbooks/stuck-tolerant-relative-humidity#top-of-range-rest-through-sunrise",
+      "version": 1,
+      "content_hash": "6b52be5226d4a8b4cea82e1b173d7efa8778cdaf4dd000c581bb7ec1f3e20e24",
+      "title": "A rest near the top of the range that goes on through warming and sunrise points to a wet probe",
+      "review_status": "unreviewed"
+    }
+  ],
+  "text": "[N1] How a normal rest at saturation looks in the data\nWhen the air of a closed house has been saturated through the night, it can stay saturated for a while after sunrise, so a humidity rest at 100 % need not end as soon as light returns. ADR-048 D5 gives this as design reasoning for the detector, not as a measurement.\n\nGrovsen's reading in ADR-061 D1 (unreviewed by an agronomist): saturated air by day in a wet winter house is the air, not the sensor. On that reasoning, since ADR-061 D1 stuck_tolerant clears a rest at saturation, a flat window whose median lies within the dwell width of 100 % on a channel measured in %, by day and by night. Such a rest never reaches the card; a card that does reach the reviewer shows a rest away from 100 %.\n\nApplies when: the episode's own humidity window (`channel_windows[].episode.min` and `episode.max`) lies flat near the top of the range.\nThen: no verdict from this note; a rest at 100 % is cleared by the detector before any card, and a rest near the top is read with the note `top-of-range-rest-through-sunrise`.\nOtherwise: this note adds nothing for a sunrise that follows no night at saturation, since the slow lift after dawn depends on that night and is not a rule for each sunrise, and nothing for a rest away from the top of the range.\nBasis: ADR-048 D5 (the dawn after a night at saturation; design reasoning, not measured); ADR-061 \u00a73 (D1: the clearing by day and by night, and its reason).\n\n[N2] Flat relative humidity while the air temperature moves points to the probe\nCard fields read: the air temperature window, found by matching `channel_windows[].channel` to `inventory.items[].channel_key` with `inventory.items[].quantity` of air temperature; its `episode.min`, `episode.max` and `episode.slope_per_hour`, set against its `baseline.min` and `baseline.max`; and the same values of the episode's own humidity window.\n\nWhen the air in the house holds the same amount of water vapour, warming it lowers its relative humidity and cooling it raises it, by a few percent for each degree. A humidity that stays flat while the air temperature clearly moves would need the water content of the air to change in exact step with the temperature. Vents, heating, screens and misting act in steps and with delay, so a humidity that the climate holds through a temperature change swings around its target rather than lying flat.\n\nApplies when: the air temperature window spans clearly more between its `episode.min` and `episode.max` than between its `baseline.min` and `baseline.max`, while the episode's own humidity window stays flat.\nThen: adds a reason for `fault`: at a steady water content the relative humidity has to move when the air temperature moves, and a humidity held by the climate swings around its target, so lying flat through a clear temperature change points to the probe.\nOtherwise: this note adds nothing when the humidity rests near the top of the range, where condensation keeps it high while the air cools (that rest is read with the note `top-of-range-rest-through-sunrise`); when the air temperature window is flat as well; and when the temperature and the humidity come from one combined box that has stopped, which makes both flat together.\nBasis: AGRO-KB1 S4 (statement, physical reason and counter-example).\n\n[N3] A second, independent humidity probe of the same air that moves points to this probe\nCard fields read: `inventory.items[].quantity`, `inventory.items[].location`, `inventory.items[].role` and `inventory.items[].status` of the other channels; and `channel_windows[].episode.min`, `episode.max` and `episode.slope_per_hour` of a second relative humidity channel, against the same values of the episode's own window.\n\nTwo working probes in one compartment sense the same air. When a second measured humidity probe of that air moves while the own window lies flat, the two disagree, and lying flat is the common way a humidity probe fails.\n\nApplies when: the card lists a second channel that is a probe of its own (its `inventory.items[].quantity` is relative humidity, its `inventory.items[].location` is the compartment of the episode's channel, and its `inventory.items[].status` and `inventory.items[].role` show a measured channel), and that channel's `episode.min`, `episode.max` and `episode.slope_per_hour` move while the own window is flat.\nThen: adds a reason for `fault` for the flat probe: two working probes of the same air move together, and lying flat is the common way a humidity probe fails.\nOtherwise: this note adds nothing when the other channel is a humidity deficit or a dew point, which has another quantity, follows this probe and stays flat with it, so it would only seem to confirm a real rest; when the second probe sits in another compartment, beside a vent or a mist line, where it can move while this air is calm; and when the card lists no second relative humidity channel of the same `location`, as on the many sites with one humidity probe only.\nBasis: AGRO-KB1 S6 (statement, physical reason and counter-example).\n\n[N4] A rest near the top of the range that goes on through warming and sunrise points to a wet probe\nCard fields read: the episode's own humidity window (`channel_windows[].episode.max`, `episode.min`, `episode.mean`); the air temperature window's `episode.slope_per_hour`; a radiation or outdoor channel in `weather[]` (`weather[].episode.max`, `weather[].episode.slope_per_hour`); and `episode.duration_minutes`.\n\nSince ADR-061 D1 the detector clears a rest at saturation itself, so a rest near the top that reaches the card sits just below saturation. When the air warms after sunrise, its relative humidity drops unless water is added just as fast, and the climate computer usually starts drying the air as well. Saturated air therefore lifts in the first hours of light. A sensing element with water on it stays at the top until it has dried.\n\nApplies when: the own humidity window rests near the top of the range (its `episode.max`, `episode.min` and `episode.mean`) and, over the `episode.duration_minutes` of that rest, the air temperature window's `episode.slope_per_hour` rises and a radiation or outdoor channel in `weather[]` rises strongly (`weather[].episode.max`, `weather[].episode.slope_per_hour`).\nThen: adds a reason for `fault` (a wet probe): air near saturation lifts in the first hours of light as it warms and is dried, while a sensing element with water on it stays at the top until it has dried.\nOtherwise: this note adds nothing on a dull, wet winter day with little sun or under deliberate fogging to a high level, either of which can keep a closed house near saturation all day; when the rest outlasts dawn by a short while only, which is normal (see the note `normal-saturation-rest`); and when `weather[]` holds no radiation or outdoor channel.\nBasis: AGRO-KB1 S8 (statement, physical reason and counter-example); ADR-061 \u00a73 (D1: a rest at saturation is cleared by the detector).",
+  "text_sha256": "c763303c1bfb06d659fa0a07d09a408a55c25a23eb39088f2f2122fdfd40a271"
+}
