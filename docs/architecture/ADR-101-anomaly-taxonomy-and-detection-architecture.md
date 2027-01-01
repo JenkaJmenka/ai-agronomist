@@ -3634,7 +3634,8 @@ Pins, by Grep over `src/` and `tests/` before the plan:
   `test_site_detection_pair_context.py`, `test_site_detection_crop_assumption.py`, only where a test fails for
   the one reason that two of its episodes less than a day apart are now one. 48 files under `tests/` name a
   pair kind; which of the others count pair episodes less than a day apart is not known without a run. The
-  task has a stop rule for them (the lesson of ADR-115 and ADR-116).
+  task has a stop rule for them (the lesson of ADR-115 and ADR-116). **Amended 2027-01-01 (§11.12.9):** the
+  stop rule fired once; `tests/api/test_regime_periods_control_cases.py` is in scope for one closed edit.
 - Research code with its own 60 min (`tests/research/injection/test_metrics.py:69`, `lstm/score_detector.py:62`,
   `relation/rule_v2.py:71`) merges its own alerts and is not the product's gap. `run_product_pairs` counts the
   product's rows: M13 step 4.
@@ -3658,3 +3659,81 @@ Pins, by Grep over `src/` and `tests/` before the plan:
   the labels and the fold loop (`T-MG-1` reads it in STEP 0); that the stored evidence of every pair row holds
   `k` and `window_minutes`; which existing tests fail under MG1; the Mac paths (those of `T-SL-1`).
 - No score and no test count is briefed.
+
+#### 11.12.9 Amendment (2027-01-01): the regime control test of the deleted period reads how far the pair rows reach into the block, not their onsets
+
+On the orchestrator's brief `analysis/detection-refactor/t-mg-2-scope-brief-2026-01-01.md`. Amends `T-MG-2`
+only (one path added to `files_scope`, one passage added to `spec`, one acceptance criterion amended and one
+added, `notes`). Rule MG1 (§11.12.3), D43 to D51, M13 and its reading, and every other task are unchanged. No
+production flag is touched.
+
+**What the worker found** (`tasks/done/worker-T-MG-2.json`, status `blocked`, commit `f53fedef` on
+`agent/T-MG-2`; every figure in this paragraph is the worker's, 2027-01-01). STEP 0 passed (a) to (h); MG1 is
+built with its eighteen tests; no existing test in scope needed an edit. The run of the spec: 1 failed,
+1217 passed, 3 skipped. The one failure is outside `files_scope`:
+`tests/api/test_regime_periods_control_cases.py::test_deleting_the_period_brings_the_crop_check_episodes_back_and_removes_the_activity_episodes`.
+After the period is deleted, the block's pieces are one ongoing row (29 pieces) with its onset 15 minutes
+before `BLOCK_START`; `crop_check_in_block` (`:368-369`) counts `pair_air_canopy` rows by onset inside the
+block and finds none (`:582`). No piece is lost. The worker stopped by the STOP RULE.
+
+**Why only this test** (read, not run: the architect has no shell). The three states of the row that starts
+before the block:
+
+| State | Rows of `pair_air_canopy` that touch the block | How it comes about |
+|---|---|---|
+| Stored week by week (`_store`, `:120-137`), no period | one row with its onset before the block, and rows with onsets inside it | Each block week is its own timer run. A stored row left ongoing has no `end_ts`, so its reference is `updated_at` (`site_detection_runner.py:960`), the wall clock of the test run; the case's data is dated 2032, so `onset <= reference + gap` (`:986`) is false and the next week's chain is a new row. This is the limit of §11.12.8 ("a row left ongoing is continued from its `updated_at`"), and it is why the four preconditions `assert crop_check_in_block(...)` (`:455`, `:465`, `:529`, `:597`) still hold |
+| Period marked | one row, onset before the block, holding the first night only | `reconcile_regime_episodes` deletes the rows with an onset inside the period (`regime_apply.py:130-141`). The run that follows joins no piece outside the period with one inside (D45), drops the chain inside (runner `:1036-1043`) and writes the first night's piece on its stored onset; the upsert replaces `end_ts`, `is_ongoing` and `evidence` (`site_detector_store.py:274-283`). The test file's docstring already says this row stays (`:21-24`, ADR-107 D6) |
+| Period deleted | one row, same onset, ongoing, all pieces | one run over the whole block (`regime_apply.py:203-211`): one chain |
+
+**The brief's proposed assertion is corrected here.** The brief asks to count rows that overlap the block and
+says "when the period exists, none". That is not so: the first night's row overlaps the block while the
+period is marked (second line of the table, and `:21-24` of the test file). A plain overlap count is not
+empty in the marked state, so `assert overlapping(rows)` after the deletion could not fail: a vacuous test
+(lessons: "Vacuous tests passed review"). The assertion must compare the two states.
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D52 | The assertion after the deletion | A new helper `crop_check_reach(rows)`: the latest end, cut at `BLOCK_END`, of a `pair_air_canopy` row whose onset is before `BLOCK_END` (a row without an end reaches `BLOCK_END`); `BLOCK_START` when there is none. `marked_reach = crop_check_reach(marked)` is read while the period exists; after the deletion `assert crop_check_reach(rows) > marked_reach` replaces `:582`, with the same message. **Why it keeps the meaning:** "the episodes come back" means the crop check reports block nights again that it did not report while the period stood. With pieces (`origin/main`) the later nights are rows of their own and the reach grows; with MG1 the one row grows from the first night to the whole block. It holds under both, and it fails when nothing comes back (equal reach) | **Rows that overlap the block, not empty** (the brief): true in the marked state too; cannot fail. **`evidence['pieces'] > 1` on the row**: pins MG1's evidence key in a regime test and says nothing on `origin/main`'s form. **A probe time** (for example 03:00 of the block's last night is covered): a typed time; which nights the rule reports on this fixture is not measured. **Covered hours of the block (union of the rows)**: the same verdict with more code. **Changing the fixture so that the first piece starts inside the block**: a test input changed to avoid the join; forbidden by the task |
+| D53 | The marked-state assertions stay by onset | `crop_check_in_block(...) == []` (`:479`, `:538`, `:551`, `:574`, `:603`) and the helper are not changed: ADR-107 D6 is a rule by onset, and the tests pin it | Replacing the helper in every test: five more edits to assertions that pass, and the `== []` form by overlap would fail on the first night's row, which is there by design |
+| D54 | Owner of the edit | `tests/api/test_regime_periods_control_cases.py` enters `T-MG-2`'s `files_scope`; the ml-engineer edits it. `tests/` is qa-engineer's row, and `CLAUDE.md` lets a worker include the tests of its own change when `files_scope` lists them: the assertion moves because of this change and must move in the same commit (the pattern of ADR-115 D1, ADR-116 D1) | A qa-engineer task: neither branch is green alone |
+| D55 | The edit is closed | Four things, nothing else in the file: the helper after `crop_check_in_block`; the line `marked_reach = ...` after `:574`; the replaced assertion at `:582` with a comment naming this section; one sentence added to the module docstring after `:24` saying that since MG1 the nights of an unmarked block read in one pass are one row with that early onset, so the test of the deleted period compares reach. No other test, helper, fixture or input changes; no skip, no xfail | Leaving the docstring: it explains the onset of the first row and would not say why one test reads spans |
+
+**What the changed test now also measures.** If, under MG1, the row that starts before the block were not cut
+back to its first night when the period is marked, `marked_reach` would be `BLOCK_END` and the assertion would
+fail. The onset assertions of D53 cannot see that case. If it fails for that reason the worker stops and
+reports; nobody tunes the test or the rule.
+
+**Other places that read pair episodes by onset, count or equality** (Grep over `tests/` and `src/`,
+2027-01-01, for the three kind ids, the class names, `detector_series`, `duration_hours`, `sample_count`,
+`onset` comparisons and episode counts; 48 files under `tests/` name a pair kind). "Green" is the worker's run
+on `f53fedef`, not the architect's.
+
+| Place | What it reads | Under MG1 |
+|---|---|---|
+| `test_regime_periods_control_cases.py:582` | pair rows by onset in the block, after the deletion | **fails; D52** |
+| same file `:455`, `:465`, `:529`, `:597` | the same helper, as a precondition, on the week-by-week store | green. Holds through the `updated_at` limit above: if that limit is ever removed, or the fixture is stored in one pass, these four fail the same way and take D52's form |
+| same file `:479`, `:538`, `:551`, `:574`, `:603` | no pair row with an onset in the marked block | green; D53 |
+| `tests/api/test_site_detection_agreement.py:363`, `:377-380` | a pair row with its onset in the fault window; rows of one binding do not overlap | green. One offset of six hours (`:84`): one piece. The no-overlap check would see old piece rows inside a joined row (B8); its fixture has none |
+| `tests/api/test_site_detection_alerts.py`, `_invariance.py`, `_runner_context.py`, `test_detector_evidence_e2e.py`, `test_detector_series_api.py`, `test_site_detector_mute_api.py`, `test_site_detector_store.py`, `tests/api/llm/test_f1_site_detector*.py` | pair rows by id, mode, order by onset, evidence keys | green (all selected by the run's `-k`) |
+| `tests/models/test_site_detection_pair_checks.py`, `_pair_context.py`, `_crop_assumption.py` | episodes of `detect`, counts and spans | green with no edit (42 passed); already in scope |
+| `tests/research/control_set/`, `tests/research/product/test_run_product_pairs.py`, `test_real_data_check.py` | stored rows and hand-made rows | green |
+| `tests/api/test_anomaly_episode_spans.py`, `test_anomaly_episode_verdict_field.py`, `tests/api/kb/test_seed_content.py`, `tests/vendors/test_channel_roles.py`, `tests/research/kb_eval/`, `kb_retest/`, `relation_graph/test_breaks.py`, `tests/research/product/test_humidity_ideas.py`, `test_product_faults.py`, `test_real_data_recheck.py`, `test_recheck_followup.py`, `test_season_rest_read.py`, `test_season_rest_fault.py:661-683` | hand-made rows with a pair id, ids in a set, the plan, calibration rows | safe by reading the hits: no `detect` of a pair kind feeds an episode comparison. Not all of them were in the worker's run |
+| `tests/research/product/test_season_rest_snapshot.py` | the snapshot built twice and compared with itself | safe by its head (`:1-60`); the rest of the file was not read |
+| `tests/research/product/season_rest_read.py:203-221`, `real_data_recheck.py:469`, `recheck_followup.py:200` | pair episodes of a new run equal to a stored earlier run by (binding, onset, end) | **will differ by design on the next Mac run against a report made before MG1.** Not in CI (their tests use hand-made rows). A reading for the orchestrator, no edit |
+| `src/`: runner `:1036-1043`, `regime_apply.py:131`, `site_detection_data.py:145-166` (by onset); `:323-333` (by overlap, F39); the budget and demotion counts (F40); `episode_repeats.py:148-158` (distinct onsets) | stored rows | read in §11.12.2 to §11.12.6, except `episode_repeats.py`: a repeat count over distinct onsets falls with the rows (B1); not read further |
+
+Limits of this amendment:
+
+- Nothing was run. The table's second column is read from the code; "green" is one worker run that selected
+  tests by keyword, and the CI full suite has not run on the branch. The STOP RULE stays in force.
+- `crop_check_reach` treats a row without an end as reaching `BLOCK_END`. A pair row left ongoing by the
+  upload of the clean weeks would give both states the same reach and the test would fail, not pass. None is
+  expected on this fixture; not measured.
+- **Found while reading, not planned, for Eugene with the PR text (it belongs beside B2 and B8):** the regime
+  pass removes a crop-assuming row by its **onset** (ADR-107 D6). With pieces, at most one night's row
+  straddles the start of a newly marked period. With MG1 a joined row may have begun days before the period
+  and cover all of it. It is shortened only if the run over the touched span finds a piece of the same chain
+  before the period's start inside its frame (as in the control case, where the period starts with the
+  condition); otherwise the stored row keeps an end inside or after the marked period. Not measured, no task:
+  the fix, if wanted, is in `regime_apply.py` (backend) and needs a decision on what "contradicted" means for
+  a row that spans a period.
