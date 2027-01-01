@@ -15,6 +15,8 @@
 - Keeps: ADR-096 D1/D2 and ADR-103 D3 (the product answer form: `AiReviewVerdict`, `validate_ai_review`, cap 1024,
   one request per call, no schema retry). ADR-066 §16 and `kb/README.md` rule 6 (only a person signs a chunk; an AI
   review is never a signature).
+- Later: ADR-120 (2027-01-01, proposed) takes the forced tool choice that D3 rejected, for the product provider's
+  task `ai_review` only, after round 2 still lost 6 and 19 run-1 answers at the cap.
 - Number: 110 is the next free number (`docs/architecture/` holds ADR-100 to ADR-109 and no ADR-11x on 2026-12-24).
 
 ## 0. What was read, what was not

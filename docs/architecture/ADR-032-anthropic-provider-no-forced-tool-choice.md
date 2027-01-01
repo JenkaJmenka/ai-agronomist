@@ -1,6 +1,7 @@
 # ADR-032: The Anthropic provider does not force the tool choice (addendum to ADR-018 §3.1)
 
-- Status: Accepted (2026-12-09, Eugene's goal brief)
+- Status: Accepted (2026-12-09, Eugene's goal brief). §2 item 1 amended by ADR-120 (2027-01-01, proposed): task
+  `ai_review` only gets a forced `answer` tool; every other task keeps `auto`.
 - Date: 2026-12-09
 - Deciders: architect (for Eugene)
 - Related: ADR-018 §3.1 (provider, retries, `LlmSchemaError`), §5.3 (validator), §7.3 (consumer);
