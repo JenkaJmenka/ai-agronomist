@@ -1022,3 +1022,141 @@ def test_resume_skips_a_torn_last_line(case: str, tmp_path: Path, live: None, ca
     assert raw_lines[-2] == '{"episode_id": "torn'
     assert json.loads(raw_lines[-1])["episode_id"] == missing[0]
     assert _meta(tmp_path)["calls"]["recorded"] == 6
+
+
+# ---------------------------------------------------------------------------- ADR-113 D6 (PC-2): --ceiling-usd
+
+
+def _decimal(x: Fraction) -> str:
+    """An exact decimal text of a fraction whose denominator divides 10**6 (every bound and spend here)."""
+    assert (x * 1_000_000).denominator == 1, x
+    whole, rest = divmod(x.numerator * (1_000_000 // x.denominator), 1_000_000)
+    return f"{whole}.{rest:06d}".rstrip("0").rstrip(".")
+
+
+def _pack_of(s: dict[str, Any], eid: str, arm: str) -> EvidencePack:
+    return EvidencePack.model_validate(s["cards"][eid]) if arm == "with_repeats" else _bare(s["cards"][eid])
+
+
+def test_ceiling_flag_stops_the_run_at_the_lower_ceiling(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=3)
+    rep_in, rep_out = 1_000_000, 60  # the fake provider's reported tokens: each record costs about USD 4
+    plan = [(arm, e) for arm in ARMS for e in _ids(s, "test")]
+    assert len(plan) == 6
+    spend_one = Fraction(rep_in * 4 + rep_out * 20, 1_000_000)
+    bounds = [Fraction(_expected_tokens(_pack_of(s, e, arm)) * 4 + 1024 * 20, 1_000_000) for arm, e in plan]
+    # Exactly k calls fit under the ceiling computed here: call k exactly reaches it, call k + 1 would pass it.
+    k = 2
+    ceiling = (k - 1) * spend_one + bounds[k - 1]
+    assert ceiling < k * spend_one + bounds[k] and ceiling < 20
+    text = _decimal(ceiling)
+    assert Fraction(text) == ceiling
+
+    provider = FakeProvider(lambda n, req: _grounded(n, req, input_tokens=rep_in, output_tokens=rep_out))
+    code = _go(s, provider, "--ceiling-usd", text)
+    err = capsys.readouterr().err
+    assert code == 3, err
+    assert len(provider.requests) == k
+    assert len(_records(tmp_path)) == k
+    stop_lines = [line for line in err.splitlines() if "stopped: ceiling" in line]
+    assert len(stop_lines) == 1 and f"ceiling USD {text} per run" in stop_lines[0], err
+    assert f"ceiling USD {text} per run" in _meta(tmp_path)["stop"]
+    # The printed line before the calls names the effective ceiling, not the constant.
+    assert f"; ceiling USD {text} per run" in err and "ceiling USD 20 " not in err
+
+    # The same inputs without the flag (ceiling USD 20) make more than k calls.
+    (tmp_path / "b").mkdir()
+    s2 = _setup(tmp_path / "b", n_test=3)
+    p2 = FakeProvider(lambda n, req: _grounded(n, req, input_tokens=rep_in, output_tokens=rep_out))
+    _go(s2, p2)
+    capsys.readouterr()
+    assert len(p2.requests) > k
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "abc", "20.000001", "21"])
+def test_ceiling_flag_must_be_above_zero_and_at_most_the_constant(
+    value: str, tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s = _setup(tmp_path, n_test=2)
+    provider = FakeProvider()
+    for extra in (["--dry-run"], ["--go", GO]):
+        with pytest.raises(SystemExit) as exc:
+            run.main(_args(s, *extra, f"--ceiling-usd={value}"), provider=provider, sleep=_no_sleep)
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert "--ceiling-usd" in err and "can only be lowered" in err and "CEILING_USD 20" in err, err
+        assert provider.requests == []
+        for name in FILES:
+            assert not (tmp_path / name).exists()
+    # At the constant itself the same inputs run.
+    assert _go(s, provider, "--ceiling-usd", "20") == 0, capsys.readouterr().err
+    assert len(provider.requests) == 4
+
+
+def test_pre_check_uses_the_ceiling_flag(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=2)
+    bound = _arm_bounds(s, _ids(s, "test"), Fraction(4))
+    # The flag lies at the no_repeats arm's bound: the with_repeats arm's bound is above it and below USD 20.
+    flag = _decimal(bound["no_repeats"])
+    assert Fraction(flag) == bound["no_repeats"] < bound["with_repeats"] < 20
+    provider = FakeProvider()
+
+    assert run.main(_args(s, "--dry-run", "--ceiling-usd", flag)) == 2
+    out = capsys.readouterr()
+    assert "dry run: PASS" not in out.out
+    assert f"ceiling USD {flag} per run" in out.out
+    assert out.err.startswith("refused:") and "arm with_repeats" in out.err and "no_repeats" not in out.err
+    assert f"above the ceiling USD {flag}" in out.err
+    for extra in ([], ["--arm", "no_repeats"]):
+        assert _go(s, provider, "--ceiling-usd", flag, *extra) == 2
+        err = capsys.readouterr().err
+        assert err.startswith("refused:") and "arm with_repeats" in err and f"ceiling USD {flag}" in err, err
+        assert provider.requests == []
+        assert _records(tmp_path) == [] and not (tmp_path / "meta.json").exists()
+
+    # At the with_repeats arm's bound the dry run passes; without the flag the live run makes every call.
+    wr = _decimal(bound["with_repeats"])
+    assert run.main(_args(s, "--dry-run", "--ceiling-usd", wr)) == 0
+    assert "dry run: PASS" in capsys.readouterr().out
+    assert _go(s, provider) == 0, capsys.readouterr().err
+    assert len(provider.requests) == 4
+
+
+def test_ceiling_is_in_the_meta_and_the_identity(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    assert "ceiling_usd" in run.IDENTITY_KEYS
+    s = _setup(tmp_path, n_test=3)
+    provider = FakeProvider(lambda n, req: LlmHttpError(400) if n == 2 else _grounded(n, req))
+    assert _go(s, provider, "--ceiling-usd", "12.5") == 1
+    capsys.readouterr()
+    assert _meta(tmp_path)["ceiling_usd"] == 12.5
+    calls_before = len(provider.requests)
+    files = _bytes(tmp_path)
+
+    for extra in (["--ceiling-usd", "12"], []):
+        assert _go(s, provider, "--resume", *extra) == 2
+        err = capsys.readouterr().err
+        assert err.startswith("refused:") and "differs in ceiling_usd;" in err, err
+        assert len(provider.requests) == calls_before
+        assert _bytes(tmp_path) == files
+
+    # The same ceiling continues: only the missing call is made, the meta keeps the flag's value.
+    assert _go(s, provider, "--resume", "--ceiling-usd", "12.5") == 0, capsys.readouterr().err
+    assert len(provider.requests) == calls_before + 1
+    meta = _meta(tmp_path)
+    assert meta["ceiling_usd"] == 12.5 and meta["calls"]["recorded"] == 6
+
+
+def test_default_ceiling_writes_twenty_and_resumes(tmp_path: Path, live: None, capsys: pytest.CaptureFixture[str]) -> None:
+    s = _setup(tmp_path, n_test=3)
+    provider = _segment_one_with_a_failed_call(s, capsys)
+    meta = _meta(tmp_path)
+    assert meta["ceiling_usd"] == 20 and type(meta["ceiling_usd"]) is int
+    assert '"ceiling_usd": 20,' in (tmp_path / "meta.json").read_text(encoding="utf-8")
+    calls_before = len(provider.requests)
+    assert _go(s, provider, "--resume") == 0, capsys.readouterr().err
+    assert len(provider.requests) == calls_before + 1
+    meta = _meta(tmp_path)
+    assert meta["ceiling_usd"] == 20 and meta["calls"]["recorded"] == 6
+    # A whole-number flag is written as an int, and equals the default's identity.
+    assert _go(s, provider, "--resume", "--ceiling-usd", "20.0") == 0
+    assert type(_meta(tmp_path)["ceiling_usd"]) is int

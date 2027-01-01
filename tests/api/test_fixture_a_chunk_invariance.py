@@ -49,8 +49,8 @@ class TestChunkSizeInvariance:
     def test_statistical_hit_set_matches_the_single_chunk_reference(
         self, chunk_size: int
     ) -> None:
-        reference = statistical_hits(fixture_a_response(REFERENCE_CHUNK_SIZE))
-        measured = statistical_hits(fixture_a_response(chunk_size))
+        reference = statistical_hits(fixture_a_response(REFERENCE_CHUNK_SIZE, every_column_alerts=True))
+        measured = statistical_hits(fixture_a_response(chunk_size, every_column_alerts=True))
         assert measured == reference, (
             f"chunk {chunk_size}: only in reference {sorted(reference - measured)}, "
             f"only in chunk {sorted(measured - reference)}"
@@ -61,8 +61,8 @@ class TestChunkSizeInvariance:
         self, chunk_size: int
     ) -> None:
         """Count as well as set: a set comparison alone hides duplication."""
-        reference_response = fixture_a_response(REFERENCE_CHUNK_SIZE)
-        measured_response = fixture_a_response(chunk_size)
+        reference_response = fixture_a_response(REFERENCE_CHUNK_SIZE, every_column_alerts=True)
+        measured_response = fixture_a_response(chunk_size, every_column_alerts=True)
         reference_rows = [
             hit for hit in reference_response.high_anomalies
             if "statistical" in detector_members(hit.detector)
@@ -79,10 +79,10 @@ class TestChunkSizeInvariance:
     ) -> None:
         """Identical trigger channel/detector/severity at every timestamp."""
         reference = build_trigger_data_by_timestamp(
-            fixture_a_response(REFERENCE_CHUNK_SIZE).high_anomalies
+            fixture_a_response(REFERENCE_CHUNK_SIZE, every_column_alerts=True).high_anomalies
         )
         measured = build_trigger_data_by_timestamp(
-            fixture_a_response(chunk_size).high_anomalies
+            fixture_a_response(chunk_size, every_column_alerts=True).high_anomalies
         )
         assert measured == reference
 
@@ -115,7 +115,7 @@ class TestFixtureATriggerAttribution:
     """
 
     def test_each_stuck_onset_is_attributed_to_the_stuck_detector(self) -> None:
-        response = fixture_a_response(REFERENCE_CHUNK_SIZE)
+        response = fixture_a_response(REFERENCE_CHUNK_SIZE, every_column_alerts=True)
         triggers = build_trigger_data_by_timestamp(response.high_anomalies)
         attributed = {
             onset: (
@@ -137,7 +137,7 @@ class TestFixtureATriggerAttribution:
         tests above stop being merely descriptive — that is the signal to
         assert the severity ordering on real data here.
         """
-        response = fixture_a_response(REFERENCE_CHUNK_SIZE)
+        response = fixture_a_response(REFERENCE_CHUNK_SIZE, every_column_alerts=True)
         colliding = [
             (hit.timestamp, hit.column, hit.detector)
             for hit in response.high_anomalies
@@ -148,13 +148,13 @@ class TestFixtureATriggerAttribution:
 
     def test_every_trigger_is_either_stuck_fault_or_statistical(self) -> None:
         """No solo-lstm trigger: the mock detector scores below threshold."""
-        response = fixture_a_response(REFERENCE_CHUNK_SIZE)
+        response = fixture_a_response(REFERENCE_CHUNK_SIZE, every_column_alerts=True)
         triggers = build_trigger_data_by_timestamp(response.high_anomalies)
         detectors = {trigger["detector"] for trigger in triggers.values()}
         assert detectors == {"stuck_fault", "statistical"}
 
     def test_exactly_four_timestamps_are_attributed_to_the_stuck_detector(self) -> None:
-        response = fixture_a_response(REFERENCE_CHUNK_SIZE)
+        response = fixture_a_response(REFERENCE_CHUNK_SIZE, every_column_alerts=True)
         triggers = build_trigger_data_by_timestamp(response.high_anomalies)
         stuck_triggers = [
             timestamp for timestamp, trigger in triggers.items()

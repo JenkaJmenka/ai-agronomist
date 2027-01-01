@@ -505,10 +505,13 @@ COLD_RUN_STAT_USE_IQR: bool = False
 # tests/fixtures/native_dec_stuck_fault.csv it accounts for 27 of 102 hits.
 #
 # Pipe temperatures, outdoor temperature, wind speed and plant temperature are
-# NOT excluded.  Acceptance tests depend on their excursions (pipe_1 in the
-# fixture-A recovery-tag test, outdoor_temp hits), and on the tenant year
-# their hits (total / December / rest) are pipe_2 91/60/31, pipe_1 55/36/19,
-# plant 16/10/6, outdoor 5/0/5, wind 5/0/5 -- mostly in the fault month, or few.
+# NOT excluded here: rolling z still scores pipe and plant columns and their
+# flagged weeks stay in the calibration screen. Since ADR-101 section 11.7.9
+# they no longer give a statistical alert (ROLLING_Z_ALERT_COLUMNS allows only
+# the air temperature and humidity columns).  Measured before that change on
+# the tenant year, their hits (total / December / rest) were pipe_2 91/60/31,
+# pipe_1 55/36/19, plant 16/10/6, outdoor 5/0/5, wind 5/0/5 -- mostly in the
+# fault month, or few.
 #
 # Vendor-agnostic: the tokens are physical-role keywords, not vendor column
 # names.  Columns are matched after csv_adapter canonicalization (_clean_col_name
@@ -1645,6 +1648,21 @@ OOB_LIMITS: Dict[str, Tuple[float, float]] = {
     "light": (0.0, 2000.0),
 }
 
+# Plausibility limits — greenhouse limits of the live tick and the API run
+# (ADR-101 §11.5.6).  Three tables with three meanings; do NOT merge them:
+#   * SENSOR_RANGES (TEMP_RANGE, CO2_RANGE and the others above) are the
+#     normalisation ranges of the model input — no limit; an alarm at their
+#     edge would be wrong.
+#   * OOB_LIMITS are the hardware limits: any reading outside gates the window
+#     as ``out_of_bounds`` on every path.
+#   * PLAUSIBILITY_LIMITS lie inside OOB_LIMITS: CO2 is judged on the window
+#     mean, temperature on any reading (the numbers of rules 3 and 4 of the
+#     old physics validator).
+PLAUSIBILITY_LIMITS: Dict[str, Tuple[float, float]] = {
+    "temperature": (5.0, 45.0),
+    "co2": (200.0, 2000.0),
+}
+
 # Stuck-at — 1-D series epsilon for the document-aligned detector.
 STUCK_EPSILON: float = float(os.environ.get("STUCK_EPSILON", "1e-4"))
 
@@ -1771,19 +1789,6 @@ NOISE_CALIBRATED_RATIO_BY_SENSOR: Dict[str, float] = {
 # production uses a longer window and a tighter threshold (3x more sensitive).
 BIAS_DUAL_WINDOW: int = int(os.environ.get("BIAS_DUAL_WINDOW", "10"))
 BIAS_DUAL_THRESHOLD: float = float(os.environ.get("BIAS_DUAL_THRESHOLD", "0.5"))
-# Single-sensor EMA fallback.
-BIAS_EMA_SPAN: int = int(os.environ.get("BIAS_EMA_SPAN", "288"))
-BIAS_EMA_THRESHOLD: float = float(os.environ.get("BIAS_EMA_THRESHOLD", "2.0"))
-# Per-sensor absolute deviation limits for the EMA bias check. A single
-# absolute threshold cannot serve sensors whose scales differ by orders of
-# magnitude: 2 W/m² of light jitter is measurement noise, while a 2°C
-# temperature offset is a real calibration fault.
-BIAS_EMA_THRESHOLD_BY_SENSOR: Dict[str, float] = {
-    "temperature": 2.0,   # °C
-    "humidity": 5.0,      # %
-    "co2": 50.0,          # ppm
-    "light": 100.0,       # W/m²
-}
 
 # Spatial Correlation Breakdown — rolling Pearson pair detector.
 # spec ref: w=5, theta_corr=0.70 (docs/anomaly_framework_spec.md §7);
@@ -2890,14 +2895,26 @@ LEGACY_ROLLING_Z_EXOGENOUS_COLUMNS: Dict[str, bool] = {
 # tokens are temp/humid/wind/deficit/measured_hd, so light, rain and
 # radiation never reach it). An outdoor excursion is weather, not a
 # greenhouse fault. Pipe temperatures (heating circuit) and plant temperature
-# are greenhouse quantities and are NOT listed: a heating-circuit failure is a
-# real fault and rolling z is its only upload detector.
+# are greenhouse quantities and are NOT listed, so rolling z still scores them
+# and their flagged weeks stay in the calibration screen. Since ADR-101
+# section 11.7.9 (ROLLING_Z_ALERT_COLUMNS) rolling z no longer alerts on them,
+# so no upload rule alerts on a pipe step (ADR-101 section 11.7.2 P1).
 ROLLING_Z_EXOGENOUS_SUBSTRINGS: Tuple[str, ...] = (
     "outdoor",
     "outside",
     "external",
     "wind",
 )
+# ADR-101 section 11.7.9 (T-ST-6, T-ST-3): the exact column names, after
+# csv_adapter canonicalisation, on which a rolling-z hit may become a
+# statistical alert on upload: the canonical air temperature and relative
+# humidity columns. Since ADR-101 section 11.7.9 rolling z alerts on no other
+# column. It still SCORES every column is_cold_run_stat_column accepts, and the
+# weeks it flags stay a calibration screen (calibration_screen_spans) whatever
+# the list says. None restores an alert on every scored column; an empty tuple
+# lets no column alert. The predicate in src/models/cold_run_detector.py reads
+# it at call time.
+ROLLING_Z_ALERT_COLUMNS: Optional[Tuple[str, ...]] = ("temperature", "humidity")
 
 # =============================================================================
 # Shadow cold-start retrain (B5 rollout steps 1-2, user approval 2026-11-29)
@@ -2975,6 +2992,12 @@ SITE_DETECTOR_EPISODE_GAP_MINUTES: int = 60
 # never a series. Same as the LLM_MAX_SERIES_LEN default (ADR-018 §4.3).
 SITE_DETECTOR_EVIDENCE_MAX_LIST: int = 8
 
+# Longest list allowed in detector params (assert_params_value), ADR-090 D3.
+# A SAFETY LIMIT, NOT A TUNED VALUE: set before any run of the build, far below
+# the 288 samples of one day at the five-minute cadence, so a params list still
+# cannot hold a series. Evidence keeps SITE_DETECTOR_EVIDENCE_MAX_LIST.
+SITE_DETECTOR_PARAMS_MAX_LIST: int = 64
+
 # Coverage floor of the bound channels for a UTC week to count as clean
 # (ADR-030 §5). A default, NOT a calibrated value.
 SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE: float = 0.9
@@ -2997,6 +3020,12 @@ SITE_DETECTOR_ALERTING_ENABLED: Dict[str, bool] = {
     # Record: ADR-107 D8 (not an ADR-030 gate). The gate is the user's own mark:
     # the kind fires only inside periods a user declared empty.
     "activity_in_empty_house": True,
+    # Gate: Eugene, 2026-12-28, ADR-101 section 11.10, for setpoint_not_reached and
+    # pinned_at_limit only. A site still alerts only while it meets its own
+    # out-of-fold budget (run_site_detectors), otherwise shadow.
+    "setpoint_not_reached": True,
+    # Gate: Eugene, 2026-12-28, ADR-101 section 11.10 (the record above), this id only.
+    "pinned_at_limit": True,
 }
 
 # Kill switch (ADR-045 §5): a comma list of detector ids, or `all`, whose
@@ -3168,6 +3197,11 @@ SITE_SATURATION_SETPOINT_LEVEL: float = 100.0
 # night, with no light channel and no stored band (ADR-061 D1). A definition,
 # not a value tuned on data. An empty tuple gives ADR-048 D5 exactly.
 SITE_LIMIT_REST_WITHOUT_EXPLANATION: Tuple[str, ...] = ("relative_humidity", "humidity_deficit")
+# The inventory (role, quantity) pairs the site-detector kind pinned_at_limit
+# scores (ADR-101 section 11.9.2): relative humidity only, because a derived
+# humidity deficit would repeat its source and write a second episode for one
+# sensor. A definition, not a value tuned on data.
+SITE_PINNED_AT_LIMIT_CHANNELS: Tuple[Tuple[str, str], ...] = (("indoor_sensor", "relative_humidity"),)
 # Minimum duration of a stuck_tolerant episode per channel class, keyed by
 # inventory quantity; the one row is humidity deficit. Relative humidity has no
 # row since the amendment of 2026-12-14 (ADR-061 section 11): its true episodes
@@ -3178,6 +3212,16 @@ SITE_LIMIT_REST_WITHOUT_EXPLANATION: Tuple[str, ...] = ("relative_humidity", "hu
 # largest value of STUCK_TOLERANT_MIN_HOURS_GRID (the detector's lookback). An
 # empty dict gives today's behaviour.
 SITE_STUCK_MIN_DURATION_HOURS: Dict[str, float] = {"humidity_deficit": 4.0}
+# Inventory quantities whose stuck_tolerant binding gets rest levels per season,
+# learned from the clean weeks of each season of the stored season map and added
+# after the pooled calibration (ADR-090 D1, D2). A definition chosen by Eugene at
+# gate HI-G1, not a value tuned on data. An empty tuple gives the detector of
+# before ADR-090 exactly.
+SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES: Tuple[str, ...] = ("relative_humidity",)
+# Most clean weeks per season the runner selects as rest weeks for the rest
+# levels per season (ADR-090 D4; read by the runner). A bound on the cost, not a
+# tuned value: on a file of one year it selects every clean week of a season.
+SITE_DETECTOR_REST_LEVEL_MAX_WEEKS_PER_SEASON: int = 52
 # stuck_tolerant heating rest (ADR-055 section 4): a heating pipe resting while
 # heating is not demanded is not a fault. Inventory (role, quantity) pairs of the
 # heating pipes the rule applies to (a definition: the vocabulary of

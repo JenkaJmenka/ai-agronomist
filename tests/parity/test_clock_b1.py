@@ -55,7 +55,10 @@ def test_live_enrichment_reads_no_wall_clock_for_scoring(tmp_path: Path) -> None
     from src.api.services.detector_cache import get_cached_detector
 
     _Recorder.sites = []
-    case = next(c for c in gc.build_corpus() if c.case_id == "night_light")
+    # heat_excursion still starts the explain run (a live episode from the
+    # limits check, temperature_out_of_range). night_light was the probe while
+    # the nocturnal-light rule existed; it is quiet since T-PV-3 (ADR-101 C4).
+    case = next(c for c in gc.build_corpus() if c.case_id == "heat_excursion")
     detector = get_cached_detector(str(gc.CHECKPOINT))
     db_url = f"sqlite+aiosqlite:///{tmp_path / 'b1.db'}"
 
@@ -79,7 +82,11 @@ def test_live_enrichment_reads_no_wall_clock_for_scoring(tmp_path: Path) -> None
         record = asyncio.run(_go())
 
     assert record["enrichment"]["ran"] is True
-    assert record["enrichment"]["physics"] == "nocturnal_light"  # 02:00 data time, noon clock
+    # The explain run got the data's own time (the window end, July), not the
+    # frozen wall clock (November).
+    assert record["enrichment_got_timestamp"] is True
+    assert record["enrichment_sequence_timestamp"] == case.window_end.isoformat()
+    assert case.window_end.isoformat() != gc.FROZEN_NOW.isoformat()
     stamps = {
         ("_run_with_components", "now = datetime.now(timezone.utc)"),
         # ADR-014 B4: run_rules builds its result on _suppressed_result.

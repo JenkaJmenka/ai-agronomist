@@ -170,7 +170,7 @@ def week_season(week_start: Any, season_map: Mapping[Any, Any]) -> str:
     return _str_map(season_map)[str(thursday.month)]
 
 
-def _week_season_of(week: Any, frame: pd.DataFrame, season_map: Mapping[str, str]) -> Optional[str]:
+def week_season_of(week: Any, frame: pd.DataFrame, season_map: Mapping[str, str]) -> Optional[str]:
     """Season of a clean week by its key when it is a timestamp, else by its frame's first sample."""
     if isinstance(week, (datetime, pd.Timestamp)):
         return week_season(week, season_map)
@@ -197,7 +197,7 @@ def calibrate_by_season(
     pooled = dict(calibrate_one(clean_frames_by_week))
     by_season: Dict[str, Dict[Any, pd.DataFrame]] = {name: {} for name in season_names(smap)}
     for week, frame in clean_frames_by_week.items():
-        name = _week_season_of(week, frame, smap)
+        name = week_season_of(week, frame, smap)
         if name is not None:
             by_season[name][week] = frame
     seasons = {name: dict(calibrate_one(weeks)) for name, weeks in by_season.items()}

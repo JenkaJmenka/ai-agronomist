@@ -50,14 +50,13 @@ Then, first match wins:
 4. **Dual-sensor bias**.
 5. **Correlation**.
 6. **Diurnal**.
-7. **Mahalanobis**.
-8. **Flatline** — a light-only finding is dropped.
-9. **Setpoint rules** — under-heating, over-heating, dehumidification
+7. **Flatline** — a light-only finding is dropped.
+8. **Setpoint rules** — under-heating, over-heating, dehumidification
    failure, humidity saturation, thermal divergence.
-10. **Crop bands.** A band sets `is_anomaly` only when
-    `OperationalConfigStore.get_raw_overrides` is non-empty. The finding
-    can still appear on `scada_anomalies`. A band whose sensor a fault
-    rule already flagged is dropped.
+9. **Crop bands.** A band sets `is_anomaly` only when
+   `OperationalConfigStore.get_raw_overrides` is non-empty. The finding
+   can still appear on `scada_anomalies`. A band whose sensor a fault
+   rule already flagged is dropped.
 
 Physics confirmation keeps its own `fault_type` when it has already
 confirmed. CUSUM and the ensemble sit outside this list.
@@ -433,17 +432,11 @@ detector, so fix it before trusting other findings on that channel.
 Unlike drift, the offset appears at once and then stays. Only detectable when
 you have a redundant co-located sensor to compare against.
 
-**How it is detected.** Two variants:
-
-1. **Dual-sensor cross-difference** (`bias_dual`): for co-located sensors A and
-   B, compute the rolling mean absolute difference `D_w = mean(|y − z|)` and flag
-   when `|D_w| > θ_bias`. Averaging over a window is deliberate — it lets a
-   single large disagreement pass while catching a *persistent* offset.
-2. **EMA bias** (`bias_detector`): a long-span EMA of the deviation from the
-   expected level, for installations without redundancy. It does not vote
-   when the series is shorter than `BIAS_EMA_SPAN` (default **288**). A
-   pipeline window is `SEQ_LEN` (20), so this check does not fire there.
-   A series that is long enough votes the last timestep only.
+**How it is detected.** One variant, the **dual-sensor cross-difference**
+(`bias_dual`): for co-located sensors A and B, compute the rolling mean absolute
+difference `D_w = mean(|y − z|)` and flag when `|D_w| > θ_bias`. Averaging over
+a window is deliberate — it lets a single large disagreement pass while catching
+a *persistent* offset.
 
 **Parameters:**
 
@@ -451,9 +444,6 @@ you have a redundant co-located sensor to compare against.
 |------|---------|---------|
 | `BIAS_DUAL_WINDOW` | 10 | Rolling window for the cross-difference |
 | `BIAS_DUAL_THRESHOLD` | 0.5 | Tolerance in sensor units |
-| `BIAS_EMA_SPAN` | 288 | EMA span (288 × 5 min = 24 h) |
-| `BIAS_EMA_THRESHOLD` | 2.0 | Default EMA bias limit |
-| `BIAS_EMA_THRESHOLD_BY_SENSOR` | per sensor | Per-channel overrides |
 
 **In the UI.** Reasoning: *"Dual-sensor bias: cross-difference between redundant
 temperature sensors exceeded the calibration tolerance"*.
@@ -744,40 +734,10 @@ gateway, the network, or the SCADA polling loop.
 
 ## Multivariate implausibility (Mahalanobis)
 
-**`fault_type: accuracy_decline`** · root cause `multivariate_implausibility` · **urgent**
-
-**What it means.** Every individual channel is inside its range, but the
-*combination* is inconsistent with anything ever observed. High temperature with
-high humidity with low light at midday, for example — each plausible alone,
-jointly impossible.
-
-**How it is detected.** Mahalanobis distance of the joint reading vector from the
-mean, using the covariance of recent tenant history. The detector requires at
-least `MAHALANOBIS_DETECT_MIN_SAMPLES` rows and no longer self-fits on a bare
-20-sample window. When the tenant has at least `2 × n_sensors` finite stored
-readings within the trailing `DIURNAL_PROFILE_HISTORY_DAYS` window (synthetic
-rows excluded, NULL-source rows kept), the last-step reading is scored against
-that history. When the history is too short or missing, the fallback
-`detect()` path runs but its result is currently **non-voting** (see below).
-The history is recent operational readings, not vetted clean data. Distance is
-compared against a χ²-derived cutoff.
-
-**Status (2026-11-15): non-voting.** Measured on a database seeded with real
-tenant history the history-based path fired on **9 of 167 clean windows** and
-added zero detections the other rules did not already make (the
-joint-implausibility fixture was caught 100 % without it). `mahal_last` is
-still computed and a non-voting warning is logged when it fires. The vote is
-suppressed until the reference distribution is conditioned on time of day and
-the cutoff is taken from the history’s own distance distribution rather than a
-fixed χ² table. Re-arm after recalibration.
-
-*Reasoning:* "Multivariate implausibility: the joint temperature, humidity
-reading exceeded the Mahalanobis distance cutoff — each channel is in range but
-the combination is inconsistent."
-
-*What to do:* this is a strong signal that is easy to dismiss because no single
-number looks wrong. Trust it. Start by checking whether two channels have been
-swapped in the mapping.
+**Removed (2026-12, ADR-111).** This check no longer exists. It had been
+non-voting since 2026-11-15, so its removal changed no alert, label or
+response field. The name `multivariate` remains as a row in the rule-vote
+table (`src/models/scoring/precedence.py`), but no detector writes that vote.
 
 ---
 

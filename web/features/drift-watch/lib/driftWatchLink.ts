@@ -1,3 +1,4 @@
+import { CHART_WINDOW_KEYS } from "@/features/drift-watch/lib/driftChartWindow";
 import { pickDashboardSearchParams } from "@/lib/dashboardQuery";
 
 /**
@@ -41,6 +42,31 @@ export function buildDriftWatchHref(target: DriftWatchLinkTarget, carry?: URLSea
   if (target.episode) params.set(DRIFT_LINK_KEYS.episode, target.episode);
   if (target.direction) params.set(DRIFT_LINK_KEYS.direction, target.direction);
   return `/drift-watch?${params.toString()}`;
+}
+
+/** The chart page's visible window as ISO-8601 strings (ADR-117 D2). */
+export interface DriftChartLinkWindow {
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * `/drift-watch/chart?tenant=…&gh=…[&input_id=…&episode=…&direction=…][&chartFrom=…&chartTo=…]`
+ * (ADR-117 D2): the same parameters and rules as `buildDriftWatchHref`, on the chart page's
+ * path, plus the window keys when `window` is given.
+ */
+export function buildDriftChartHref(
+  target: DriftWatchLinkTarget,
+  carry?: URLSearchParams,
+  window?: DriftChartLinkWindow,
+): string {
+  const listHref = buildDriftWatchHref(target, carry);
+  const params = new URLSearchParams(listHref.slice(listHref.indexOf("?") + 1));
+  if (window) {
+    params.set(CHART_WINDOW_KEYS.from, window.from);
+    params.set(CHART_WINDOW_KEYS.to, window.to);
+  }
+  return `/drift-watch/chart?${params.toString()}`;
 }
 
 export interface DriftLinkedEpisodeRef {

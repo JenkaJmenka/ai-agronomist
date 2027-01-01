@@ -45,6 +45,7 @@ from src.config import LATENT_DIM
 from src.db.models import AnomalyEpisodeRecord, Base
 from src.db.session import get_db
 from src.vendors.csv_adapter import CSVAdapter
+from tests._rolling_z_alert_list import every_scored_column_alerts
 
 FIXTURE_A = Path(__file__).resolve().parents[1] / "fixtures" / "native_dec_stuck_fault.csv"
 TENANT = "episode_view_parity"
@@ -137,7 +138,9 @@ async def _upload_fixture_a(session: AsyncSession) -> BothViews:
     """Run the real sync upload with persistence, keeping both detection views."""
     adapter = CSVAdapter({"filepath": str(FIXTURE_A)})
     adapter.connect()
-    with _capture_detection_episodes() as captured:
+    # T-ST-3: fixture A's rolling-z rows are on pipe, deficit and canopy
+    # columns; these mechanism tests run on the path before the allow-list.
+    with every_scored_column_alerts(), _capture_detection_episodes() as captured:
         response, _ = await run_cold_run_upload(
             tmp_path=str(FIXTURE_A),
             adapter=adapter,

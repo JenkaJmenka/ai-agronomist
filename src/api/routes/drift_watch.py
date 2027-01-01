@@ -14,11 +14,16 @@ a caller can never read another tenant's rows.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import math
+import time
+import weakref
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any, List, Optional
+from typing import TYPE_CHECKING, Annotated, Any, AsyncIterator, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, delete, select
@@ -38,7 +43,13 @@ from src.api.services.drift_watch_alerts import (
     oos_counts_for_input,
     refresh_alert_state,
 )
-from src.api.services.drift_watch_service import _spec_columns, load_hourly_frame
+from src.api.services import drift_watch_series_cache as series_cache
+from src.api.services.drift_watch_service import (
+    FrameTimings,
+    _spec_columns,
+    load_hourly_frame,
+    raw_fingerprint,
+)
 from src.config import (
     DRIFT_WATCH_ALERT_ENABLE_MAX_COUNT,
     DRIFT_WATCH_ALERT_MIN_OFFSET_MULT,
@@ -66,6 +77,9 @@ from src.api.schemas.drift_watch import (
     DriftSeriesPoint,
     DriftWatchSeriesResponse,
 )
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -560,6 +574,69 @@ _SERIES_MAX_WEEKS = 53
 _ONSET_MATCH_TOLERANCE = timedelta(hours=1)
 
 
+# ADR-118 D9: one series replay at a time, in arrival order. The replay is
+# Python under the GIL, so N replays in N threads would each run N times slower
+# and all finish together. asyncio.Lock wakes its waiters first in, first out.
+# An asyncio.Lock binds to the event loop it first waits in, so there is one
+# lock per running loop (the API runs one loop per process; each TestClient
+# brings its own). Weak keys: a closed loop takes its lock with it.
+_REPLAY_TURNS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+class _ReplayTurn:
+    """The held turn: how long it was waited for, and the replay running in it."""
+
+    __slots__ = ("waited_s", "replay")
+
+    def __init__(self, waited_s: float) -> None:
+        self.waited_s = waited_s
+        self.replay: Optional[asyncio.Future[pd.DataFrame]] = None
+
+
+def _end_orphaned_replay(lock: asyncio.Lock) -> Callable[[asyncio.Future[Any]], None]:
+    """Done callback of a replay whose request was cancelled: free the turn."""
+
+    def done(fut: asyncio.Future[Any]) -> None:
+        if not fut.cancelled() and fut.exception() is not None:
+            logger.warning(
+                "drift-watch series: replay of a cancelled request failed: %r",
+                fut.exception(),
+            )
+        lock.release()
+
+    return done
+
+
+@contextlib.asynccontextmanager
+async def _replay_turn() -> AsyncIterator[_ReplayTurn]:
+    """Hold this process's replay turn for the block.
+
+    Released on every exit: normal, exception, or cancellation. A thread cannot
+    be stopped, so when the request is cancelled while ``turn.replay`` is still
+    running, the turn passes on only when that replay ends; otherwise two
+    replays would run at once.
+    """
+    loop = asyncio.get_running_loop()
+    lock = _REPLAY_TURNS.get(loop)
+    if lock is None:
+        lock = _REPLAY_TURNS[loop] = asyncio.Lock()
+    # ADR-118 D10 (N1): nothing is decided from whether the lock looks held.
+    # Right after a release it reads free while acquire() still queues a
+    # newcomer behind the woken waiter; the wait is measured whatever it was.
+    t_wait = time.perf_counter()
+    await lock.acquire()
+    turn = _ReplayTurn(time.perf_counter() - t_wait)
+    try:
+        yield turn
+    finally:
+        if turn.replay is not None and not turn.replay.done():
+            turn.replay.add_done_callback(_end_orphaned_replay(lock))
+        else:
+            lock.release()
+
+
 def _unit_for(spec: DriftInputSpec) -> str:
     if spec.kind == InputKind.PHYSICS:
         return "g/m³"
@@ -616,6 +693,7 @@ async def get_drift_watch_series(
     replay; ``replay_mismatch`` counts disagreements between the two.
     Default window: the 13 weeks up to the input's last processed timestamp.
     """
+    t_total = time.perf_counter()
     enforce_tenant_access(auth_tenant, tenant_id)
     row = (
         await db.execute(
@@ -641,6 +719,7 @@ async def get_drift_watch_series(
     if row.calibration_json:
         cal = CalibrationResult.from_dict(json.loads(row.calibration_json))
     last_ts: Optional[datetime] = None
+    lp: Any = None
     if row.state_json:
         lp = json.loads(row.state_json).get("last_processed_ts")
         if lp:
@@ -668,40 +747,93 @@ async def get_drift_watch_series(
     mismatch = 0
     onsets: List[tuple] = []
     reason: Optional[str] = None
+    frame_timings: FrameTimings = {}
+    frame_h = 0
+    replay_s = 0.0
+    points_s = 0.0
+    fingerprint_s = 0.0
+    queue_s = 0.0
+    cache_state = "none"
     if cal is None:
         reason = "input has no calibration yet"
     else:
-        frame = await load_hourly_frame(
-            db, tenant_id, greenhouse_id,
-            win_start - timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2),
-            win_end + timedelta(hours=1),
-            _spec_columns(spec),
+        frame_since = win_start - timedelta(weeks=DRIFT_WATCH_BASELINE_WEEKS + 2)
+        frame_until = win_end + timedelta(hours=1)
+        # ADR-118 D2: the replay result depends only on these inputs; the
+        # fingerprint sees a raw row added or removed in the frame range.
+        t_fp = time.perf_counter()
+        fingerprint = await raw_fingerprint(
+            db, tenant_id, greenhouse_id, frame_since, frame_until
         )
-        if frame.empty:
-            reason = "no raw readings in the window"
-        else:
-            full = replay_series(frame, spec, cal)
-            win = full[(full["ts"] >= win_start) & (full["ts"] <= win_end)]
-            for r in win.itertuples(index=False):
-                points.append(
-                    DriftSeriesPoint(
-                        ts=r.ts.to_pydatetime(),
-                        target=_fin(r.target),
-                        reference=_fin(r.reference),
-                        residual=_fin(r.residual),
-                        dev=_fin(r.dev),
-                        s_pos=_fin(r.s_pos),
-                        s_neg=_fin(r.s_neg),
-                        alarm_dir=r.alarm_dir if r.alarm_dir in ("+", "-") else None,
+        fingerprint_s = time.perf_counter() - t_fp
+        cache_key = (
+            tenant_id, greenhouse_id, input_id,
+            row.spec_json, row.calibration_json, lp, row.updated_at,
+            win_start, win_end, fingerprint,
+        )
+        cached = series_cache.get(cache_key)
+        if cached is None:
+            # ADR-118 D9: the miss runs under the process's replay turn, the
+            # replay itself in a worker thread, so the event loop stays free.
+            async with _replay_turn() as turn:
+                queue_s = turn.waited_s
+                # Look again, always: any request that held the turn before
+                # this one may have stored this very series meanwhile (ADR-118
+                # D10, N1).
+                cached = series_cache.get(cache_key)
+                if cached is None:
+                    cache_state = "miss"
+                    frame = await load_hourly_frame(
+                        db, tenant_id, greenhouse_id,
+                        frame_since,
+                        frame_until,
+                        _spec_columns(spec),
+                        timings=frame_timings,
                     )
-                )
-            if not points:
-                reason = "no scorable hours in the window"
-            all_onsets_in_window = [
-                o for o in _replayed_onsets(full) if win_start <= o[0] <= win_end
-            ]
-            onsets = all_onsets_in_window
+                    frame_h = len(frame)
+                    if frame.empty:
+                        reason = "no raw readings in the window"
+                    else:
+                        t_replay = time.perf_counter()
+                        turn.replay = asyncio.ensure_future(
+                            asyncio.to_thread(replay_series, frame, spec, cal)
+                        )
+                        # shield: a cancelled request leaves the thread running;
+                        # the turn then passes on when the replay ends.
+                        full = await asyncio.shield(turn.replay)
+                        t_points = time.perf_counter()
+                        replay_s = t_points - t_replay
+                        win = full[(full["ts"] >= win_start) & (full["ts"] <= win_end)]
+                        for r in win.itertuples(index=False):
+                            points.append(
+                                DriftSeriesPoint(
+                                    ts=r.ts.to_pydatetime(),
+                                    target=_fin(r.target),
+                                    reference=_fin(r.reference),
+                                    residual=_fin(r.residual),
+                                    dev=_fin(r.dev),
+                                    s_pos=_fin(r.s_pos),
+                                    s_neg=_fin(r.s_neg),
+                                    alarm_dir=r.alarm_dir if r.alarm_dir in ("+", "-") else None,
+                                )
+                            )
+                        if not points:
+                            reason = "no scorable hours in the window"
+                        all_onsets_in_window = [
+                            o for o in _replayed_onsets(full) if win_start <= o[0] <= win_end
+                        ]
+                        onsets = all_onsets_in_window
+                        points_s = time.perf_counter() - t_points
+                    # Tuples: a later request gets its own lists and cannot change
+                    # what is stored.
+                    series_cache.put(cache_key, (tuple(points), tuple(onsets), reason))
+        if cached is not None:
+            cache_state = "hit"
+            cached_points, cached_onsets, reason = cached
+            points = list(cached_points)
+            onsets = list(cached_onsets)
 
+    t_episodes = time.perf_counter()
     ep_rows = (
         await db.execute(
             select(DriftWatchEpisode).where(
@@ -774,6 +906,26 @@ async def get_drift_watch_series(
                 DriftReplayOnset(ts=ot, direction=od, reason=onset_reason)
             )
 
+    episodes_s = time.perf_counter() - t_episodes
+    logger.info(
+        "drift-watch series timing: tenant=%s greenhouse=%s input=%s window_h=%d "
+        "frame_h=%d raw_rows=%d points=%d db_read_ms=%d frame_ms=%d replay_ms=%d "
+        "points_ms=%d episodes_ms=%d total_ms=%d fingerprint_ms=%d queue_ms=%d cache=%s",
+        tenant_id, greenhouse_id, input_id,
+        round((win_end - win_start).total_seconds() / 3600),
+        frame_h,
+        frame_timings.get("raw_rows", 0),
+        len(points),
+        round(frame_timings.get("db_read_s", 0.0) * 1000),
+        round(frame_timings.get("frame_s", 0.0) * 1000),
+        round(replay_s * 1000),
+        round(points_s * 1000),
+        round(episodes_s * 1000),
+        round((time.perf_counter() - t_total) * 1000),
+        round(fingerprint_s * 1000),
+        round(queue_s * 1000),
+        cache_state,
+    )
     return DriftWatchSeriesResponse(
         input_id=row.input_id,
         kind=spec.kind.value,

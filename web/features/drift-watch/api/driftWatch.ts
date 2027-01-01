@@ -195,9 +195,6 @@ export type DriftSeries = z.infer<typeof driftSeriesSchema>;
 export type DriftSeriesPoint = z.infer<typeof driftSeriesPointSchema>;
 export type DriftSeriesEpisode = z.infer<typeof driftSeriesEpisodeSchema>;
 
-export const DRIFT_WINDOW_WEEKS = [13, 26, 52] as const;
-export type DriftWindowWeeks = (typeof DRIFT_WINDOW_WEEKS)[number];
-
 const MS_PER_WEEK = 7 * 24 * 3600 * 1000;
 
 /** Weeks the backend returns when no start/end is sent (`_SERIES_DEFAULT_WEEKS`). */
@@ -266,6 +263,27 @@ export async function fetchDriftWatchSeries(params: {
     new URLSearchParams({
       start: new Date(win.startMs).toISOString(),
       end: new Date(win.endMs).toISOString(),
+    }),
+  );
+}
+
+/**
+ * Replayed series for one input over an explicit range: ONE request with `start` and `end` as
+ * ISO strings (ADR-117 L1). The caller owns the range; it is never read from the browser clock.
+ */
+export async function fetchDriftWatchSeriesRange(params: {
+  tenant: string;
+  gh: string;
+  inputId: string;
+  startMs: number;
+  endMs: number;
+}): Promise<DriftSeries> {
+  const path = [params.tenant, params.gh, params.inputId].map(encodeURIComponent).join("/");
+  return getSeries(
+    path,
+    new URLSearchParams({
+      start: new Date(params.startMs).toISOString(),
+      end: new Date(params.endMs).toISOString(),
     }),
   );
 }

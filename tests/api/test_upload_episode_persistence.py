@@ -15,6 +15,7 @@ from src.api.services.anomaly_episode_writer import persist_upload_episodes
 from src.api.services.cold_run_upload import run_cold_run_upload
 from src.db.models import AnomalyEpisodeRecord, Base, SensorReading
 from src.vendors.csv_adapter import CSVAdapter
+from tests._rolling_z_alert_list import every_scored_column_alerts
 from tests.api.test_anomaly_episode_persistence import (
     FIXTURE_A,
     GH_ID,
@@ -25,6 +26,15 @@ from tests.api.test_anomaly_episode_persistence import (
 )
 
 _SKIP = {"stuck_fault", "lstm"}
+
+
+@pytest.fixture(autouse=True)
+def _every_scored_column_alerts():
+    """Module-wide pin (T-ST-3): fixture A's rule episodes besides stuck_fault
+    are rolling-z episodes on pipe, deficit and canopy columns, so these
+    persistence mechanism tests run on the path before the allow-list."""
+    with every_scored_column_alerts():
+        yield
 
 
 async def _sync_upload(db: AsyncSession, fixture: Path, *, persist: bool = True) -> UploadInferenceResponse:

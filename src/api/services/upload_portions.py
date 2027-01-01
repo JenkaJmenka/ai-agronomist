@@ -26,6 +26,7 @@ from src.api.schemas.sensor_data import (
     UploadHighAnomalyDetail,
     UploadInferenceResponse,
 )
+from src.api.services.calibration_screen import ScreenSpan, rolling_z_screen_spans
 from src.api.services.lstm_switch import LSTM_DISABLED_REASON, lstm_enabled
 from src.api.services.score_transform import canonical as _canonical_transform
 from src.config import (
@@ -36,7 +37,11 @@ from src.config import (
     LATENT_DIM,
 )
 from src.models.psychrometric_validator import validate_row as _psychro_validate_row
-from src.models.cold_run_detector import RollingAnomaly, _effective_rolling_window
+from src.models.cold_run_detector import (
+    RollingAnomaly,
+    _effective_rolling_window,
+    is_rolling_z_alert_column,
+)
 from src.models.cold_run_threshold import calibrate_threshold
 from src.models.data_utils import normalize_data, preprocess_sequences
 from src.models.inference import AnomalyDetector
@@ -592,6 +597,94 @@ def finalize_scores(
 ) -> tuple[UploadInferenceResponse, list[str], UploadStreamState]:
     """Calibrate the file-level threshold over all portions and build the response.
 
+    The three values of ``finalize_scores_with_screen`` (same computation);
+    the calibration screen spans are dropped.
+    """
+    response, sequence_timestamps, state_after, _screen = _finalize_scores_shared(
+        portions_in_order,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        imputed_channels=imputed_channels,
+        state=state,
+        include_embeddings=include_embeddings,
+    )
+    return response, sequence_timestamps, state_after
+
+
+def finalize_scores_with_screen(
+    portions_in_order: list[PortionScores],
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    imputed_channels: list[str],
+    state: UploadStreamState,
+    include_embeddings: bool = False,
+) -> tuple[UploadInferenceResponse, list[str], UploadStreamState, list[ScreenSpan]]:
+    """``finalize_scores`` plus the rolling-z calibration screen spans.
+
+    The fourth value is ``rolling_z_screen_spans`` of ALL statistical high
+    rows after the fault-window and pair suppressions, whatever
+    ``src.config.ROLLING_Z_ALERT_COLUMNS`` says (ADR-101 section 11.7.9). The
+    upload paths store it with ``persist_calibration_screen``.
+    """
+    return _finalize_scores_shared(
+        portions_in_order,
+        tenant_id=tenant_id,
+        greenhouse_id=greenhouse_id,
+        imputed_channels=imputed_channels,
+        state=state,
+        include_embeddings=include_embeddings,
+    )
+
+
+def _is_alert_detail(detail: StatisticalAnomalyDetail) -> bool:
+    """True when a rolling-z detail may become a statistical alert.
+
+    Its column passes ``is_rolling_z_alert_column``, or it is the pair marker
+    row (``psychrometric_inconsistency``) and both air columns pass. With the
+    list None every detail passes.
+    """
+    if is_rolling_z_alert_column(detail.column):
+        return True
+    return (
+        detail.method == "psychrometric_inconsistency"
+        and is_rolling_z_alert_column(AIR_TEMPERATURE_COLUMN)
+        and is_rolling_z_alert_column(RELATIVE_HUMIDITY_COLUMN)
+    )
+
+
+def _stat_high_rows(
+    details: list[StatisticalAnomalyDetail],
+) -> list[UploadHighAnomalyDetail]:
+    """The statistical high rows of *details* (severity critical or warning)."""
+    return [
+        UploadHighAnomalyDetail(
+            score=_stat_z_to_canonical(detail.z_score),
+            score_raw=detail.z_score,
+            timestamp=detail.timestamp,
+            detector="statistical",
+            column=detail.column,
+            z_score=detail.z_score,
+            severity=detail.severity,
+            method=detail.method,
+            value=detail.value,
+        )
+        for detail in details
+        if detail.severity in ("critical", "warning")
+    ]
+
+
+def _finalize_scores_shared(
+    portions_in_order: list[PortionScores],
+    *,
+    tenant_id: str,
+    greenhouse_id: str,
+    imputed_channels: list[str],
+    state: UploadStreamState,
+    include_embeddings: bool = False,
+) -> tuple[UploadInferenceResponse, list[str], UploadStreamState, list[ScreenSpan]]:
+    """Calibrate the file-level threshold over all portions and build the response.
+
     calibrate_threshold needs the whole score distribution, so this is the one
     step that must see every portion — the inputs are compact (floats, ISO
     strings, sparse hits), not raw rows.
@@ -602,6 +695,13 @@ def finalize_scores(
     finalised.  All stuck_fault alerts (from portions + flush) are merged into
     ``high_anomalies``. The third return value is ``state`` after the flush,
     for callers that persist the final stuck carry.
+
+    ADR-101 section 11.7.9: after the pair suppression the screen is built
+    from ALL statistical high rows; from there on only the details that pass
+    the alert allow-list (``_is_alert_detail``) reach
+    ``statistical_summary.anomalies``, ``high_anomalies`` and the episodes.
+    ``baseline_columns`` and ``total_scored`` describe the scoring and are not
+    filtered. The fourth return value is the screen.
     """
     # Local import: cold_run_upload also imports this module.
     from src.api.services.cold_run_upload import _merge_by_timestamp
@@ -647,6 +747,12 @@ def finalize_scores(
     stat_details = _suppress_psychrometric_pairs(
         stat_details, state.rolling_z.psychro_context,
     )
+
+    # ADR-101 section 11.7.9: the calibration screen is every statistical
+    # high row left after both suppressions, on every column; the alerts are
+    # only the details the allow-list passes (all of them while it is None).
+    screen_spans = rolling_z_screen_spans(_stat_high_rows(stat_details))
+    stat_details = [d for d in stat_details if _is_alert_detail(d)]
 
     # Flush open freezes and finalise cadence check.
     if state.stuck is not None:
@@ -695,21 +801,7 @@ def finalize_scores(
             - _effective_rolling_window(state.rolling_z.total_rows, COLD_RUN_STAT_ROLLING_WINDOW),
         ),
     )
-    stat_high = [
-        UploadHighAnomalyDetail(
-            score=_stat_z_to_canonical(detail.z_score),
-            score_raw=detail.z_score,
-            timestamp=detail.timestamp,
-            detector="statistical",
-            column=detail.column,
-            z_score=detail.z_score,
-            severity=detail.severity,
-            method=detail.method,
-            value=detail.value,
-        )
-        for detail in stat_details
-        if detail.severity in ("critical", "warning")
-    ]
+    stat_high = _stat_high_rows(stat_details)
 
     high_anomalies = _merge_by_timestamp(lstm_high, stat_high)
 
@@ -761,4 +853,4 @@ def finalize_scores(
         embedding_dim=LATENT_DIM,
         sequence_timestamps=sequence_timestamps,
     )
-    return response, sequence_timestamps, state
+    return response, sequence_timestamps, state, screen_spans

@@ -100,6 +100,8 @@ const KNOWN_SENTENCE_FRAGMENTS = [
   "Canopy temperature and air temperature",
   "humidity deficit",
   "Two sensors that measure the same quantity",
+  "below its heating setpoint by more than in any clean week",
+  "The humidity sensor is probably faulty",
 ];
 
 function text(testId: string): string {
@@ -133,6 +135,51 @@ describe("DetectorEpisodeCard", () => {
     expect(why).toContain("Something ran in the greenhouse during a period you marked as empty");
     expect(why).toContain("The facts are listed; the cause is not known.");
     expect(why).not.toContain(NEUTRAL_DETECTOR_REASON);
+  });
+
+  it("labels a setpoint not reached episode", () => {
+    render(
+      <DetectorEpisodeCard
+        episode={{
+          ...SITE_EPISODE,
+          detector: "setpoint_not_reached",
+          affected_sensors: ["air_temperature"],
+          headline: "Air below heating setpoint: air temperature",
+        }}
+      />,
+    );
+    const detector = text("detector-episode-detector");
+    expect(detector).toContain("Air below its heating setpoint");
+    expect(detector).toContain("setpoint_not_reached");
+    const why = text("detector-episode-why");
+    expect(why).toContain(
+      "On a day's average, the air stayed below its heating setpoint by more than in any clean week of this site. The cause is not known.",
+    );
+    expect(why).not.toContain(NEUTRAL_DETECTOR_REASON);
+    expect(why).not.toMatch(/\d/);
+  });
+
+  it("labels a pinned at limit episode", () => {
+    render(
+      <DetectorEpisodeCard
+        episode={{
+          ...SITE_EPISODE,
+          detector: "pinned_at_limit",
+          channel: "relative_humidity",
+          affected_sensors: ["relative_humidity"],
+          headline: "Humidity held at its limit: relative humidity",
+        }}
+      />,
+    );
+    const detector = text("detector-episode-detector");
+    expect(detector).toContain("Humidity held at its physical limit");
+    expect(detector).toContain("pinned_at_limit");
+    const why = text("detector-episode-why");
+    expect(why).toContain(
+      "The humidity reading stayed at its physical limit for longer than in any clean week of this site. The humidity sensor is probably faulty.",
+    );
+    expect(why).not.toContain(NEUTRAL_DETECTOR_REASON);
+    expect(why).not.toMatch(/\d/);
   });
 
   it("falls back to neutral text for an unknown detector id", () => {

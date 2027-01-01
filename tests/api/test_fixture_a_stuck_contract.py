@@ -24,6 +24,7 @@ evidence for it.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -37,6 +38,7 @@ from src.api.services.cold_run_upload import (
 )
 from src.config import LATENT_DIM, STUCK_WALLCLOCK_MIN_HOURS
 from src.vendors.csv_adapter import CSVAdapter
+from tests._rolling_z_alert_list import every_scored_column_alerts
 
 FIXTURE_A = Path(__file__).resolve().parents[1] / "fixtures" / "native_dec_stuck_fault.csv"
 
@@ -77,10 +79,10 @@ def _mock_detector() -> MagicMock:
     return return_value
 
 
-_response_cache: dict[int, Any] = {}
+_response_cache: dict[tuple[int, bool], Any] = {}
 
 
-def fixture_a_response(chunk_size: int) -> Any:
+def fixture_a_response(chunk_size: int, *, every_column_alerts: bool = False) -> Any:
     """Score fixture A at ``chunk_size``, cached for the module's lifetime.
 
     Public because ``tests/dashboard/test_display_cap_survivors.py`` needs the
@@ -88,24 +90,33 @@ def fixture_a_response(chunk_size: int) -> Any:
     also keeps the fixture from being scored twice per session.
 
     Each run takes a few seconds and this file needs all five sizes twice
-    over; the cache is keyed only by chunk size and the pipeline is pure with
-    respect to it, so no test can observe another's state through it.
+    over; the cache is keyed by chunk size and the alert path, and the
+    pipeline is pure with respect to them, so no test can observe another's
+    state through it.
+
+    ``every_column_alerts=True`` runs the upload with rolling z alerting on
+    every scored column (tests._rolling_z_alert_list, the path before T-ST-3):
+    fixture A's statistical rows are all on pipe, deficit and canopy columns.
+    The default is the product allow-list.
     """
-    if chunk_size not in _response_cache:
+    key = (chunk_size, every_column_alerts)
+    if key not in _response_cache:
         adapter = CSVAdapter({"filepath": str(FIXTURE_A)})
         adapter.connect()
-        response, _ = asyncio.run(
-            run_cold_run_upload(
-                tmp_path=str(FIXTURE_A),
-                adapter=adapter,
-                detector=_mock_detector(),
-                tenant_id="step5_fixture_a",
-                greenhouse_id="gh_step5_fixture_a",
-                chunk_size=chunk_size,
+        pin = every_scored_column_alerts() if every_column_alerts else contextlib.nullcontext()
+        with pin:
+            response, _ = asyncio.run(
+                run_cold_run_upload(
+                    tmp_path=str(FIXTURE_A),
+                    adapter=adapter,
+                    detector=_mock_detector(),
+                    tenant_id="step5_fixture_a",
+                    greenhouse_id="gh_step5_fixture_a",
+                    chunk_size=chunk_size,
+                )
             )
-        )
-        _response_cache[chunk_size] = response
-    return _response_cache[chunk_size]
+        _response_cache[key] = response
+    return _response_cache[key]
 
 
 def detector_members(detector: str | None) -> set[str]:

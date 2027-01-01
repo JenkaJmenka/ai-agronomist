@@ -71,6 +71,10 @@
     "decouple_light_down": {
       "name": "decouple_light_down",
       "target": null
+    },
+    "pinned_at_limit": {
+      "name": "pinned_at_limit",
+      "target": "stuck_at_physical_limit"
     }
   },
   "sources": {
@@ -81,6 +85,8 @@
     "pair_redundant": "pair_redundant",
     "statistical": "statistical",
     "noise": "noise",
-    "drift_watch": "drift"
+    "drift_watch": "drift",
+    "setpoint_not_reached": "setpoint_not_reached",
+    "pinned_at_limit": "pinned_at_limit"
   }
 }

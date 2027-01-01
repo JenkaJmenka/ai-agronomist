@@ -14,6 +14,8 @@ const DETECTOR_NAMES: Readonly<Record<string, string>> = {
   pair_psychrometric: "Humidity consistency check",
   pair_redundant: "Redundant sensor check",
   activity_in_empty_house: "Activity in a greenhouse marked empty",
+  setpoint_not_reached: "Air below its heating setpoint",
+  pinned_at_limit: "Humidity held at its physical limit",
 };
 
 /**
@@ -30,6 +32,10 @@ const DETECTOR_REASONS: Readonly<Record<string, string>> = {
   pair_redundant: "Two sensors that measure the same quantity at the same location disagreed.",
   activity_in_empty_house:
     "Something ran in the greenhouse during a period you marked as empty: heating, a vent or screen, light, or air warming with no outside reason. The facts are listed; the cause is not known.",
+  setpoint_not_reached:
+    "On a day's average, the air stayed below its heating setpoint by more than in any clean week of this site. The cause is not known.",
+  pinned_at_limit:
+    "The humidity reading stayed at its physical limit for longer than in any clean week of this site. The humidity sensor is probably faulty.",
 };
 
 export const NEUTRAL_DETECTOR_REASON = "A per-site sensor check flagged this span.";

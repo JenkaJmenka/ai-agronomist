@@ -2,7 +2,7 @@
 
     python -m tests.research.ai_review_eval.run --episodes FILE --cards FILE --verdicts FILE \\
         --meta-out FILE --raw-out FILE [--arm ARM] [--dry-run] [--resume] [--price-input USD] \\
-        [--price-output USD] [--go TEXT]
+        [--price-output USD] [--ceiling-usd USD] [--go TEXT]
 
 EXPLORATION, never a gate reading: no decision word is computed here.
 
@@ -27,13 +27,19 @@ constants). A call's bound is that at the input price plus MAX_OUTPUT_TOKENS at 
 ``--dry-run`` needs no key, no switch, no ids and no ``--go``, and builds no provider and no gateway. It prints
 the plan per arm, one estimate per arm, the cost bound per arm and of the run, and ``dry run: PASS``.
 BEFORE THE FIRST CALL (and in the dry run) each arm on its own is checked: the bound of all of that arm's
-planned calls, from no spend, must be at or below CEILING_USD, else refused. The run's total bound and the
+planned calls, from no spend, must be at or below the ceiling, else refused. The run's total bound and the
 recorded spend are printed and refuse nothing by themselves. A live run needs ``AI_REVIEW_EVAL_LIVE=1``,
 ``ANTHROPIC_API_KEY``, ``KB_EVAL_TENANT_ID``, ``KB_EVAL_GREENHOUSE_ID`` and a non-empty ``--go``; every pack of
 both arms passes the egress guard with the real ids before the first call. BEFORE EVERY CALL the cost of every
 record of the verdict file (both arms, all segments, at the meta's price; a null token count is taken at its
-bound) plus this call's bound must be at or below CEILING_USD, else the run stops. CEILING_USD is per run,
+bound) plus this call's bound must be at or below the ceiling, else the run stops. The ceiling is per run,
 never per arm.
+
+The ceiling (ADR-113 D6): CEILING_USD is the most any run may spend. ``--ceiling-usd X`` lowers it for one run:
+X must be a finite number above 0 and at or below CEILING_USD, else the parser refuses (exit 2, no file read,
+nothing called); default CEILING_USD. The effective ceiling is used by both checks above, printed, written to the
+meta as ``ceiling_usd`` (an int when whole) and is one of IDENTITY_KEYS: a ``--resume`` with another ceiling is
+refused, so the ceiling of a started run does not move (ADR-096 section 4.3).
 
 The run stops itself (exit 3, a ``stopped:`` line, records and meta kept) at the ceiling, on
 ``LlmConfigError`` or ``LlmDisabled``, HTTP 401 or 403, an exception that is not an ``LlmError``, and after
@@ -131,10 +137,11 @@ RECORD_KEYS = (
     "episode_id", "arm", "run", "status", "verdict", "confidence", "unknown_reason", "evidence_refs",
     "input_tokens", "output_tokens",
 )
-# ADR-095 N1: the price is part of the experiment; ADR-096 4.3: so are the arms (a one-arm meta does not resume).
+# ADR-095 N1: the price is part of the experiment; ADR-096 4.3: so are the arms (a one-arm meta does not resume);
+# ADR-113 D6: so is the effective ceiling.
 IDENTITY_KEYS = (
     "model", "prompt_version", "max_output_tokens", "cards_sha256", "episodes_sha256", "commit",
-    "price_input", "price_output", "arms",
+    "price_input", "price_output", "arms", "ceiling_usd",
 )
 # ADR-095 N3: printed as the last stderr line of every live run that reached its calls; score.py reports it.
 SPEND_NOTE = (
@@ -295,12 +302,12 @@ def _factor_text() -> str:
     return f"{INPUT_TOKEN_FACTOR_PERCENT // 100}.{INPUT_TOKEN_FACTOR_PERCENT % 100:02d}"
 
 
-def check_arm_bounds(by_arm: Mapping[str, Mapping[str, Any]]) -> None:
-    """ADR-096 section 4.3: each arm's own bound at or below CEILING_USD; the run's total is not checked here."""
+def check_arm_bounds(by_arm: Mapping[str, Mapping[str, Any]], ceiling: Fraction) -> None:
+    """ADR-096 section 4.3: each arm's own bound at or below the ceiling; the run's total is not checked here."""
     for arm in ARMS:
-        if by_arm[arm]["_bound"] > CEILING_USD:
+        if by_arm[arm]["_bound"] > ceiling:
             raise Refused(
-                f"the cost bound of arm {arm} USD {_usd(by_arm[arm]['_bound'])} is above the ceiling USD {CEILING_USD}"
+                f"the cost bound of arm {arm} USD {_usd(by_arm[arm]['_bound'])} is above the ceiling USD {_num(ceiling)}"
             )
 
 
@@ -532,6 +539,7 @@ async def run_calls(
     greenhouse_id: str,
     price_input: Fraction,
     price_output: Fraction,
+    ceiling: Fraction,
     verdicts_path: Path,
     raw_path: Path,
     progress: Progress,
@@ -548,10 +556,10 @@ async def run_calls(
             # verdict file (both arms) plus this call's bound.
             spent = spend(progress.records, inputs, price_input, price_output)
             bound = call_bound(inputs.tokens[(call.episode_id, call.arm)], price_input, price_output)
-            if spent + bound > CEILING_USD:
+            if spent + bound > ceiling:
                 raise Stopped(
                     f"stopped: ceiling; recorded spend USD {_usd(spent)} (both arms) plus the next call's bound "
-                    f"USD {_usd(bound)} would pass the ceiling USD {CEILING_USD} per run"
+                    f"USD {_usd(bound)} would pass the ceiling USD {_num(ceiling)} per run"
                 )
             where = f"{call.episode_id} arm {call.arm} run {call.run}"
             try:
@@ -596,6 +604,24 @@ def _price(text: str) -> Fraction:
     return value
 
 
+def _ceiling(text: str) -> Fraction:
+    """ADR-113 D6: a finite number above 0 and at or below CEILING_USD; the flag can only lower the ceiling."""
+    rule = f"the ceiling can only be lowered: a finite number of USD above 0 and at or below CEILING_USD {CEILING_USD}"
+    try:
+        value = Fraction(text.strip())
+    except (ValueError, ZeroDivisionError, OverflowError):
+        raise argparse.ArgumentTypeError(f"must be {rule}") from None
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"must be above 0; {rule}")
+    if value > CEILING_USD:
+        raise argparse.ArgumentTypeError(f"is above CEILING_USD {CEILING_USD}; {rule}")
+    return value
+
+
+def _meta_number(x: Fraction) -> int | float:
+    return int(x) if x.denominator == 1 else float(x)
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--episodes", required=True, type=Path)
@@ -608,6 +634,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--resume", action="store_true", help="continue the same experiment")
     p.add_argument("--price-input", type=_price, default=Fraction(DEFAULT_PRICE_INPUT), help="USD per million input tokens")
     p.add_argument("--price-output", type=_price, default=Fraction(DEFAULT_PRICE_OUTPUT), help="USD per million output tokens")
+    p.add_argument(
+        "--ceiling-usd", type=_ceiling, default=Fraction(CEILING_USD),
+        help=f"the ceiling in USD for this run; can only lower CEILING_USD {CEILING_USD} (default)",
+    )
     p.add_argument("--go", default=None, help="the go words; required for a live run, written to the meta")
     return p
 
@@ -622,7 +652,7 @@ def _plan_text(by_arm: Mapping[str, Mapping[str, Any]], total: int) -> str:
 
 def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep | None) -> int:
     started = datetime.now(UTC).isoformat()
-    pin, pout = args.price_input, args.price_output
+    pin, pout, ceiling = args.price_input, args.price_output, args.ceiling_usd
     ids = None if args.dry_run else _live_ids(args.go)
     _check_paths(args)
     inputs, plan = load_inputs(args)
@@ -638,9 +668,9 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
             )
         print(
             f"{_bound_line(by_arm, est['_bound'])} at {_num(pin)} / {_num(pout)} per million tokens; "
-            f"ceiling USD {CEILING_USD} per run"
+            f"ceiling USD {_num(ceiling)} per run"
         )
-        check_arm_bounds(by_arm)
+        check_arm_bounds(by_arm, ceiling)
         print("dry run: PASS")
         return EXIT_OK
 
@@ -674,11 +704,12 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
         "price_input": float(pin),
         "price_output": float(pout),
         "arms": list(ARMS),
+        "ceiling_usd": _meta_number(ceiling),
     }
     earlier = _resume_meta(args, identity) if args.resume else None
     records, cut = read_resume_records(args.verdicts) if args.resume else ([], None)
     # ADR-096 section 4.3: each arm's own bound, from no spend; the run's bound and the spend are only printed.
-    check_arm_bounds(by_arm)
+    check_arm_bounds(by_arm, ceiling)
     for arm in ARMS:
         check_egress_all(
             [c for c in plan if c.arm == arm], ArmPacks(inputs.packs[arm]),  # type: ignore[arg-type]
@@ -692,7 +723,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     # Every refusal has passed: the run's bound and the recorded spend are printed, not checked.
     print(
         f"{_bound_line(by_arm, est['_bound'])}; recorded spend USD {_usd(spend(records, inputs, pin, pout))}; "
-        f"ceiling USD {CEILING_USD} per run",
+        f"ceiling USD {_num(ceiling)} per run",
         file=sys.stderr,
     )
 
@@ -718,7 +749,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
         _write_meta(args.meta_out, {
             **identity,
             "tracked_changes_at_run": tracked_changes,
-            "ceiling_usd": CEILING_USD,
+            "ceiling_usd": identity["ceiling_usd"],
             "go": go,
             "go_recorded_utc": go_utc,
             "started_utc": first_started,
@@ -760,7 +791,7 @@ def _main(args: argparse.Namespace, provider: LlmProvider | None, sleep: Sleep |
     try:
         asyncio.run(run_calls(
             segment, inputs, gateway, tenant_id=tenant_id, greenhouse_id=greenhouse_id, price_input=pin,
-            price_output=pout, verdicts_path=args.verdicts, raw_path=args.raw_out, progress=progress,
+            price_output=pout, ceiling=ceiling, verdicts_path=args.verdicts, raw_path=args.raw_out, progress=progress,
         ))
     except Stopped as exc:
         stop = exc.line

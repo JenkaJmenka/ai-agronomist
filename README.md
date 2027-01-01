@@ -22,9 +22,8 @@ semantic incident memory, and operator-driven active learning.
 | **Gas anomalies** | 6 channels | Ethylene, NO, NO₂, NOₓ, CO, gas CO₂ |
 | **OT network anomalies** | 6 | RTT/jitter, IAT CV, TCP handshake, DHCP fingerprint, service latency, Isolation Forest threat score (detector code only: no data source or API route calls it) |
 
-Plus multivariate implausibility (Mahalanobis), a learned LSTM-VAE detector, and
-seven pattern classifications (drift, spike, dependency, lag, saturation, cyclic,
-cascade).
+Plus a learned LSTM-VAE detector and seven pattern classifications (drift,
+spike, dependency, lag, saturation, cyclic, cascade).
 
 Full descriptions in the **[Anomaly Catalog](docs/ANOMALY_CATALOG.md)**.
 
@@ -83,7 +82,7 @@ cd web && corepack pnpm exec playwright test            # e2e (needs a build)
 
 1. **Greenhouse Profile** — pick your crop, set the day/night window (**UTC**), set
    the CO₂ enrichment flag, review setpoint bands. Do this *before* uploading.
-2. **Upload & Operations** — upload a CSV with *Ingest data + train model*.
+2. **Upload & Operations** — upload a CSV with *Ingest data*.
 3. **Job Monitoring** — wait for `completed`. Cold-start training takes minutes.
 4. **Anomaly Detection** — tune the cutoff with the threshold slider, then
    review findings.

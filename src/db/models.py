@@ -1878,6 +1878,65 @@ class GreenhouseRegimePeriod(Base):
         )
 
 
+class CalibrationScreenSpan(Base):
+    """One span the upload's rolling-z rule flagged, kept as a calibration screen.
+
+    ADR-101 section 11.7.9. The rolling-z rule has two jobs: it alerts, and
+    every week it flags is kept out of the clean weeks the site detectors
+    calibrate on. The alerts can be narrowed by
+    ``src.config.ROLLING_Z_ALERT_COLUMNS``; the weeks must stay. So the upload
+    writes the spans of ALL its statistical high rows (every column, after the
+    fault-window and pair suppressions) here, and condition (e) of
+    ``site_detection_data._blocked_weeks`` reads them. No other reader.
+
+    One row per (scope, source, channel, onset); a re-upload rewrites
+    ``end_ts``. ``source`` is ``'rolling_z'`` for the upload writer
+    (``src/api/services/calibration_screen.py``).
+
+    Migration: 049_calibration_screen_spans.py
+    """
+
+    __tablename__ = "calibration_screen_spans"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=_generate_uuid
+    )
+    tenant_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    greenhouse_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    channel: Mapped[str] = mapped_column(String(255), nullable=False)
+    onset_ts: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    end_ts: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.datetime.now(datetime.timezone.utc),
+        server_default=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "greenhouse_id", "source", "channel", "onset_ts",
+            name="uq_calibration_screen_spans_scope_source_channel_onset",
+        ),
+        Index(
+            "ix_calibration_screen_spans_scope_onset",
+            "tenant_id", "greenhouse_id", "onset_ts",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<CalibrationScreenSpan(id={self.id!r}, tenant_id={self.tenant_id!r},"
+            f" greenhouse_id={self.greenhouse_id!r}, channel={self.channel!r},"
+            f" onset_ts={self.onset_ts!r}, end_ts={self.end_ts!r})>"
+        )
+
+
 class SiteDetectorEpisode(Base):
     """One episode a site detector found on one binding of one greenhouse.
 

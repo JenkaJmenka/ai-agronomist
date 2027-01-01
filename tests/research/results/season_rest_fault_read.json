@@ -1,0 +1,820 @@
+{
+ "beside": {
+  "G": 0,
+  "L_star_at_F_before": 6,
+  "after_season_view": {
+   "season_levels_present": true,
+   "seasons": {
+    "summer": {
+     "count": 2,
+     "levels_count": 2,
+     "over_limit": false,
+     "weeks": 5
+    },
+    "winter": {
+     "count": 8,
+     "levels_count": 8,
+     "over_limit": false,
+     "weeks": 8
+    }
+   }
+  },
+  "budget_humidity": {
+   "after": {
+    "calibration": {
+     "max": 2,
+     "median": 1.0,
+     "p90": 2.0,
+     "sum": 10,
+     "weeks": 13
+    },
+    "test": {
+     "max": 5,
+     "median": 2.0,
+     "p90": 4.9,
+     "sum": 26,
+     "weeks": 12
+    }
+   },
+   "before": {
+    "calibration": {
+     "max": 2,
+     "median": 1.0,
+     "p90": 2.0,
+     "sum": 14,
+     "weeks": 13
+    },
+    "test": {
+     "max": 5,
+     "median": 2.5,
+     "p90": 4.9,
+     "sum": 27,
+     "weeks": 12
+    }
+   }
+  },
+  "events_outside_frame": {
+   "after": {
+    "24h_sigma_0": 0,
+    "24h_sigma_0.1": 0,
+    "24h_sigma_0.3": 0,
+    "24h_sigma_0.5": 0,
+    "8h_sigma_0": 0,
+    "8h_sigma_0.1": 0,
+    "8h_sigma_0.3": 0,
+    "8h_sigma_0.5": 0
+   },
+   "before": {
+    "24h_sigma_0": 0,
+    "24h_sigma_0.1": 0,
+    "24h_sigma_0.3": 0,
+    "24h_sigma_0.5": 0,
+    "8h_sigma_0": 0,
+    "8h_sigma_0.1": 0,
+    "8h_sigma_0.3": 0,
+    "8h_sigma_0.5": 0
+   }
+  },
+  "events_scheduled": {
+   "after": {
+    "24h_sigma_0": 50,
+    "24h_sigma_0.1": 50,
+    "24h_sigma_0.3": 50,
+    "24h_sigma_0.5": 50,
+    "8h_sigma_0": 50,
+    "8h_sigma_0.1": 50,
+    "8h_sigma_0.3": 50,
+    "8h_sigma_0.5": 50
+   },
+   "before": {
+    "24h_sigma_0": 50,
+    "24h_sigma_0.1": 50,
+    "24h_sigma_0.3": 50,
+    "24h_sigma_0.5": 50,
+    "8h_sigma_0": 50,
+    "8h_sigma_0.1": 50,
+    "8h_sigma_0.3": 50,
+    "8h_sigma_0.5": 50
+   }
+  },
+  "humidity_binding": {
+   "after": {
+    "binding_key": "humidity",
+    "quantity": "relative_humidity",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met"
+   },
+   "before": {
+    "binding_key": "humidity",
+    "quantity": "relative_humidity",
+    "state": "shadow",
+    "state_reason": "shadow: budget not yet met"
+   }
+  },
+  "per_onset": [
+   {
+    "day": 3,
+    "found_before": 0,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 25
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 25
+   },
+   {
+    "day": 3,
+    "found_before": 0,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 26
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 26
+   },
+   {
+    "day": 3,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 27
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 27
+   },
+   {
+    "day": 3,
+    "found_before": 4,
+    "lost_variants": 0,
+    "paired": 4,
+    "week": 28
+   },
+   {
+    "day": 5,
+    "found_before": 4,
+    "lost_variants": 0,
+    "paired": 4,
+    "week": 28
+   },
+   {
+    "day": 3,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 29
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 29
+   },
+   {
+    "day": 3,
+    "found_before": 0,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 30
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 30
+   },
+   {
+    "day": 3,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 33
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 33
+   },
+   {
+    "day": 3,
+    "found_before": 0,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 34
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 34
+   },
+   {
+    "day": 3,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 35
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 35
+   },
+   {
+    "day": 3,
+    "found_before": 4,
+    "lost_variants": 0,
+    "paired": 4,
+    "week": 37
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 37
+   },
+   {
+    "day": 5,
+    "found_before": 0,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 41
+   },
+   {
+    "day": 5,
+    "found_before": 8,
+    "lost_variants": 0,
+    "paired": 8,
+    "week": 42
+   }
+  ],
+  "per_season": {
+   "summer": {
+    "F_before": 116,
+    "L": 0,
+    "paired": 148
+   },
+   "winter": {
+    "F_before": 8,
+    "L": 0,
+    "paired": 16
+   }
+  },
+  "per_variant": {
+   "after": {
+    "calibration": {
+     "24h_sigma_0": {
+      "clean_coincidence": 3,
+      "clean_coincidence_rate": 0.11538461538461539,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "24h_sigma_0.1": {
+      "clean_coincidence": 3,
+      "clean_coincidence_rate": 0.11538461538461539,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "24h_sigma_0.3": {
+      "clean_coincidence": 3,
+      "clean_coincidence_rate": 0.11538461538461539,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "24h_sigma_0.5": {
+      "clean_coincidence": 3,
+      "clean_coincidence_rate": 0.11538461538461539,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "8h_sigma_0": {
+      "clean_coincidence": 1,
+      "clean_coincidence_rate": 0.038461538461538464,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "8h_sigma_0.1": {
+      "clean_coincidence": 1,
+      "clean_coincidence_rate": 0.038461538461538464,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "8h_sigma_0.3": {
+      "clean_coincidence": 1,
+      "clean_coincidence_rate": 0.038461538461538464,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "8h_sigma_0.5": {
+      "clean_coincidence": 1,
+      "clean_coincidence_rate": 0.038461538461538464,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     }
+    },
+    "test": {
+     "24h_sigma_0": {
+      "clean_coincidence": 5,
+      "clean_coincidence_rate": 0.20833333333333334,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "24h_sigma_0.1": {
+      "clean_coincidence": 5,
+      "clean_coincidence_rate": 0.20833333333333334,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "24h_sigma_0.3": {
+      "clean_coincidence": 5,
+      "clean_coincidence_rate": 0.20833333333333334,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "24h_sigma_0.5": {
+      "clean_coincidence": 5,
+      "clean_coincidence_rate": 0.20833333333333334,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "8h_sigma_0": {
+      "clean_coincidence": 2,
+      "clean_coincidence_rate": 0.08333333333333333,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "8h_sigma_0.1": {
+      "clean_coincidence": 2,
+      "clean_coincidence_rate": 0.08333333333333333,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "8h_sigma_0.3": {
+      "clean_coincidence": 2,
+      "clean_coincidence_rate": 0.08333333333333333,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "8h_sigma_0.5": {
+      "clean_coincidence": 2,
+      "clean_coincidence_rate": 0.08333333333333333,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     }
+    }
+   },
+   "before": {
+    "calibration": {
+     "24h_sigma_0": {
+      "clean_coincidence": 4,
+      "clean_coincidence_rate": 0.15384615384615385,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "24h_sigma_0.1": {
+      "clean_coincidence": 4,
+      "clean_coincidence_rate": 0.15384615384615385,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "24h_sigma_0.3": {
+      "clean_coincidence": 4,
+      "clean_coincidence_rate": 0.15384615384615385,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "24h_sigma_0.5": {
+      "clean_coincidence": 4,
+      "clean_coincidence_rate": 0.15384615384615385,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "8h_sigma_0": {
+      "clean_coincidence": 1,
+      "clean_coincidence_rate": 0.038461538461538464,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "8h_sigma_0.1": {
+      "clean_coincidence": 1,
+      "clean_coincidence_rate": 0.038461538461538464,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "8h_sigma_0.3": {
+      "clean_coincidence": 1,
+      "clean_coincidence_rate": 0.038461538461538464,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     },
+     "8h_sigma_0.5": {
+      "clean_coincidence": 1,
+      "clean_coincidence_rate": 0.038461538461538464,
+      "detected": true,
+      "events": 26,
+      "hits": 17,
+      "recall_wilson95": [
+       0.46220571188810816,
+       0.8058776967705947
+      ]
+     }
+    },
+    "test": {
+     "24h_sigma_0": {
+      "clean_coincidence": 5,
+      "clean_coincidence_rate": 0.20833333333333334,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "24h_sigma_0.1": {
+      "clean_coincidence": 5,
+      "clean_coincidence_rate": 0.20833333333333334,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "24h_sigma_0.3": {
+      "clean_coincidence": 5,
+      "clean_coincidence_rate": 0.20833333333333334,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "24h_sigma_0.5": {
+      "clean_coincidence": 5,
+      "clean_coincidence_rate": 0.20833333333333334,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "8h_sigma_0": {
+      "clean_coincidence": 2,
+      "clean_coincidence_rate": 0.08333333333333333,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "8h_sigma_0.1": {
+      "clean_coincidence": 2,
+      "clean_coincidence_rate": 0.08333333333333333,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "8h_sigma_0.3": {
+      "clean_coincidence": 2,
+      "clean_coincidence_rate": 0.08333333333333333,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     },
+     "8h_sigma_0.5": {
+      "clean_coincidence": 2,
+      "clean_coincidence_rate": 0.08333333333333333,
+      "detected": true,
+      "events": 24,
+      "hits": 18,
+      "recall_wilson95": [
+       0.55100555994846,
+       0.8800063377140499
+      ]
+     }
+    }
+   }
+  },
+  "product_stuck_before_adr061": {
+   "commit": "0c3455143e1a0803d10b6e23148f4ef4fb406d0e",
+   "note": "humidity_stuck test hits and events per variant of tests/research/results/product_stuck.json (2026-12-10), from before ADR-061; shown beside, not part of the read",
+   "variants": {
+    "24h_sigma_0": {
+     "test_events": 24,
+     "test_hits": 18
+    },
+    "24h_sigma_0.1": {
+     "test_events": 24,
+     "test_hits": 18
+    },
+    "24h_sigma_0.3": {
+     "test_events": 24,
+     "test_hits": 18
+    },
+    "24h_sigma_0.5": {
+     "test_events": 24,
+     "test_hits": 18
+    },
+    "8h_sigma_0": {
+     "test_events": 24,
+     "test_hits": 18
+    },
+    "8h_sigma_0.1": {
+     "test_events": 24,
+     "test_hits": 18
+    },
+    "8h_sigma_0.3": {
+     "test_events": 24,
+     "test_hits": 18
+    },
+    "8h_sigma_0.5": {
+     "test_events": 24,
+     "test_hits": 18
+    }
+   }
+  }
+ },
+ "build": {
+  "active": true,
+  "after": {
+   "rest_level_quantities": [
+    "relative_humidity"
+   ],
+   "season_levels_present": true,
+   "seasons_with_levels": [
+    "summer",
+    "winter"
+   ]
+  },
+  "before": {
+   "rest_level_quantities": [],
+   "season_levels_present": false
+  }
+ },
+ "conditions": {
+  "budget": {
+   "B_after": 26,
+   "B_before": 27,
+   "holds": true
+  },
+  "clean_coincidence": {
+   "C_after": 28,
+   "C_before": 28,
+   "holds": true
+  },
+  "loss": {
+   "holds": true,
+   "tau": 0.1,
+   "upper": 0.030048615340677695
+  },
+  "recall_intervals": {
+   "after_upper": 0.8154674179914412,
+   "before_lower": 0.6850048764595837,
+   "holds": true
+  },
+  "variants_found": {
+   "found_before": [
+    "24h_sigma_0",
+    "24h_sigma_0.1",
+    "24h_sigma_0.3",
+    "24h_sigma_0.5",
+    "8h_sigma_0",
+    "8h_sigma_0.1",
+    "8h_sigma_0.3",
+    "8h_sigma_0.5"
+   ],
+   "holds": true,
+   "not_found_after": []
+  }
+ },
+ "counts": {
+  "B_after": 26,
+  "B_before": 27,
+  "C_after": 28,
+  "C_before": 28,
+  "F_after": 124,
+  "F_before": 124,
+  "G": 0,
+  "L": 0,
+  "n_paired": 164,
+  "n_test_expected": 192,
+  "n_test_kept": 192
+ },
+ "intervals": {
+  "loss": [
+   0.0,
+   0.030048615340677695
+  ],
+  "recall_after": [
+   0.6850048764595837,
+   0.8154674179914412
+  ],
+  "recall_before": [
+   0.6850048764595837,
+   0.8154674179914412
+  ]
+ },
+ "limits": [
+  "The 8 variants share their 24 onsets and hold the same onset value, so the 192 events are not 192 independent trials. The Wilson interval is narrower than the truth, which `variants_found` and the per-onset table beside partly offset.",
+  "One site, one seed, out-of-sample levels from 13 weeks: a lower bound for production (b).",
+  "τ is a judgement, not a measured value."
+ ],
+ "meta": {
+  "arms": {
+   "after": {
+    "commit": "3a4061ce572e802fd97338a41b281bbc7c5fa63e",
+    "commit_date": "2026-12-24T14:52:15Z",
+    "run_started_utc": "2026-12-24T15:07:38+00:00",
+    "tenant_rows": 105121,
+    "tenant_sha256": "92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267",
+    "tracked_changes_at_run": false
+   },
+   "before": {
+    "commit": "3a4061ce572e802fd97338a41b281bbc7c5fa63e",
+    "commit_date": "2026-12-24T14:52:15Z",
+    "run_started_utc": "2026-12-24T15:06:03+00:00",
+    "tenant_rows": 105121,
+    "tenant_sha256": "92261edb985315a6c63916f147a09ab62a8f7b38ac65c33a56f1e086f1e7f267",
+    "tracked_changes_at_run": false
+   }
+  },
+  "channel": "humidity",
+  "family": "humidity_stuck",
+  "inputs": {
+   "after": "tests/research/results/season_rest_fault_after.json",
+   "before": "tests/research/results/season_rest_fault_before.json",
+   "product_stuck": "tests/research/results/product_stuck.json"
+  },
+  "m_min": 35,
+  "product_stuck_given": true,
+  "rule": "ADR-090 section 9.3 (d)",
+  "season_map_equal": true,
+  "seed": {
+   "after": 0,
+   "before": 0
+  },
+  "tau": 0.1
+ },
+ "readable": {
+  "before_without_build": true,
+  "build_active": true,
+  "enough_found_before": true,
+  "one_humidity_binding": true,
+  "other_channels_equal": true,
+  "pooled_params_equal": true,
+  "same_events": true,
+  "same_run_inputs": true
+ },
+ "reasons": [],
+ "word": "met"
+}

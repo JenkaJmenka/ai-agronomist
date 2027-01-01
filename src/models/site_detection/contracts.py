@@ -6,7 +6,9 @@ values only: this module imports nothing from ``src.api``, ``src.db``,
 
 A *frame* is a ``pandas.DataFrame`` indexed by UTC timestamp with one float
 column per channel key. ``params`` (from ``calibrate``) and ``evidence`` (on an
-``Episode``) are JSON values: ``assert_json_value`` checks them. ``evidence``
+``Episode``) are JSON values: ``assert_json_value`` checks them, and
+``assert_params_value`` checks ``params`` with the longer list limit of
+ADR-090 D3. ``evidence``
 holds aggregates only (counts, means, quantiles, durations, verdict words),
 never a series (ADR-030 §4).
 
@@ -20,6 +22,24 @@ its signature (everything detection needs is frozen into ``params``). Every
 other kind is called exactly as before. ``Bound.context_channels`` lists
 channels a detector reads without being bound to them; ``Episode.shadow_only``
 marks an episode the runner must never write as an alert (ADR-048 D4).
+
+Calibration per season (ADR-048 section 9.3). A kind that sets the class
+attribute ``calibrates_per_season = True`` is given, when the scope has a
+stored season map and no explicit weeks, the newest clean weeks of each
+season instead of the newest clean weeks overall.
+
+Rest levels per season (ADR-090 D2, D4). A kind that sets the class attribute
+``rest_levels_per_season = True`` offers
+``season_rest_levels(bound, params, rest_frames_by_week, context=...,
+week_levels_cache=...) -> dict``: the runner calls it after every
+``calibrate`` call (the full calibration with all rest weeks, each fold with
+the rest weeks other than its fold week) and uses what it returns as the
+params. ``week_levels_cache`` is
+an optional mapping the runner owns for one calibration of one binding; the
+detector keeps no state between calls. Such a kind may also offer
+``wants_season_rest_levels(bound, context) -> bool``: the runner asks it per
+binding first and chooses rest weeks only when it is absent or returns
+exactly ``True`` (ADR-090 section 9.5.2).
 
 Regime periods (ADR-107 D2, D3). The ``regime_periods`` field of ``SiteContext`` holds the
 user's marked periods (``RegimePeriod``, kind in ``REGIME_KINDS``) as plain
@@ -35,7 +55,7 @@ from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
 import pandas as pd
 
-from src.config import SITE_DETECTOR_EVIDENCE_MAX_LIST
+from src.config import SITE_DETECTOR_EVIDENCE_MAX_LIST, SITE_DETECTOR_PARAMS_MAX_LIST
 
 # Detector lifecycle states (ADR-030 §5, ADR-016 §4.2). The storage CHECK uses
 # the same five values.
@@ -181,6 +201,34 @@ class SiteDetector(Protocol):
         ...
 
 
+def _assert_value(obj: Any, path: str, max_list: int, limit_name: str) -> None:
+    """The type rules of ``assert_json_value`` with the list limit ``max_list`` (named ``limit_name``)."""
+    # bool and int first: exact builtin types only, so numpy scalars fail.
+    t = type(obj)
+    if obj is None or t in (bool, int, str):
+        return
+    if t is float:
+        if not math.isfinite(obj):
+            raise ValueError(f"{path}: non-finite float {obj!r}")
+        return
+    if t in (list, tuple):
+        if len(obj) > max_list:
+            raise ValueError(
+                f"{path}: list of {len(obj)} items exceeds {limit_name}="
+                f"{max_list} (aggregates only, never a series)"
+            )
+        for i, item in enumerate(obj):
+            _assert_value(item, f"{path}[{i}]", max_list, limit_name)
+        return
+    if t is dict:
+        for key, value in obj.items():
+            if type(key) is not str:
+                raise ValueError(f"{path}: non-str key {key!r}")
+            _assert_value(value, f"{path}.{key}", max_list, limit_name)
+        return
+    raise ValueError(f"{path}: not a JSON value: {t.__module__}.{t.__qualname__}")
+
+
 def assert_json_value(obj: Any, _path: str = "$") -> None:
     """Raise ``ValueError`` unless ``obj`` is a plain JSON value.
 
@@ -191,27 +239,16 @@ def assert_json_value(obj: Any, _path: str = "$") -> None:
     counts, means, quantiles, durations and verdict words, never a series
     (ADR-030 §4).
     """
-    # bool and int first: exact builtin types only, so numpy scalars fail.
-    t = type(obj)
-    if obj is None or t in (bool, int, str):
-        return
-    if t is float:
-        if not math.isfinite(obj):
-            raise ValueError(f"{_path}: non-finite float {obj!r}")
-        return
-    if t in (list, tuple):
-        if len(obj) > SITE_DETECTOR_EVIDENCE_MAX_LIST:
-            raise ValueError(
-                f"{_path}: list of {len(obj)} items exceeds SITE_DETECTOR_EVIDENCE_MAX_LIST="
-                f"{SITE_DETECTOR_EVIDENCE_MAX_LIST} (aggregates only, never a series)"
-            )
-        for i, item in enumerate(obj):
-            assert_json_value(item, f"{_path}[{i}]")
-        return
-    if t is dict:
-        for key, value in obj.items():
-            if type(key) is not str:
-                raise ValueError(f"{_path}: non-str key {key!r}")
-            assert_json_value(value, f"{_path}.{key}")
-        return
-    raise ValueError(f"{_path}: not a JSON value: {t.__module__}.{t.__qualname__}")
+    _assert_value(obj, _path, SITE_DETECTOR_EVIDENCE_MAX_LIST, "SITE_DETECTOR_EVIDENCE_MAX_LIST")
+
+
+def assert_params_value(obj: Any, _path: str = "$") -> None:
+    """Raise ``ValueError`` unless ``obj`` is a plain JSON value fit for detector ``params``.
+
+    The rules of ``assert_json_value`` with the list limit
+    ``SITE_DETECTOR_PARAMS_MAX_LIST`` (read at call time) instead of
+    ``SITE_DETECTOR_EVIDENCE_MAX_LIST`` (ADR-090 D3): a list of rest levels per
+    season may be longer than an evidence list, and still cannot hold a series.
+    Evidence is still checked with ``assert_json_value``.
+    """
+    _assert_value(obj, _path, SITE_DETECTOR_PARAMS_MAX_LIST, "SITE_DETECTOR_PARAMS_MAX_LIST")

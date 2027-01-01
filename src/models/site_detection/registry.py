@@ -11,7 +11,9 @@ from typing import Tuple
 
 from src.models.site_detection.contracts import SiteDetector
 from src.models.site_detection.pair_checks import AirCanopyPairCheck, PsychrometricPairCheck, RedundantPairCheck
+from src.models.site_detection.pinned_at_limit import PinnedAtLimitCheck
 from src.models.site_detection.regime_activity import RegimeActivityDetector
+from src.models.site_detection.setpoint_check import SetpointNotReachedCheck
 from src.models.site_detection.stuck_tolerant import StuckTolerantDetector
 
 _DETECTORS: Tuple[SiteDetector, ...] = (
@@ -20,6 +22,8 @@ _DETECTORS: Tuple[SiteDetector, ...] = (
     AirCanopyPairCheck(),
     RedundantPairCheck(),
     RegimeActivityDetector(),
+    SetpointNotReachedCheck(),
+    PinnedAtLimitCheck(),
 )
 
 

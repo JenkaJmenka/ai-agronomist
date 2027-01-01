@@ -6,6 +6,22 @@
   **Decision 1 recorded 2026-12-23 (third pass, §9.1 and §11):** Eugene decided item 18 of §9 (replace the five
   `PhysicsValidator` rules by the relations of §3.5). That pass adds the gated tasks `PV-G0` and `T-PV-*` to
   `.agents/tasks.json`; nothing else of §9 is decided, and this ADR still changes no code, switch or variable.
+  **Decision recorded 2026-12-28 (§11.9):** Eugene confirmed that a month of 100 % RH is a probable sensor
+  fault and must show as one episode that says so (type 11, `pinned_at_limit`). That pass adds `T-PIN-1`,
+  `T-PIN-1c` and `T-PIN-2`; it amends the wording of §3.1 row 11 and covers R01 only.
+  **Amended 2026-12-28 (§11.9.8):** the Mac run M7 read `pieces`; rule D25a (a dip shorter than the cap does
+  not end a stay). That pass adds `T-PIN-1b` and re-plans `T-PIN-1c` and `T-PIN-2`.
+  **Amended 2026-12-31 (§11.11):** a slope-and-size condition on `pair_air_canopy` is measured offline first
+  (rule SL1, probe only, no `src/` change). That pass adds `T-SL-1` and `T-SL-1c`.
+  **Amended 2026-12-31 (§11.12):** Eugene, 31 Dec 19:24: the system learns to join the pieces of one event.
+  Rule MG1 (pair-check episodes of one binding not more than one day cycle apart are one episode), measured
+  by a probe first. That pass adds `T-MG-1`, `T-MG-1c` and the gated product task `T-MG-2`.
+  **Amended 2027-01-01 (§11.13):** step 2 of the order Eugene agreed on 31 Dec: a norm by regime for the
+  air-canopy pair (sun and humidity beside the hour of day) and for the pipes, measured offline first (rules
+  RN1 and RP1, probes only, no `src/` change). That pass adds `T-RN-1`, `T-RN-1c`, `T-RN-2` and `T-RN-2c`.
+  **Amended 2027-01-01 (§11.13.10, ADR-119):** the engine of `T-RN-1` could split only at a median, so the
+  pipe probe could not split by regime. The engine gets one optional keyword (`given_sides`, default = the
+  median split); `T-RN-2` is widened by that closed edit. RN1, RP1 and both readings are unchanged.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -807,9 +823,526 @@ renamed. UI text and LLM prompts are item 9 of §9, which is open, and are not p
 
 ### 11.5 Gate record (PV-G0)
 
-No record yet. **No `T-PV-*` task is dispatched before a row stands here.**
+**No `T-PV-*` task is dispatched before a row stands in §11.5.2.**
 
-Row form: `| PV-G0 | <met or not met> | <YYYY-MM-DD> | <path of the control set> | <baseline file> | <commit on origin/main> | <the comparison command> | <where it runs: repository fixtures, or a file outside the repository> |`
+#### 11.5.1 Amendment of 2026-12-24: the gate is run by qa-engineer and points at ADR-111 §9
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-g0-brief-2026-12-24.md`. This subsection replaces,
+without editing them: "assignee architect" and the two "If ..." bullets of §11.1, the owner cell of the `PV-G0`
+row of §11.3, and the row form this section had (it asked for a comparison command run by the task).
+
+**Why.** As planned on 2026-12-23 the gate could not be met by anyone:
+
+- An architect session has Read, Grep, Glob, Edit and Write only. The task's STEP 0 and its acceptance are git
+  commands on `origin/main`. `CS-BASELINE-G` had the same fault and ended `blocked` with nothing run (ADR-111
+  §9.5).
+- The task had to reproduce the baseline or write `blocked`. The control set is scored on the tenant file only:
+  `run.py:269-272` exits 3 when `PASS1_TENANT_CSV` names no file, and ADR-102 D10 says CI has no tenant file.
+- The task had to name a control-set case that reaches `run_rules` or the API run, or write `blocked`. There is
+  none: the runner makes one `run_cold_run_upload` call per file (ADR-102 D3), and Grep finds neither `run_rules`
+  nor `comprehensive` under `tests/research/control_set/`. `PhysicsValidator` does not run on upload (the update
+  note at the top of this ADR).
+
+**Decision 1: `PV-G0` is assigned to qa-engineer** (`claude-opus-5-5`, `.claude/agents/qa-engineer.md:11`; Bash
+in its tool list, `:4-10`). Same options and same choice as ADR-111 §9.5 (A: qa-engineer runs it; B: the
+architect is given a shell; C: no task, the orchestrator runs the commands). Same ownership exception: the one
+file is in the architect's row, it is in the task's `files_scope` by the brief, for this record only; the
+PreToolUse hook enforces `files_scope`, not the role (`.claude/hooks/pre_tool_use.py:116-121`). Whether
+`CLAUDE.md` needs a boundary line for gate records is still the orchestrator's open point (ADR-111 §9.5); this
+is the second such record.
+
+**Decision 2: the gate's evidence is the record of ADR-111 §9 (`CS-BASELINE-G`).** `PV-G0` is met when, on one
+named commit C of `origin/main`:
+
+- (a) `tests/research/results/control_set_score.json`, `tests/research/results/control_set_leave_one_out.json`
+  and `tests/research/control_set/cases.json` exist;
+- (b) ADR-111 holds exactly one row `| CS-BASELINE-G | met | ...`, exactly one line `Checked on origin/main
+  <commit> on <date>: ...` and exactly one line `Run by: qa-engineer ...` (its §9.2 and §9.6 as the task
+  `CS-BASELINE-G` leaves them);
+- (c) the commit cell of that row is `meta.commit` of the score file at C (the record is of this file).
+
+It runs nothing of the control set, needs no tenant file and no Mac, and names no case.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Point at ADR-111 §9 (chosen; the brief)** | One baseline, one record of it, checked once with raw output; the gate can be run in any checkout with git | The gate no longer shows that the control set can see a `PhysicsValidator` change (it cannot, below) |
+| B. Keep the reproduction and the "reaches `run_rules`" check | The gate as Eugene's decision D1 was first read | Cannot be met: tenant file on the Mac only, runner on the upload path only. Every `T-PV-*` task stays blocked with no date |
+| C. Remove the gate | One task fewer | `depends_on` is the only block `dispatch.sh` enforces (§11.1); the ordering rule "baseline on main first" would be a sentence nobody checks |
+
+**What the gate is after this, and what it is not.**
+
+- It is an **ordering rule**: no `T-PV-*` task starts before the working baseline is on `origin/main`. ADR-111
+  §9.2 says the same of its pipeline and live tasks.
+- It is **not the proof** of a `T-PV-*` change. The control set measures the upload path; the five rules act on
+  the live tick and the API run. A removal of all five rules is expected to leave the score at the same cases
+  (reasoning from ADR-102 D3, not measured). The before-and-after proof is the snapshot of `T-PV-1`
+  (`tests/fixtures/physics_validator_snapshot.json`, three layers, synthetic windows) and
+  `tests/fixtures/scoring_parity_snapshot.json`, both run by CI (§11.3).
+- The baseline is the **working** baseline: every label is a proposal. Decision source: Eugene's standing rule
+  of 2026-12-23, relayed by the coordinator on 2026-12-24; **not a confirmation of the labels by Eugene**
+  (ADR-111 §9.1, with the rule for a label corrected later).
+
+**Reported, not a condition** (the brief limits the gate to "the files and the record exist"): whether
+`cases.json` at C still has the sha256 the score carries, and what changed under `src/` since the run. Both go
+into the `Checked` line of §11.5.2. A case set that differs means the score is of an older set: the orchestrator
+then asks for a new Mac run before a task compares against it.
+
+**Facts, and who read them.**
+
+| Fact | Source | Read by the architect? |
+|---|---|---|
+| The baseline files are on `origin/main` (PR 394) | the brief | No (no shell). This checkout (not compared with `origin/main`) holds both: `set_version` 2, `cases_sha256` beginning `7aa5f6fe7718`, 9 of 23, confirmed 0 of 0, `meta.commit` `f58d1fbb239e18775fae20edf736aceaf877513f`, `tracked_changes_at_run` false (`control_set_score.json:2-10`, `:380-385`) |
+| `CS-BASELINE-G` is recorded in ADR-111 §9 with raw output (PR 404, done) | the brief; `.agents/tasks.json` has the task `done`, `passes: true` | Partly. In this checkout ADR-111 §9.6 still reads `No output recorded yet` and §9.2 `Check on origin/main: not done yet`. So the checkout is behind `origin/main`, or the record is not there; check (b) of the task decides, and writes `blocked` when it is not |
+| Mac runs before and after the merged PRs 390, 391, 392, 398, 406 and 409: 9 of 23 each | the brief | No. No file of these runs was named or read |
+| The control set needs the tenant file and reaches the upload path only | `run.py:193-205`, `:269-272`; ADR-102 D3, D10; Grep | Yes |
+
+**The other `T-PV-*` tasks, as the brief asked (only the notes of `T-PV-1` and `T-PV-1b` were edited).**
+
+- `T-PV-1` needs no tenant file and no Mac: its windows come from `build_corpus()`
+  (`tests/parity/_golden_corpus.py:57-59`, `:154`: `tests/fixtures/native_july_clearsky.csv` and the checkpoint
+  `tests/fixtures/epoch_0072_trained_baseline.pt`, both in this checkout). It can be dispatched after `PV-G0`.
+- **`T-PV-1b` cannot be done as written, in CI or anywhere.** Its STEP 0 (c) needs a runner that reaches
+  `run_rules` (none). Its cases must be "in the control set's own case format", which has two kinds, `real` and
+  `generated` (`schema.py:40`), both scored on the tenant file. Its acceptance lines 2 and 5 run the comparison
+  command, which is the Mac command of ADR-102 D9. And a case added to `cases.json` raises `set_version` (ADR-102
+  D2), so the working baseline of ADR-111 §9 stops being comparable until a new Mac run. Its notes now say so and
+  say: do not dispatch.
+- Its four situations are already in `T-PV-1` on synthetic windows through `run_rules` and the API run:
+  `night_lamp`, `co_rise_slow_day`, `co_rise_fast_day`, `diurnal_opposed_day`. **Recommendation:** an architect
+  pass withdraws `T-PV-1b`, takes it out of `T-PV-2.depends_on` and removes the "control-set comparison command
+  of section 11.5" steps from `T-PV-2`, `T-PV-3`, `T-PV-4b` and `T-PV-4c` (each is a Mac run that the worker
+  cannot make; where Eugene wants the score beside a change, the orchestrator asks for a Mac run as for the S2
+  PRs). Not done here: the brief allows edits of `PV-G0` and of two notes only. Until that pass `T-PV-2` cannot
+  start (`dispatch.sh:131-148`), and with it `T-PV-3`, `T-PV-3b` and `T-PV-4b`.
+- What a PASS of `PV-G0` makes dispatchable: `T-PV-1` (tests only), `T-PV-4` (text only) and `T-PV-4c`.
+  `T-PV-4c` changes upload alerts and is still held for Eugene's word on item 19 by its own first spec sentence
+  and first acceptance line (§9.1); `dispatch.sh` does not enforce that hold. It is also the one `T-PV-*` task
+  whose change the control set can see, and its control-set step is a Mac run.
+
+**Not verified (no shell):** every command of the task and of its acceptance list; `origin/main`; that
+`sha256sum` exists where the worker runs (the task allows `shasum -a 256`); whether a worktree or a branch
+`agent/PV-G0` exists (Glob found no `.claude/worktrees/PV-G0`; `dispatch.sh:241-252` reuses an old one, whose base
+would lack this amendment, and the worker then stops at its STEP 1).
+
+#### 11.5.2 Record
+
+| Gate | Word | Date | Control set | Baseline file | Commit of origin/main | Evidence | Where the score runs |
+|---|---|---|---|---|---|---|---|
+| PV-G0 | met | 2026-12-24 | tests/research/control_set/ | tests/research/results/control_set_score.json | 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 | ADR-111 section 9 (CS-BASELINE-G) | Eugene's Mac: the tenant file is outside the repository; not run by this task |
+
+Row form: `| PV-G0 | met | <YYYY-MM-DD> | tests/research/control_set/ | tests/research/results/control_set_score.json | <the 40 characters of C> | ADR-111 section 9 (CS-BASELINE-G) | Eugene's Mac: the tenant file is outside the repository; not run by this task |`
+under the header `| Gate | Word | Date | Control set | Baseline file | Commit of origin/main | Evidence | Where the score runs |`.
+A gate that is not met has no row: the worker writes `blocked` and changes nothing.
+
+Checked on origin/main 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 on 2026-12-24: the three files and the record of ADR-111 section 9 are there. cases.json since the run: same sha256. src/ since the run: src/api/services/comprehensive_pipeline.py, src/config.py, src/db/learning_state_store.py, src/live/enrichment.py, src/live/scope_pipelines.py, src/live/scoring.py, src/models/bias_detector.py, src/models/drift_detector.py, src/models/mahalanobis_calibration.py, src/models/multivariate_mahalanobis_detector.py, src/models/scoring/__init__.py, src/models/scoring/precedence.py, src/models/scoring/stream_stages.py, src/models/scoring/window_stages.py, src/workers/upload_consumer.py.
+
+Line form: `Checked on origin/main <the 40 characters of C> on <YYYY-MM-DD>: the three files and the record of ADR-111 section 9 are there. cases.json since the run: <same sha256 | differs>. src/ since the run: <no change | file names, separated by commas>.`
+
+#### 11.5.3 Raw output of the check on origin/main (written by the worker of `PV-G0`)
+
+Run by: qa-engineer (claude-opus-5-5), task PV-G0, 2026-12-24, on 28c0cd607ddcb6f05ab479ca526db3eab61a26c1.
+
+```
+$ git rev-parse origin/main
+28c0cd607ddcb6f05ab479ca526db3eab61a26c1
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_score.json
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_leave_one_out.json
+exit=0
+$ git cat-file -e 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/control_set/cases.json
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^[|] CS-BASELINE-G [|] met [|]'
+| CS-BASELINE-G | met | 2026-12-24 | tests/research/results/control_set_score.json | f58d1fbb239e18775fae20edf736aceaf877513f | 2 | 7aa5f6fe7718 | Orchestrator, by Eugene's standing rule of 2026-12-23 ("on the decisions select the recommended one, focus on the outcome quality"), relayed by the coordinator on 2026-12-24; not a confirmation of the labels by Eugene |
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^Checked on origin/main [0-9a-f]{40} on 20[0-9]{2}-[0-9]{2}-[0-9]{2}: '
+Checked on origin/main 5f0c9331853818ab733154b3d09f3227732d6e98 on 2026-12-24: (a), (b) and (c) hold. src/ between the run and this commit: src/api/services/comprehensive_pipeline.py, src/config.py, src/db/learning_state_store.py, src/live/enrichment.py, src/live/scope_pipelines.py, src/live/scoring.py, src/models/drift_detector.py, src/models/mahalanobis_calibration.py, src/models/multivariate_mahalanobis_detector.py, src/models/scoring/__init__.py, src/models/scoring/precedence.py, src/models/scoring/stream_stages.py, src/models/scoring/window_stages.py, src/workers/upload_consumer.py.
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:docs/architecture/ADR-111-s2-group-a-reverified-pure-simplification-tasks-and-what-is-left-out.md | grep -E '^Run by: qa-engineer '
+Run by: qa-engineer (claude-opus-5-5), task CS-BASELINE-G, 2026-12-24, on 5f0c9331853818ab733154b3d09f3227732d6e98.
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/results/control_set_score.json | grep -E '^ +.(commit|cases_sha256|set_version).: '
+ "set_version": 2,
+ "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+  "set_version": 2,
+  "cases_sha256": "7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd",
+  "commit": "f58d1fbb239e18775fae20edf736aceaf877513f",
+exit=0
+$ git show 28c0cd607ddcb6f05ab479ca526db3eab61a26c1:tests/research/control_set/cases.json | sha256sum
+7aa5f6fe7718d658c9814a2083f1089dd01b844ac6848ac4e3ff39e29226e7bd  -
+exit=0
+$ git diff f58d1fbb239e18775fae20edf736aceaf877513f 28c0cd607ddcb6f05ab479ca526db3eab61a26c1 --stat -- src/
+ src/api/services/comprehensive_pipeline.py      | 159 +--------------
+ src/config.py                                   |  75 +------
+ src/db/learning_state_store.py                  |  30 ---
+ src/live/enrichment.py                          |   2 +-
+ src/live/scope_pipelines.py                     |   2 +-
+ src/live/scoring.py                             | 173 ++++------------
+ src/models/bias_detector.py                     | 127 ------------
+ src/models/drift_detector.py                    | 123 +-----------
+ src/models/mahalanobis_calibration.py           | 199 -------------------
+ src/models/multivariate_mahalanobis_detector.py | 228 ---------------------
+ src/models/scoring/__init__.py                  |   4 +-
+ src/models/scoring/precedence.py                |   4 +-
+ src/models/scoring/stream_stages.py             |  38 ++--
+ src/models/scoring/window_stages.py             | 250 ++----------------------
+ src/workers/upload_consumer.py                  |   1 -
+ 15 files changed, 78 insertions(+), 1337 deletions(-)
+exit=0
+```
+
+#### 11.5.4 Amendment of 2026-12-24: before/after on synthetic fixture windows, not on the control set
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-before-after-brief-2026-12-24.md`. Decision source:
+the orchestrator, on Eugene's standing rule of 2026-12-23 as relayed by the coordinator on 2026-12-24 ("show
+before/after per case; if a real situation or true alarm is lost, leave the PR open for Eugene"). This subsection
+replaces, without editing them: the `T-PV-1b` row and point 1 of §11.3, the paragraph "Before and after, in every
+task that changes behaviour" of §11.3, and every "control-set comparison command of section 11.5" step. It settles
+the recommendation of §11.5.1 (open point 1 of the last architect report).
+
+**Why.** §11.5.1 found that the control set scores the upload path only and needs the tenant file on the Mac.
+`PhysicsValidator` runs on the live tick and in the API run. So no control-set case can show a before/after of
+its removal, and `T-PV-1b` could not be built.
+
+**Decision 1: `T-PV-1b` is removed from `.agents/tasks.json`** (it was `todo`, never dispatched) and from
+`T-PV-2.depends_on`. Its situations become named windows of `T-PV-1`.
+
+**Decision 2: one fixture set, one snapshot file, one table tool.** `T-PV-1` (qa-engineer) builds named 20-row
+windows from committed fixtures (no tenant data; CI runs them) and records each at three levels: the validator,
+the live tick (`run_rules`), the API run (`run`). The committed file
+`tests/fixtures/physics_validator_snapshot.json` on today's code is the **BEFORE** snapshot. `T-PV-1` also lands
+`tests/parity/_physics_before_after.py`: it reads two versions of that file and prints the per-case table (what
+fired before, what fires after) with one verdict word per row.
+
+| Case | Situation | Fires today (read in `physics_validator.py`, not measured) | Label `expect` |
+|---|---|---|---|
+| `diurnal_opposed_day` | Normal day: temperature up, humidity down | no rule | quiet |
+| `co_rise_slow_day` | Misting, slow: T and RH rise together | rule 5 (suppresses) | quiet |
+| `co_rise_fast_day` | Misting, fast | rule 1 | quiet |
+| `night_lamp` | Lamp light at 02:00 UTC | rule 2 | quiet |
+| `co2_low` | CO2 window mean 150 ppm | rule 3, low side | alarm |
+| `co2_high` | CO2 window mean 2500 ppm | rule 3, high side | alarm |
+| `cold_house` | Air down to 3 °C | rule 4, low side | alarm |
+| `hot_house` (new) | Air about 55 °C for the whole window (the golden `heat_excursion` window) | rule 4, high side | alarm |
+| `co_rise_slow_band_breach` | Slow joint rise that breaches the operator's saved band | rule 5 hides the breach | alarm |
+| `hd_mismatch_api` (new) | API caller sends a measured humidity deficit that disagrees with the computed one | no validator rule; the `validate_row` overlay (item 19) | alarm |
+| `hd_agree_api` (new) | The same with a deficit that agrees | no validator rule; the overlay reports `psychrometric_consistent` | quiet |
+
+- `hot_house` is added because the brief asks for every case where a rule fires today, and rule 4 has two sides.
+- The two `hd_*` cases are added because `T-PV-4b` must show its before/after "from the same fixtures", and no
+  other case sends `measured_hd`. They are not `PhysicsValidator` rules.
+- **The labels are the architect's proposal**, read from §3.5.4 and §8.4: "alarm" means a grower should hear
+  about this situation, whatever detector says it. They are **not Eugene's confirmation**. Only an architect pass
+  on Eugene's word changes a label; a worker that edits a label, a window or the tool fails its task.
+
+**Decision 3: the loss rule, the same in `T-PV-2`, `T-PV-3`, `T-PV-3b`, `T-PV-4b` and `T-PV-4c`.** Each task
+regenerates the snapshot and reports the table of the tool between `origin/main` (before) and its HEAD (after).
+A row is `LOST` when its case has `expect: alarm`, the layer (`rules_only` or `api`) was an anomaly before and is
+not one after. A change of fault type or of the physics reason alone is `changed`, not lost. An alert that stops
+on an `expect: quiet` case is `quieted`. **Any `LOST` row = verdict FAIL for the removal, and the PR is left open
+for Eugene.** The worker repairs nothing (no replacement rule, no tuned window): the loss is a product decision.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Labels in the fixture, a tool that prints the table and exits 3 on a loss (chosen)** | The verifier runs one command and needs none of this reasoning; the same table in every PR | The labels are a proposal; a wrong label gives a wrong FAIL or a wrong PASS until Eugene corrects it |
+| B. The verifier judges "real situation" from the diff | No labels to maintain | Not a runnable check; two verifiers can disagree |
+| C. Keep the control-set step as a Mac run by the orchestrator | Real data | Cannot see the change at all (upload path only) |
+
+**What a FAIL on the loss rule means for the loop (the addition of this pass; the brief does not say it).**
+`T-PV-3` can start only after `T-PV-2` has `passes: true`. So each loss line reads: FAIL, **unless** the brief
+carries `Orchestrator brief: decision by Eugene:` with words that accept the loss of each `LOST` case by its id.
+The orchestrator does not re-dispatch the worker on such a FAIL (there is nothing to fix). It shows Eugene the
+table, leaves the PR open, and with his words re-dispatches the **verifier** with `--decision`. The first FAIL
+spends one attempt. Rejected: a silent PASS with a note (a lost alarm would merge unread); a permanent FAIL (the
+chain would stop for good even after Eugene accepts).
+
+**Expected, by reasoning from §8.4 and the golden snapshot; nothing was run.**
+
+- `T-PV-2`: `cold_house`, `hot_house`, `co2_low` and `co2_high` are anomalies today only through rules 3 and 4,
+  so they are expected `LOST` unless another detector votes (C1, C2). **Expect the first verdict of `T-PV-2` to
+  be FAIL and the PR to wait for Eugene.** §11.2 and item 18 of §9 already told him of this loss; the table now
+  shows it per case. `co_rise_slow_band_breach` is expected `gained`.
+- `T-PV-3`: `co_rise_fast_day` and `night_lamp` are expected `quieted` (C3, C4). No loss expected.
+- `T-PV-3b`: every row `same`; any other word is a FAIL.
+- `T-PV-4b`: `hd_mismatch_api` is expected `LOST` (C6). The task is still held for Eugene's word on item 19.
+- `T-PV-4c`: the three levels do not reach upload, so its fixture table must be all `same` (it shows that live
+  and API did not move). Its upload before/after is the table of its two named upload tests, with the same
+  verdict words: a disagreeing deficit that had a `psychrometric_inconsistency` row before and has **no alert of
+  any method** at that timestamp after is `LOST` (C7). Still held for item 19.
+
+**Dependencies.** `T-PV-1` ← `PV-G0`. `T-PV-2` ← `T-PV-1`. `T-PV-3` ← `T-PV-2`. `T-PV-3b` ← `T-PV-3`.
+`T-PV-4b` ← `T-PV-3`, `T-PV-3b` (new: both edit the snapshot file and its test module, so they run in order).
+`T-PV-4c` ← `PV-G0`, `T-PV-1` (new: it needs the snapshot and the tool). `T-PV-4` is unchanged.
+
+**Ownership.** Unchanged: qa-engineer owns `tests/` and builds the fixtures and the tool; each removal task
+lists the test files of its own change in `files_scope` (CLAUDE.md, File ownership).
+
+**The control set after this.** `PV-G0` stays what §11.5.1 made it: an ordering rule. No `T-PV-*` task runs the
+control set. Only `T-PV-4c` changes the upload path; where Eugene wants the score beside that PR, the
+orchestrator asks for a Mac run, as for the S2 PRs.
+
+**Not verified (no shell, nothing run):** every expected verdict above; that `run` accepts
+`climate_context={"measured_hd": …}` on a scratch database as `comprehensive_pipeline.py:752-800` and `:1963-2015`
+read; that a mismatch gives `humidity_fault` (`:210`); `origin/main` (this checkout was not compared with it).
+The line numbers in the `T-PV-*` specs are of the checkout of 2026-12-23 and have moved since (the S2 removals);
+workers find places by content.
+
+#### 11.5.5 Amendment of 2026-12-24: the `co_rise_slow_day` window gets a +15 point humidity ramp
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-t1-window-fix-brief-2026-12-24.md`. Only the
+spec, acceptance and notes of `T-PV-1` changed. The case table of §11.5.4 is **not** edited: it names no ramp
+size, and the case ids, the `situation` sentences and the labels stand (`co_rise_slow_day` stays `quiet`).
+
+**Finding (measured by the first worker of `T-PV-1` on `origin/main` `2a6583ca`, 2026-12-24).** The window as
+first specified (`clean_day` + 2 °C, + 5 RH points) gives validator reason `''`, not
+`normal_diurnal_variation`. The humidity of `clean_day` itself falls 11.48 points over the window (69.35 →
+57.87, mean step −0.6042). With +5 it still falls (mean step −0.3411) while temperature rises (+0.2458), so
+rule 5's same-direction condition is false. `co_rise_slow_band_breach` is the same window, so rule 5 hid
+nothing there either. The worker stopped by the stop rule and wrote no file. The other nine cases gave the
+expected validator reason.
+
+**Decision: keep `clean_day` and the +2 °C ramp; raise the humidity ramp to +15 points.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. `clean_day`, +2 °C, +15 RH points (chosen)** | Every condition of rule 5 follows from numbers already measured (below); the same base window and hour (12:00 UTC) as `diurnal_opposed_day`, so the two cases differ only in the sign of the humidity ramp; `co_rise_slow_band_breach` keeps a day window, like the saved-band test it copies | A larger ramp: humidity may reach about 90 % early in the window (bound, not measured) |
+| B. `clean_night` as the base, +2 °C | Humidity already rises there (+4.06) | Its temperature and humidity ranges and its net temperature step were not measured; the window ends at 02:00 UTC, inside rule 2's night hours, so the case would also depend on the fixture's light staying at or below 50; the band-breach case would run on a night band, which no existing test seeds |
+
+**Numbers relied on.** Measured (the worker's run above): `clean_day` humidity ends 69.35 and 57.87; with
++2 °C the temperature mean step is +0.2458 and temperature is 21.82 to 27.01 °C; humidity is 52.87 to 72.68 on
+the −5 window and 62.87 to 75.32 on the +5 window; rules 1 to 4 are silent on `clean_day` + 2 °C. Derived by
+the architect, **not measured**: humidity mean step with +15 = (15 − 11.48) / 19 = **+0.1853** (the mean of the
+steps is last minus first over 19); humidity stays within **52.87 to 90.32 %** (the base lies between the −5
+and the +5 window, the ramp adds at most 15), so below rule 5's 98 % ceiling; both steps are positive and
+below rule 1's 0.5 and 1.0. So rule 5 is expected to fire. **Not measured at all:** the validator on the +15
+window, its exact humidity range, every pipeline layer, and which saved band the window breaches.
+
+**Also corrected in the spec.** A saved band is seeded with `OperationalConfigStore.set_overrides(tenant, gh,
+{'setpoints': {...}})` as `tests/api/test_band_promotion_saved_setpoints.py:56` does;
+`tests/api/test_band_breach_default_profile.py`, which the spec named, seeds none. The worker chooses the band
+from the measured window; the neutral comparison of `test_band_breach_is_hidden_by_rule_5_today` proves the
+breach.
+
+**Guard against a repeat.** `test_each_case_hits_the_rule_it_is_named_for` now also asserts the four window
+facts (both mean steps positive and below 0.5 and 1.0, humidity maximum below 98, temperature maximum below
+40), and the verifier rebuilds the window and checks them. The stop rule is unchanged: another reason on
+`origin/main` is reported, never tuned.
+
+**Attempts.** The verifier FAIL of 2026-12-24 judged an empty branch of a blocked worker; the cause was this
+plan's window, not the work. `.agents/README.md` counts only FAILs caused by the work, so the orchestrator
+resets `T-PV-1` to `status: todo`, `attempts: 0` before the re-dispatch.
+
+#### 11.5.6 Amendment of 2026-12-24: the limits check goes in first, then rules 3 and 4 are removed
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv-limits-first-brief-2026-12-24.md`. Decision source:
+the coordinator's go-ahead of 2026-12-24 on Eugene's standing rule ("keep the alarms"); **not Eugene's own words on
+this case**. This subsection replaces, without editing them: the first bullet of §11.2 ("no alert on live or on the
+API" between 45 and 80 °C and between −40 and 5 °C), C1 and C2 of §8.4 as consequences of `T-PV-2`, the `T-PV-2`
+and `T-PV-3` rows of §11.3 where they name four fault-map entries, the `T-PV-2` bullet of "Expected" in §11.5.4,
+and the `--decision` exception of the loss rule (§11.5.4 Decision 3) **for `T-PV-2`**.
+
+**Finding (from the brief; the architect did not read PR 416 or its table).** The draft of `T-PV-2` (PR 416)
+printed `LOST` for `co2_low`, `co2_high` (rule 3), `cold_house` and `hot_house` (rule 4), and the golden case
+`heat_excursion` went quiet on live and `/comprehensive`. No detector votes on these windows: on the live tick and
+the API run rules 3 and 4 are the only guard. `co_rise_slow_band_breach` was `gained` when rule 5 went, as
+expected. §11.5.4 predicted exactly this loss and planned to put it to Eugene; the decision now is not to lose it.
+
+**Why the out-of-bounds limits do not already cover it (read in the code).** There are three tables with three
+meanings, and the numbers of rules 3 and 4 are in none of them:
+
+| Table | Where | Temperature | CO2 | What it is |
+|---|---|---|---|---|
+| `SENSOR_RANGES` | `data_utils.py:21-26` from `config.py:344-354` | 20 to 30 °C | 300 to 500 ppm | Normalisation of the model input. Not a limit: an alarm at 31 °C would be wrong |
+| `OOB_LIMITS` | `config.py:1637-1646` | −40 to 80 °C | 0 to 5000 ppm | Hardware limits. Any reading outside gates the window as `out_of_bounds` (`votes.py:391-410`, `comprehensive_pipeline.py:1074-1084`); on upload it marks and clamps |
+| rules 3 and 4 | `physics_validator.py:57-63`, private | 5 to 45 °C, any reading | 200 to 2000 ppm, window mean | Greenhouse limits of the live tick and the API run |
+
+So 55 °C or a CO2 mean of 150 ppm passes the out-of-bounds gate and was caught by the validator only.
+
+**Decision 1: one limits check, its numbers in one table of `src/config.py`.** A new table
+`PLAUSIBILITY_LIMITS` (`temperature` 5 to 45, `co2` 200 to 2000) stands directly below `OOB_LIMITS`, with a
+comment that tells the three tables apart. A new pure function `check_physical_limits(window)` in
+`src/models/physical_limits.py` reads it and returns `co2_out_of_range`, `temperature_out_of_range` or nothing,
+with the exact tests of rules 3 and 4: CO2 first, on the plain window mean; temperature on any reading; strict
+comparisons; the same shape guard; the same answer on NaN. While the validator still exists it reads the same
+table (its four private numbers become names unpacked from it), so the two cannot drift apart for the two PRs in
+which both are alive. A test asserts that the table lies inside `OOB_LIMITS` and contains the normalisation
+ranges.
+
+**Decision 2: the pipeline calls it in `_run_physics_check` and feeds the existing confirm path.** One call,
+after the validator's and before the `measured_hd` overlay, taken when the validator did not confirm
+(`comprehensive_pipeline.py:1963-2015`). The reason strings are the ones rules 3 and 4 return, so everything
+downstream is the code that runs today: the fault map (`:204-214`), the channels (`:218-224`), `apply_rule_votes`
+with `physics_confirmed` (`:1371-1376`, `:1685-1690`; `precedence.py:381-405`), the reasoning text (`:1732-1737`)
+and the key `physics_validation`. Live needs no edit: the tick and the explain run call `run_rules` and `run` of
+this pipeline (`enrichment.py:140`, `:221`).
+
+| Option | For | Against |
+|---|---|---|
+| **A. Own function, same reason strings, existing confirm path (chosen)** | The five cases come out record for record as today: the table says `same`, not only "not lost". Two small PRs with no behaviour change, then the removal | The odd names stay (below). A second limit table beside `OOB_LIMITS` |
+| B. Narrow `OOB_LIMITS` to 5 to 45 and 200 to 2000 | One table | Changes upload (marks and clamps there, `stream_stages.py:158-203`), ingestion validation (`vendors/base.py:222-250`) and the inventory's share (`site_inventory.py:158-161`); the fault type becomes `out_of_bounds` with severity critical; CO2 would be judged per reading, not on the mean. Not "the same outcome" |
+| C. A new rule vote (`limits`) in `votes.py` | The clean end state: one evidence format, a detector id | The `detectors` list, the fault type, the precedence and the band trust gate (`:1756-1795`) of the five cases all change; needs a profile in `RULE_VOTE_PROFILES` and Eugene's word on the names |
+| D. Keep rules 3 and 4 in the validator, remove only rule 5 | No new code | `T-PV-3b` could never delete the module; the limits stay hidden behind rules 1 and 2 in a file named for something else |
+
+**Said plainly: what is identical, and what is not.**
+
+- **Identical on the five cases** (by construction; not measured): `is_anomaly`, fault type, affected sensors,
+  detectors, `physics_validation`, root cause and reasoning, on `run_rules` and on `run`. `T-PV-2b` proves it
+  before any rule is removed (validator patched to neutral, records equal to the committed snapshot), and
+  `T-PV-2` proves it after (rows `same`, `lost: 0`, `heat_excursion` equal in the golden snapshot).
+- **Names that stay wrong on purpose**, because changing one is a `changed` row and the brief asks for the same
+  outcome: a CO2 limit breach is labelled `calibration_drift` and a temperature breach `spike_fault`; the reasoning
+  reads `Physics validator: co2_out_of_range` after the module is gone; the result key is `physics_validation`.
+  Renaming them is a later, separate change with Eugene's word (option C is its natural home).
+- **One real difference, after `T-PV-3`, outside the five cases:** a window on which rule 1 or rule 2 fired *and*
+  a limit is breached was labelled by rule 1 or 2 (`spike_fault`). With those rules gone the limit labels it: the
+  same for temperature, `calibration_drift` for CO2. It stays an alert.
+- **No new alarm:** while rules 3 and 4 exist the check fires only where they fire; after `T-PV-2` it fires
+  where they fired. The numbers are not changed and no site limit (item 23) is built.
+
+**The tasks.**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-PV-2a` (new) | ml-engineer | `PLAUSIBILITY_LIMITS` in `src/config.py`, `src/models/physical_limits.py`, the validator reads the table; unit tests with mutation checks | none: nothing calls the function |
+| `T-PV-2b` (new) | backend-engineer | The call in `_run_physics_check`; a test that the four limit cases alert with the validator patched neutral | none: snapshots byte-identical, table all `same` |
+| `T-PV-2` (reworked) | ml-engineer | Remove rules 3, 4 and 5 | **C5 only** (rule 5). The limit cases `same`; `lost: 0` with no exception |
+| `T-PV-3` (edited) | backend-engineer | As before, but the limits call and its two map entries stay; only the entries of rules 1 and 2 go | C3, C4 |
+| `T-PV-3b` (edited) | ml-engineer | As before; STEP 0 checks that the limits module does not import the validator | none |
+| `T-PV-4b` (edited) | backend-engineer | Removes the `measured_hd` overlay and its suppression **only**; the first plan removed `_run_physics_check` and both maps whole, which would now remove the limits | C6. Still held for item 19 |
+
+Two tasks, not one, because the function is under `src/models/` and `src/config.py` (ml-engineer) and the call
+under `src/api/` (backend-engineer). `src/live/` is not edited. **No ownership row is missing:** every edit point
+is in a row of the table.
+
+**Dependencies.** `T-PV-2a` ← `T-PV-1`. `T-PV-2b` ← `T-PV-1`, `T-PV-2a`. `T-PV-2` ← `T-PV-1`, `T-PV-2a`,
+`T-PV-2b`. `T-PV-3` ← `T-PV-2`, `T-PV-2b`. `T-PV-3b` ← `T-PV-3`, `T-PV-2a`. `T-PV-4b` ← `T-PV-3`, `T-PV-3b`,
+`T-PV-2b`. `T-PV-4` and `T-PV-4c` are unchanged. Three merges to `main` before a rule 5 window changes; each of
+the first two deploys with no alert change.
+
+**PR 416 and the branch `agent/T-PV-2`: re-dispatch, do not reuse.** The branch was cut before the limits check
+existed. Its two snapshots record the limit cases and `heat_excursion` as quiet, and its parity tables expect
+`heat_excursion` quiet: the opposite of the reworked spec. `dispatch.sh` reuses a worktree or local branch of
+that name (`dispatch.sh:241-252`), so the orchestrator removes both, closes PR 416 unmerged and sets `T-PV-2`
+back to `todo` (the draft got no verdict; no attempt is spent). The new worker may copy the unit-test edits of
+`tests/unit/test_scada_detectors.py` and the three rule deletions from the old commit if it is kept under
+another name; every snapshot is regenerated. Deleting the remote branch is the orchestrator's step with Eugene's
+word.
+
+**The loss rule after this.** For `T-PV-2a`, `T-PV-2b` and `T-PV-2` a `LOST` row is a FAIL that no decision line
+lifts: it would mean the check does not cover a case, and an architect pass re-plans. The exception by Eugene's
+words stays as written for `T-PV-4b` and `T-PV-4c` (item 19) and for `T-PV-3` (no loss expected there).
+
+**Not verified (no shell, nothing run).** The architect's checkout held `.agents/tasks.json` with `T-PV-1` done
+but **not** the files of `T-PV-1` (`tests/parity/` had five files; no snapshot, no table tool), so it was behind
+`origin/main` or on another branch: the snapshot, its test module, the tool, PR 416 and its table were not read.
+Not measured: that the check reproduces the five records (the argument is that it returns the same strings into
+the same code); that the golden snapshot does not move in `T-PV-2`; whether a test of the three API test files
+feeds a window outside the limits under its neutral validator patch (`T-PV-2b` may then extend that patch, and
+names each test); that `physics_validator.py` can import `src.config` without a cycle. Line numbers in this
+subsection and in `T-PV-2a` and `T-PV-2b` are of the checkout of 2026-12-24; those in the older `T-PV-*` specs
+are of 2026-12-23.
+
+#### 11.5.7 Amendment of 2026-12-24: `T-PV-3` may edit one live test, and `T-PV-4b` / `T-PV-4c` are held
+
+Goal: the orchestrator's brief `analysis/detection-refactor/pv3-scope-brief-2026-12-24.md`. Decision source: the
+orchestrator for part 1; the coordinator's decision of 2026-12-24 for part 2; **neither is Eugene's own words**.
+This subsection adds to §11.3 and §11.5.6 and replaces nothing in them.
+
+**Part 1. Finding (from the worker's report `tasks/done/worker-T-PV-3.json`, read by the architect).** The worker
+of `T-PV-3` made the removal, committed it (`052a8192` on `agent/T-PV-3`) and stopped as blocked. Its before/after
+table ends `lost: 0`: `co_rise_fast_day` and `night_lamp` are `quieted` on the live tick and the API run, every
+other row is `same`. One test outside its `files_scope` fails:
+`tests/live/test_rules_offload_b4f.py::test_physics_only_verdict_carries_the_channels_physics_found` (`:117-134`).
+The test runs `run_rules` on two golden cases and expects a physics-only `spike_fault` that names the channel:
+`night_light` with `['light']` and `heat_excursion` with `['temperature']` (`:123`). `night_light` alerted only
+through rule 2, so it is quiet now. The same window is the fixture `night_lamp`, labelled `expect quiet`
+(`tests/parity/test_physics_validator_snapshot.py:85`, `:181`). So the failure is the intended change C4 of §8.4,
+not a loss. `heat_excursion` still passes the same assertions through the limits check of §11.5.6.
+
+**Decision 1: `T-PV-3` gets `tests/live/test_rules_offload_b4f.py` in its `files_scope`, for one line.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. Add the file to `T-PV-3` and name the one edit in the spec (chosen)** | The test changes in the same PR as the behaviour it pins, so CI is green on that PR and never red on `main` | A backend-engineer task edits a file under `tests/`, which qa-engineer owns |
+| B. A separate qa-engineer task for the test | The owner edits its own file | It cannot merge before `T-PV-3` (the test would fail on `main`) nor after it (CI on the `T-PV-3` PR is red). Two tasks for one changed line |
+| C. Keep `night_light` in the test and mark it `xfail` | No scope change | The test would then say that a lamp at night should be a fault. That is the opposite of the decision |
+
+**Why the ownership table allows it.** `tests/` is qa-engineer's, and the table also says that a worker may
+include the tests for its own change when the task's `files_scope` lists them. This test asserts what
+`_run_physics_check` returns on the live tick, which is exactly the code `T-PV-3` changes. The seven other test
+files of the task are in its scope on the same ground. No ownership row is missing.
+
+**What the worker edits there, and nothing more.** It removes the entry `night_light` from the expected dict.
+The entry `heat_excursion`, the three assertions of the loop, the docstring, the test's name and the two other
+tests of the file stay as on `origin/main`. No skip, no `xfail`, no replacement case.
+
+**The test must still be able to fail.** After the edit `heat_excursion` is its only case, and that case alerts
+only through `check_physical_limits`. A mutation that removes that call makes `is_anomaly` false and the test
+fails. The spec says so, and the eighth acceptance line of `T-PV-3` already has the verifier run that mutation.
+Said plainly: with one case left, a corpus that no longer held `heat_excursion` would let the loop pass without
+asserting anything. The corpus is fixed and not in this task's scope, and the brief asked for no further change,
+so no guard was added.
+
+**Fields changed in `T-PV-3`:** `spec` (one added passage, marked `ADDED 2026-12-24`, and the run list now names
+the file) and `files_scope` (one path). Title, acceptance, `depends_on`, notes, assignee, status, passes and
+attempts were not changed. The last acceptance line (`only paths inside files_scope`) now admits the new file
+without an edit.
+
+**Re-dispatch (for the orchestrator).** The worker stopped by itself; no verifier ran, so no attempt is spent.
+Set `status: todo` and leave `attempts: 0` and `passes: false`. `dispatch.sh` does not read the status of a
+worker task; it sets `in_progress` itself (`dispatch.sh:256`). It reuses the worktree and the branch
+`agent/T-PV-3` when they exist (`dispatch.sh:241-252`), which is wanted here: commit `052a8192` stays and the
+worker adds the one-line edit on top. Do not remove the branch or the worktree. Because `attempts` is 0 the brief
+carries no evidence file (`dispatch.sh:153-157`); the spec passage is what tells the worker what to do.
+
+**Reported by the worker, not planned here.**
+`tests/api/test_band_breach_default_profile.py::test_result_depends_on_sequence_timestamp_not_wall_clock` still
+passes, but its docstring names rule 2 as what reads the hour; with no physics rule reading the hour it may no
+longer be able to fail. It is outside every `T-PV` scope. A qa-engineer task can check it; the brief asked for
+no other change, so none was added.
+
+**Part 2. Decision 2: `T-PV-4b` and `T-PV-4c` are held until `pair_psychrometric` alerting is on in production.**
+The coordinator decided this on 2026-12-24. Both tasks remove a fixed-tolerance check of the humidity deficit
+(the API overlay, C6; the upload pair suppression, C7) on the ground that `pair_psychrometric` (relation PH-1) is
+the one owner of that check (§3.5.3). That owner does not alert today. So removing the two older checks now
+would leave no deficit check that can alert.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Hold both tasks until the owner alerts (chosen)** | No alarm is lost in between. The duplicate goes only when its replacement works | Two extra deficit checks stay in the code for an unknown time; R1 of §6 (one owner per type) stays broken for this type |
+| B. Remove now, as item 19 proposed | The code matches the taxonomy sooner | `hd_mismatch_api` is expected `LOST` (§11.5.4), and nothing alerts on the deficit at any site |
+| C. Drop both tasks from the plan | A shorter plan | The duplicate would stay with no record of when to remove it |
+
+**What "switched on in production" needs (read in the code; production itself was not seen).** Two switches,
+and both are off for this detector:
+
+1. The code switch `SITE_DETECTOR_ALERTING_ENABLED['pair_psychrometric']` is `False` (`src/config.py:2979-2987`,
+   in the checkout the architect read). A `True` needs a recorded gate (ADR-030 §9, §12); gate PR-G3 covered
+   `stuck_tolerant` and `pair_air_canopy` only.
+2. The environment variable `SITE_DETECTOR_ALERTING_FORCE_OFF` (`src/config.py:2989-2991`, ADR-045 §5) forces
+   ids off and can never switch one on. The brief says it forces this detector off in production today.
+
+The brief names the second switch only. The condition is met when the detector really alerts, so both must
+change. Even then it alerts at a site only while that site meets its alert budget, and it is unusable at a site
+whose deficit is computed from the same probes (`tenant_1`, item 19).
+
+**Until then:** the API deficit check and the upload pair suppression stay as they are. `T-PV-4b` and `T-PV-4c`
+stay `todo` and are not dispatched. `T-PV-1` to `T-PV-4` are complete without them.
+
+**When it comes back.** When the question of `pair_psychrometric` alerting is put to Eugene, the orchestrator puts
+these two tasks to him in the same question. The dispatch rule is not changed: each task still needs `--decision`
+with Eugene's words on item 19, for the worker and for the verifier (spec, first sentence; first acceptance
+line). The hold is one more condition; it does not replace those words, and those words do not lift the hold
+unless they say so.
+
+**Fields changed in `T-PV-4b` and `T-PV-4c`:** `notes` only (one note in front of the older ones).
+
+**Not verified (no shell, nothing run).** The architect's checkout is behind `origin/main`: its
+`comprehensive_pipeline.py` still calls `PhysicsValidator` and has no `check_physical_limits`. The test file,
+the fixture labels, `src/config.py` and `dispatch.sh` were read there; the commit `052a8192` and the worker's
+numbers were read in its report, not reproduced. That `heat_excursion` fails the test without the limits call is
+reasoning from §11.5.6 (no detector votes on that window); the verifier's mutation measures it. The value of
+`SITE_DETECTOR_ALERTING_FORCE_OFF` in production is taken from the brief.
 
 ### 11.6 Limits of this plan
 
@@ -822,3 +1355,2906 @@ Row form: `| PV-G0 | <met or not met> | <YYYY-MM-DD> | <path of the control set>
 - How often any of the five rules fires on a real site is still unmeasured (§10). The control set is what
   bounds the change; this plan does not know its size or its cases.
 - The line numbers are of this checkout on 2026-12-23. Workers find places by content.
+
+### 11.7 Behaviour change 1: the rolling-z "statistical" rule of the upload path (2026-12-25)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/statistical-removal-brief-2026-12-25.md`. The brief
+asks for "section 11.6"; that number is taken by "Limits of this plan" above, so this is §11.7. Decision source:
+the orchestrator, on Eugene's standing rule of 2026-12-23 / 24 ("recommended option; a change that loses a real
+situation or a true alarm leaves its PR open for Eugene"). **Item 1 of §9 is not marked decided by this section**:
+it plans the work and says what Eugene is asked.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: `src/models/scoring/stream_stages.py:1-130`, `:230-760`; `src/models/cold_run_detector.py`
+(all); `src/api/services/upload_portions.py:120-765`; `src/api/services/cold_run_upload.py:281-590`;
+`src/api/services/site_detection_data.py:140-440`; `src/api/services/site_detection_runner.py:510-770` and the
+Grep lines cited; `src/models/site_detection/stuck_tolerant.py:1186-1245`; `src/config.py:466-522`, `:2600-2720`,
+`:2884-2902`, `:2963-2988`; `tests/research/control_set/{switches,episodes,leave_one_out,run}.py` (all);
+`tests/parity/_physics_before_after.py:1-40`; the baseline note
+`analysis/control-set/baseline-and-leave-one-out-2026-12-24.md`; the decisions log of 2026-12-24.
+**Not read:** `src/models/episode_grouper.py` beyond two docstring lines, `src/api/services/site_detection_alerts.py`
+beyond its header and Grep lines, `src/workers/upload_consumer.py`, any test file named in the tasks beyond its
+name, `tests/research/control_set/score.py`.
+
+#### 11.7.1 Finding: where `statistical` and `stuck_tolerant` are coupled
+
+Measured on 2026-12-24 (Mac, tenant file): with the rolling-z switch off the score is 10 of 23; R05, R06, R07
+pass, **R08 and R09 are lost**. The filter (rows dropped after the run) gives 12 and loses nothing.
+
+**The coupling stage is the choice of clean weeks for the calibration of the site detectors. Read in the code:**
+
+1. The upload writes its rule episodes into `anomaly_episodes` (`persist_upload_episodes`,
+   `cold_run_upload.py:390-395`) **before** it runs the site detectors (`run_site_detectors`, `:470-478`).
+   Rolling-z hits of severity `critical` or `warning` become such rows with detector `statistical`
+   (`upload_portions.py:698-714`, `:738-742`).
+2. The site detectors calibrate on "clean weeks". A week is not clean when **any `anomaly_episodes` row of the
+   scope overlaps it**, whatever its detector or channel (`site_detection_data.py:232-249`, `:296-298`;
+   condition (b) of `select_clean_weeks`, `:306-327`).
+3. The runner takes the newest clean weeks, at most 8 on a first run (`site_detection_runner.py:592`, `:617-625`;
+   `config.py:2963-2964`). `stuck_tolerant` learns `min_hours`, `tolerance` and its dwell (rest) values from
+   exactly these weeks, and picks the first grid pair that meets the alert budget **on them**
+   (`stuck_tolerant.py:1206-1239`).
+4. So without `statistical` rows other weeks are clean, other weeks are learned from, and the learned
+   parameters differ. An episode that was found with the old parameters can be missing with the new ones.
+
+**Hypothesis H1 (reasoning, not measured):** the weeks that hold R08 (2 Oct) and R09 (10 Oct) are blocked today
+by a `statistical` episode. With rolling z off they become clean, are among the newest 8, and the calibration
+learns their flat nights as normal (a higher `min_hours` or tolerance pair, or their level as a dwell value).
+R10 (6 Nov) is not lost, which fits a week that stays blocked by another row. `T-ST-1` measures this.
+
+**Other stages read, and why they are not the coupling:**
+
+| Stage | Where | Direction | Verdict |
+|---|---|---|---|
+| Timestamp merge | `cold_run_upload.py:532-589` | `lstm` + `statistical` only | no site detector involved; the LSTM writes no alert (B9) |
+| Fault-window suppression | `upload_portions.py:336-423` | exact stuck → drops rolling-z hits | wrong direction |
+| Baseline exclusion | `stream_stages.py:321-356` | exact stuck → rolling-z baseline | wrong direction |
+| Site alert rows yield | `site_detection_alerts.py:23-24`, `:57`, `:96-109` | `stuck_tolerant` yields to `stuck_fault` rows only | not `statistical` |
+| Alert budget, state shadow or alerting | `site_detection_runner.py:745-759` | budget from the calibration weeks | changes the **mode** only; a shadow episode is still written and still counts in the control set (ADR-102 D4), so it cannot lose a case |
+| Episode grouping | `episode_grouper.py` | keys on (column, detector) by its docstring | not read in full; it groups upload alerts and never reads site episodes |
+
+**What follows, whatever is done with rolling z.** The clean-week rule ties every site detector to every row any
+upload rule writes. Each later removal (exact stuck, noise, spike) can move the calibration in the same way.
+The first run already calibrates on the file that holds the faults (ADR-102 D5); `statistical` rows were an
+accidental guard that kept some fault weeks out. This is a property of the calibration, not of rolling z. It is
+**not** repaired here: which parameter moved is not known, and a repair designed blind would be a guess.
+
+#### 11.7.2 What rolling z does today, and what each removed path could still catch
+
+Rolling z scores every raw column whose name holds `temp`, `humid`, `wind`, `deficit` or `measured_hd`, minus
+the exclusions (`cold_run_detector.py:37-59`; `config.py:516-522`, `:2897-2902`). On the tenant file that is:
+`temperature`, `humidity`, `measured_plant_temp`, `measured_hd`, `measured_pipe_1_temp`,
+`measured_pipe_2_temp` (derived from the channel list of ADR-102 §5 and the exclusion tokens; the
+`baseline_columns` of a run were not read). Spike (MAD) and noise run on the four canonical sensors only
+(`stream_stages.py:624`, `SENSOR_NAMES`).
+
+| # | Path | What it catches today | Who else would catch it | For Eugene |
+|---|---|---|---|---|
+| P1 | rolling z on **pipe temperatures** | An abrupt change of a pipe temperature against the last 24 h | Nobody per sample. `stuck_tolerant` sees a flat pipe (shadow, §3.2) | R05 (pipes switching, confirmed silence) fails because of it. §3.3: a pipe change without a demand signal is not a checkable sign. Loss: a sudden pipe failure is no longer reported at the moment it happens |
+| P2 | rolling z on **humidity deficit** | An abrupt change of the deficit | Nobody. At tenant_1 the deficit repeats the humidity probe (§3.2) | R06, R07 (confirmed silence) fail because of it. Loss: none that is not also a humidity event at a site with a derived deficit |
+| P3 | rolling z on **canopy temperature** | An abrupt change of the plant temperature | `pair_air_canopy` when the difference to the air leaves its band and stays (not a one-sample jump) | 16 hits in the tenant year by `config.py:510-511`. Loss: a short jump of the canopy probe alone |
+| P4 | rolling z on **air temperature** | A fast change that spike (1 to 3 samples) and noise (20-row variance) do not own; one of the 49 pieces of R02 | spike, noise, `stuck_tolerant` for their own shapes | Kept by the narrow step |
+| P5 | rolling z on **relative humidity** | The one-sample humidity step 100 → 30 % of R04 (a confirmed signal; today `statistical` 1 and `stuck_fault` 1); the late catch of a jittered humidity freeze at its release (`baseline_rules.md:114`) | A step: nobody (humidity `level_shift` is not measured, §3.1 row 4; spike on upload is temperature only). A freeze: `stuck_tolerant` (humidity shadow) | Kept by the narrow step |
+| P6 | the **upload deficit pair check** (`upload_portions.py:246-317`) | A `psychrometric_inconsistency` row when rolling z fires on air temperature and RH at one timestamp and the measured deficit disagrees; silence for the pair when it agrees | `pair_psychrometric`, not alerting today (§11.5.7) | It lives on rolling-z hits of the two air channels. Kept by the narrow step; **ended by a full removal**, which is the loss C7 that §11.5.7 holds |
+
+#### 11.7.3 Decision: narrow first (air temperature and relative humidity only); full removal is planned and held
+
+| Option | For | Against |
+|---|---|---|
+| A. Switch rolling z off on upload (`LEGACY_ROLLING_Z_ENABLED["batch"] = False`, `config.py:2629-2633`) | One line; §9 item 1 as recommended; the measured arm | Measured: R08, R09 lost (two signals Eugene confirmed on 2026-12-24, ADR-102 §11). Also ends P4, P5 (the R04 step has no other owner) and P6 (against the hold of §11.5.7). By the standing rule its PR stays open |
+| **B. Narrow: rolling z scores only the canonical `temperature` and `humidity` columns (chosen as step 1)** | Removes P1, P2, P3: the paths behind R05, R06, R07 and, by `baseline_rules.md:174`, 293 of the 309 clean-year `statistical` alerts. Keeps P4, P5, P6: no confirmed signal has rolling z on a pipe, deficit or canopy channel as its only catch (by the case list of ADR-102 §5; R04's `statistical` piece may sit on `measured_hd`, which `T-ST-1` reads) | An untyped rule stays on two channels (R2 of §6 not yet met). **The coupling of §11.7.1 applies to B as well**: fewer rows, other clean weeks. Whether B loses R08 / R09 is not known; `T-ST-1` measures it before anything is built |
+| C. Keep writing `statistical` rows but hide them (calibration-only rows) | The filter result (12, nothing lost) as a product state | `anomaly_episodes` has no mode; needs a column, a migration, filters in every reader, and a change of the control set's own reader. More code for a rule that has no type. Rejected |
+| D. Repair the clean-week rule first | Ends the coupling for every later removal | Not designable today: which weeks and which parameter moved is unknown. Planned as evidence (`T-ST-1`), not as a build |
+
+**Order (one behaviour change per PR):**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-ST-1` | qa-engineer | Control set: arm `statistical_narrow`, a counts-only calibration view per arm, one report of three arms (`today`, `statistical_off`, `statistical_narrow`) | none (tests only) |
+| Mac run M1 | a person on Eugene's Mac; dispatched by the orchestrator, not a task | The one command of `T-ST-1`; the counts-only report is committed as `tests/research/results/control_set_statistical_arms.json` (the CS-8 pattern) | none |
+| `T-ST-2` | qa-engineer | Upload-path BEFORE snapshot on synthetic uploads, with labels, and the before/after table tool. Base and stop rule amended in §11.7.6 | none (tests only) |
+| `T-ST-3` | ml-engineer | The narrow step: rolling z scores `temperature` and `humidity` only | **P1, P2, P3 end** (upload) |
+| `T-ST-4` | ml-engineer | The full removal by the switch. **Held** | **P4, P5, P6 end** (upload) |
+
+Amended on 2026-12-25 by §11.7.7: M1 took the second branch of the fork below, and `T-ST-3a` (the clean-week
+rule) now comes before `T-ST-3`.
+
+**The fork after M1, fixed here so that nobody decides it under way.** `T-ST-3` reads the committed report in
+its STEP 0:
+
+- arm `statistical_narrow` has status `ok`, `lost` empty, and its `statistical` episodes lie on `temperature`
+  and `humidity` only → `T-ST-3` is built.
+- the arm loses any case → `T-ST-3` stops as blocked and changes nothing. The orchestrator shows Eugene the
+  report (which case, whether its week entered the calibration, which parameter names changed) and asks for an
+  architect pass: either a calibration repair designed on that evidence, or Eugene's words accepting the loss.
+- the arm's status is not `ok` → blocked; the arm did not measure the narrow rule.
+
+**Before and after, in each behaviour task.** (a) CI: the snapshot of `T-ST-2` regenerated, and the table tool
+between `origin/main` and HEAD; a `LOST` row is a FAIL that only Eugene's words lift (the rule of §11.5.4
+Decision 3). (b) Mac: the control set on `origin/main` and on the task branch, run by a person, both with the
+same `set_version` and `cases_sha256`; the orchestrator does not merge before it, and a case that passed before
+and fails after leaves the PR open for Eugene. (b) is a merge condition for the orchestrator, not a verifier
+check: the verifier has no tenant file.
+
+**`T-ST-4` is held on three things, each needs Eugene's words:** the humidity step of R04 has no other owner
+(P5); the upload deficit pair check ends with it (P6, the hold of §11.5.7 on `T-PV-4c` is the coordinator's and
+covers the same loss); and R08 / R09 by the measured arm, unless M1 or a later repair shows otherwise. It
+removes no code: the stage, `ColdRunStatisticalDetector`, the rolling-z carry and the `psychro_context` of the
+queue payload (§11.4) are left for a prune pass after the behaviour is settled.
+
+#### 11.7.4 Not touched
+
+The live tick path, the pair checks, `PhysicsValidator` (gone), every alerting switch and production variable,
+`LEGACY_ROLLING_Z_ENABLED` for `stream` and `api` (already off), `is_cold_run_stat_column` (also read by
+`src/api/services/llm/evidence.py` and `src/vendors/channel_roles.py`, the backend's files), the response field
+`statistical_summary`, the label `statistical` in schemas, rank keys and stored rows.
+
+#### 11.7.5 Limits
+
+- H1 is reasoning from the code. The stage is read; the weeks and the parameter are not measured.
+- "293 of 309" is a figure of 2026-12-09 (`baseline_rules.md`), on clean weeks, not a target.
+- The tenant columns of §11.7.2 are derived, not read from a run.
+- The labels of `T-ST-2` are the architect's proposal, not Eugene's (as in §11.5.4).
+- No test count and no score is briefed. 9, 10 and 12 of 23 are the measurements of 2026-12-24 on `f58d1fbb`,
+  `set_version` 2; `main` has moved since, and M1 measures again.
+- The test files that pin rolling-z hits on pipe, deficit or canopy columns were found by Grep on names, not by
+  a run. `T-ST-3` and `T-ST-4` stop and report when a test outside their scope fails.
+
+#### 11.7.6 Amendment of 2026-12-25: `T-ST-2` builds its own generated base; nine cases stay
+
+Goal: the orchestrator's brief `analysis/detection-refactor/t-st-2-fix-brief-2026-12-25.md`. `T-ST-2` was
+blocked by its worker at the stop rule; nothing was committed. This amendment changes the tasks `T-ST-2` and
+`T-ST-3` and this section only. `T-ST-1` (done, PR open) and `T-ST-4` are not edited. No `src` constant changes.
+
+Plan only. The architect has no shell: nothing was run. Read for this pass: `tasks/done/worker-T-ST-2.json`;
+`src/models/cold_run_detector.py` (all); `src/api/services/upload_portions.py:225-425`, `:630-765`;
+`src/models/scoring/stream_stages.py:359-525`; `src/models/psychrometric_validator.py:57-119`;
+`src/config.py:485-487`, `:1378-1380`; `tests/api/test_psychrometric_suppression.py:1-200`, `:400-445`;
+`tests/research/control_set/cases.json` (ids and titles, and a Grep for `psychrometric`: no match);
+`tests/research/control_set/episodes.py:315-332`; `tests/fixtures/native_july_clearsky.csv:1-4`.
+**Not read:** the code of `T-ST-1` (not in this checkout), the noise and spike stages, `episode_grouper.py`.
+
+**What the worker measured (2026-12-25, its scratch script, not committed; figures are its, not targets).**
+Rolling z compares a value with the mean and spread of the last 288 rows (`cold_run_detector.py:259-273`), so
+the size that fires depends on the daily spread of the base.
+
+| Base | Clean? | Smallest step that fires | Cases reachable |
+|---|---|---|---|
+| July (`native_july_clearsky.csv`, rows 1440-2015; 24 h std of air temperature 4.2-5.2 °C) | yes: no alert on six 576-row slices | air temperature 17-31 °C, canopy 17.5-32 °C, humidity 21-56.5 points | `clean_day`, `humidity_step`, `deficit_midday`, `pipe_cycle`, `pipe_step` |
+| December (`native_dec_stuck_fault.csv`, rows 864-1303) | **no**: humidity is 100.00 on 437 of 440 rows and the slice already fires `stuck_fault` on humidity | air temperature 4.5-11 °C | `air_temp_step`, `canopy_step`, the pipe cases |
+| any committed base | | | **not** `hd_mismatch_pair`, `hd_agree_pair`: July needs a fall of 18 °C or more, December humidity is saturated |
+
+**Decision: one generated base for all nine cases, built inside the test.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. A generated base (chosen)**: closed-formula series written by the test module, no fixture row, no tenant data | One base, so the nine records are comparable. The worker sets the daily spread, so every case is reachable with values inside physical limits (arithmetic below). `clean_day` can be required to be quiet for every detector. Humidity is below 100 and the deficit is computed, so the pair check sees a consistent base | The base is quieter than a real July day. The snapshot then shows **which channels and rules report**, not **how large an event must be**. Sizes are read on the real file (the Mac control set), not here |
+| B. One committed base per case (July for five, December for two) and drop the two pair cases | No generated data | Two bases; the December base is not clean (`stuck_fault` on humidity, and its fault-window suppression acts on humidity hits). The dropped cases are the only before/after of path P6. **The control set does not cover them: none of R01-R14 and G01-G09 is a pair case** (read in `cases.json`), so the Mac read of `T-ST-1` would not stand in |
+| C. The worker's option (a): December temperature, pipe and canopy rows with humidity and deficit derived | Real temperature shape | A hybrid nobody measured; the rows come from a fixture that holds a fault. A fully generated base is simpler to state and to check |
+| D. Widen the pair situations until a committed base reaches them | No new base | Not possible: 18 °C on July; saturated humidity on December |
+
+**Rules of the generated base (the spec of `T-ST-2` carries them):** 5-minute rows; the five columns of
+§11.7.2 in every case; each series a closed formula of the row index (daily cycle plus small jitter), **no
+random generator**, no column constant over consecutive rows; humidity strictly between 0 and 100;
+`measured_hd` = `calculate_humidity_deficit(temperature, humidity)` of the row's written values in every case
+except `hd_mismatch_pair`; `clean_day` gives no alert row and no episode of any detector. The spreads are the
+worker's choice and are written in the builder with the measured 24 h standard deviation.
+
+**Reachability (arithmetic, not measured, not a target).** A daily cycle of amplitude A has a standard deviation
+of about 0.7 A. With an air cycle of 1.5 °C the rule needs about 6 °C from the 24 h mean, so a fall of about
+8 °C fires and stays above 10 °C; with a humidity cycle of 4 points a rise of about 20 points fires and stays
+below 100. The event rows themselves widen the spread only a little while few of them are in the window.
+
+**The nine cases, labels and situations stay. Three clarifications, none changes a label:**
+
+1. **`measured_hd` follows the air.** In every case except `hd_mismatch_pair` the deficit is computed from the
+   case's temperature and humidity, as at tenant_1, where the deficit repeats the humidity probe (§3.2). So
+   `humidity_step`, `air_temp_step` and `hd_agree_pair` may also show a `statistical` row on `measured_hd`
+   today. That row ends with the narrow step (P2). `T-ST-3` therefore accepts `same` **or** `changed` for these
+   three, and `changed` only when every removed entry is on `measured_hd` and nothing is added.
+2. **The pair cases share one event.** `hd_agree_pair` has the same temperature and humidity series as
+   `hd_mismatch_pair`, value for value; only `measured_hd` differs (computed against left on the base course).
+   So the quiet of one and the marker row of the other are the pair check and nothing else. The event may be a
+   short pulse instead of a step: the pair check works per timestamp (`upload_portions.py:273-292`), and after a
+   step the two columns can stop firing at different rows, which leaves unpaired hits.
+3. **`hd_agree_pair` is pinned on the rule, not on silence.** Its record must hold no `statistical` row on
+   temperature or humidity. Whether spike or noise reports the same event is recorded as measured, not required.
+
+**Stop rule, revised.** The worker may change the spreads of the base and the size, row and length of an
+event, inside the described situation. It does not drop a case, change a label, a situation or a `src`
+constant. If a case still cannot be reached, or `clean_day` is not quiet, it stops, commits nothing and reports
+the sweep. No partial set is pre-approved, because of option B's finding: a dropped pair case has no other
+before/after.
+
+**Scope.** `T-ST-2` may add one more test file, `tests/parity/_upload_synthetic_base.py` (qa-engineer's
+`tests/`), if it wants the builder apart from the test module.
+
+**One point found while reading, decided for `T-ST-3` STEP 0.** The marker row of the pair check is a
+`statistical` row with column `psychrometric` (`upload_portions.py:295-303`, `:698-712`). `T-ST-1`'s spec
+reports the narrow arm as `not_narrow` when a `statistical` episode lies on a channel other than temperature
+or humidity. If the tenant file holds a pair mismatch, the arm would say `not_narrow` although the rule was
+narrowed. `T-ST-3` now reads `not_narrow` as `ok` when the arm's `statistical_episodes_by_channel` names only
+`temperature`, `humidity` and `psychrometric`, and says so in its report. Not verified: `T-ST-1`'s code was not
+read, and the episode channel of that row was not traced through `episode_grouper.py`.
+
+**Limits.** Nothing here is measured by the architect. Whether noise, spike or `stuck_fault` stay quiet on a
+smooth generated series is not known; rule "no column constant" and the `clean_day` requirement are there to
+find it out. The labels are still the architect's proposal, not Eugene's.
+
+#### 11.7.7 Amendment of 2026-12-25: M1 confirms H1; the clean-week rule gets a frozen-run test (`T-ST-3a`)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/m1-result-and-coupling-brief-2026-12-25.md`. This
+amendment adds the task `T-ST-3a`, edits `T-ST-3` (dependency, STEP 0, one acceptance line, notes) and this
+section. `T-ST-1`, `T-ST-2` and `T-ST-4` are not edited. `T-ST-4` stays held. No alerting switch, no live tick
+code and no pair check is touched.
+
+Plan only. The architect has no shell: nothing was run. Read for this pass:
+`src/api/services/site_detection_data.py` (all); `src/api/services/site_detection_runner.py:225-770`;
+`src/models/site_detection/stuck_tolerant.py:1-170`, `:380-660`, `:1100-1260`; `src/config.py:1120-1160`,
+`:2953-3012`, `:3135-3145`; `tests/api/test_site_detection_data.py:20-90` and its test names;
+`tests/api/test_site_detection_runner_season_rest.py:166-174`, `:330-339`; `tests/research/control_set/cases.json`
+(R08, R09, R10); the charts `analysis/control-set/charts/R08.png`, `R09.png`, `R10.png`; the baseline note of
+2026-12-24. **Not read:** the M1 report itself (it is on the Mac, not in the repository: only the brief's
+summary is used), the code of `T-ST-1` (not in this checkout), the other `tests/api/test_site_detection_*.py`
+files, `tests/research/product/`.
+
+**M1 (Mac, 2026-12-25, `origin/main` `329ad1c9`, set v3, 23 cases; the brief's figures, not targets).**
+
+| Arm | Passed | Against `today` |
+|---|---|---|
+| `today` | 9 | |
+| `statistical_off` | 10 | gained R05, R06, R07; lost R08, R09 |
+| `statistical_narrow` | 10 | gained R05, R06, R07; lost R08, R09 |
+
+`statistical` episodes today (real / generated): `measured_hd` 26 / 26, pipe 1 11 / 11, pipe 2 10 / 10, canopy
+5 / 5, humidity 3 / 6, temperature 1 / 1. The narrow arm keeps humidity and temperature only.
+
+Coupling of the `stuck_tolerant` temperature binding: R08's week (39, 28 Sep to 4 Oct) is **not** a calibration
+week today and **is** one in both arms; R09's week (40) and R10's week (44) are calibration weeks in all three;
+`tolerance_factor_x100` and `dwell_values_count` differ in the arms; `min_hours` is not named as changed.
+**H1 of §11.7.1 is confirmed.** One correction of H1's wording: R09 is not lost because its own week enters
+the calibration (it is in it today too) but because the week set changed around it.
+
+**What the result says about the week rule (read in the code and the charts).**
+
+1. Week 39 is blocked today only by `statistical` rows on a pipe, deficit or canopy column: the narrow arm,
+   which keeps temperature and humidity, unblocks it too. Nothing about the air temperature keeps it out.
+2. No `stuck_fault` row covers R08, R09 or R10: the exact gate needs 6 h (`config.py:1138-1140`) and the three
+   stretches are 3 h 15, 2 h 55 and 2 h 10 (`cases.json`).
+3. At the first run of a scope no site-detector episode exists yet: calibration comes before detection
+   (`site_detection_runner.py:509-770`). So "any episode of another detector" is condition (b) as it is, and
+   after the narrow step nothing writes a row into week 39. That example of the brief cannot work.
+4. Weeks 40 and 44 hold confirmed flat stretches and are calibration weeks today. **Today's result therefore
+   cannot be reproduced by a rule with a meaning**: such a rule blocks all three weeks or none. R08 and R09
+   pass today because an untyped rule happened to mark one of three like weeks.
+5. `stuck_tolerant` is built to learn normal rests from clean weeks (`_dwell_values`, `stuck_tolerant.py:591-625`;
+   rest levels per season, ADR-090). A test that removes flat weeks removes that material. This is the main
+   cost of the chosen rule and the reason for its fallback and its narrow reach.
+
+**Decision: condition (e), a frozen-run test on the binding's own channels, for the pooled weeks of
+`stuck_tolerant` only.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. Frozen-run test in `select_clean_weeks` (chosen)** | Reads only the raw rows: no rolling z, no upload rule row. Keeps week 39 out for a stated reason (it holds a frozen stretch of the bound channel). Older weeks fill the place, as today. No new number: the duration is the shortest window of the detector's own grid | Also takes weeks 40 and 44 out, so the `today` arm changes too. Removes rest weeks from the pooled calibration (point 5). `stuck_tolerant` alerts in production (`config.py:3000-3001`): other weeks give other parameters there at the next recalibration. Whether R08 to R10 still pass is not known before the Mac run |
+| B. The same test inside `StuckTolerant.calibrate` (ml-engineer) | One file | No refill: 8 weeks minus the frozen ones, and below 4 the binding stops (`stuck_tolerant.py:1191-1192`). The stored `week_counts` would still name the dropped weeks, so the control-set view could not show the rule |
+| C. Any episode of another detector | The brief's first example | Point 3: there is none at a first run |
+| D. Drop the weeks in which the detector, calibrated on the other weeks, finds an episode | Uses the detector's own judgement | The alert budget allows episodes in clean weeks (median 1, p90 3, `config.py:2959-2960`); the rule would empty the calibration of every noisy binding and make the budget always met |
+| E. Keep rolling z as a hidden week marker, passed from the upload to the runner | Today's weeks exactly | Depends on rolling z (the brief excludes it); the timer's later recalibrations would not have it |
+| F. Accept the loss of R08 and R09 | No code. Point 4: the two passes rest on an accident | Two signals Eugene confirmed on 2026-12-24. Only his words can choose it (§11.7.3, the fork). It stays his option if the Mac check of A fails |
+
+**The rule.** `select_clean_weeks(..., exclude_frozen=True)`: a candidate week is not clean when one of the
+requested channels holds a frozen run in it. A frozen run is a row of consecutive samples of that channel,
+all finite and all equal to the first, whose first and last timestamps are at least
+`min(STUCK_TOLERANT_MIN_HOURS_GRID)` hours apart (2 h today, `config.py:3144`: a shorter flat stretch can never
+be an episode, so it cannot matter). A missing or non-finite value ends a run. Equality is exact: no tolerance
+is introduced.
+
+- **Refill.** The search goes on to older weeks until `max_weeks` are found, as for the other conditions.
+- **Fallback.** When fewer than `SITE_DETECTOR_MIN_CLEAN_WEEKS` weeks pass the test, the call returns what it
+  returns today. So no binding goes to `calibrating` because of the rule; a channel that rests flat every week
+  (humidity at saturation, a pipe at rest) keeps today's weeks.
+- **Reach.** The runner asks for it only for the kind `stuck_tolerant` and only for the pooled weeks
+  (`site_detection_runner.py:617-625`). The rest weeks per season (`:671-692`) are chosen as today: they exist
+  to learn rests. Explicit weeks (`:593-594`), the per-season branch and every other kind are unchanged. The
+  default of the new argument is off, so every other caller is unchanged.
+
+**Owner: backend-engineer, one task.** Both edit points are in `src/api/services/`. The rule adds no constant:
+it reads `STUCK_TOLERANT_MIN_HOURS_GRID` and `SITE_DETECTOR_MIN_CLEAN_WEEKS`. The kind is named in a tuple of
+the runner, not by a class attribute on the detector (the usual pattern, `:250-275`), because that attribute
+would be an edit in `src/models/` and a second owner. If the worker finds it needs a new threshold, it stops:
+a threshold is ml-engineer's.
+
+**Weeks that may differ from today (the brief's list; reasoning from the brief, the case list and the charts,
+not measured: the per-arm week lists are in the Mac file only).**
+
+| Weeks | Today | With the rule |
+|---|---|---|
+| 39 (28 Sep to 4 Oct, R08: flat 02:05 to 05:20 on 2 Oct) | out, by a `statistical` row on another channel | out in all three arms, if the stretch is equal sample for sample (it looks so on the chart) |
+| 40 (5 to 11 Oct, R09: flat 01:00 to 03:55 on 10 Oct; the chart shows a second flat night on 10 to 11 Oct) | in | out |
+| 44 (2 to 8 Nov, R10: flat 21:10 to 23:20 on 6 Nov; the chart shows about 3 h flat in the night before) | in | out |
+| Other autumn and winter weeks of the newest 8 | in | out where the air temperature holds one value for 2 h (at a resolution of 0.1 °C the charts show this on nights without a label) |
+| Older weeks | not reached | in, to fill the 8 places; which ones is not known |
+| Weeks blocked today only by `statistical` rows on pipes, deficit or canopy (52 real episodes, weeks not known) | out | in the arms: in, unless frozen or blocked by another row. Unchanged in `today` |
+| The other `stuck_tolerant` bindings (humidity, deficit, pipes, canopy) | newest 8 | weeks without an exact rest of 2 h when at least 4 exist, else today's weeks (fallback) |
+
+**Expected, as reasoning and not as a target.** With no frozen week in the pool, the strictest grid pair finds
+no run there, so the shortest window always meets the budget and no confirmed stretch can be learned as a rest
+from its own week: R08, R09 and R10 should stay. The price is likely more `stuck_tolerant` episodes on quiet
+nights, because fewer rests are learned. R11 to R13 (normal weeks, already failing) would show it.
+
+**The Mac check, pre-registered. It is the orchestrator's merge condition, not a verifier check.** A person
+runs, on the branch of `T-ST-3a` before the merge, the command of `T-ST-1` (`statistical_arms`) and `run_all`
+(ADR-102 D9), and `run_all` on `origin/main`, all with the same `set_version` and `cases_sha256`.
+
+1. R08 and R09 pass in all three arms, and so does R10. Neither arm lists a lost case.
+2. No case that passes in M1's `today` fails in the new `today`.
+3. The coupling block shows the weeks of R08, R09 and R10 outside the calibration of the temperature binding
+   in every arm. If 1 holds and 3 does not, the cases were kept for another reason: Eugene sees it before any
+   merge.
+4. For Eugene, not a gate: the `found` counts of R11, R12 and R13 and the number of `stuck_tolerant` episodes,
+   before and after. A rise is shown to him with the PR.
+
+If 1 or 2 fails, the PR stays open and nothing is tuned: no other duration, no tolerance, no second rule. The
+next step is then Eugene's choice between option F and keeping rolling z as it is. After the merge the same
+`statistical_arms` command is run once on `origin/main`, and that report is the one committed as
+`tests/research/results/control_set_statistical_arms.json`. `T-ST-3` reads it and now also checks that it was
+made on a commit that has the rule.
+
+**Order, replacing the last three rows of the table in §11.7.3.**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-ST-3a` | backend-engineer | The frozen-run test in the clean-week choice of `stuck_tolerant` | **calibration weeks of `stuck_tolerant` change** (upload and timer) |
+| Mac run M2 | a person on Eugene's Mac | The check above, on the branch; then once on `origin/main`, committed | none |
+| `T-ST-3` | ml-engineer | The narrow step. Depends on `T-ST-3a`; its loss rule is unchanged: blocked unless the narrow arm loses no case | **P1, P2, P3 end** (upload) |
+| `T-ST-4` | ml-engineer | The full removal. **Held** for Eugene, as before | **P4, P5, P6 end** (upload) |
+
+**Limits.**
+
+- The rule is designed without the week lists and parameter values of M1. The direction of the tolerance
+  change is the brief's word ("loosens"), not read by the architect.
+- That the three stretches are equal sample for sample is read from charts. A single differing sample inside
+  R08's stretch splits the run; check 3 shows it.
+- Three cases cannot prove a calibration rule. The check says whether the rule keeps them, not whether the
+  calibration is better. Point 4 stands: today's passes of R08 and R09 are partly an accident.
+- How many weeks of the tenant year have no frozen run of the air temperature is not known. If fewer than 4,
+  the fallback gives today's weeks and the arms lose R08 and R09 again.
+- The effect on production parameters appears only at the next recalibration of a binding
+  (`site_detection_runner.py:640-656`), not at deploy.
+- With the test on, the search reads more weeks before it stops; the cost was not measured.
+- Tests that run the real `stuck_tolerant` through the runner on fixtures with flat stretches (in
+  `tests/api/`, `tests/research/control_set/`, `tests/research/product/`) may move. They were not read;
+  `T-ST-3a` stops and reports when one outside its scope fails.
+
+**Result of the Mac check M2 (2026-12-25), and the verdict on the branch.** Reading 1 failed: both arms still
+lose R08 and R09. By the rule above PR 434 (`agent/T-ST-3a`) **stays open and nothing is tuned**. Readings 2
+and 3 hold (no pass/fail difference against `main`; the three case weeks are outside the calibration in every
+arm). Is the branch useful on its own? **No: it is not merged on its own, it is not narrowed, and it is not
+dropped yet.** It changes no case result and moves `stuck_tolerant` noise from a normal winter week to the cold
+weeks, with a net of one match less over the five cases that moved. It did end the first coupling (the
+tolerance pair no longer moves), so it may be one half of the repair. Whether it is kept, replaced or dropped
+is decided on the run M3 of §11.7.8, which holds the figures, the reasons and the options.
+
+#### 11.7.8 Amendment of 2026-12-25: M2, the second coupling is the dwell values, and the probe `T-ST-5`
+
+Goal: the orchestrator's brief `analysis/detection-refactor/m2-result-and-brief-2026-12-25.md`. This amendment
+adds the task `T-ST-5`, adds one note sentence to `T-ST-3a`, the paragraph above and this section. `T-ST-3`
+stays blocked (its STEP 0 (b) and (c)); `T-ST-4` stays held for Eugene. Neither is edited. No file under `src/`
+is planned to change.
+
+Plan only. The architect has no shell: nothing was run. Read for this pass:
+`src/api/services/site_detection_data.py` (all) and the branch's copy in `.claude/worktrees/T-ST-3a/`
+(`:195-244`, `:360-482`); `src/api/services/site_detection_runner.py:225-770`, `:830-1299`;
+`src/api/services/site_detection_alerts.py` (all); `src/api/services/cold_run_upload.py:370-500`;
+`src/models/site_detection/stuck_tolerant.py:1-170`, `:226-450`, `:526-660`, `:1149-1410`;
+`src/models/site_detection/contracts.py:60-130`; `src/config.py:2963-3001`, `:3144-3198`;
+`tests/research/control_set/statistical_arms.py` and `episodes.py` (all), `run.py:160-350`, `score.py:1-180`;
+`cases.json` (R01, R02, R08 to R11); a Grep of `src/api/services/site_inventory.py` for episode and status
+reads. **Not read:** the M2 files (on the Mac; only the brief's summary is used), `upsert_episodes`,
+`episode_grouper.py`, `upload_portions.py` (read in the earlier passes), the tests of the control set.
+
+**M2 (Mac, 2026-12-25; branch `2a4fcd04` against `main` `89ce61cb`; set v3, the same `cases_sha256`; the
+brief's figures, not targets).**
+
+| | `main` | branch |
+|---|---|---|
+| `run_all` | 9 of 23 | 9 of 23, no case changes its result |
+| arm `today` | | 9 |
+| arms `statistical_off`, `statistical_narrow` | | 10 each: gained R05, R06, R07; **lost R08, R09** |
+
+Matches that moved between `main` and the branch (the `stuck_tolerant` part; total in brackets): R01 2 → 0
+(20 → 18), R02 5 → 16 (49 → 60), R11 11 → 1 (19 → 9), R13 0 → 1 (2 → 3), G05 2 → 1 (3 → 2).
+
+Coupling of the temperature binding on the branch, for R08, R09 and R10: the case week is outside the
+calibration today and in both arms; the weeks differ between `today` and each arm; of the five viewed
+parameters only `dwell_values_count` differs. `tolerance_factor_x100` no longer moves.
+
+**Every place where a `statistical` row changes a `stuck_tolerant` result (the brief's point 1, read in the
+code).** There is one entry point, condition (b), and it is reached from three calls.
+
+| # | Where | What a `statistical` row changes | Reaches R08 / R09? |
+|---|---|---|---|
+| S1 | `_blocked_weeks` condition (b), `site_detection_data.py:232-249`, `:296-298`, in the pooled call of the runner (`site_detection_runner.py:617-625`) | Which weeks are the newest clean ones, **for every week of the file, not only the case's week**. From them: the noise floor and the smallest step (`stuck_tolerant.py:1193-1194`), the first grid pair that meets the budget (`:1206-1227`), the tolerance and the dwell width (`:1214-1215`), the dwell values (`:1217-1221`), and the per-week counts that decide `shadow` or `alerting` (`site_detection_runner.py:740-759`) | **Yes. This is the only route to an air temperature binding** |
+| S2 | The same condition in the rest-week calls (`site_detection_runner.py:677-691`) | The rest levels per season and their caps (`dwell_values_by_season`). The frozen-run test of `T-ST-3a` is not asked for here | No: only `relative_humidity` has them (`config.py:3194`). It can move humidity cases (R01) |
+| S3 | The same condition and the gate `n < used + 4` (`site_detection_runner.py:640-656`) | **When** a binding is recalibrated on the timer, and the weeks of every other kind (the pair checks) | Not at a first run |
+
+Read and ruled out as a route from `statistical` to a `stuck_tolerant` episode:
+
+| Stage | Where | Why not |
+|---|---|---|
+| Site alert rows | `site_detection_alerts.py:255-281` | A `stuck_tolerant` episode yields only to a row whose detector is exactly `stuck_fault`, and it only gets no alert row: the `site_detector_episodes` row stays |
+| The control set's reader | `tests/research/control_set/episodes.py:198-224` | Every `site_detector_episodes` row is read, in either mode. Only the linked copy in `anomaly_episodes` is dropped. **No step removes or merges a site episode because of another source** |
+| Scoring | `score.py:90-98`, `:154-156` | R08 and R09 expect `1+` of the types `stuck_fault` and `stuck_tolerant`; a `statistical` episode cannot make or break the match |
+| Detection in the runner | `site_detection_runner.py:1014-1062` | Filters by the span start and by a marked period; no read of `anomaly_episodes`, no cooldown |
+| Conditions (c) and (d) | `site_detection_data.py:251-289` | Alert-mode site episodes do not exist before the first detection; the channel status comes from the inventory, which reads no episode (Grep) |
+| Limit rest, heating rest, minimum duration | `config.py:3154-3203` | None applies to an indoor air temperature |
+
+**So "the second coupling" is S1 again, through other weeks.** The frozen-run test keeps the case weeks out.
+It cannot keep the *other* weeks equal: weeks that `statistical` rows on pipes, deficit or canopy block today
+are free in the arms, are newer than the refill weeks, and take their place among the 8 (the row "Weeks blocked
+today only by `statistical` rows" of the table in §11.7.7 said so).
+
+**What can lose R08 and R09 inside S1 (derived from the code; not measured).** A sample is flagged when its
+window is flat, is inside the frame, has `min_samples` samples and is **not at a dwell value**
+(`stuck_tolerant.py:335-361`).
+
+1. The screen found a frozen run of 2 h or more in weeks 39, 40 and 44 (they are out in every arm), and no
+   other test of condition (e) exists. If those runs are the labelled stretches, their windows have a spread
+   of exactly 0: they are flat at **any** tolerance (`:268`, `:335`), so a moved noise floor or tolerance
+   cannot lose them.
+2. `min_hours` and `min_samples` are measured as unchanged.
+3. What is left is the dwell clear (`:336`, `:360`): in the arms a dwell value lies within the dwell width of
+   the level at which R08 and R09 are frozen. Either the value is new, or the width grew with the noise floor
+   (`:1215`) and an old value now reaches. `dwell_values_count` moved, which fits. R10 would then be frozen at
+   another level.
+
+**Hypothesis H2: R08 and R09 are cleared as a rest. At least two of the arms' calibration weeks rest at their
+level.** A dwell value needs rests in two weeks (`:144-146`, `:618-620`). The screen does not stop this,
+because the two tests differ: the screen wants every sample equal for 2 h; the detector calls a window flat
+when the range between its 5th and 95th percentile is within the tolerance (`:10-16`). A night that holds one
+value with a single other sample in it passes the screen and still teaches a rest level.
+
+What H2 does not say, and what decides the repair:
+
+| If the teaching weeks hold | Then | Next step |
+|---|---|---|
+| Nights like R08 and R09 (long, almost exact, the same level) | The arms teach the fault as normal. The screen is too narrow, or the rule belongs into the dwell learning | An architect pass designs one rule on the measured weeks. The dwell learning is `src/models/` (ml-engineer) |
+| An ordinary rest of the house at that level in many weeks | By the detector's own definition R08 and R09 are rests. Today's pass is the accident of point 4 of §11.7.7 | Eugene: are the two labels signals, given those weeks? (option F of §11.7.7) |
+| Nothing: H2 is refuted | The loss has a route this reading did not find | An architect pass on the probe's verdict word |
+
+**Decision: measure before any rule. One probe task, `T-ST-5` (qa-engineer), then the free Mac run M3.**
+
+| Option | For | Against |
+|---|---|---|
+| **A. Probe first (chosen)** | The code names the mechanism but not the weeks or the kind of rest, and the table above needs exactly that. No behaviour changes. Uses the detector's public `detect` and the stored params, so it reads what the product computed | One more round before `T-ST-3` |
+| B. Widen the screen now (a tolerance in condition (e), or screen with the detector's own flatness test) | Might keep the teaching weeks out | A guess: the weeks are not known. A tolerance is a new threshold and ml-engineer's. This is the tuning that §11.7.7 forbids after a failed check |
+| C. Make condition (b) ignore `statistical` rows | Ends the coupling for good: `today` and the arms get the same weeks | `today` then loses R08 and R09 as the arms do. Two confirmed signals: only Eugene's words. It stays his option after M3 |
+| D. Require more weeks for a dwell value | Fewer rests learned from fault weeks | A new number without evidence; ml-engineer's; removes true rests |
+
+**What the probe prints (counts, names, week numbers and booleans only; levels stay in a work file outside
+the repository).** Per arm, per case (default R02, R08, R09, R10, R11) and per `stuck_tolerant` binding on a
+channel of the case:
+
+- the calibration weeks, and against `today` the weeks only in `today` and only in the arm;
+- the names of the parameters that differ from `today`, now including `tolerance`, `dwell_width`,
+  `noise_floor`, `smallest_step` and the dwell values themselves (a changed list with an equal count shows);
+- the longest run of equal samples inside the case period, in minutes;
+- three counts for the case window: episodes of `detect` with the stored params (before any runner step),
+  episodes with the same params and **no dwell values**, and the stored rows by mode; plus the matches the
+  score counts. This is the "before and after" the brief asks for; by the reading above nothing between them
+  removes an episode, and the probe checks it;
+- whether the case level is at a dwell value of the arm, and whether it is at one in `today`;
+- the teaching weeks: each calibration week with a rest at the case level, with the number of such rests, the
+  longest in minutes, the longest run of equal samples of the week, and whether the week is in `today`;
+- for the `detect` episodes in the window: how many have a spread of exactly 0, how many distinct levels, and
+  their durations in three bands. This is for R02 and R11 (the question of the branch, below);
+- one verdict word: `found`, `cleared_by_dwell`, `not_flat`, `lost_after_detect`, `no_binding`.
+
+**The run M3 (a person on Eugene's Mac; free; the real upload only, so three uploads per run).** Twice: on
+`main` with the probe, and on the branch `agent/T-ST-3a` with the probe merged in locally (never pushed).
+Pre-registered reading, for R08 and R09 in the two losing arms on the branch:
+
+1. `cleared_by_dwell`, with the level at a dwell value in the arm and not in `today` → H2 holds. The teaching
+   weeks go to the next architect pass and, with their charts, to Eugene (the table above).
+2. `not_flat` → point 1 of the derivation is wrong (the labelled stretch is not exact). The changed parameter
+   names say which of the tolerance or the noise floor moved.
+3. `lost_after_detect` → the detector finds the episode and a later step loses it. The three counts say where.
+4. `found` → the probe does not reproduce the loss; it is then a fault of the probe or of the arm, and nothing
+   is concluded.
+
+Nothing is built on any of the four without a new architect pass.
+
+**The branch of `T-ST-3a` on its own (the brief's point 3).**
+
+| Case | Expects | `stuck_tolerant` matches, `main` → branch | Reading |
+|---|---|---|---|
+| R11, normal winter week (5 to 12 Feb) | silence | 11 → 1 | better, still fails (9 in total) |
+| R01, humidity saturated for a month | one episode | 2 → 0 | better, still fails (18 in total) |
+| G05 (generated) | | 2 → 1 | |
+| R13, normal week | silence | 0 → 1 | worse |
+| R02, cold weeks, air far below the heating setpoint | one episode | 5 → 16 | worse, still fails (60 in total) |
+
+Net over the five: one match less. No case changes its result.
+
+| Option | For | Against |
+|---|---|---|
+| **Keep the PR open, unmerged; decide after M3 (chosen)** | It failed the reading it was built for, and the rule fixed before the run says: open, nothing tuned. It did remove the first coupling, so the repair may build on it. It costs nothing while open | A stale branch if M3 takes long |
+| Merge it for the noise it removes | R11 and R01 get quieter | The noise moves, it does not fall: R02 gains what R11 loses. `stuck_tolerant` alerts in production (`config.py:3000-3001`), so a merge changes a grower's alerts at the next recalibration for no gain in any case result. Why R11 fell is not known (which parameter moved between `main` and the branch was not measured) |
+| Narrow it (some channels, some seasons) | Could keep R11 and avoid R02 | No evidence says where to cut: R01 is humidity, R02 and R11 are both air temperature. Choosing the cut by these five figures is tuning on the control set |
+| Drop it | Less code in flight | Throws away the half that worked before M3 says whether it is needed |
+
+**What R02's extra episodes may be (reasoning; nothing here is measured).** They are stretches where the air
+temperature stays within the tolerance for 2 h or more, between 12 November and 25 December, that the detector
+on `main` clears as a learned rest and the branch does not, because the weeks that taught the rest are now
+screened out. Three real situations fit:
+
+1. **The same event as R08 to R10**: the reading holds one value for hours at night. Then they are more of a
+   signal Eugene confirmed, inside a period that is already one signal of another type. The score counts them
+   against R02 (it expects one episode); a grower would get repeated "sensor flat" alerts during a heating
+   problem.
+2. **A real plateau**: heating at its limit and a steady outdoor night keep the air within one sensor step
+   (0.1 °C) for hours. Not a fault. This is a rest the branch stopped learning.
+3. **A guard level**: a minimum-temperature control that holds the air at one low value.
+
+The probe's spread-zero count and level count for R02 separate 1 from 2 and 3 (an exact run of hours against
+a jittered plateau; one level against many). Eugene decides what they are; the probe only sorts them.
+
+**Order from here.**
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-ST-5` | qa-engineer | The probe | none (tests only) |
+| Mac run M3 | a person on Eugene's Mac | The probe on `main` and on the branch; the printed lines go into the next brief | none |
+| Architect pass | architect | One rule on the measured weeks, or Eugene's question (option C or F), and keep / replace / drop for PR 434 | |
+| `T-ST-3`, `T-ST-4` | ml-engineer | Unchanged: blocked, held | |
+
+**Limits.**
+
+- Point 1 of the derivation rests on "the screen found the labelled stretch". The screen says only that the
+  week holds some exact run of 2 h. The probe's run length and verdict word test it.
+- H2 is reasoning. The dwell values, the noise floor and the week lists of M2 were not seen.
+- Three cases cannot prove a calibration rule; the probe explains two losses, it does not rate the calibration.
+- The probe replays `detect` on the stored params over the whole file. It equals the product's detection for
+  `stuck_tolerant` as read (`site_detection_runner.py:1147-1154`, `:1020`); a difference between its count and
+  the stored rows is itself a finding, not an error to tune away.
+- The work file of a probe child holds levels of the tenant file. It is written outside the repository only,
+  as the episode files of `T-ST-1` are.
+- The situations for R02 are candidates, not findings.
+
+#### 11.7.9 Amendment of 2026-12-25: M3 confirms H2; the rolling-z weeks stay as a calibration screen, only the alerts are narrowed (`T-ST-3b`)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/m3-result-and-brief-2026-12-25.md`. This amendment
+adds the tasks `T-ST-6`, `T-ST-3b` and `T-ST-7`, rewrites `T-ST-3`, marks `T-ST-3a` as dropped, adds one note
+to `T-ST-4` and this section. `T-ST-4` **stays held for Eugene**. No alerting switch, no live tick code and no
+pair check is touched.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: `src/api/services/site_detection_data.py` (all); `src/api/services/cold_run_upload.py:270-590`;
+`src/api/services/upload_portions.py:225-765`; `src/api/services/anomaly_episode_writer.py:1-420`;
+`src/models/episode_grouper.py` (all); `src/models/scoring/stream_stages.py:400-535`;
+`src/models/cold_run_detector.py:1-110`; `src/api/services/site_detection_runner.py:500-770`;
+`src/workers/upload_consumer.py:560-750`; `src/config.py:500-522`, `:2618-2633`, `:2880-2902`;
+`alembic/versions/048_greenhouse_regime_periods.py`; `tests/db/test_greenhouse_regime_periods_migration.py:1-70`;
+`tests/api/test_site_detection_data.py:1-130`; `tests/research/control_set/statistical_arms.py` (all) and a Grep
+of `switches.py`. **Not read:** the M3 output (on the Mac; only the brief's summary is used),
+`tests/research/control_set/stuck_probe.py` (not in this checkout), `tests/parity/_upload_synthetic_base.py`,
+`src/db/upsert.py`, `src/db/models.py` beyond the class lines, `site_detection_timer.py`,
+`site_channel_declaration.py`, the test files named in the tasks beyond the lines cited.
+
+**M3 (Mac, 2026-12-25, free; run A on `main` `6cead446`, run B on `T-ST-3a` + `main` `2b487a41`; the brief's
+figures, not targets).** By the pre-registered rule of §11.7.8:
+
+| Reading | Result |
+|---|---|
+| R08, R09 in `statistical_off` and `statistical_narrow`, run A and run B | `cleared_by_dwell`; `level_at_dwell` true, `level_at_dwell_today` false; `detect_stored` 0, `detect_no_dwell` 1. **H2 holds**: the stretch is detected and a learned dwell value clears it |
+| Teaching weeks that are not calibration weeks today | run A: R08: 39 (the case week itself, a rest of 240 min) and 41; R09: 41 and 43. Run B: 41 (R08, R09), 43 (R09). The frozen-run screen removed week 39 only |
+| Weeks only in the arm | run A: 39, 41, 42, 43, 45; run B: 41, 42, 43, or 37, 41, 42, 43, 45. They are the weeks the rolling-z rule flags today on pipe, deficit and canopy columns |
+| `T-ST-3a` alone (run B, arm `today`) | calibration weeks 29, 30, 32 to 36, 38 instead of 32 to 36, 38, 40, 44. R08, R09, R10 still found. R11 `stuck_tolerant` 11 → 1, R01 2 → 0, R02 5 → 16 (13 of the 16 are short, 11 distinct levels: jittered plateaus), R13 0 → 1, G05 2 → 1. `run_all` 9 of 23, no case changes its result |
+
+**What it says.** The rolling-z rule has two jobs. (a) It alerts. (b) By condition (b) of the clean-week
+choice, every week it flags, on any column, is kept out of the calibration of every site detector. R05 to R07
+need (a) silenced on pipe, deficit and canopy columns. R08 and R09 need (b) kept: without it weeks 41 and 43
+(and 39) teach rest levels at the level at which R08 and R09 are frozen. The two jobs are joined only because
+the flagged rows are stored as `anomaly_episodes` rows (`upload_portions.py:698-714`,
+`cold_run_upload.py:390-395`, `site_detection_data.py:232-249`).
+
+**Decision 1: separate the two jobs. The rolling-z weeks are stored as a screen of their own; the alerts get
+an allow-list.** This is the orchestrator's proposal; the architect agrees and chooses the form.
+
+| Option | For | Against |
+|---|---|---|
+| **A. A table of screen spans, written by the upload from the full rolling-z rows, read by `_blocked_weeks` (chosen)** | The blocked weeks stay today's, by construction and not by a new rule: same scoring, same suppressions, same severities. Stored, so the timer, a declaration re-run and a later recalibration see the same weeks as the upload. No reader of `anomaly_episodes` changes. Rows written before this change keep blocking through condition (b) as they do today: no backfill | One additive table and migration. The untyped rule stays in the code as calibration input (R2 of §6 is met for alerts only), so the prune pass cannot delete the rolling-z stage while the screen reads it. Point 4 of §11.7.7 stands: the guard was an accident; this makes it deliberate, it does not make it justified |
+| B. Pass the spans in memory from the upload to `run_site_detectors` | No table | The timer and the declaration re-run have no spans: the weeks move at the next recalibration (option E of §11.7.7 was rejected for this) |
+| C. Keep the rows in `anomaly_episodes` under a hidden mode or path | No new table | 19 files under `src/` read that model (Grep); each needs a filter, and so does the control set's reader. Option C of §11.7.3, rejected there |
+| D. The runner recomputes rolling z from the raw rows | No storage | Cannot equal the upload's result: that is scored in chunks with a carry, a fault-window suppression and a pair suppression. Cost at every calibration |
+| E. Narrow the scoring and keep the frozen-run screen (PR 434) | Already built | Measured twice: loses R08 and R09 (M2, M3) |
+| F. Accept the loss of R08 and R09 | No code | Two confirmed signals; only Eugene's words |
+
+**The screen (what `T-ST-3b` builds).**
+
+- **Rows.** The rows that today become `statistical` high anomalies: the rolling-z details after the
+  fault-window suppression and the pair suppression, of severity `critical` or `warning`
+  (`upload_portions.py:634-649`, `:698-712`), on **every** column, the pair marker row `psychrometric` included.
+  They are grouped per column with the episode gap rule (`group_alerts_into_episodes`) and merged where they
+  overlap or touch (as `persist_upload_episodes`, `anomaly_episode_writer.py:338-347`). Without LSTM alerts
+  (B9) these spans are, row for row, the `(channel, onset_ts, end_ts)` of today's `statistical` rows.
+- **Store.** Table `calibration_screen_spans` (model `CalibrationScreenSpan`): scope, `source` (`rolling_z`),
+  `channel`, `onset_ts`, `end_ts`. One row per (scope, source, channel, onset); a re-upload rewrites `end_ts`.
+  Written by both upload paths right after `persist_upload_episodes`, under the same condition.
+- **Read.** `_blocked_weeks` gets condition (e): a screen row of the scope that overlaps the week blocks it,
+  with the overlap test of condition (b) and the same rule for marked regime periods (ADR-107 D5).
+- **Reach: every kind, as condition (b) today.** The brief says "the screen of `stuck_tolerant`". Condition (b)
+  blocks the week for every site detector, so a screen for one kind would move the weeks of the pair checks
+  when the alerts are narrowed. "Exactly today's weeks" is kept for all bindings; the byte-equal test checks
+  all of them.
+- **Why the weeks are equal.** A week is blocked when a stored span overlaps it. The spans are chains of hits
+  no more than `EPISODE_GAP_SECONDS` (600 s, `config.py:2255`) apart, so a span overlaps a week only when a hit
+  lies in it. The screen holds every hit the alerts held; narrowing the alerts removes rows from
+  `anomaly_episodes` only.
+
+**The alert allow-list.** `ROLLING_Z_ALERT_COLUMNS` in `src/config.py`: `None` (every scored column may alert,
+today's behaviour), or a tuple of exact column names. `finalize_scores` builds the screen from the full list,
+then keeps for the response, the summary, the episodes and the stored rows only the details whose column is
+allowed; the pair marker row is kept when both air columns are allowed. With `None` the response is today's,
+value for value. Rolling z **scores** as today in every state of the list: `_scored_columns` is not changed
+(the old `T-ST-3` narrowed it; that is withdrawn).
+
+**Owners and order.** The allow-list is a detector property (ml-engineer, `src/config.py`); the filter, the
+store and the reader are in `src/api/`, `src/db/`, `src/workers/` and `alembic/` (backend-engineer). One task
+never spans two owners, so the constant comes first, inert.
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-ST-6` | ml-engineer | `ROLLING_Z_ALERT_COLUMNS = None` and the predicate `is_rolling_z_alert_column`; nothing calls it | none |
+| `T-ST-3b` | backend-engineer | The screen table, its writer in both upload paths, condition (e), and the alert filter in `finalize_scores` (a no-op while the list is `None`) | none: the screen rows repeat rows that already block |
+| `T-ST-7` | qa-engineer | The arms of `statistical_arms` set the allow-list (narrow: the two air columns; off: empty) instead of cutting the scoring; the report says per arm whether the calibration equals `today` | none (tests only) |
+| Mac run M4a | a person on Eugene's Mac | `statistical_arms` on `origin/main` after `T-ST-3b` and `T-ST-7`; the report is committed | none |
+| `T-ST-3` | ml-engineer | The list becomes `("temperature", "humidity")` | **P1, P2, P3 end** (upload alerts); calibration weeks unchanged |
+| Mac run M4b | a person on Eugene's Mac | `run_all` on `origin/main` and on the branch of `T-ST-3` | none |
+| `T-ST-4` | ml-engineer | **Held** for Eugene, as before | |
+
+**The byte-equal test.** In CI (`T-ST-3b`): one generated file of several weeks, with rolling-z events on a
+pipe or deficit column in some weeks, is uploaded with persistence once with the list `None` and once with the
+two air columns. The screen rows, the clean weeks of `select_clean_weeks` and the stored calibration weeks of
+every site-detector binding are equal; in the second upload no `statistical` row lies on another column. On the
+Mac (M4a): the field `calibration_equal_today` of each arm.
+
+**Decision 2: PR 434 (`agent/T-ST-3a`) is dropped.** It is superseded: it changes the calibration weeks in
+another way than today's (weeks 29 and 30 instead of 40 and 44), it does not keep R08 and R09 in the arms, and
+alone it moves `stuck_tolerant` noise from R11 to R02 with no case gained. Its helper (the exact frozen-run
+test) is not kept: the screen needs no reading of raw rows. The task `T-ST-3a` stays in the task list marked
+DROPPED, so the record is kept and nobody dispatches it. Closing the PR and deleting the branch is the
+orchestrator's.
+
+**Decision 3: `T-ST-3` narrows the alerts and depends on `T-ST-3b` and `T-ST-7`.** Its change is one value in
+`src/config.py`. Its CI before/after (the snapshot of `T-ST-2` and the table tool) and its loss rule are as in
+§11.7.3 and §11.7.6. Its evidence gate reads the report of M4a.
+
+**M4, pre-registered. It is the orchestrator's merge condition, not a verifier check.** All runs with the same
+`set_version` and `cases_sha256`.
+
+M4a, `statistical_arms` on `origin/main` after `T-ST-3b` and `T-ST-7`:
+
+1. `calibration_equal_today` is true for the real and the generated upload in `statistical_narrow` and in
+   `statistical_off`.
+2. R08, R09 and R10 pass in all three arms.
+3. `statistical_narrow` has status `ok`, gains R05, R06 and R07 and loses nothing.
+4. For Eugene and `T-ST-4`, not a gate for `T-ST-3`: what `statistical_off` gains and loses.
+
+If 1 fails, the screen does not reproduce today's weeks: `T-ST-3` stays blocked and the differing bindings go
+to an architect pass. If 1 holds and 2 or 3 fails, the loss has a route outside the calibration: an architect
+pass, nothing is tuned. The report is committed as `tests/research/results/control_set_statistical_arms.json`.
+
+M4b, `run_all` on `origin/main` and on the branch of `T-ST-3`: R05, R06 and R07 pass on the branch; no case
+that passes on `main` fails on the branch. Otherwise the PR stays open for Eugene.
+
+**Expected, as reasoning and not as a target.** With equal weeks every site detector learns equal parameters,
+so the arms can differ from `today` only by `statistical` episodes. The narrow arm should then give what the
+filter of 2026-12-24 gave (12 of 23 on `f58d1fbb`, set v2; `main` and the set have moved since).
+
+**`T-ST-4`.** Not edited beyond one note. Its mechanism (`LEGACY_ROLLING_Z_ENABLED['batch'] = False`) would
+stop the scoring and so the screen, and lose R08 and R09 again; with the allow-list the same end is the empty
+tuple, which keeps the screen. It needs an architect pass before any dispatch, with Eugene's words as before.
+
+**Limits.**
+
+- Nothing is measured by the architect. That the screen rows equal today's `statistical` rows is read in the
+  code; `T-ST-3b` tests it and M4a measures the weeks.
+- Rows written before `T-ST-3b` block through condition (b), rows after it through (b) and (e). A scope whose
+  old `statistical` rows are deleted by hand loses their weeks' block; no code path that deletes them was
+  found (Grep of `delete(AnomalyEpisodeRecord` in `src/`: `regime_apply.py:154` only, by detector and id).
+- A re-upload chunked differently can give other onsets and so extra screen rows, as it gives extra
+  `anomaly_episodes` rows today.
+- With LSTM alerts on (not the product state since B9) a merged row carries another detector label and today's
+  spans can be cut differently; the blocked weeks are still the same, by the argument above.
+- The migration is additive and must be applied before the new code reads the table; the deploy order is the
+  one every earlier migration relied on and was not checked here.
+- After `T-ST-3` a pipe, deficit or canopy hit is in no response, no episode and no stored score; it still
+  costs its scoring time and still blocks its week. The reader of a calibration view cannot see why a week is
+  out: the screen rows are not shown anywhere.
+- Three cases cannot prove a calibration rule (§11.7.7). The screen keeps today's result; it does not rate it.
+
+**Scope amendment of 2026-12-25 (`T-ST-3b` only; no design change).** Goal: the orchestrator's brief
+`analysis/detection-refactor/t-st-3b-scope-brief-2026-12-25.md`. The worker stopped, correctly: both upload
+paths now call `finalize_scores_with_screen`, so the name `finalize_scores` leaves
+`src.api.services.cold_run_upload`, and two tests outside the task's scope patch exactly that name to capture
+the stuck carry after the flush (`tests/api/test_episode_grouping.py:116`,
+`tests/api/test_stuck_fault_upload.py:163`).
+
+| Option | For | Against |
+|---|---|---|
+| **A. The two test files join `files_scope`; their helpers patch the new name and assert that the capture fired (chosen)** | The tests keep observing the real call. A patch that never fires now fails instead of falling back to an empty `StuckCarry()`, which the helpers allowed until now. One task, one PR: `main` is never red between two merges | The backend worker edits two files under `tests/`. `CLAUDE.md` allows the tests of a task's own change when `files_scope` lists them |
+| B. Keep `finalize_scores` imported in `cold_run_upload` | No test edit | The patch applies and is never called: the capture is dead and the carry assertions run on an empty carry. A silent weakening |
+| C. A separate qa-engineer task for the two files | Owner by the table | It cannot pass before `T-ST-3b` and `T-ST-3b` cannot pass before it |
+
+The edit is limited to the two `_run_fixture_through_upload` helpers and their import blocks: wrap
+`finalize_scores_with_screen`, return its result unchanged, read the carry from the third value as before,
+count the calls and assert the count. No test function and no expected value changes.
+
+Every test patch of a name in the modules `T-ST-3b` edits was listed by Grep and is in the task's spec; none
+but the two above breaks. One harness is sensitive to how the screen is built:
+`tests/api/_episode_view_fixtures.py:151` requires exactly one call of
+`upload_portions.group_alerts_into_episodes` per upload, so the screen's grouping call stays in
+`calibration_screen.py`, as the task already says. That file is not in scope; a failure there is a build
+error, not a reason to move the test.
+
+Not verified (no shell): that the stream state of both fixtures carries a stuck state after the flush; the
+worker measures it and the helper asserts a non-empty carry only where that holds.
+
+**Test amendment of 2026-12-25 (`T-ST-3` only; no design change).** Goal: the orchestrator's brief
+`analysis/detection-refactor/t-st-3-tests-brief-2026-12-25.md`. The first run of `T-ST-3` was blocked,
+correctly. The change itself held (before/after table: gained R05 to R07, lost 0), but 27 tests failed in six
+files (the worker's measurement), one of them outside the task's scope. Cause: fixture A
+(`tests/fixtures/native_dec_stuck_fault.csv`) has rolling-z rows only on `measured_pipe_1_temp`,
+`measured_pipe_2_temp`, `measured_hd` and `measured_plant_temp`, none on `temperature` or `humidity`. Many
+tests use it as "an upload with rolling-z rows and rule episodes besides `stuck_fault`"; with the allow-list
+at the two air columns it has neither. The task's earlier rule (re-point the event to an air column) cannot
+be built on that fixture.
+
+| Option | For | Against |
+|---|---|---|
+| **A. The mechanism tests set `ROLLING_Z_ALERT_COLUMNS = None` through one test helper, in the same task; new tests at the product default where a generated base gives air-column rows (chosen)** | The tests test what they tested before, on the same fixture, with the same numbers: the allow-list is a product switch and `None` is the behaviour before `T-ST-3`. One helper, so one grep lists every test on the `None` path. One task, one PR: `main` is never red between two merges | These tests no longer run at the product value. A defect that shows only with a narrowed list is theirs to miss; the new tests and the snapshot cover that path, on fewer situations |
+| B. Change fixture A, or point the tests at a new fixture with air-column events | Tests at the product value | Fixture A is the pinned reference of the stuck work (golden labels, pinned counts 75/0/75, the pipe-1 episode of 2026-12-16). Every moved number would be a new expectation written to fit the change |
+| C. Move the expectations to "no statistical row" | Small diff | The tests become vacuous: chunk invariance of an empty set, a recovery tag on no episode. A silent weakening |
+| D. A qa-engineer task for the tests, before or after | Owner by the table | Before: nothing fails yet, and a pin of `None` on a value that is `None` proves nothing. After: `T-ST-3` cannot pass its gate. `CLAUDE.md` allows the tests of a task's own change in its `files_scope` |
+| E. One pin for the whole test session (`conftest.py`) | No per-file edit | Every upload test would leave the product value without saying so, the new default would be tested nowhere by accident, and the next reader could not tell which path a test is on |
+
+**What pins what after `T-ST-3`.**
+
+- The mechanism tests (chunk invariance, baseline exclusion, recovery tag, grouping, routing of stuck rows,
+  episode persistence, the explanation offer) pin the **`None` path**. Each enters
+  `tests/_rolling_z_alert_list.every_scored_column_alerts()` around the upload it reads.
+- The **production value** is pinned by `tests/parity/test_upload_statistical_snapshot.py` (nine generated
+  situations through the upload path), by `test_default_allows_the_two_air_columns_only`
+  (`tests/models/test_rolling_z_alert_columns.py`) and by the acceptance of `T-ST-3` (the value printed from
+  `src.config`, the before/after table, two mutation checks on the value).
+- Three new tests run a mechanism at the production value on air-column rows: chunk and async invariance of
+  the hit set and episode grouping on the generated case `humidity_step`, and the routing of stuck rows
+  beside a non-empty statistical temperature list. The recovery tag and exact-column attribution get no new
+  test: `tests/api/test_recovery_tag_window.py` and `tests/api/test_collision_coverage.py` already run them on
+  `temperature` with hand-written rows and do not depend on the list.
+- One existing expectation moves because it states the product default itself:
+  `tests/research/control_set/test_statistical_arms.py::test_today_arm_sets_nothing` (a child process; the arm
+  `today` now equals the arm `statistical_narrow`).
+
+The pin has to be active when the upload runs, not when the assertion runs: several classes upload in an
+autouse fixture and several modules cache responses. The task gives the rule per file and proves it by a
+mutation: with the helper made to set nothing, the six files fail again and the new tests still pass.
+
+**Files.** Measured in the first run: `tests/workers/test_stat_chunk_invariance.py`,
+`tests/workers/test_baseline_exclusion.py`, `tests/api/test_recovery_tag_fixture_a.py`,
+`tests/api/test_fixture_a_chunk_invariance.py`, `tests/api/test_episode_grouping.py`,
+`tests/api/test_stuck_fault_upload.py`. Found by reading, not run: `tests/models/test_episode_span_contract.py`,
+`tests/api/test_a8_fault_type_column.py` (through the harness `tests/api/_episode_view_fixtures.py`),
+`tests/api/test_anomaly_episode_persistence.py`, `tests/api/test_upload_episode_persistence.py`,
+`tests/api/test_site_detection_enqueue.py`, `tests/api/llm/test_f1_site_detector_alerts_e2e.py`,
+`tests/api/llm/test_explain_enqueue_upload_sites.py`, `tests/research/control_set/ai_check/test_cards.py`,
+`tests/research/control_set/test_statistical_arms.py`, `tests/research/control_set/test_leave_one_out.py`.
+The second group fails for one reason: `persist_upload_episodes` does not store `stuck_fault`, so after the
+narrowing fixture A stores no rule episode of its own. The worker measures the whole set first with one
+command and pins only what fails or is vacuous.
+
+**A product fact this makes visible (not new; it follows from §11.7.2).** An upload like fixture A (a frozen
+humidity sensor, rolling-z rows on pipes, deficit and canopy only) stores no rule episode of its own after
+`T-ST-3` and so offers none for an AI explanation, apart from linked site alerts. For the PR text.
+
+Not verified (no shell): every failure outside the six measured files; pytest's order of a module-level and a
+class-level autouse fixture (the mutation settles it); that the two generated situations give enough
+air-column rows for the new tests; whether `test_leave_one_out.py` fails at all (a child process that cannot
+be pinned: the task gives it an input with an air-column episode instead, assertions unchanged).
+
+### 11.8 Behaviour change 2: ranking after the rolling-z narrowing; the choice is `setpoint_not_reached`, shadow, probe first (2026-12-25)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/next-change-brief-2026-12-25.md`. Decision source: the
+orchestrator, on Eugene's standing rules (no real situation or true alarm lost; one behaviour change per PR;
+before/after on the control set; production flags and alerting untouched; a held item stays held). **No item of §9
+is marked decided by this section.** It ranks, chooses one change, and plans a probe and one build task that
+cannot start before the probe's reading.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; `tests/research/control_set/cases.json`, `score.py`, `types.json` (all),
+`episodes.py:1-330`, `stuck_probe.py:421-490` and its function list; `src/models/stuck_fault_detector.py:916-1171`;
+`src/models/site_detection/stuck_tolerant.py:1-175`, `:566-590`, `:886-1015` and its function list;
+`src/models/site_detection/registry.py`, `contracts.py` (all); `src/api/services/site_detection_runner.py:586-630`
+and Grep lines; `src/config.py:1127-1168`, `:2832-2836`, `:2972-3031`, `:3155-3228`;
+`src/vendors/channel_roles.py:78` (Grep); `web/features/anomalies/components/DetectorEpisodeCard.tsx:8-57`.
+**Not read:** the score file of the run in the brief (its figures are the brief's), the noise and spike stages,
+`pair_checks.py` and `residual_rule.py` beyond their function lists, `selection.py`, `site_detection_data.py`
+(read in earlier passes), any of the 25 test files that name the registry or the alerting switch.
+
+#### 11.8.1 What the eleven failing cases are made of
+
+State from the brief (Mac, `main` `aa7f0d92`, set v3): 12 of 23 pass. Each row below is the brief's count joined
+with what the code and the scoring rule say.
+
+| Case | Expects | Found (brief) | What decides it (read) | Ours to change now? |
+|---|---|---|---|---|
+| R01 humidity 100 % for a month | exactly 1, any type, on `humidity`; start within 6 h, end within 1 h (`cases.json:26-40`) | 20: `stuck_fault` 17, `stuck_tolerant` 2, `noise` 1 | **Finding F1** below | Yes, but three sources must go to one |
+| R02 cold weeks | exactly 1, any type, on `temperature` | 49: `pair_air_canopy` 43, `stuck_tolerant` 5, `statistical` 1 | 43 of 49 pieces are the pair check | **No**: the pair check is Eugene's |
+| R03 steady plant-air offset | 0 of `pair_air_canopy` | 4 | the pair check alone | No: Eugene's |
+| R04 humidity step 100 to 30 | exactly 1, start within 0.5 h | 1 `stuck_fault`, start out of tolerance | Its one match is a piece of the saturation freeze (F1), not a detection of the step. No detector of a humidity step exists (§3.1 row 4). The `statistical` piece it had before PR 444 is gone, so that piece was on `measured_hd` (inference from the two counts, not read) | Not in one change: a new humidity `level_shift` and F1 |
+| R11 normal winter week | 0, any type, six channels | 19: `stuck_tolerant` 11, `pair_air_canopy` 7, `spike_mad` 1 | Three sources | No single change: 7 are the pair check |
+| R12 normal spring week | 0 | 5: `stuck_tolerant` 4, `pair_air_canopy` 1 | Two sources | No single change: 1 is the pair check |
+| R13 normal summer week | 0 | 1 `noise` | The channel and the cause are not readable in code | Probe needed; any fix on one episode is tuning |
+| R14 setpoint flat, air far below | exactly 1 of type `setpoint_not_reached` on `temperature`; start and end within 48 h; none on the setpoint channel alone (`cases.json:674-691`) | 0 | **Finding F4** below | **Yes, additive** |
+| G06 humidity offset, G08 light drops | 1+ | 0 | Types §3.3 says are not detected (one humidity probe; lost relation) | No: a label question for Eugene, not a detector |
+| G09 humidity freeze with jitter, week 35 | 1+ of the stuck types | 0 | The rest-level rule clears it (ADR-102 section 10) | Held with the humidity rest work |
+
+**F1. The 17 `stuck_fault` pieces of R01 are the exact rule doing what it is written to do.**
+`WallclockStuckDetector` opens a freeze at a value, extends it while the next reading is within the channel's
+epsilon (0.01 for humidity, `config.py:1151-1156`), reports it once after 6 h and 12 samples (`:1141-1146`;
+`stuck_fault_detector.py:1150-1171`), and **any one reading outside the epsilon closes it and opens a new one**
+(`:1034-1085`). It has no rest state: 100.00 % is a frozen sensor to it. So a month at saturation with a few
+other readings in it is one alert per stretch of 6 h or more. `stuck_tolerant` leaves the same month alone
+(`"always": True`, `stuck_tolerant.py:57-60`; `config.py:3193`). The two rules give opposite answers on the
+limit, and neither gives the one a grower needs (§3.1 row 11, R7). The 2 `stuck_tolerant` and the 1 `noise`
+piece of R01 are not explained by this reading.
+
+**F2. The control set counts shadow episodes.** Every `site_detector_episodes` row is read, in either mode
+(`episodes.py:224-230`). So item 3 of Eugene's list ("hide `pair_air_canopy` alerts") changes what the grower
+is told and **does not change R02, R03, R11 or R12 in the score**. Whoever puts item 3 to Eugene should say so:
+either the score keeps counting what the product stores, or the set learns to ignore shadow rows, and that is a
+change of the measure (ADR-102), not of a detector.
+
+**F3. The orchestrator's guess, checked.** (a) R02 as "one situation in 49 pieces": true, but 43 are the pair
+check; merging or typing the rest leaves 44. (b) `stuck_tolerant` noise in normal weeks (R11 11, R12 4): real,
+but removing all 15 flips neither case while the pair check's 7 and 1 and one `spike_mad` stand. Gain today: 0
+cases. (c) R01: confirmed as the largest count with a cause read in code (F1), and it needs a chain, §11.8.6.
+
+**F4. R14 has no detector on the upload path, and everything a detector needs is already there.**
+
+- The setpoint rules are off for upload (`LEGACY_SETPOINT_RULE_ENABLED["batch"] = False`, `config.py:2832-2836`),
+  and where they are on they need a climate context no path sends (§8.2).
+- The channel has an inventory role: `calculated_heating_temp` is (`setpoint`, `heating_temperature_setpoint`)
+  (`channel_roles.py:78`). `stuck_tolerant` already finds the air and the setpoint by role for its heating rest
+  and calls the air "below the setpoint" by more than the air channel's clean noise floor
+  (`stuck_tolerant.py:894-940`, `:994-1003`; `config.py:3221-3224`).
+- A new kind is one file and one registry line (`registry.py:1-23`); the runner reads kinds by attribute, not
+  by id (`site_detection_runner.py:255-308`, `:337-343`); a kind whose switch is `False` writes shadow episodes
+  only (`config.py:3005-3023`). The web card names an unknown id by its words (`DetectorEpisodeCard.tsx:35-39`).
+- The score counts for R14 only a source that `types.json` maps to `setpoint_not_reached`; no source is mapped
+  to it today (`types.json:76-85`). One mapping line is needed.
+- **An added episode on `temperature` cannot fail a case that passes today.** The 12 passing cases are `1+`
+  cases (R08 to R10, G01 to G05, G07) or count `statistical` only (R05 to R07) (`cases.json`). It does add one
+  to R02's count (49 to 50; R02 is the same cold weeks, seen by its type at last) and would add to R11 to R13
+  if the rule fired in a normal week, which the probe reads before anything is built.
+
+#### 11.8.2 Ranking: (control set gain) x (low risk of losing a real case)
+
+Gain is in cases that change to pass. "Cause known" means read in code, not guessed.
+
+| Rank | Change | Item of Eugene's eight | Gain | What it could lose or hide | Cause known? | Size |
+|---|---|---|---|---|---|---|
+| **1** | **A shadow kind `setpoint_not_reached` on the air channel** | 8 (half) | **R14, +1**, if the probe's reading holds | **Nothing: it removes and changes no episode.** It adds shadow episodes | Yes (F4). The rule's behaviour on the real year is not: probe first | probe + 1 build PR |
+| 2 | Humidity at its limit: `pinned_at_limit` (additive, shadow), then the exact rule leaves the limit alone, then the two other sources yield | 4, part of 2 | R01, +1, only after the **third** PR; 0 after the first two | Step 2 removes the only thing that reports a probe truly stuck at 100.00 % today; R04 loses its one (wrong) match. Must come after step 1 | F1 yes; the 2 + 1 other pieces, the gaps inside the month and the longest clean rest at the limit: no | probe + 3 PRs |
+| 3 | The `noise` episode of R13 | 22 | R13, +1 | `noise` carries generated cases (G03; the step of G04 by §3.1 row 4). A change fitted to one episode is tuning on the set | No | probe, then unknown |
+| 4 | `stuck_tolerant` noise in normal weeks | 2, 3 of §9 | **0** today (F3) | R08 to R10 rest on the same detector (§11.7.7 to §11.7.9) | No (which channels, which rests) | probe, then unknown |
+| 5 | A humidity `level_shift` for R04 | 8 (other half) | 0 until rank 2 is done | Nothing (additive) | Yes: no detector | new detector |
+| 6 | Live risk rules off; LSTM shadow only | 6, 7 | 0: the set scores the upload path (§11.5.1) | As §8.4 C11, §9 item 6 | Yes | small, but invisible to the set |
+| – | Hide `pair_air_canopy` | 3 | Eugene's. 0 in the score as it counts today (F2) | 41 true episodes by our rules | | |
+| – | Deficit checks | 5 | held (§11.5.7) | | | |
+
+#### 11.8.3 Decision: rank 1
+
+| Option | For | Against |
+|---|---|---|
+| **A. `setpoint_not_reached`, shadow, probe first (chosen)** | The only change that can gain a case in one PR. Additive: the standing rule "nothing lost" holds by construction, so the PR need not wait for Eugene on a loss. It is the type that sees what no limit and no relation can (§9 item 13: weeks of air at 7 to 11 °C). §9 item 13 already recommends "measure on the real file first" | A new kind, not a simplification. One more shadow episode in the list for R02's weeks. Its rule is designed without having seen the year: the probe may say no |
+| B. The R01 chain (rank 2) | The largest count; ends a contradiction between two stuck rules | No case gained before the third PR; its second step is a real hide risk; three unknowns need a probe of their own |
+| C. Probe both A and B in one Mac run | Saves a round later | Two questions in one task and one reading; the brief asks for one. The next pass plans B's probe (§11.8.7) |
+| D. `stuck_tolerant` noise first (the brief's guess) | Many pieces | 0 cases (F3), and the detector that carries R08 to R10 |
+
+Eugene is not asked to decide item 8 or item 13 of §9 by this: the kind is shadow, its switch is `False`, and a
+`True` needs a recorded gate (ADR-030 §9). He is **told** that a new kind of episode appears in the stored list.
+
+#### 11.8.4 The rule, fixed before any run (rule D24)
+
+Type 8 is owned by **P**: a margin and a duration (§3.1 row 8). The site's own clean weeks give the margin; one
+day gives the duration. No number is typed except the day.
+
+- **Channels.** Air = a usable channel of (`indoor_sensor`, `air_temperature`); setpoint = a usable channel of
+  (`setpoint`, `heating_temperature_setpoint`) (`config.py:3221-3224`). The binding is on the **air** channel;
+  the setpoint is a context channel (`Bound.context_channels`). So the episode's subject is the air (R5: a
+  setpoint is never a subject; R14 expects none on the setpoint channel), and a clean week is judged on the air.
+  No setpoint channel: inactive with the reason.
+- **Statistic.** `deficit(t) = setpoint(t) - air(t)` where both are finite. `deficit24(t)` = its mean over the
+  trailing 24 h `(t - 24 h, t]`, defined when the window holds at least half of the samples the clean cadence
+  expects (the "at least half" rule of `stuck_tolerant.py:140-142`). One day, because the setpoint and the sun
+  both have a daily cycle: a morning in which the air lags a raised setpoint, or a cold hour, averages out.
+- **Calibration, clean weeks only.** `noise` = the air channel's clean noise floor, `max(robust std of first
+  differences, smallest step)` (`light_level.noise_floor`; the margin of the heating rest,
+  `stuck_tolerant.py:936-937`). `peak` = the largest `deficit24` in the clean weeks, each week by itself.
+  `threshold = max(peak, noise)`. Not usable when no clean window is defined.
+- **Detection.** A sample is flagged when `deficit24(t) > threshold`. Flagged samples no more than
+  `SITE_DETECTOR_EPISODE_GAP_MINUTES` apart are one episode (`budget.merge_runs`). Onset = the first flagged
+  sample (up to a day after the shortfall began; causal, nothing is back-dated).
+- **Why the budget holds.** By construction no calibration week holds an episode, as with the cap of R7.
+- **What it says.** "The air stayed below its heating setpoint, on the average of a day, by more than in any
+  clean week." It does not say why (heating failed, undersized, switched off, or a wrong setpoint).
+
+Rejected forms: a fixed margin in °C (a typed number; the built rule gave 25 / 34.4 episodes per clean week,
+ADR-014 §8 B7); `residual_rule` on air minus setpoint (two-sided, per hour: a sunny day far above the setpoint
+would be a finding); a per-sample margin with the longest clean run as the duration (a house that hovers at its
+setpoint is "below by more than noise" once an hour all winter).
+
+#### 11.8.5 Tasks, the Mac run M5 and its reading
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-SP-1` | qa-engineer | The probe: rule D24 in test code on the real upload's stored rows, scored against R14, R02, R11, R12, R13; the source mapping in `types.json` | none (tests only) |
+| Mac run M5 | a person on Eugene's Mac; free; one real upload | The probe's one command. The counts-only report is committed as `tests/research/results/control_set_setpoint_probe.json` | none |
+| `T-SP-2` | ml-engineer | The kind `setpoint_not_reached` with rule D24, registered, switch `False`. **Its STEP 0 reads the committed report and stops unless reading 1 holds** | **new shadow episodes** (upload and timer) |
+| Mac run M6 | a person on Eugene's Mac | `run_all` on `origin/main` and on the branch of `T-SP-2`, same `set_version` and `cases_sha256` | none |
+
+**M5, pre-registered.** The report has one verdict word; the first that applies:
+
+| Word | When | Then |
+|---|---|---|
+| `no_binding` | no air or no setpoint channel by role, or the air binding has no stored calibration weeks | blocked; an architect pass |
+| `not_usable` | the threshold cannot be computed on the calibration weeks | architect pass |
+| `missed` | no rule episode overlaps R14's window | The per-week peaks say whether a calibration week holds a cold spell. Architect pass; nothing is tuned |
+| `pieces` | more than one rule episode in R14's window | The gap counts say how the shortfall is interrupted. Architect pass (a merge rule on that evidence, or Eugene's word on "exactly one") |
+| `limits` | exactly one, and its start or end is outside R14's 48 h | The case note says the period limits are not confirmed: Eugene is asked about the label. The rule is not moved toward the label |
+| `normal_week` | R14 would pass, and a rule episode overlaps the window of R11, R12 or R13 | The threshold of the calibration weeks does not hold in another season. Architect pass; nothing is built |
+| **`go`** | R14 would pass and no rule episode overlaps R11, R12 or R13 | `T-SP-2` is built exactly as §11.8.4. Every rule episode outside R14's window is listed (week, duration band) and shown to Eugene with the PR: each is "air below setpoint as never in a clean week", a candidate real situation, not a gate |
+
+Nothing is built on any word but `go`, and no number of §11.8.4 is changed after the run.
+
+**M6, pre-registered, the orchestrator's merge condition (not a verifier check).** R14 passes on the branch; no
+case that passes on `main` fails on the branch; R02's count rises by the episodes on `temperature` in its
+window (expected one). Otherwise the PR stays open and nothing is tuned.
+
+#### 11.8.6 What the change could hide, and what it costs
+
+- **It hides nothing**: no existing rule, episode, alert, switch or production variable is touched. Live tick
+  code is untouched; the kind runs where every site kind runs (after an upload, on the timer).
+- **What it cannot see** (so nobody reads silence as health): a shortfall that also sits in the calibration
+  weeks (the first run calibrates on the file that holds the fault, ADR-102 D5; R14's weeks are outside today's
+  calibration weeks only because other rows block them, §11.7.9); a shortfall shorter than about a day; a site
+  without a setpoint channel; a setpoint that is itself wrong reads as "air below setpoint".
+- **It is shadow.** R14's situation is stored and shown as a shadow episode; no grower is alerted. An alert is
+  a later gate with Eugene (R10).
+- **More episodes in the list.** R02's weeks get one more; R3 (one subject, one period, one episode) is not
+  built, so the pair check's pieces stand beside it.
+- **A period marked empty or without crop** (ADR-107) may be a house with the heating off on purpose. How the
+  runner treats a new kind inside a marked period was not read; `T-SP-2` reports it.
+- **Tests that pin the list of kinds.** 25 test files name the registry or the switch (Grep); none was read.
+  `T-SP-2` has the three under `tests/models/` in scope and stops and reports on any other.
+
+#### 11.8.7 Next in line: the R01 chain (not planned here)
+
+*Update 2026-12-28: Eugene answered for R01. The probe and step 1 are planned in §11.9; steps 2 and 3 stay
+unplanned.*
+
+Order fixed now so that no step loses R01's signal: (1) `pinned_at_limit`, shadow, additive; (2) the exact rule
+leaves a rest at the limit alone on upload; (3) the remaining `stuck_tolerant` and `noise` pieces. Its probe
+must read, before any of it: the runs at the limit inside R01's month and the gaps between them; the longest
+rest at the limit in the clean weeks (the cap of R7); the level and the kind of the 2 `stuck_tolerant` pieces
+and the channel of the `noise` piece; and which freeze R04's `stuck_fault` match is.
+
+#### 11.8.8 Limits
+
+- Every count of §11.8.1 is the brief's; the score file was not read. F1 explains why pieces form, not why 17.
+- Rule D24 is designed blind. "The air is 7 to 11 °C against 18" is [R]'s and the case title's, not read.
+- `threshold` is a maximum over at most 8 weeks: one cold clean day raises it. The per-week peaks of the probe
+  show how close other weeks come.
+- One case cannot prove a rule. `go` says the rule keeps R14 and is silent in three normal weeks, no more.
+- That the pooled clean weeks of a kind bound to the air channel are those of `stuck_tolerant` on the same
+  channel is read at `site_detection_runner.py:617-625` (same channels, same call); `stuck_tolerant` has no
+  per-season pooled weeks by the earlier reading (§11.7.7). The probe uses that binding's stored weeks.
+- The probe's rule and the kind are two implementations until `T-SP-2` lands a test that they agree.
+- No score and no test count is briefed.
+
+#### 11.8.9 Amendment of 2026-12-27: M5 reads `pieces`; one episode per run of overlapping day windows (rule D24a); `T-SP-2` re-planned
+
+Goal: the orchestrator's brief `analysis/detection-refactor/r14-pieces-brief-2026-12-27.md`. Decision source:
+Eugene, "proceed with R14" (2026-12-27 19:42), and his standing rule (the recommended option, quality first).
+This is the architect pass that the word `pieces` calls for (§11.8.5). **Eugene has not agreed to relabel R14;
+nothing here changes a case, a label or a count expectation.**
+
+Plan only. The architect has no shell: nothing was run. Read for this pass: the brief; §11.8.1 to §11.8.8;
+`tests/research/control_set/setpoint_probe.py` (all), `score.py:60-170`, `cases.json` (R02, R11 to R14),
+`test_setpoint_probe.py:205-255`, `episodes.py:217-228` (Grep), `run_all.py:1-45`;
+`src/models/site_detection/budget.py`, `contracts.py`, `registry.py`, `selection.py` (all),
+`regime_activity.py:292-470`, `pair_checks.py:300-362`, `site_context.py:332-367`;
+`src/api/services/site_detection_runner.py:1-40`, `:296-343`, `:905-1225`, `site_detection_timer.py:96-131`,
+`site_detector_store.py:220-286`, `cold_run_upload.py:452-471`; `src/config.py:2980-3027` and the four lookback
+constants (`:3036`, `:3051`, `:3123`, `:3159`); `tests/models/test_site_detection_contracts.py:41-50`,
+`test_site_detection_switch.py:72-83`, `test_site_detection_kill_switch.py:128-162`.
+**Not read:** the M5 report file. **It is not in this checkout**
+(`tests/research/results/control_set_setpoint_probe.json` does not exist), so every M5 figure below is the
+brief's. The architect cannot write under `tests/`, and the brief's text cannot rebuild the file (two of its
+figures are rounded, the hash is cut): task `T-SP-1c` commits the file as it was written on the Mac.
+
+**M5 as briefed** (`main` `4736e917`, set v3): verdict `pieces`; R14 fail, reason `count`, 6 rule episodes
+matched; R02 window 6; R11 = R12 = R13 = 0; air `temperature`, setpoint `calculated_heating_temp`, usable,
+coverage 100; 7 rule episodes in all, one outside R14 (week 0, under 1 day); gaps between flagged samples inside
+R14's period: 4 of 60 to 360 min, none shorter, none longer; calibration weeks 32 to 36, 38, 40, 44, each with
+peak 0; flagged samples in weeks 45 to 51 (about 900 to 2016 a week), none in week 52.
+
+**What the counts say (deduced from the report's own definitions, not measured again).**
+
+- *F5. The threshold is the air sensor's noise floor.* `peak_percent` is `floor(100 * week peak / threshold)`,
+  not below 0 (`setpoint_probe.py:444-447`), and `threshold = max(peak, noise)` (`:198`). If the largest clean
+  peak were the threshold, one calibration week would read 100. All eight read 0, so in every calibration week
+  the day-mean of the air stayed at or above the setpoint, and the rule as calibrated says "the air's day mean
+  is below the setpoint's by more than sensor noise". The margin was learned in weeks where heating demand is
+  never missed, not in a winter. It still held in the winter week R11 (0 episodes).
+- *F6. Four of the five splits are gaps of one to six hours; the fifth is not in the report.* Six pieces have
+  five splits. `gaps_in_period` counts a gap only when both ends lie inside `expected.period`
+  (`setpoint_probe.py:430-441`), and a run splits at 60 min or more (`budget.py:25-44`). Four counted gaps of 60
+  to 360 min are four splits. The fifth split has an end outside the period (R14's window is the period plus
+  48 h on each side, `score.py:68-72`); its length is unknown.
+- *F7. What the gaps are is not known.* A gap between consecutive flagged samples is either samples that were
+  not flagged or samples that are missing: the report cannot tell them apart. With a threshold at the noise
+  floor and the air "7 to 11 °C against 18" ([R]'s words, not read), an unflagged hour inside the shortfall is
+  less likely than a missing one. Not measured; the rule below does not depend on which it is.
+- *F8. The week-0 episode starts in the file's first week*, where the trailing window is shorter than a day by
+  construction (a week or file frame starts with no history; `deficit24` is defined from half a day,
+  `setpoint_probe.py:159-167`). Whether that is its cause is not measured. `T-SP-1b` adds one boolean that says
+  it. The half-day rule is **not** changed: it is a number of §11.8.4, fixed before the run.
+
+**Decision 1: rule D24a. Flagged samples less than one window apart are one episode.** Everything of §11.8.4
+stays. One sentence changes: the merge gap is the rule's own 24 h window instead of
+`SITE_DETECTOR_EPISODE_GAP_MINUTES` (`budget.merge_runs(flagged, 24 h in minutes)`; "less than" is
+`merge_runs`'s own comparison).
+
+Why this and no other gap: `deficit24(t2)` is the mean over `(t2 - 24 h, t2]`. A flagged sample `t1` lies in
+that window exactly when `t2 - t1 < 24 h`. Two flagged samples less than a day apart are therefore judged on
+partly the same readings: they are not two findings. An episode ends only when a whole window passes with no
+flagged sample. The 60 min gap belongs to detectors that judge a sample or an hour; this one judges a day, at
+its start (onset up to a day late, §11.8.4) and now at its end and inside.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Merge gap = the rule's window (chosen)** | No new number: the day is the one number D24 already types. Does not read R14's label, period or count. Follows from the statistic, so it holds for any site and cadence. Merging joins flagged samples and never makes one | Chosen after M5 showed gaps under six hours, so it is not blind: M6 is its only test, on one case. A shortfall that truly stops for less than a day and resumes is one episode |
+| B. Gap from the clean weeks' own sampling gaps (the longest gap between air samples in a clean week) | A site number, not typed | Clean weeks are chosen for coverage (`SITE_DETECTOR_CLEAN_WEEK_MIN_COVERAGE`), so their longest gap may be one cadence step, and the rule would then merge nothing. It also assumes the gaps are missing data (F7) |
+| C. One episode per run of calendar days whose day mean is below | Easy to say | Needs a day boundary and a time zone (two conventions); the same result as A at a coarser grain |
+| D. A typed gap of six hours | Fits the four counted gaps | A number read off R14's own gaps: tuning on the label |
+| E. Raise `SITE_DETECTOR_EPISODE_GAP_MINUTES` | One constant | Changes every site kind; a typed number |
+| F. Keep the pieces and expect "1+" for R14 | No rule change | A relabel. Eugene has not agreed |
+
+**How D24a acts elsewhere (by construction, from M5's counts).**
+
+- *R11, R12, R13.* Merging creates no flagged sample. An episode covers time without flagged samples only
+  between two flagged samples less than 24 h apart. Each normal week has no flagged sample and is seven days
+  long, so no episode can start in it, end in it or bridge it. They stay 0.
+- *Calibration weeks.* The same argument: M5 shows no flagged sample in any of them, and no gap under 24 h can
+  span a week. "No calibration week holds an episode" (§11.8.4) still holds. A flagged sample in the first day
+  of a calibration week (the whole-file frame carries history that the week's own frame lacks) was possible
+  under D24 and stays possible; M5 shows none.
+- *R14.* The four counted gaps (60 to 360 min) close. The fifth split closes only if it is under 24 h (F6). So
+  one or two episodes; M6 says which.
+- *R02* (same weeks, any type): its count rises by the kind's episodes in its window, as §11.8.5 said.
+- *Week 0.* Unchanged: one short episode; no other flagged sample is within a day of it (7 = 6 + 1).
+
+**Decision 2: `T-SP-2` is built before a `go`, and merged only on M6.** §11.8.5 said nothing is built on any
+word but `go`. Eugene's "proceed" and this pass replace that sentence for the build; the merge keeps its gate.
+Rejected: a second probe run on the Mac before the build (the amended probe on `main`, then the build, then
+M6). It costs one more round with a person at Eugene's Mac and protects only against building a shadow,
+additive kind that M6 then holds back, which the merge condition already does. M6 runs the amended probe and
+the score in one session.
+
+**Decision 3: on the timer path the kind continues its stored episode (finding F9).** The store keys an episode
+by its onset (`site_detector_store.py:233`). A timer run covers `[mark - lookback, newest]`
+(`site_detection_timer.py:111-127`), so a shortfall that lasts weeks gets a new onset, and a new row, on every
+run. The control set scores uploads only and cannot see this. The runner already has the remedy (ADR-107 D7,
+ADR-109 D7/D8; `site_detection_runner.py:919-984`, `:1032-1042`): a kind with `continues_episodes = True` and
+`episode_gap_hours` takes the stored onset when it starts within that gap of the stored row. The kind sets
+`episode_gap_hours` to the same window and offers `continued_from` so the duration counts from the stored onset
+(the pattern of `regime_activity.py:445-468`). This replaces "do not set `continues_episodes`" in the first
+plan of `T-SP-2`. Limit taken over with the mechanism: for a row left ongoing the reference is `updated_at`
+(wall clock), so a later upload of old data can be joined to it across a long data gap.
+
+**Decision 4: the kind's lookback must not widen the frame of the other kinds (finding F10, task `T-SP-2a`).**
+The runner loads one frame for all kinds from `span_start - max(lookback_hours)` (`:1135-1153`). Today that
+maximum is 12 h (`stuck_tolerant`, `config.py:3159`; the pair checks 6 h, `:3123`; the empty-house kind 2 h,
+`:3051`). A kind that needs a day of history would hand every other kind a longer frame on each timer run and
+on each upload with stored rows before it; their onsets can move and write new rows. The first plan of `T-SP-2`
+(`lookback_hours = 24.0`) called itself additive and was not, off the control set's fresh database.
+
+| Option | For | Against |
+|---|---|---|
+| **A. A class attribute `private_lookback = True`: such a kind's lookback loads more rows but the other kinds get the frame cut at their own shared maximum (chosen)** | With no such kind the runner does exactly what it does today, so `T-SP-2a` changes no behaviour and can be verified alone. `T-SP-2` is then additive on every path | A second owner (backend-engineer) and one more task before `T-SP-2` |
+| B. Accept the wider frame and tell Eugene | No runner change | A second, unmeasured behaviour change in the same PR, on kinds that alert (`stuck_tolerant`, `pair_air_canopy`) |
+| C. Give the kind a lookback of 12 h | No runner change | The statistic is a day mean; a half-day window at every run's head judges nights alone |
+| D. Cut every kind's frame at its own lookback | Simplest rule | Changes today's frames of the pair checks and the empty-house kind |
+
+The kind's lookback is two windows (48 h): one so that the statistic is complete at `span_start`, one so that a
+flagged sample one merge gap before `span_start` is seen with a complete statistic. Derived, not typed.
+
+**Tasks.**
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-SP-1b` | qa-engineer | The probe follows D24a; its report says which rule it ran, re-measures the count at the 60 min gap, counts the gaps over R14's whole window, and lists every rule episode (week, length band, three booleans) | none (tests only) |
+| `T-SP-1c` | qa-engineer | The M5 report file, as written on the Mac, committed unchanged; the orchestrator supplies it | none |
+| `T-SP-2a` | backend-engineer | `private_lookback` in the runner (Decision 4) | none: no kind declares it |
+| `T-SP-2` | ml-engineer | The kind `setpoint_not_reached`, rule D24a, shadow, switch `False`, with Decisions 3 and 4. **STEP 0 reads the committed M5 report** and stops unless it shows what this section rests on: verdict `pieces`, the case hash of `origin/main`, usable, no rule episode in R11 to R13, no counted gap of 360 min or more, no flagged sample in a calibration week | **new shadow episodes** (upload and timer) |
+| Mac run M6 | a person on Eugene's Mac; free | Below | none |
+
+`T-SP-1b`, `T-SP-1c` and `T-SP-2a` do not depend on each other. `T-SP-2` needs all three merged.
+
+**M6, pre-registered: the orchestrator's merge condition for the PR of `T-SP-2` (not a verifier check).** One
+session, same tenant file, three commands: (1) on the branch of `T-SP-2`, the probe
+(`python -m tests.research.control_set.setpoint_probe --out-dir <dir>`); (2) `run_all` on `origin/main`;
+(3) `run_all` on the branch (`--no-switch-arms` is enough: the reading uses the score only). Read in this
+order; the first line that applies decides:
+
+| What M6 shows | Then |
+|---|---|
+| `set_version` or `cases_sha256` differ between the runs, or the probe's count at the 60 min gap differs from M5's | The runs are not comparable. The difference is reported; nothing is read further and nothing is tuned |
+| Probe `pieces` | A whole day without a flagged sample lies inside R14's window: by the rule's own grain the shortfall stopped and came back. The PR stays open. Eugene's word on "exactly one" (the pieces and the gap bands are put to him). No gap is widened |
+| Probe `limits` | The one episode starts or ends outside R14's 48 h. The case note says the period limits are not confirmed: Eugene is asked about the label. The rule is not moved |
+| Probe `missed`, `normal_week`, `not_usable` or `no_binding` | Merging cannot produce these from M5's data: the data or the code differs. Stop; an architect pass |
+| Probe `go`, and on the branch R14 fails, or its `setpoint_not_reached` count differs from the probe's | The kind and the probe disagree on the real file. Not a merge; back to the architect with both counts |
+| Probe `go`, R14 passes on the branch, and a case that passes on `main` fails on the branch, or R11, R12 or R13 gains an episode | Not additive on the real file. The PR stays open; an architect pass |
+| Probe `go`, R14 passes on the branch, no case lost, R11 to R13 unchanged, R02's count up by the probe's `windows.R02` | The PR goes to Eugene for the merge, with the episode list below as M6 measured it |
+
+**No number or definition of D24a changes after M6, on any line.**
+
+**Every rule episode Eugene is shown.** Each is "the air stayed below its heating setpoint, on a day's average,
+by more than in any clean week": a candidate real situation, shadow, no alert.
+
+| # | Where (week of the file) | Length | Under D24 (M5, measured) | Under D24a (expected from M5's counts; M6 measures) |
+|---|---|---|---|---|
+| 1 to 6 | weeks 45 to 51, all overlap R14's window | not in the report per piece | six pieces | one episode if the fifth split is under a day, else two |
+| 7 | week 0 | under 1 day | one episode, outside R14 | the same one. It starts in the file's first week (F8) |
+
+With the list Eugene is told: F5 (the margin is the sensor's noise, learned in weeks without heating demand);
+the kind is shadow and its switch is `False`; the limits of §11.8.6; and Decision 3's limit.
+
+**Limits of this amendment.**
+
+- Every M5 figure is the brief's; the report file was not read. `T-SP-2`'s STEP 0 reads the committed file and
+  reports any difference from the figures above; a difference outside the six gate conditions is reported, not
+  a stop.
+- F5 to F8 are deductions from counts. F7 is a likelihood, not a finding.
+- D24a was chosen after M5. It types no number and reads no label, but it is not a blind rule any more.
+- One case cannot prove a rule (§11.8.8). `go` on M6 says R14 is one episode within its limits and three normal
+  weeks are silent.
+- Not verified (no shell): that an upload is one run over the whole file (`cold_run_upload.py:469-471` read
+  only); which of the 44 test files that name the registry or the switch fail with a sixth kind (Grep count,
+  three read); whether `switches.py` of the control set needs an arm for the new kind; that `_continue_stored`
+  behaves as read for a kind without site context; the present maximum lookback beyond the four constants read.
+- No score and no test count is briefed.
+
+### 11.9 Behaviour change 3: humidity pinned at 100 % is ONE episode that says "sensor probably faulty" (R01 chain, step 1; 2026-12-28)
+
+Goal: the orchestrator's brief `analysis/detection-refactor/r01-pinned-brief-2026-12-28.md`. **Decision source:
+Eugene, 2026-12-28 11:19, typed «так»** to: a month of 100 % RH is a probable SENSOR FAULT; it must show as ONE
+episode that says the humidity sensor is probably faulty; it must not be treated as normal saturation. This
+lifts "not planned here" of §11.8.7 for R01. **It covers R01 only.** Hiding `pair_air_canopy`, `T-ST-4`,
+`T-PV-4b` and `T-PV-4c` stay unanswered and are not touched. It decides item 20 of §9 as far as the meaning and
+the wording of type 11 go; it is not a recorded go for an alert switch (§11.9.6 asks).
+
+This section amends two sentences written before his answer:
+
+- §3.1 row 11 said the episode "does not say whether the air or the probe is the cause". From now on it says
+  **the humidity sensor is probably faulty**. "Probably" stays: the rule sees a duration, not a cause.
+- §6 R7 said that past the cap an excuse "stops applying" and the episode is type 11. That stays; this section
+  fixes how the cap is measured (rule D25).
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; §3.1, §3.2, §6, §9, §11.8 (all); `src/config.py:1127-1168`, `:2630-2646`,
+`:2783-2799`, `:2970-3025`, `:3150-3237`; `src/models/site_detection/stuck_tolerant.py` (`:1-670`, `:660-880`,
+`:1020-1413`), `setpoint_check.py`, `registry.py`, `contracts.py`, `budget.py`, `selection.py`, `light_level.py`
+(all), `regime_activity.py:300-340`; `src/models/stuck_fault_detector.py:900-1171`;
+`src/models/scoring/stream_stages.py:236-345`, `:590-759`; `src/models/setpoint_scada_detector.py:286-400`;
+`src/api/services/site_detection_runner.py:250-360`, `:470-510`, `:560-640`, `:905-1075`, `:1128-1202`,
+`site_detection_alerts.py:1-130`, `:150-350`, `site_detection_data.py:300-378`;
+`src/api/routes/site_channels.py:135-200`; `src/db/models.py:1940-2000`;
+`web/features/anomalies/components/DetectorEpisodeCard.tsx:1-80`; `tests/research/control_set/cases.json`
+(R01, R02, R04), `types.json`, `score.py:50-170`, `schema.py:14-43`, `episodes.py:1-260`, `:440-562`,
+`setpoint_probe.py` (all), `stuck_probe.py:280-315`, `:421-490`, `test_schema.py:455-490`;
+`tests/research/results/control_set_score.json:1-120` (set version 2: R01 there is 20 pieces, the same split
+as the brief of §11.8.1). Grep over `src/` for the limit rest, saturation, the two stuck rules and the flatline.
+**Not read:** the noise stage beyond `noise_detector.py:1-130`; the spike stage; `window_stages.py`;
+`episode_grouper.py`; the live tick; the LLM evidence pack, the prompts and the knowledge base (they may still
+describe 100 % as saturation); any test file other than the lines named above.
+
+#### 11.9.1 Answer 1: is a long constant 100 % visible as a probable fault today?
+
+**On upload it is visible, in pieces, and from one source only: the exact rule `stuck_fault`**
+(`WallclockStuckDetector`). On the timer and on live nothing reports it as a long stay. In detail:
+
+| # | Place | What it does with humidity at its limit | Hides the month? |
+|---|---|---|---|
+| 1 | `src/config.py:3195` `SITE_LIMIT_REST_WITHOUT_EXPLANATION = ("relative_humidity", "humidity_deficit")` | Names the two quantities whose limit is "a rest level by itself" | The switch of rows 2 and 3 |
+| 2 | `stuck_tolerant.py:835`, `:850-852` (`_limit_rest_spec` adds `"always": True`), `:876` | The stored params carry the excuse | **Yes** |
+| 3 | `stuck_tolerant.py:715-716` (`_explained_rest`: every sample explained) and `:337-338` (`_decisions`: a flat window whose median is within `dwell_width` of the limit is cleared like a dwell value) | Clears every flat window at 100 %, by day and by night, **with no bound in time** | **Yes. This is the exemption of R7** |
+| 4 | `stuck_tolerant.py:720-751` (ADR-048 D5: the rest is explained when most of its light samples are dark, or the stored humidity band reaches 100) | The older excuse under row 3. No bound in time either | **Yes, also with the tuple of row 1 empty**: a winter month is mostly dark. Emptying the tuple alone would not show R01 |
+| 5 | `stuck_tolerant.py:336` (`_near_any(median, dwell_values, dwell_width)`), fed by `:1217-1221` | If the clean weeks rest at 100 % in two or more weeks, 100 is a pooled dwell value and clears without a bound | **Yes, if 100 is a dwell value at this site** (not read from data; the probe says) |
+| 6 | `stuck_tolerant.py:341-355` (rest levels per season) | Clears at a season level; **capped** by `max_rest_hours` (`:352-354`), uncapped for params stored before the cap (`:349-351`) | Only through old params. Its cap does not help while rows 3 to 5 clear first |
+| 7 | `site_detection_runner.py:1034-1043` with `stuck_tolerant.py:1061-1087` (`assumes_crop`); the same test in `regime_apply.py:136` | A `stuck_tolerant` episode frozen in the limit zone whose onset lies in a period marked empty or no-crop is not written | Only inside a marked period |
+| 8 | `site_detection_alerts.py:268-281` | A `stuck_tolerant` episode overlapped by a `stuck_fault` row gets no alert row | No: it drops the duplicate, the exact row stays |
+| 9 | `stream_stages.py:321-345`, `:749` | Readings inside a fired freeze are blanked for rolling z | No (and rolling z no longer alerts on humidity, §11.7) |
+| 10 | `stuck_fault_detector.py:1021-1085`, `:1150-1171`; `config.py:1141-1160`, `:2642-2646` | **No exemption.** 100.00 is a frozen value like any other: one alert per freeze of 6 h and 12 samples, closed by any reading more than 0.01 away. Upload only | **No. This is what reports it today** |
+| 11 | `setpoint_scada_detector.py:364-400` (20-sample flatline), `:290-335` (`humidity_saturation_risk`); `config.py:2638-2641` | Live and API: a 20-sample flatline with no limit exemption in the lines read, and a risk rule that reads RH near 100 % as **real** saturation near the dew point | Live has no long-stay rule at all ("a long freeze is invisible there", the config's own words). The risk rule says the opposite of Eugene's reading; it is item 10 of §9, held |
+| 12 | `noise_detector.py`, the spike stage | Not read for a limit exemption beyond the Grep (no hit) | Not known |
+
+So:
+
+- **The truly stuck probe at 100.00 % is reported today by `stuck_fault` alone** (row 10), on upload, as
+  `severity: urgent`, one piece per freeze. R01 reads 17 such pieces (§11.8.1 F1). It is visible to the grower:
+  `stuck_fault` writes `anomaly_episodes` rows.
+- **`stuck_tolerant` never reports it** (rows 2 to 5), whatever its length. Three independent excuses clear it;
+  removing any one leaves the other two.
+- **What Eugene asked for does not exist**: nothing writes one episode for the month, and nothing says "at the
+  limit" or "sensor".
+- **Finding F11. The upload clamps before the exact rule.** `oob_clamp_stage` clips the scoring frame to
+  `OOB_LIMITS` before `duration_stuck_stage` (`stream_stages.py:744-748`). A probe that reads above 100 % is
+  100.00 to the exact rule. The site kinds read stored rows; whether those are clamped was not read. Rule D25
+  counts a reading at or beyond the limit as at the limit, so both views agree.
+- **Finding F12. The calibration weeks are censored by the exact rule.** A week is clean only when no
+  `anomaly_episodes` row of the scope overlaps it (`site_detection_data.py:323-333`, `:354`). Every exact freeze
+  of 6 h writes such a row. So today no clean week can hold an unbroken exact stay at 100.00 % of 6 h or more,
+  and "the longest healthy rest at the limit in clean weeks" is biased low: nights the site spends at 100 % for
+  longer than that are in weeks the calibration never sees. Not measured; the probe reads it per week. It makes
+  the cap strict (more episodes, none hidden), which is the safe side for Eugene's requirement and the risky
+  side for normal weeks. It also binds step 2 (§11.9.4).
+- **Finding F13. A shadow episode is not in the grower's episode list.** The anomalies list reads
+  `anomaly_episodes`; a site kind's episode gets a row there only in alert mode
+  (`site_detection_alerts.py:224-241`), and alert mode needs the kind's switch `True` and the binding in state
+  `alerting` (`config.py:3005-3014`). A shadow row is stored and served by
+  `GET /sites/{greenhouse_id}/detectors/episodes` (`site_channels.py:176-198`) only. So "the grower sees it in
+  the episode list" and "shadow, switch `False`" are two different states. This plan builds the second (the
+  brief's step 1). The first needs a recorded gate (ADR-030 §9, R10): §11.9.6.
+- **Finding F14. R01's month lies inside R14's cold weeks.** R01 is 24 Nov to 25 Dec; R14 (air far below the
+  heating setpoint) is 12 Nov to 25 Dec (`cases.json`). Cold, unheated air does saturate. Eugene has decided
+  the reading (probable sensor fault) and this section does not reopen it; the wording keeps "probably", and
+  the kind `setpoint_not_reached` writes its own shadow episode over the same weeks. Nothing joins the two (R3
+  is not built).
+
+#### 11.9.2 Rule D25, fixed before any run
+
+**Amended by §11.9.8 (rule D25a, 2026-12-28), in the sentence of "A stay" only:** a dip shorter than the cap
+does not end a stay, and a site whose clean weeks join that way is not usable. The text below is D25 as it was
+fixed before the Mac run M7.
+
+Type 11 is owned by **P**: a limit plus a duration cap (§3.1 row 11). The limit is a physical fact already in
+the config; the cap is the site's own. No number is typed.
+
+- **Channels.** Every scorable binding (`selection.scorable`) whose (role, quantity) is in the new definition
+  `SITE_PINNED_AT_LIMIT_CHANNELS = (("indoor_sensor", "relative_humidity"),)` and whose quantity and unit have
+  a level in `SITE_SATURATION_REST_LEVELS` (`config.py:3171-3174`: 100, upper, `%`). One binding per channel;
+  the episode's subject is that channel. None: inactive with the reason. **Relative humidity only.** The
+  humidity deficit is left out: at tenant_1 it is computed from the same probe (§3.2, R5), so it would write a
+  second episode for one sensor.
+- **At the limit.** `step` = the channel's smallest non-zero step in its clean weeks
+  (`light_level.noise_floor`, second value). A finite sample is at the limit when it is no more than one step
+  short of the level, or beyond it (`x >= level - step` for an upper limit). Not usable when the step is not
+  above 0.
+- **A stay.** The at-limit samples merged by `budget.merge_runs` at `SITE_DETECTOR_EPISODE_GAP_MINUTES`: the
+  site layer's one existing definition of "one run" (`config.py:2987-2989`). A stay runs from its first to its
+  last at-limit sample. At-limit samples 60 min or more apart, by readings off the limit or by missing data,
+  are two stays. The same function measures the cap and detects.
+- **The cap.** The longest stay in the clean weeks, each week frame by itself.
+- **The cap when no clean week rests at the limit.** `STUCK_WALLCLOCK_MIN_HOURS` (`config.py:1141-1143`), the
+  duration the product already asks of a flat line. Params say `cap_source: "exact_gate"`.
+- **Not usable** when a clean-week stay runs from the week's first to its last sample of the channel: the cap
+  is cut by the week and cannot be measured.
+- **Detection.** A stay longer than the cap (strict) is one episode. Onset = the stay's first at-limit sample.
+  Detected = the first at-limit sample at which the stay has lasted longer than the cap (causal: nothing is
+  known before). End = its last at-limit sample; ongoing when that is the channel's last finite sample.
+- **Why the budget holds.** By construction no calibration week frame holds an episode.
+- **What it says.** "The humidity reading stayed at its physical limit for longer than in any clean week of
+  this site. The humidity sensor is probably faulty." A data-quality episode: evidence carries
+  `data_quality: true` and `probable_cause: "sensor_fault"`.
+
+| Choice | Chosen | Rejected, and why |
+|---|---|---|
+| Width of "at the limit" | One clean step of the channel | The exact rule's 0.01 (`STUCK_WALLCLOCK_EPSILON`: typed, keyed by a column name). `dwell_width` or the noise floor (on a noisy probe 99.7 would be "at 100"; row 11 says "exactly at the limit"). Half a step (99.99 would be off the limit while the exact rule accepts it, so the kind could miss what the exact rule reports) |
+| What joins two stretches at the limit | The site gap that every site kind uses | Any reading off the limit breaks it (the exact rule: F1's 17 pieces). A gap equal to the cap, or twice it (no reason that follows from the statistic; D24a's argument of overlapping windows does not apply to a stay). A share of a trailing window at the limit (a typed share and a typed window). A gap read off R01's own interruptions (tuning; they are not measured yet) |
+| Cap | Longest clean stay, per week frame | A typed number of hours or days. The longest stay over the whole year (it would be R01 itself). `max_rest_hours` of the season levels (`stuck_tolerant`'s own grid and tolerance; another statistic) |
+| No clean week rests at the limit | The exact rule's gate | **Cap 0** (a ten-minute touch of 100 % on a foggy morning would read "sensor probably faulty"). **Not usable** (the sites that never saturate when healthy are the ones where a month at 100 % is most surely a fault; they would keep the exact rule's pieces for ever and step 2 could never apply to them). The gate is an imported typed number and env-overridable; it is the one the grower already lives with, so for such a site the kind reports the stays the exact rule reports, merged, and nothing shorter |
+| Onset | The stay's start | The moment the cap is passed (the grower is told "at the limit for N days": N counts from the start) |
+
+**On the timer** (the control set does not see this path; §11.8.9 F9 and F10 apply as they did there):
+
+- `lookback_hours` = one week (168 h), `private_lookback = True`. A cap is measured inside a week frame, so it
+  is shorter than a week; with a week of history a stay still at the limit at `span_start` is seen for longer
+  than any usable cap. Derived from the calibration unit, not typed.
+- `continues_episodes = True`, `episode_gap_hours` = the site gap in hours, and `continued_from` grows
+  `duration_hours` from the stored onset (the pattern of `setpoint_check.py:288-308`). Without it each timer
+  run of a month at 100 % writes a new row, because a run sees the stay from its own frame start.
+
+#### 11.9.3 Answer 3: the Mac probe M7 first (free, counts only), and its reading fixed now
+
+Task `T-PIN-1` builds the probe; a person runs it once on Eugene's Mac (one real upload, no paid call):
+`python -m tests.research.control_set.pinned_probe --out-dir <dir>`. The report
+`control_set_pinned_probe.json` holds ids, names, counts, week numbers, whole minutes, booleans and band words.
+No reading of the sensor and no timestamp. It answers the five questions of §11.8.7:
+
+| Question | Report key |
+|---|---|
+| The runs at the limit in R01's month | `stays_in_r01`, `stays_over_cap_in_r01`, `r01` (the score of the rule episodes alone) |
+| The gaps between them | `gaps_in_r01`, `gaps_in_r01_window`: per band, how many gaps hold a reading off the limit and how many are missing data |
+| The longest rest at the limit in clean weeks | `cap_minutes`, `cap_source`, `clean_weeks_with_a_stay`, `cap_below_exact_gate`; per week `longest_stay_minutes`, `stays_over_cap`, `exact_at_limit_rows` (F12, measured) |
+| Level and kind of the 2 `stuck_tolerant` pieces; channel of the `noise` piece | `r01_other_pieces`: per piece its week, length band, mode, a level word (`at_limit`, `near_limit`, `below_limit`, `unknown`), its channels, and whether it lies inside a rule episode or at the edge of a stay |
+| Which freeze is R04's `stuck_fault` match | `r04`: per matched exact row whether it is at the limit, overlaps R01's window, starts after R04's start; and R04's match count without the at-limit freezes |
+| (added) Does the kind report what the exact rule reports at the limit? | `exact_rule`: the exact rows on the channel, how many are at the limit, how many of those a rule episode covers, and each one it does not cover (week, length band) |
+| (added) Is the change additive on the set? | `cases_lost`, `cases_gained`: cases whose result changes when the rule episodes are added to the stored ones; `windows` per case |
+
+**M7, pre-registered.** One verdict word, the first that applies:
+
+| Word | When | Then |
+|---|---|---|
+| `no_binding` | no relative-humidity channel by role, or no stored calibration weeks for it | blocked; an architect pass |
+| `not_usable` | no step, or a clean week is at the limit from end to end | architect pass; `not_usable_reason` says which |
+| `missed` | no rule episode overlaps R01's window | The cap is as long as the month, or the month is not at the limit by D25's width. Architect pass on `cap_minutes` and the week lines; nothing is tuned |
+| `pieces` | more than one rule episode in R01's window | The gap bands say how long the readings leave the limit and whether data is missing. Architect pass. If the stays are hours apart, Eugene is asked whether a sensor that leaves 100 % for hours and returns is one situation. No gap is widened on R01's numbers |
+| `limits` | exactly one, and its start or end is outside R01's tolerance | The case note says the period limits are not confirmed: Eugene is asked about the label. The rule is not moved |
+| `normal_week` | R01 would pass, and a rule episode overlaps the window of a case that expects 0 episodes on this channel | The cap of the calibration weeks does not hold in a normal week (F12 is the first suspect). Architect pass; nothing is built |
+| `lost_case` | R01 would pass, and a case that passes on the stored episodes fails when the rule episodes are added | Not additive. Architect pass |
+| **`go`** | R01 would pass on the rule episodes alone, no normal week is touched, no case is lost | `T-PIN-2` is built exactly as §11.9.2. Every rule episode outside R01's window is listed (week, length band) and shown to Eugene with the PR: each is "at 100 % for longer than in any clean week", told to the grower as a probable sensor fault |
+
+**The second reading, for step 2 only** (it does not change the verdict): `exact_rule.at_limit_not_covered`.
+
+- Empty: every at-limit freeze the exact rule reports lies inside a rule episode. That is the proof step 2
+  waits for, on this file.
+- Not empty: by construction each such freeze is no longer than the cap (an at-limit freeze longer than the
+  cap is inside a stay longer than the cap). These are the stays the site also shows in clean weeks; step 2
+  would stop reporting them. The list goes to Eugene before step 2 is planned.
+
+Nothing is built on any word but `go`, and **no number or definition of §11.9.2 is changed after the run.**
+
+#### 11.9.4 Answer 2: the order, and what keeps the signal
+
+| Step | What | Loses a signal? | Planned |
+|---|---|---|---|
+| 0 | Probe M7 (`T-PIN-1`, report committed by `T-PIN-1c`) | No: tests only | here |
+| 1 | The kind `pinned_at_limit`, rule D25, shadow, switch `False` (`T-PIN-2`) | **No: additive.** The exact rule, `stuck_tolerant` and `noise` are untouched; the 17 pieces stay visible | here |
+| 2 | The exact rule leaves a stay at the limit alone on upload | **Yes if done early: it removes the only source of row 10.** | one sentence |
+| 3 | The `stuck_tolerant` and `noise` pieces of R01 | Not known before M7 | one sentence |
+
+**Step 2, one sentence:** the exact rule stops reporting a freeze at the limit only after (a) a Mac probe on the
+merged kind shows `at_limit_not_covered` empty or Eugene has accepted its list, (b) the grower can see the
+`pinned_at_limit` episode (§11.9.6), and (c) the calibration weeks cannot learn the cap from the fault: with
+the exact row gone, a week of the pinned month would count as clean (F12; shadow rows do not block a week,
+`site_detection_data.py:355`), so a stay longer than the cap must block its week whatever its mode.
+**Step 3, one sentence:** the remaining pieces yield to the `pinned_at_limit` episode by R3 once M7 has said
+what they are.
+
+R01 does not pass after step 1: it counts every source (`count_types: ["*"]`), so the kind adds one to its 20
+pieces. The case can pass only after step 3. This is the cost of an order that hides nothing, as §11.8.2 said.
+
+#### 11.9.5 Tasks
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-PIN-1` | qa-engineer | The probe: rule D25 in test code on the real upload's stored rows; the five questions; the source mapping in `types.json` | none (tests only) |
+| Mac run M7 | a person on Eugene's Mac; free | The probe's one command | none |
+| `T-PIN-1c` | qa-engineer | The M7 report committed byte for byte as `tests/research/results/control_set_pinned_probe.json`; the orchestrator supplies the file | none |
+| `T-PIN-2` | ml-engineer | The kind, registered last, switch `False`. **STEP 0 reads the committed report and stops unless its word is `go`** | **new shadow episodes** (upload and timer) |
+| Mac run M8 | a person on Eugene's Mac; free | `run_all` on `origin/main` and on the branch of `T-PIN-2`, and the probe on the branch | none |
+
+`T-PIN-1c` needs `T-PIN-1`; `T-PIN-2` needs `T-PIN-1c` and the merged `T-SP-2` (the registry order and
+`private_lookback`).
+
+**M8, pre-registered: the orchestrator's merge condition for the PR of `T-PIN-2` (not a verifier check).** The
+first line that applies:
+
+| What M8 shows | Then |
+|---|---|
+| `set_version` or `cases_sha256` differ between the runs, or the probe's word is not M7's | Not comparable. Report the difference; read nothing further |
+| On the branch the `pinned_at_limit` count in R01 differs from the probe's `r01.matched` | The kind and the probe disagree on the real file. Back to the architect with both counts |
+| A case that passes on `main` fails on the branch | Not additive on the real file. The PR stays open; an architect pass |
+| No case lost; R01's count up by the probe's `r01.matched`; every other case's count up by the probe's `windows` entry and by nothing else | The PR goes to Eugene for the merge, with the episode list |
+
+#### 11.9.6 What Eugene is told, and the one question
+
+Told with the PR of `T-PIN-2`:
+
+- A new kind of shadow episode is stored. **It is not in the grower's episode list yet** (F13). Until it is,
+  the month stays visible as it is today: the exact rule's pieces.
+- Every rule episode of the year as the probe lists it, each worded as a probable sensor fault.
+- F12: the cap was learned in weeks the exact rule had already filtered; and F14: the month lies in the cold
+  weeks of R14.
+- What the rule cannot see: a stay that also sits in the calibration weeks (the first run calibrates on the
+  file that holds the fault, ADR-102 D5); a sensor stuck just below 100 % (that is `stuck`, still excused by
+  rows 4 to 6 of §11.9.1 when it is within `dwell_width` of the limit); a site without a relative-humidity
+  channel in `%`; the live tick.
+- In a period marked empty or no-crop the kind still runs and still says "sensor": it claims nothing about a
+  crop. An empty, unheated house can truly sit at 100 %.
+
+**Asked (one question, after M8):** "Shall the `pinned_at_limit` episode be shown in the episode list?" That
+is the kind's switch set to `True` in its own PR (R10; ADR-030 §9), plus a readable name and reason line on the
+web card (frontend-engineer; today the card would print the id's words and the neutral reason,
+`DetectorEpisodeCard.tsx:35-39`) and a fault label other than `unknown` on its row
+(`site_detection_alerts.py:72-74`; backend-engineer). Recommendation: yes, as a data-quality episode, once M8
+has shown the list. His «так» of 28 Dec is recorded here as the requirement, not as that gate, because he had
+not seen the year's episodes when he typed it. None of this is planned as a task now.
+
+#### 11.9.7 Limits
+
+- Every count of R01 is the brief's of §11.8.1 or the committed score file of set version 2; neither is a
+  target. No score and no test count is briefed.
+- Rule D25 is designed blind. Whether R01's month is one stay, whether 100 is a pooled dwell value at this site,
+  the size of the step and the length of the cap are not known.
+- The site gap of 60 min is an existing typed definition, taken over. If the probe at a "stuck" sensor leaves
+  100 % for an hour or more, D25 gives pieces, and the word `pieces` sends that back here.
+- A healthy stay that crosses the boundary between two clean weeks is measured in two halves. Over the whole
+  file it can then be longer than the cap and become an episode that starts in a calibration week. The probe
+  marks such an episode (`starts_in_calibration_week`).
+- The out-of-fold budget of the runner (`site_detection_runner.py:470-478`) will count one episode in the week
+  that holds the longest clean stay, by construction. That is inside the budget; it is said so nobody reads it
+  as a finding.
+- A week of private lookback makes the runner load a week of rows for every bound channel on each timer run
+  (`site_detection_runner.py:1165-1173` loads one frame for the union of channels). The cost was not measured;
+  `T-PIN-2` reports it.
+- The probe's rule and the kind are two implementations until `T-PIN-2` lands the test that they agree.
+- One case cannot prove a rule. `go` says the rule keeps R01 as one episode and is silent in the normal weeks
+  of one site and one year.
+- Not verified (no shell): that the stored `stuck_tolerant` row of the humidity channel has channels exactly
+  `[humidity]` and calibration weeks; that the clean weeks the runner will pick for the new kind are those
+  weeks (same channels, same call, §11.8.8); whether stored rows are clamped (F11); which test files beyond the
+  three pins of ADR-115 fail with a seventh kind; whether `switches.py` of the control set needs an arm.
+
+#### 11.9.8 Amendment of 2026-12-28: M7 reads `pieces`; a dip shorter than the cap does not end a stay (rule D25a); `T-PIN-1b` added, `T-PIN-1c` and `T-PIN-2` re-planned
+
+Goal: the brief `analysis/detection-refactor/r01-pieces-brief-2026-12-28.md`. **Decision source: the
+coordinator, 2026-12-28 12:32** (the recommended option under Eugene's standing rule of 23 Dec), resting on
+Eugene's own «так» of 28 Dec 11:19: the month at 100 % is ONE episode "humidity sensor probably faulty". The
+decision: go on; a dip shorter than the cap does not end a stay; "probably" stays. This is the architect pass
+that the word `pieces` calls for (§11.9.3). **Eugene has not been asked whether a sensor that leaves 100 % for
+hours and returns is one situation** (the question §11.9.3 named for `pieces`); the coordinator answered it
+from his «так». It is recorded here as the coordinator's decision, not as Eugene's word. No case, label or
+count expectation changes.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; §11.8.9, §11.9.1 to §11.9.7; **the M7 report itself**, at
+`tasks/m5/control_set_pinned_probe.json` of the main checkout (not yet under `tests/research/results/`);
+`tests/research/control_set/pinned_probe.py` (all), `test_pinned_probe.py:1-345`, `score.py:50-170`,
+`setpoint_probe.py:109`, `:250-258`, `:454-476`, `episodes.py:330-341`, `cases.json` (R01 `:15-60`, R04
+`:157-185`, the periods of R11 to R13); `src/models/site_detection/budget.py` (all), `setpoint_check.py` (all);
+`src/api/services/site_detection_runner.py:296-320`, `:925-1074`; `src/config.py:1139-1142`, `:2984-3029`,
+`:3114-3115`, `:3171`, `:3195` (Grep for the last four). **Not read:** the branch of any task; the timer;
+`stuck_tolerant.py`; the store; Railway variables (the value of `SITE_DETECTOR_ALERTING_FORCE_OFF` in
+production is the brief's).
+
+**M7 as read from the file** (`rule` D25, `commit` `1c644cda`, set v3, channel `humidity`, one candidate):
+
+| What | Value |
+|---|---|
+| Verdict | `pieces`; R01 fail, reason `count`, 14 rule episodes matched; 14 rule episodes in all, every one overlaps R01 |
+| Cap | 360 min, `cap_source` `exact_gate`, `clean_weeks_with_a_stay` 0, width `equal` to the exact rule's |
+| Stays in R01's period | 15, of them 14 longer than the cap |
+| Gaps between at-limit samples, period and window alike | under 60 min: 10 off the limit; 60 to 360 min: 10 off the limit and 4 missing data; 360 min or more: none |
+| Weeks | at-limit samples in weeks 47 to 51 only (1243 to 1967 a week); **none in any other week of the year**, none in the calibration weeks 32 to 36, 38, 40, 44 |
+| Other windows | R04 1; R11 = R12 = R13 = 0; `cases_lost` and `cases_gained` empty |
+| Exact rule | 18 rows on the channel, 17 at the limit, all 17 in R01's window and all covered; `at_limit_not_covered` empty |
+| Other R01 pieces | 2 `stuck_tolerant` (shadow, under 6 h: one `below_limit` at a stay edge, one `near_limit` inside a rule episode); 1 `noise` (under 6 h, humidity) |
+| R04 | fails today (`start_out_of_tolerance`, 1 match: an at-limit exact freeze of week 50 that starts before R04); 0 matches without the at-limit freezes |
+
+The brief's figures agree with the file on every line.
+
+**What the counts say (deduced from the report's own definitions, not measured again).**
+
+- *F15. The fourteen pieces are one chain.* Fifteen stays overlap R01's period. Fourteen gaps lie between
+  fifteen stays, and each of them has both ends inside the period (its ends are the last sample of one such
+  stay and the first of the next). The report counts exactly fourteen gaps of 60 min or more there (10 + 4),
+  all in the band 60 to 360 min, whose upper edge is excluded (`setpoint_probe.py:250-258`). So every split of
+  R01 is a gap **shorter than the cap**, and no gap of the cap or longer lies between the first and the last of
+  the fifteen stays.
+- *F16. Nothing else in the year touches the limit.* No week outside 47 to 51 holds an at-limit sample. A stay
+  runs from its first to its last at-limit sample, so no stay, under any merge gap, can reach R11 (February),
+  R12 (May), R13 (July) or a calibration week (the last one, week 44, ends two weeks before week 47 starts).
+- *F17. The joined episode will end after R01's labelled end plus its tolerance.* `windows.R04` is 1: a rule
+  episode overlaps R04's window, which opens on 25 Dec at 08:35 (09:05 less 0.5 h, `cases.json:166`, `:183`;
+  `score.py:68-76`). The matched exact freeze of R04 says the same (`at_limit` true, it reaches R04's window).
+  R01's period ends at 07:15 with a tolerance of 1 h (`cases.json:24`, `:40`); an only match fails when its end
+  is more than the tolerance away (`score.py:164`). An episode that ends at 08:35 or later is at least 80 min
+  after 07:15. **So the expected word of the amended probe is `limits`, not `go`** (reason
+  `end_out_of_tolerance`, unless the start fails first; the start is not in the report). The case's own note
+  says "period limits not confirmed" (`cases.json:46`). The rule is not moved and no tolerance is touched; M8
+  measures, and its table below says what `limits` means.
+- *F18. The proof step 2 waits for holds on this file and survives the amendment.* `at_limit_not_covered` is
+  empty under D25. Joining only joins: every D25 episode lies inside a D25a episode when the cap is the same,
+  and here it is (F16: no clean at-limit sample either way).
+- *F19. The placed file is not the byte stream the command wrote.* `pinned_probe.main` writes the report with
+  `indent=1` and a final newline (`pinned_probe.py:810`). The file at `tasks/m5/` is one line without spaces.
+  It was re-serialised on its way from the Mac. Its content reads as a complete report; its bytes are the
+  orchestrator's copy. `T-PIN-1c` commits that copy byte for byte and says so; it cannot vouch for the Mac's
+  bytes. (The size, 10404 bytes in the brief, was not measured here.)
+
+**Decision 1: rule D25a. A dip shorter than the cap does not end a stay.** Everything of §11.9.2 stays: the
+channels, the width, the cap and how it is measured, the fallback, the strict comparison, the wording, the
+timer numbers. One sentence changes, and one consequence of it is added:
+
+- **An unbroken run** is what §11.9.2 called a stay: the at-limit samples merged at
+  `SITE_DETECTOR_EPISODE_GAP_MINUTES`. **The cap is measured on unbroken runs, exactly as before** (the longest
+  one in the clean weeks, each week frame by itself; the exact gate when no clean week holds an at-limit
+  sample).
+- **A stay (D25a)**: unbroken runs less than the cap apart are one stay. In code,
+  `budget.merge_runs(at-limit timestamps, max(site gap, cap) in minutes)`; "less than" is `merge_runs`'s own
+  comparison (`budget.py:39`), so at-limit samples exactly the cap apart are two stays. With a cap shorter than
+  the site gap nothing changes against D25. A stay still runs from its first to its last at-limit sample, and
+  a stay longer than the cap (strict) is one episode.
+- **Not usable, a third reason (`clean_stays_join`)**: when a clean week frame, read with this definition,
+  holds a stay longer than the cap. Then the site's own clean weeks show the reading leaving the limit for less
+  than the cap and coming back, and the rule cannot tell a pinned sensor from that site's normal nights. This
+  keeps "by construction no calibration week frame holds an episode" (§11.9.2) true, which the merge sentence
+  alone would break. It adds no number.
+
+Why the cap and no other gap. The cap is the rule's own measure of "how long this site rests at the limit when
+healthy"; it is the one duration D25 already owns. The rule now uses it twice, with one meaning: an absence
+from the limit that is shorter than the longest healthy presence is not treated as the end of the presence. It
+types nothing, it reads nothing of R01 (the cap here is the exact rule's gate, fixed in the config long before
+M7), and at a site whose clean weeks hold stays it follows that site.
+
+| Option | For | Against |
+|---|---|---|
+| **A. Merge gap = the cap, the cap measured as in D25, plus `clean_stays_join` (chosen)** | No new number. The cap's measure is untouched. The budget argument holds by construction. One sentence to explain | Chosen after M7 showed gaps under six hours: it is not blind, and M8 is its only test, on one case. A site whose clean nights hold dips shorter than its clean runs becomes not usable (it keeps the exact rule's pieces; nothing is hidden). See the limit on short touches below |
+| B. Merge gap = the cap, and nothing else | Shortest | In a clean week with two runs closer than the cap, the kind writes an episode inside its own calibration weeks: "sensor probably faulty" on the site's normal |
+| C. The cap measured on the joined stays, repeated until it no longer grows | More sites stay usable | It changes how the cap is measured (a number of §11.9.2 for every site with clean stays), the cap can grow to nearly a week, and "a stay ignores dips shorter than the longest stay" defines itself |
+| D. A typed gap of six hours | Fits the fourteen gaps | The same value today, but typed and read off R01's gaps. It would not follow a site whose cap is not the gate |
+| E. Count the share of a trailing window at the limit | Robust to any dip | A typed share and a typed window (rejected in §11.9.2 already) |
+| F. Keep the pieces, expect "1+" for R01 | No rule change | A relabel, and the opposite of Eugene's «так» |
+
+**Decision 2: a stretch of missing data counts as a dip. Yes.** A gap between two at-limit samples is measured
+in time, whatever lies inside it: readings off the limit, or no reading. A missing stretch shorter than the cap
+does not end the stay; one of the cap or longer does. Why:
+
+- D25 already treated the two alike ("by readings off the limit or by missing data", §11.9.2), and the rule
+  reads timestamps of at-limit samples only.
+- No reading is no evidence that the sensor left the limit. If silence ended a stay where a measured dip of the
+  same length does not, the rule would ask less proof of an ending from silence than from data.
+- It is bounded: every joined silence is shorter than the cap. Across a silence of the cap or longer the rule
+  claims nothing; the stay ends.
+- The cost: the episode's duration then includes time nobody observed. The evidence says so with counts
+  (`interruptions`, `at_limit_samples`), and the probe's episode list splits the joined gaps into off the limit
+  and missing.
+
+On M7's data this decides the 4 missing-data gaps of 60 to 360 min: all four are joined.
+
+**How D25a acts (by construction, from M7's counts; M8 measures).**
+
+- *R01.* One stay from the first to the last of the fifteen (F15): 14 gaps of 60 to 360 min close, ten off the
+  limit and four missing. One rule episode, longer than seven days. Its word is `limits` by F17, or `go` if the
+  deduction fails. `pieces` would need a gap of the cap or longer that M7's bands did not count.
+- *R11, R12, R13: 0.* Joining creates no at-limit sample, and those weeks hold none (F16).
+- *Calibration weeks: none.* No at-limit sample in any of them (F16). The cap stays the exact gate, there is
+  nothing to join, `clean_stays_join` cannot apply, and no episode can start, end or lie in one.
+- *R04.* Its window keeps one rule episode (the joined one). R04 fails today and stays failing: not a lost
+  case.
+- *The exact rule.* Untouched. All 17 at-limit freezes lie inside the one episode (F18).
+- *The other three pieces of R01.* Untouched; they are step 3. Under D25a the `stuck_tolerant` piece "at a stay
+  edge" may lie inside the joined episode. Nothing depends on it.
+- *When the cap is the exact gate and no clean week holds a stay* (this site, and every site that never
+  saturates when healthy): the merge gap is `STUCK_WALLCLOCK_MIN_HOURS` (6 h; the site gap is the floor if the
+  variable is ever set below one hour). The kind then reads: at the limit for a span longer than the gate,
+  with no absence of the gate or longer. **Limit: an episode can be made of touches.** Two short visits to
+  100 % less than six hours apart whose outer ends are more than six hours apart are one stay longer than the
+  cap, with far less than six hours at the limit. Consecutive nights do not chain unless the reading is at the
+  limit for more than three quarters of the day. On tenant_1's year this cannot have happened outside R01
+  (F16). On another site it can, in shadow, with the wording "probably faulty". The evidence carries the counts
+  that show it. Rejected for now: counting only the time at the limit against the cap. It is a second change of
+  the rule (the length of a stay) and the brief freezes everything but the merge sentence; it is the first
+  candidate if M8 or a second site shows a touch-made episode.
+
+**Decision 3: `T-PIN-2` is built before a `go`, and merged only on M8.** §11.9.3 said nothing is built on any
+word but `go`. The coordinator's decision replaces that sentence for the build, as §11.8.9 Decision 2 did for
+R14. STEP 0 of `T-PIN-2` now reads the committed M7 report and stops unless it shows what this section rests
+on: `rule` D25, verdict `pieces`, the case hash of `origin/main`, usable, no gap of 360 min or more in R01's
+window (off the limit or missing), R11 to R13 at 0, no at-limit sample in a calibration week, `cases_lost`
+empty.
+
+**Decision 4: the timer numbers stay.** `lookback_hours` one week, `private_lookback`, `continues_episodes`,
+`episode_gap_hours` = the site gap (§11.9.2). Read against the runner: a stored row continues when
+`stored onset < onset <= reference + gap` (`site_detection_runner.py:946`, `:986`). With a week of history the
+in-frame merge joins every dip shorter than the cap by itself, and an in-frame onset that falls inside the
+stored row's span meets the condition at any gap, so the site gap is enough. **Limit, not fixed here:** a stay
+older than the frame begins, in the frame, up to one cap after the frame's first sample, so it is seen for at
+least a week less one cap. That is longer than the cap only while the cap is under half a week (84 h). At a
+site with a longer cap a timer run can fail to see an old stay as an episode. A lookback of two weeks would
+remove it (one cap for the join, one for the length, the argument of §11.8.9 for two windows). It is a number
+of §11.9.2, the brief freezes those, and tenant_1's cap is 6 h: named for the coordinator, not changed.
+
+**Tasks.**
+
+| Step | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-PIN-1b` (new) | qa-engineer | The probe follows D25a: its report names the rule, re-measures M7's count on the unbroken runs (`r01_matched_at_site_gap`), gives the merge gap, and lists every rule episode with its joined gaps (off the limit, missing) and its share of at-limit samples | none (tests only) |
+| `T-PIN-1c` (re-planned) | qa-engineer | The M7 report committed byte for byte from `tasks/m5/control_set_pinned_probe.json` (the path the orchestrator used). It is kept as **the reading before D25a**: its own keys say `rule` D25 and `pieces`, the commit subject says so, and no later report overwrites it | none |
+| `T-PIN-2` (re-planned) | ml-engineer | The kind `pinned_at_limit`, rule D25a, shadow, switch `False`. STEP 0 as Decision 3 | **new shadow episodes** (upload and timer) |
+| Mac run M8 | a person on Eugene's Mac; free | Below | none |
+
+"Adapt `T-PIN-1`" of the brief is the new task `T-PIN-1b`: `T-PIN-1` is done and verified, and its record stays
+as it passed (the pattern of `T-SP-1b`). `T-PIN-1b` and `T-PIN-1c` do not depend on each other. `T-PIN-2`
+needs both, and the merged `T-SP-2`.
+
+**M8, pre-registered: the orchestrator's merge condition for the PR of `T-PIN-2` (not a verifier check).** It
+replaces the table of §11.9.5. One session, same tenant file, three commands: (1) on the branch of `T-PIN-2`
+the amended probe; (2) `run_all` on `origin/main`; (3) `run_all` on the branch. The first line that applies:
+
+| What M8 shows | Then |
+|---|---|
+| `set_version` or `cases_sha256` differ between the outputs; or the probe's `r01_matched_at_site_gap`, `cap_minutes` or `cap_source` differ from the committed M7 report (14, 360, `exact_gate` there) | Not comparable. Report the difference; read nothing further; tune nothing |
+| Probe `no_binding`, `not_usable`, `missed`, `normal_week` or `lost_case` | Joining cannot produce these from M7's data: the data or the code differs. Stop; an architect pass |
+| Probe `pieces` | A gap of the cap or longer lies inside R01's window: by the rule's own grain the sensor left the limit and came back. The PR stays open. Eugene is asked, with the episode list and the gap bands, whether that is one situation. No gap is widened |
+| Probe `limits` or `go`, and on the branch the `pinned_at_limit` count in R01 differs from the probe's `r01.matched` | The kind and the probe disagree on the real file. Back to the architect with both counts |
+| Probe `limits` or `go`, and a case that passes on `main` fails on the branch | Not additive on the real file. The PR stays open; an architect pass |
+| Probe `limits` or `go`, no case lost, every case's count up by the probe's `windows` entry and by nothing else | The PR goes to Eugene for the merge, with the episode list. **On `limits` it goes with the label question:** the report's `r01.reason` says which end; by F17 the reading is still at its limit more than an hour after R01's labelled end. Is the period's limit to be corrected, or is the label right? The rule is not moved, and a label edit is its own task, not planned |
+
+`limits` does not hold the kind back: it is a statement about the label's ends, the kind is shadow and
+additive, and R01 cannot pass after step 1 on any word (it counts every source, §11.9.4).
+**No number or definition of D25a changes after M8, on any line.**
+
+**What Eugene is told with the PR, and the one question after M8.** §11.9.6 stands, with these changes:
+
+- The one episode is a stay that left the limit and came back: as M8's probe lists it, about ten times for one
+  to six hours with readings off the limit and four times with no data (M7's counts). It says "probably".
+- F17, the limit on touch-made episodes, and that D25a was chosen after M7.
+- **Asked, one question for both shadow kinds** (`setpoint_not_reached` and `pinned_at_limit`): shall their
+  episodes be shown to the grower? Stated with it: there is no list-only mode, one switch per kind
+  (`SITE_DETECTOR_ALERTING_ENABLED`, `config.py:3015-3025`) gives the list row and the alert mode together
+  (F13); and production runs with `SITE_DETECTOR_ALERTING_FORCE_OFF=all` (the brief's statement), which
+  overrides any `True` (`config.py:3027-3029`, `:3114-3115`), so showing either kind also means lifting that
+  variable for it. **Neither the switch nor the variable is planned**, here or in any task.
+
+**Limits of this amendment.**
+
+- D25a was chosen after M7. It types no number and reads no label, but it is not a blind rule. M8 is its only
+  test: one case, one site, one year.
+- F15 to F18 are deductions from counts. F17 predicts `limits`; if M8 reads `go`, the deduction was wrong and
+  nothing else changes.
+- Short stays outside R01's period are not in the report (it counts stays that overlap the period and gaps with
+  both ends inside it). One within the cap of the chain would move the episode's start or end by up to two
+  caps. M8 measures.
+- A healthy pair of runs that the week boundary separates is still measured in two frames (§11.9.7); under D25a
+  the whole file can join them through a gap shorter than the cap. The probe marks such an episode
+  (`starts_in_calibration_week`).
+- `STUCK_WALLCLOCK_MIN_HOURS` can be overridden by the environment; at an exact-gate site that now moves the
+  merge gap with the cap.
+- The M7 report was read at `tasks/m5/`, in the orchestrator's copy (F19). Its `commit` was not checked against
+  `origin/main` and its hash was not compared with `cases.json`: `T-PIN-1c` does both.
+- Not verified (no shell): which existing probe tests pin the report's keys or printed lines beyond those read
+  (`test_pinned_probe.py:304-330`); the fixture of the upload test; everything §11.9.7 lists.
+- No score and no test count is briefed.
+
+### 11.10 Amendment of 2026-12-28: `setpoint_not_reached` and `pinned_at_limit` are shown in the episode list (gate record; `T-SHOW-1` to `T-SHOW-4`; the production variable; Mac run M10)
+
+Goal: the brief `analysis/detection-refactor/show-two-kinds-brief-2026-12-28.md`.
+
+**Gate record (ADR-030 §9, R10). Eugene, 2026-12-28 16:36, typed «Так епізоди показувати»**, answering the
+coordinator's question about showing these two kinds in the episode list. The question said that the list row
+also turns on alert mode in production and that nothing is sent outside. **The gate covers
+`setpoint_not_reached` and `pinned_at_limit` only.** `stuck_tolerant`, `pair_psychrometric`, `pair_air_canopy`,
+`pair_redundant` and `activity_in_empty_house` stay exactly as today: their switches and the production
+force-off. This lifts the last sentence of §11.9.8 ("Neither the switch nor the variable is planned") for these
+two kinds, and answers the question of §11.9.6. No number, rule or definition of §11.8 or §11.9 changes.
+
+The words of both kinds stay "probably" and "cause unknown":
+
+- `pinned_at_limit`: the humidity reading stayed at its physical limit for longer than in any clean week of
+  this site; the humidity sensor is probably faulty (rule D25a).
+- `setpoint_not_reached`: on a day's average the air stayed below its heating setpoint by more than in any
+  clean week; the cause is not known (rule D24a).
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; §3.1, §11.8.4, §11.9 (all), the head of §11.9.8; `src/config.py:2965-3118`;
+`src/api/services/site_detection_alerts.py` (all), `site_detection_runner.py:440-500`, `:730-782`, `:889-1111`,
+`site_detection_data.py:303-374`, `site_detector_store.py:226-240`, `anomaly_episode_service.py:729-809`,
+`llm/site_detectors.py` (all), `llm/f1.py:81-109`; `src/models/site_detection/budget.py:59-83`;
+`src/db/models.py:759-765`; `web/features/anomalies/components/DetectorEpisodeCard.tsx` (all), its test
+`:100-147`, `web/lib/severity.ts` (all), `severity.test.ts:198-239`; `tests/research/control_set/episodes.py:1-256`;
+`tests/models/test_site_detection_switch.py` (all), `test_site_detection_kill_switch.py:28-167`,
+`test_site_detection_pinned_at_limit.py:371-386`, `test_site_detection_setpoint_check.py:289-298`;
+`tests/api/test_site_detection_pinned_kind.py:1-30`, `:105-327`, `test_site_detection_setpoint_kind.py:108-224`,
+`test_site_detection_invariance.py:370-389`. Grep over `src/`, `tests/` and `web/` for the switch, the two ids,
+`fault_type_for`, the headline, the card texts and the reasoning line. **Not read:** `setpoint_check.py` and
+`pinned_at_limit.py` beyond the Grep; the timer; the F1 enqueue and its caps; the review queue; the knowledge
+base; `tests/api/golden/`; Railway variables (the production value `all` is the brief's).
+
+#### 11.10.1 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D26 | Where the gate is recorded | Here, and in the comment of the two switch lines. The gate test learns the two ids through `RECORDED_OUTSIDE_GATES` (`test_site_detection_switch.py:28`), with this section as the record | A new row in the ADR-030 gate table: the test parses rows `PR-G3` and `PR-G4` only and pins the `PR-G3` row by a sentinel (`:69`); a new row would need a parser change for no gain |
+| D27 | Order of the merges | Labels first, the switch last: `T-SHOW-4` depends on `T-SHOW-1`, `-2`, `-3`. At no commit of `main` does a list row of these kinds read `unknown`, the id's words or the neutral reason | The switch first (the brief's order): a dev or scratch site without the force-off would show the unreadable row between the merges. Production is safe either way (`all`) |
+| D28 | Fault type of the alert row | The taxonomy id itself (§3.1 rows 8 and 11): `setpoint_not_reached`, `pinned_at_limit`. Labels in `FAULT_LABELS`: "Heating setpoint not reached", "Reading held at its limit". `anomaly_episodes.fault_type` has no CHECK and no application list on this writer (`models.py:759-765`) | `humidity_fault`: it is the label of the psychrometric inconsistency, type 10. `temp_band_low` or `under_heating`: labels of other rules of type 8 that are held off; one label for two sources hides which rule spoke. `stuck_fault`: type 6, and it would say "stuck" without "probably" |
+| D29 | Severity | Stays `unclassified`, as for every site kind (`site_detection_alerts.py:58`). No severity rule exists for a site kind; the row sorts below `normal` | `warning` or `urgent`: a typed judgement with no evidence, against "probably" and "cause unknown". If Eugene wants these rows above `normal`, that is one more question, not part of this gate |
+| D30 | Headline of the row (backend) | Fixed words per kind, no number, the channel after the colon as today: "Sensor probably faulty, reading held at its physical limit: <channel>" and "Air below its heating setpoint, cause unknown: <channel>". Every other kind keeps "Sensor check (<id words>): <channel>" byte for byte | Today's text for the two: "Sensor check (pinned at limit): humidity" says neither "probably" nor "sensor" |
+| D31 | The LLM explainer (ADR-056) | Two fixed reasoning lines in `reasoning_for`, no number. The system prompt and `PROMPT_VERSION` are not touched | Leaving it: see §11.10.3 |
+| D32 | Card name and reason (web) | One entry per id in the two maps of the one card component: "Humidity held at its physical limit" / "The humidity reading stayed at its physical limit for longer than in any clean week of this site. The humidity sensor is probably faulty." and "Air below its heating setpoint" / "On a day's average, the air stayed below its heating setpoint by more than in any clean week of this site. The cause is not known." No digit (the card test forbids one), no new class: light and dark follow the tokens the card already uses | A second component or a per-page text: against the one-component rule (Eugene, 16 Dec) |
+| D33 | Alert rows and later calibrations | Accepted as it is for every alerting kind: see F22 | Exempting the two kinds from rule (b)/(c) of the clean weeks: it would let a later calibration learn the cap from the fault (§11.9.4 step 2 (c)) |
+
+#### 11.10.2 Answer 1: what the budget does for these two kinds
+
+A binding alerts only when the kind's switch is `True`, the kind is not muted at the greenhouse, and the kind
+meets the budget at this site (`site_detection_runner.py:752-771`): the out-of-fold counts per clean week,
+summed over the kind's bindings, with median <= 1 and p90 <= 3 (`budget.py:75-83`, linear p90).
+
+- **Both rules are built so that no calibration week holds an episode** (§11.8.4, §11.9.2). Out of fold, a week
+  is detected with parameters learned without it, so only the week that holds the site's clean maximum can
+  count episodes: the longest clean stay for `pinned_at_limit`, the largest clean `deficit24` for
+  `setpoint_not_reached`.
+- `pinned_at_limit` at tenant_1: M7 read no at-limit sample in any calibration week (§11.9.8), so every fold
+  counts 0 and the budget is met. Not measured on the merged kind.
+- `setpoint_not_reached`: the peak week counts the runs above the second-largest peak. One such week among
+  eight passes when it holds at most 10 episodes, among four when at most 4 (linear p90). **Not measured**: the
+  stored `budget.week_counts` of the binding says it, and M10 reads it.
+- **Demotion later** (`:1086-1110`): more than 3 alert episodes of one binding, by onset, in each of the two
+  newest complete weeks sets the binding to `shadow` with the reason over budget, and that state is kept by
+  later calibrations (`:665`, `:762`).
+- **What the grower sees when the budget is not met or the binding is demoted: nothing new.** New episodes are
+  stored as shadow rows and are not in the list; no message in the list says so. The state and its reason are on
+  the coverage page (`GET /sites/{greenhouse_id}/detectors`). Rows already in the list stay. An episode row
+  keeps the mode it was first written with (`site_detector_store.py:233-236`).
+- **The same rule means stored shadow rows do not turn into list rows.** After the variable is changed in
+  production, the shadow rows of both kinds that already exist stay shadow, also when a later run sees the same
+  episode again (same key, mode kept). A list row appears only for an episode with a new onset, or after the
+  site's data is cleared and uploaded again. **Eugene must be told this before step 4 of §11.10.5.**
+- **The first run calibrates on the file that holds the fault** (ADR-102 D5). A shortfall or a stay that lies
+  in the calibration weeks is learned as normal and never reported. At tenant_1 the month at the limit is kept
+  out of the calibration by the exact rule's rows (F12); nothing keeps the cold weeks out for
+  `setpoint_not_reached` except rows of other rules in the same weeks.
+
+#### 11.10.3 Answer 2: the alert row, and the explainer
+
+- `fault_type_for` (`site_detection_alerts.py:72-74`) gives `unknown` for both ids today. D28 changes it for
+  these two ids only. The episode list does not print the fault type (no reader under
+  `web/features/anomalies/components/Episode*`); the label is for the API, the grouped anomaly views and any
+  later reader.
+- **The explainer already knows the ids.** `SITE_DETECTOR_IDS` is read from the registry
+  (`llm/site_detectors.py:12`), so rule 8 of the F1 prompt already names both kinds (`f1.py:98-103`): every
+  confidence is "low", and the cause must cite readings of the episode window, else the answer is `unknown`.
+- **What it does not know is what they mean.** Its rule-hit line would be "Detector pinned_at_limit
+  contributed to this episode" (`:29`). Nothing then tells the model that the check reads a duration at a
+  limit, so it may explain a month at 100 % as real saturation, and the card would show "Likely cause: ..."
+  against its own reason line. D31 adds the two sentences. The knowledge base and the evidence pack were not
+  read; they may still describe 100 % as saturation.
+- **Finding F20. "Nothing is sent outside" holds for notifications only.** An upload offers every linked site
+  alert row to F1 (`cold_run_upload.py:495-497`, `upload_consumer.py:740-742`). Where `LLM_ENABLED` is on, the
+  evidence of each new alert row of these two kinds goes to the LLM provider, as it does for every other alert
+  row, and costs a call. The production value of `LLM_ENABLED` was not read. It is in the sentence Eugene types
+  (§11.10.5).
+
+#### 11.10.4 What can hide or double-count in the list
+
+| # | What | Read at | Effect |
+|---|---|---|---|
+| F21 | The duplicate suppression concerns `stuck_tolerant` only | `site_detection_alerts.py:255-281` | **Confirmed.** A `pinned_at_limit` row is written whatever `stuck_fault` rows cover it, and the exact rule's rows stay. At tenant_1 the month shows as ONE row "sensor probably faulty" **plus** the exact rule's pieces (17 in M7) on the same channel. Removing the pieces is step 2 of §11.9.4, not planned here |
+| F22 | An alert row blocks its weeks for later calibrations of **every** kind of the scope | `site_detection_data.py:323-333`, rules (b) and (c) | Shadow rows did not. After the first alert row, a re-upload or a timer run calibrates every kind without those weeks, and may reach for older clean weeks. At tenant_1 the weeks of both kinds already hold exact-rule rows (§11.9.8: weeks 47 to 51), so no change is expected; not measured. M10 step 3 measures. For `pinned_at_limit` this is condition (c) of §11.9.4 step 2 |
+| F23 | Two rows for one cold month | §11.9.1 F14 | `setpoint_not_reached` (air) and `pinned_at_limit` (humidity) overlap in R14 and R01. Two channels, two rows; nothing joins them (R3 is not built) |
+| F24 | Other rows of type 8 | §3.1 row 8 | `under_heating` and the temperature band rows can cover the same days where they fire. Not suppressed |
+| F25 | Hidden: stored shadow rows | §11.10.2 | Episodes found before the change never enter the list |
+| F26 | Hidden: budget, mute, marked period | `runner:761-771`, `alerts:249-251` | Budget not met or demoted: shadow, silently. Muted at the greenhouse: no row. Neither kind declares a crop assumption (`test_site_detection_pinned_at_limit.py:382-386`; for `setpoint_check.py` by Grep only), so a marked empty period does not hide them |
+| F27 | Hidden: one row for two bindings with the same channel and onset | `alerts:282-288` | Does not arise: each binding has its own air or humidity channel |
+| F28 | Hidden: the page limit and synthetic rows | `anomaly_episode_service.py:753-768` | As for every site kind |
+
+#### 11.10.5 Production: the variable (not an agent's task)
+
+Read in `src/config.py:3061-3118`: the value is split on commas, each token stripped and lower-cased, empty
+ones dropped; `all`, **or any token that is not a key of the switch map**, forces every kind off; otherwise
+exactly the listed kinds are forced off and the rest keep the merged value. The mute API reads the variable
+through the same function (`site_detector_mutes.py:124-125`). All five ids below are keys of the map
+(`:3016-3022`). So the list keeps every other kind off, as `all` does today, and lets the two kinds follow the
+merged switch. Read once at import: the service must restart (a Railway variable change redeploys it).
+
+The exact string, no quotes, no spaces:
+
+```
+stuck_tolerant,pair_psychrometric,pair_air_canopy,pair_redundant,activity_in_empty_house
+```
+
+Order of the steps. **The code first, the variable after, never before.**
+
+1. `T-SHOW-1`, `-2`, `-3` merged, then `T-SHOW-4`. CI green on each.
+2. `main` deployed on api and worker with the variable still `all`. Nothing changes for the grower. The start
+   log line of both services names all seven ids as forced off.
+3. Mac run M10 (§11.10.6) read by the orchestrator and shown to Eugene with: the list rows it produced, F20,
+   F21, F22, and the sentence of §11.10.2 on stored shadow rows.
+4. Eugene types the sentence below in the thread. Without it nobody changes the variable.
+5. The variable is set to the string above on the **worker** and on the **api** (both: site detectors run in
+   both; `config.py:3008-3010`). The api stays one replica.
+6. Check: the start log line of both services names exactly the five ids; the coverage page shows the two kinds
+   without "forced off". To go back: set `all` again on both.
+
+The sentence Eugene types:
+
+> Так, на проді змінити SITE_DETECTOR_ALERTING_FORCE_OFF з all на
+> stuck_tolerant,pair_psychrometric,pair_air_canopy,pair_redundant,activity_in_empty_house на api і на worker.
+> Нові рядки setpoint_not_reached і pinned_at_limit ідуть в LLM-пояснення там, де LLM_ENABLED увімкнено.
+
+Two limits of the list form. A typo in one id forces every kind off (the safe side; the log says which token).
+**A kind added later with a merged `True` will alert in production without a change of the variable**: `all`
+caught it, the list does not. Whoever records the next gate must read this line.
+
+#### 11.10.6 Mac run M10 (free; a person on Eugene's Mac; after the merge of `T-SHOW-4`)
+
+**Is it true that the score reads shadow and alert rows alike? Yes, on one upload.**
+`read_episodes_counted` builds one episode per `site_detector_episodes` row whatever its mode
+(`episodes.py:224-230`) and drops the `anomaly_episodes` row a site row links to (`:204`, `:210-212`), so an
+alert episode is counted once, as its shadow form was. `score.py` does not read `mode` (Grep). The run makes
+one upload into an empty scratch site (`episodes.py:13-17`): the calibration runs before the first alert row
+exists, so F22 cannot act inside it. "13 of 23" is the brief's figure and no target.
+
+| Step | Command | Pre-registered reading |
+|---|---|---|
+| 1 | `run_all` on the commit of `main` just before the merge of `T-SHOW-4`, and on `main` after it, `SITE_DETECTOR_ALERTING_FORCE_OFF` unset | `set_version` and `cases_sha256` equal, else not comparable. **Every case has the same result and the same matched count in both runs.** `meta.rows_by_table.anomaly_episodes` and `meta.dropped_linked_rows` are both higher after, by the same number: the alert rows of the two kinds. Any case that differs: back to the architect, the variable is not changed |
+| 2 | One real upload on a scratch database with the merged `main` (the same run's scratch site, or the product upload path), then the rows | The two kinds have `site_detector_episodes` rows with mode `alert`, each linked to an `anomaly_episodes` row whose detector is the kind's id and whose fault type is D28's. Reported: the count per kind, the state and `budget.week_counts` of each binding. A binding in `shadow` with the budget reason: reported to Eugene as it is; nothing is tuned |
+| 3 | The same file uploaded a second time into the same scratch site | Reported, not a condition: whether the calibration weeks, the state or the episode count of any kind differ from the first upload (F22) |
+
+Whether `run_all` can keep its scratch site for steps 2 and 3 was not read (`episodes.py:33` removes it); if it
+cannot, the person uses a local scratch database and the product upload, and the report says which.
+
+#### 11.10.7 Tasks
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-SHOW-1` | backend-engineer | D28 and D30: the fault type and the headline of the two kinds | none while the switch is off (no alert row exists) |
+| `T-SHOW-2` | backend-engineer | D31: the two reasoning lines for F1 | none while the switch is off |
+| `T-SHOW-3` | frontend-engineer | D32: name and reason on the card; D28's two labels | none while the switch is off |
+| `T-SHOW-4` | ml-engineer | The two switches `True` with the gate record; every test that pins the map follows, in one pass | **alert rows of the two kinds wherever the force-off does not hold** |
+
+`T-SHOW-1`, `-2`, `-3` are independent. `T-SHOW-4` needs all three merged (D27). Tests that pin the switch map
+or the shadow mode of the two kinds, found by Grep and put in the scope of `T-SHOW-4`:
+`tests/models/test_site_detection_switch.py:28`, `:75-78`; `test_site_detection_kill_switch.py:154-164`;
+`test_site_detection_pinned_at_limit.py:371-377`; `test_site_detection_setpoint_check.py:289-295`;
+`tests/api/test_site_detection_pinned_kind.py:253-270`, `:273-290`, `:293-308`, `:312-327`;
+`test_site_detection_setpoint_kind.py:171-181`, `:184-192`, `:195-208`, `:211-224`. Tests that set the map
+themselves and do not pin it: `test_site_detection_invariance.py:88-89`, `test_site_detection_alerts.py:494-495`,
+`test_site_detector_mute_api.py:29`, `test_site_detectors_api.py:237-242`, `test_site_detection_runner.py:235`.
+The registered kinds do not change, so their pins (`test_site_detection_contracts.py:44-51`,
+`test_site_detection_pair_checks.py:158`) stay.
+
+#### 11.10.8 Limits
+
+- Nothing was run. Whether either kind reaches the state `alerting` on the two generated sites of the kind
+  tests is not known; `T-SHOW-4` measures it in its STEP 0 and stops if the budget holds a kind in shadow.
+- Tests that run a full upload with the merged switches and count `anomaly_episodes` rows may see new rows.
+  Those found by Grep are in the scope of `T-SHOW-4` as candidates (`tests/api/test_regime_periods_control_cases.py`,
+  `tests/research/control_set/`). `tests/api/golden/` is **not** in scope: a changed golden is a finding, and
+  the worker stops.
+- F22 is read from the code, not measured (amended by §11.10.9: pinned by a unit test, still measured by M10).
+- The severity question of D29 and the production value of `LLM_ENABLED` (F20) are open with Eugene.
+- The gate was given on the coordinator's wording "nothing is sent outside"; F20 narrows it. The sentence of
+  §11.10.5 carries the correction, so the variable is not changed on the first wording alone.
+- No score and no test count is briefed.
+
+#### 11.10.9 Amendment (2026-12-28): the F22 test of `T-SHOW-4` moves to unit level
+
+On the orchestrator's brief `analysis/detection-refactor/t-show-4-f22-brief-2026-12-28.md`. Amends `T-SHOW-4`
+only (one passage of `spec`, two acceptance criteria replaced by three, one path added to `files_scope`,
+`notes`); no other task, no decision D26 to D33, no step of M10.
+
+**F22 is covered at unit level and stays measured by Mac run M10 step 3.** The `T-SHOW-4` worker passed
+STEP 0 (a) to (e) and stopped on the F22 test (`tasks/done/worker-T-SHOW-4.json`; nothing committed, branch at
+`574fec34`): on the setpoint fixture the week of the kind's episode is never returned by `select_clean_weeks`
+in the shadow arm, first because `until` = the last row puts the fault week after the last candidate week,
+then because an alert row of `pair_air_canopy` on the same channel blocks that week under rules (b)/(c) in
+both arms. The upload-level test is not decidable there, so the test is built where the rule is: a direct test
+of `select_clean_weeks` (`src/api/services/site_detection_data.py:323-333`; the two queries at `:244-282`) in
+`tests/api/test_site_detection_data.py`, with the file's own helpers (`_seed_weeks`, `_clean`, `_anomaly`,
+`_det_episode`, `:70-133`) and hand-made rows of the two kinds over one week W: a shadow-mode row leaves W
+clean; an alert-mode `site_detector_episodes` row, an `anomaly_episodes` row, and both together each take W
+out and leave the other weeks. What the unit test does **not** show is the effect on a real site (which older
+weeks a later calibration reaches for, and whether a state or an episode count moves); that remains M10
+step 3, reported and not a condition, as written in §11.10.6.
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D34 | Where F22 is tested | One test in `tests/api/test_site_detection_data.py`, same name as planned, rows carrying the two kinds' ids; the file enters `files_scope` of `T-SHOW-4` (qa-engineer's row; allowed as the test of the worker's own change, as in ADR-115 and ADR-116) | **A second fixture for the setpoint kind test** with `pair_air_canopy` off and a later `until`: an end-to-end proof, but a fixture built so that the arm passes, and a second blocker is likely (any other alerting kind or screen span in the week). **No new test, cite the existing ones** (`:264-278` pin rule (c) both ways, `:245-251` rule (b)): smallest change, but they use two different weeks and the id `stuck_jitter`, and F22 would have no named test; the brief asks for one. The new test overlaps them on purpose |
+| D35 | The helpers | `_anomaly` and `_det_episode` gain one optional keyword for the detector id, defaults unchanged, so no existing test changes | A second pair of helpers: duplication. `select_clean_weeks` does not read the id (`:245-282`); the id is in the rows so that the test reads as the F22 case, and says so in a comment |
+
+Not run by the architect (no shell). The helpers and the two existing tests were read in the main checkout and
+found by Grep at the same lines in the `T-SHOW-4` worktree; `origin/main` was not compared. The worker's STEP 0
+results stand as its report; STEP 0 stays in the spec and is cheap to repeat.
+
+### 11.11 Amendment of 2026-12-31: a slope-and-size condition on `pair_air_canopy`, measured offline first (rule SL1; `T-SL-1`, `T-SL-1c`; Mac run M11)
+
+Goal: the brief `analysis/detection-refactor/peer-slope-brief-2026-12-31.md`. Source of the idea:
+`research/anomaly-literature-full-study-2026-12-31.md` §3.1 (Rahman et al., Agronomy 2026, fault F6 "peer
+drift"). Eugene, 31 Dec: narrow the focus to "can the operator trust the sensors and the control"; start with
+a neighbour-sensor check on the control set, **no production change**.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, a switch, a flag or a Railway variable.** Read for this pass: the brief; the
+study §3.1; §4, §11.9 head, §11.10 of this ADR; `src/models/site_detection/pair_checks.py` (all),
+`residual_rule.py` (all), `site_context.py:180-253`, `budget.py` (names); `src/api/services/site_detection_runner.py:404-500`,
+`:517-782`, `:1310-1339`; `src/config.py:2978-3018`, `:3127-3145`; `tests/research/control_set/pinned_probe.py`
+(all), `episodes.py:1-256`, `:326-562`, `score.py:50-170`, `stuck_probe.py:284-312`, `:419-489`, `cases.json`
+(all), `types.json` (the pair entries); `tests/research/product/real_data_check.py:1-160`, `:340-400`,
+`:520-720`, `:778-884`, `:970-1073`, `:1090-1137`, `run_real_data_check.py:108-173`;
+`tests/research/results/real_data_check.md`, `product_pairs.md:11-64`; `scripts/agents/tasktool.py:30-166`.
+**Not read:** the paper itself (only the study's summary of it); `setpoint_probe.py` beyond its names;
+`tests/research/control_set/run.py` beyond its names; the fixture the probe tests upload; the Mac's files.
+
+#### 11.11.1 Facts taken from the brief (not re-derived) and what they mean here
+
+- `pair_redundant` is inactive at tenant_1 (no second indoor sensor of one quantity). The paper's residual is
+  "sensor minus the median of its peers"; that cannot be measured on the control-set file. The only pair
+  residual the file has is `pair_air_canopy`'s: canopy temperature minus air temperature.
+- That kind is the noisy one: R02 matched 50, of which `pair_air_canopy` 43 (the brief's figures, no target).
+- 41 of its episodes are "true" by the rules of ADR-047 D4 (rule P4, `real_data_check.py:688-695`). Eugene's
+  decision on hiding the kind is held (§9 item 17). **A change that loses one of them is not merged; its PR
+  stays open for Eugene.**
+- The paper's rule: OLS slope of the residual over a 60 min window; alarm only when the absolute slope **and**
+  the absolute end residual are both above their thresholds, two windows in a row; thresholds from clean
+  reference data, median + 3 × 1.4826 × MAD.
+
+#### 11.11.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D36 | Where the condition sits | **An offline probe only**: `tests/research/control_set/slope_probe.py`, in the pattern of `setpoint_probe.py` and `pinned_probe.py`. It reads the stored `pair_air_canopy` episodes of one real upload and the residual, applies the condition as a filter on whole episodes and reports counts. No file under `src/` changes | **A switch on the existing kind, off by default**: something new that stays switched off (against Eugene's rule of 23 Dec), and the kind alerts wherever the force-off does not hold. **A second shadow kind**: a second implementation of PH-3 (§6 R1, `pair_checks.py:22-27`). **A product change now**: no evidence yet that it loses nothing |
+| D37 | Residual and windows | The kind's own residual (`AirCanopyPairCheck.residual`, `pair_checks.py:608-613`) over the whole file. Windows are the **UTC clock hours** `[H, H + 60 min)`: one slope (OLS, residual per minute) and one end residual (the last finite sample) per hour. "Two windows in a row" = two adjacent clock hours | **A window sliding by one sample**: "two in a row" would then mean five minutes and add nothing; the study gives the paper's median delay as about 110 min, which fits two windows that do not overlap. 60 min is the paper's number and also the smallest window of the kind (`config.py:3127`); it is not swept |
+| D38 | Thresholds | **No typed number.** Per UTC hour of day, from the binding's own clean weeks, by the product's own function `residual_rule.hour_scale` (median and 1.4826 × MAD, with its floor): one table for the hourly slopes, one for the hourly end residuals. An hour **meets** the condition when both are further than λ = 3 scales from their clean median for that hour (`residual_rule.standardise`). λ = 3 is the paper's multiplier | **The paper's form, one threshold on the absolute value pooled over all hours**: canopy minus air has a daily shape (sun on the leaf) that a peer residual does not have; a pooled threshold would call every sunrise a slope and every warm noon a size. The per-hour form is the rule the kind already uses for its band (`residual_rule.py:63-90`). **The site context (day window, season map)**: not used for the thresholds; one more moving part, and the scratch site of the control set has no stored config |
+| D39 | Clean weeks, and how "false alarms per clean week" is counted | The clean weeks are the keys of `budget.week_counts` of the binding's stored row. Per clean week **out of fold**, as the runner does (`site_detection_runner.py:468-478`): the kind is calibrated on the other weeks and detects on the week; the condition's thresholds come from the other weeks too (`residual_rule.out_of_fold_z`). Before = the fold's episodes; after = those the condition keeps. The probe also compares its "before" with the stored counts and says so | **Stored episodes that start in a clean week**: in sample for the kind and for the thresholds, so the count flatters both |
+| D40 | Which episodes are "true" | The label of ADR-047 D4, computed on **this run's** stored episodes with the unchanged functions `real_data_check.measure_episodes` and `classify` (rules P1 to P5, limits fixed before any run). The probe reports the count it finds; **41 is not a target** | **Reading the 41 from the committed `real_data_check.json`**: that file is another run of another commit; its episode set need not be today's (calibration weeks moved since, §11.7). **A new label rule**: it would be written by the pass that wants a result |
+| D41 | The reading, fixed before the run | One verdict word, the first that applies (§11.11.4). A product change may be **planned** only on `go` | Reading the printed lines first and choosing the rule after |
+| D42 | Owner | **qa-engineer** for both tasks. `tests/` is its row; the row "ml-engineer (research)" names `tests/research/relation/`, `foundation/`, `lstm/` and named result files only, not `control_set/`. Same owner as `T-SP-1`, `T-PIN-1` and their `-1c` tasks | ml-engineer: no row gives it `tests/research/control_set/` |
+
+#### 11.11.3 Rule SL1, exactly (nothing of it is a parameter)
+
+- **Binding** = the `Bound` of the registered `pair_air_canopy` detector (`registry.registered_detectors`,
+  `plan_detector`) that has a stored `site_detectors` row with the same binding key. With several, the one
+  whose channels hold both expected channels of R03; the count is reported.
+- **Residual** `r` = `detector.residual(bound, frame)` on the whole file. **Cadence** = the median positive
+  interval of its index.
+- **Hour block** = the finite samples of `r` in `[H, H + 60 min)`, H a UTC clock hour. **Valid** when it holds
+  at least `RESIDUAL_RULE_MIN_WINDOW_FILL` × (60 min / cadence) finite samples and at least two.
+  `slope(H)` = the least-squares slope of `r` against time in minutes; `end(H)` = its last finite sample.
+- **Clean weeks** = the keys of `budget['week_counts']` of the stored row, each the frame
+  `[start, start + 7 days)` (`stuck_probe.week_frame`).
+- **Clean tables** = `hour_scale({week: slope series})` and `hour_scale({week: end series})`, each series
+  indexed by H, valid blocks only.
+- `z_slope(H)`, `z_end(H)` = `standardise` of the two series by their tables. **MET(H)** = valid and
+  `|z_slope(H)| > 3` and `|z_end(H)| > 3`.
+- An episode with span `[start, end]` (the normalised form of `episodes.read_episodes`) **touches** H when
+  `H <= end` and `H + 60 min > start`. It is **KEPT** when two adjacent hours H and H + 60 min both touch it and
+  both are MET. Else it is **DROPPED**, with the first reason that applies: `no_valid_block`, `size_never`
+  (no touched hour with `|z_end| > 3`), `slope_never`, `never_together`, `not_in_a_row`.
+- **Whole file**: the tables of all clean weeks. **Clean weeks**: out of fold (D39).
+- **Label** of an episode: D40.
+
+The probe filters whole episodes. A product rule would act per sample and could also move an episode's start
+and end; the probe does not show that.
+
+#### 11.11.4 The pre-registered reading (D41)
+
+The report is counts only (ids, names, counts, week numbers, booleans, band and reason words), checked by
+`setpoint_probe.check_counts_only` before it is written. Per real case that names a channel of the binding:
+the kind's episodes before, kept, dropped; true, false and unclear kept and dropped; the case result before
+and after. Over the file: the same totals, the drop reasons per label, one line per dropped true episode
+(week, length band, reason). Per clean week: stored count, before, after.
+
+| Word (first that applies) | Means | What follows |
+|---|---|---|
+| `no_binding` | no bound pair, no stored row, no clean week, or no file span | architect pass; nothing built |
+| `not_usable` | stored params not usable, or fewer than `SITE_DETECTOR_MIN_CLEAN_WEEKS` clean weeks with a valid block | architect pass; nothing built |
+| `not_comparable` | the probe's out-of-fold "before" differs from the stored `week_counts` in some week, or a stored episode has no label | architect pass on the printed lines; the figures are not used |
+| `no_labels` | no episode is labelled true: nothing to protect can be read | architect pass; nothing built |
+| `true_lost` | at least one true episode is dropped | **The condition is not adopted as a gate. No product task.** Eugene gets the `true_dropped` lines |
+| `lost_case` | a case that passes today fails without the dropped episodes | architect pass; nothing built |
+| `no_gain` | the clean weeks hold no fewer episodes after than before (sum, out of fold) | nothing built: the condition removes no false alarm where false alarms are counted |
+| `go` | no true episode lost, no case lost, fewer clean-week episodes | **A product change may be planned** (§11.11.6). It is not built by this pass |
+
+Second readings, reported on every word and no condition of it: false and unclear episodes dropped;
+`cases_gained`; R03, R11 and R12 before and after. **Nothing of SL1 is changed after the run, on any word.**
+The probe's own PR is a measure, not a change of detection: it merges on its verifier PASS and green CI
+whatever M11 later reads.
+
+#### 11.11.5 What is lost if the condition is adopted
+
+**It must be nothing real, and that is not shown yet.** From the rule's form alone (reasoning, not measured):
+
+- **F29. A steady offset has no slope.** The kind is a band on the difference (§4): it finds a difference that
+  moved and stays. SL1 asks for two adjacent hours in which the difference is still *moving* unusually fast.
+  An episode of many hours at a shifted level meets the size part all the way and the slope part only where
+  it begins or ends.
+- **F30. A step has one steep hour, not two.** A sudden jump puts its whole slope into the hour that holds
+  it; the next hour is flat at the new level. Two in a row needs a ramp of about two hours.
+- **F31. So the condition is the paper's test for a drift in progress, not for a shifted pair.** What the kind
+  was measured to find is the other shape: a canopy offset 23 of 24, an air step 24 of 24, a slow ramp only
+  when large (`product_pairs.md`, §4). Adopted as a gate, SL1 would keep the ramps and may drop offsets and
+  steps: the kind's strength. Whether the true episodes of the real file are of that shape is what M11
+  measures; the architect expects `true_lost` and has no figure for it.
+- **F32. The real file cannot clear the generated faults.** The offsets and steps of `product_pairs.md` are
+  injected into other frames. A `go` on M11 says nothing about them.
+- **F33. The paper's own limit**: 10 days, empty beds, almost every fault simulated (study §3.1). Its 99 %
+  precision is no evidence for a commercial house.
+
+If M11 reads `true_lost`, the answer to the brief is: adopting the condition loses real episodes, so it is not
+adopted. The slope may still be useful as a **word in the evidence** ("still moving" / "steady"), which hides
+nothing; that is not planned here.
+
+#### 11.11.6 What a `go` would allow, and what it would still need
+
+Not planned, listed so that nobody starts from `go` alone: (1) Eugene's gate, because the kind's switch is
+merged `True` (`config.py:3018`) and a change alters alerts wherever the force-off does not hold;
+(2) `run_product_pairs` re-measured with the condition: the recall on generated offsets and steps must not
+fall (F32); (3) an architect pass that Greps `tests/` and `src/` for every pin of the kind's episodes,
+evidence keys and params (79 files name the kind today) and puts them in one scope; the edit point is
+`src/models/site_detection/` (ml-engineer), the alert path backend-engineer.
+
+#### 11.11.7 Tasks, scope and pins
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-SL-1` | qa-engineer | The probe `slope_probe.py` and its tests: rule SL1 in test code on the real upload's stored rows, labels by ADR-047 D4, the counts-only report and the verdict word | none (tests only) |
+| `T-SL-1c` | qa-engineer | Commit the counts-only report of Mac run M11, byte for byte as the orchestrator placed it | none (a record) |
+
+Pins, by Grep over `tests/`, `src/`, `scripts/` and `.github/` before the plan:
+
+- **No new kind and no new source**: the registry pins (`tests/models/test_site_detection_contracts.py:44-51`,
+  `test_site_detection_pair_checks.py:158`), `types.json` and the pinned source set of `test_schema.py` do
+  not move. `cases.json` and `set_version` stay.
+- The probe names (`pinned_probe`, `setpoint_probe`, `stuck_probe`) occur only in their own files, their
+  tests, and two kind tests under `tests/models/` that call the probes they belong to. No test lists the
+  modules of `tests/research/control_set/`, and none reads `tests/research/results/control_set_*_probe.json`.
+- CI's collection floor is a minimum (`backend-tests.yml:104-112`); new tests do not touch it.
+- So `files_scope` of `T-SL-1` is exactly the two new files, and of `T-SL-1c` the one result file
+  (force-added: `.gitignore` has `results/`).
+
+#### 11.11.8 Mac run M11 (free, read-only; a person on Eugene's Mac; needs Eugene's typed words; the orchestrator asks)
+
+After `T-SL-1` is merged (or on its branch):
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.slope_probe --out-dir "$HOME/grovsen-control-set-m11"
+```
+
+One upload into a scratch site that is removed at the end; no paid call; nothing written inside the
+repository. Bring back the printed lines and `control_set_slope_probe.json`; the orchestrator places the file
+at `tasks/m11/control_set_slope_probe.json` of the main checkout and `T-SL-1c` commits it. The reading is the
+first line's `verdict=` word against the table of §11.11.4. The paths are those of the notes of `T-PIN-1`;
+they were not checked.
+
+#### 11.11.9 Limits
+
+- Nothing was run. No count of this section is measured; 41, 43 and 50 are the brief's and
+  `real_data_check.md`'s and are no target.
+- Whether today's upload still gives the episode set of `real_data_check.md` is not known; the probe labels
+  its own run (D40).
+- Whether the probe's out-of-fold "before" reproduces the stored `week_counts` is not known (week keys, frame
+  cuts and the site context are the runner's, read but not run); `not_comparable` catches a difference.
+- The labels are rules, not an agronomist's or an operator's judgement (ADR-047). "True" means "the gap is
+  far from the same hours on other days".
+- One site, one file, one binding. With 4 to 8 clean weeks an hour of day has 28 to 56 clean values per table.
+- The run time is not known: the fold loop calibrates the kind once per clean week.
+- No score and no test count is briefed.
+
+### 11.12 Amendment of 2026-12-31: the pieces of one event are joined into one episode (rule MG1; probe `T-MG-1`, record `T-MG-1c`, product task `T-MG-2`; Mac runs M12 and M13)
+
+*Amended 2027-01-01: §11.12.9 (one regime test in the scope of `T-MG-2`) and §11.12.10 (M13 step 4 found pair
+faults less often on the branch; the analysis, the span measurement `T-MG-3`, `T-MG-3c` and Mac run M16).*
+
+Goal: the brief `analysis/detection-refactor/merge-pieces-brief-2026-12-31.md`. Decision source: Eugene,
+31 Dec 19:24, typed «Так вчимо систему обʼєднувати шматки однієї події», answering the coordinator's
+question (R02 shows 49 episodes instead of one: do we teach the system to merge the pieces of one event?).
+**The gate covers joining pieces. It does not cover hiding `pair_air_canopy` (§9 item 17, held), a production
+variable, or the removal of stored rows.**
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+Read for this pass: the brief; `decisions-log-2026-12-24.md` entries 33 to 39; `root-cause-trace-2026-12-23.md`
+§A.1 to §A.4; §11.8.9, §11.10, §11.11 of this ADR; `src/models/site_detection/residual_rule.py`, `budget.py`
+(all), `pair_checks.py` (all), `setpoint_check.py:150-309`, `stuck_tolerant.py:1-135`, `:330-450`,
+`site_context.py:212-253`, `:299-351`; `src/api/services/site_detection_runner.py:296-782`, `:889-1215`,
+`site_detection_data.py:216-374`, `site_detector_store.py:220-286`; `src/models/episode_grouper.py:1-125`;
+`src/config.py:2975-3024`; `tests/research/control_set/episodes.py` (all), `score.py:40-170`, `cases.json`
+(R02, R03, R11, R12), `tests/research/results/control_set_score.json` (the case entries); the task records
+`T-SL-1`, `T-SL-1c`, `T-PIN-2`; Grep over `src/` and `tests/` for `merge_runs`, every `*EPISODE_GAP*` name,
+`episodes_from_alerts`, `continues_episodes`, `episode_gap_hours`, `detects_with_context` and the pair kinds.
+**Not read:** `tests/research/control_set/slope_probe.py`. **It is not in this checkout** (the log says PR 472
+merged it at `735871da`); what is said of it below is the text of `T-SL-1`. Also not read: the M11 report
+(not committed, log entry 39); `run_product_pairs`'s `evaluate()`; the F1 evidence pack; the web card; the
+detector-series endpoint; the timer.
+
+#### 11.12.1 Answer 1: which kinds have pieces of one event, and which a merge cannot help
+
+Per-case matched counts by source, from the committed score (`control_set_score.json`; the brief gives 50 for
+R02 today with one `setpoint_not_reached` more; no figure here is a target):
+
+| Case | Expects | `pair_air_canopy` | `stuck_tolerant` | `statistical` | other |
+|---|---|---|---|---|---|
+| R02 (cold weeks, 12 Nov to 25 Dec) | 1, any type | 43 | 5 | 1 | `setpoint_not_reached` 1 (brief) |
+| R03 (26 to 30 Dec) | 0 of the pair | 4 | | | |
+| R11 (normal winter week) | 0, any type | 7 | 11 | | `spike_mad` 1 |
+| R12 (normal spring week) | 0, any type | 1 | 4 | 1 | |
+
+- **F34. `pair_air_canopy` is the kind with pieces of one event, and they are nightly.** The trace proved it
+  (A-F3, A8): the band is per hour of day, the difference leaves it at night and returns by day, and alert
+  samples merge at 60 min (`residual_rule.py:189-194`, `budget.py:38-39`). At tenant_1 the calibrated window
+  is 60 min (trace A1), so a merge at the rule's window would change nothing there.
+- **F35. `setpoint_not_reached` and `pinned_at_limit` already join** (D24a, D25a). Not touched.
+- **F36. `stuck_tolerant`: not known.** Its runs merge at 60 min and across missing or undecided samples
+  (`stuck_tolerant.py:365-396`); a cleared sample ends a run. Whether its 5 rows in R02 are pieces of one
+  freeze or rows on different channels is not in the score. The probe reports the gaps between its rows
+  (second reading). **No rule and no task for it here.**
+- **F37. `statistical` is another path** (`anomaly_episodes`, `EPISODE_GAP_SECONDS` = 600 s,
+  `episode_grouper.py:181`), narrowed by §11.7. One row in R02. Not touched.
+- **F38. A merge cannot make R02 pass.** R02 counts every type. With the pair's 43 joined into one, R02 still
+  holds that one, the setpoint episode, the rolling-z row and the stuck rows. Rows of different kinds on one
+  subject and period are a **grouping** (§6 R3, not built; `episode_grouper.py` groups alerts of one channel
+  and one detector only, `:9-10`). Likewise R03, R11 and R12 expect 0: a join lowers their count and cannot
+  reach 0. **The join removes repeated rows; it does not turn a failing case into a passing one.**
+
+#### 11.12.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D43 | The gap | **One day cycle: the period of the rule's own hour-of-day table** (`residual_rule.py:40`, `:63-90`; `pair_checks.py:88`). Not typed: it is the number of hour buckets the rule already has. Why: a sample is judged only against the same hour of other days. When a run of alert samples ends, the rule has said nothing yet about the hours it has not come back to. Only when every hour of day has been judged once more without an alert has the condition stopped by the rule's own measure. The form of D24a ("an episode ends only when a whole window passes with no flagged sample"), with the cycle in place of the window | **The rule's window** (60, 180 or 360 min; the exact form of D24a): no number either, but 60 min at tenant_1 is today's gap (F34): no effect. **From the clean weeks** (D25a's form, the longest clean silence between two episodes): clean weeks hold at most a few episodes by the budget, so that gap is noise, not a property of an event. **A typed gap** (12 h, 18 h): read off the nights of one site. **Raising `SITE_DETECTOR_EPISODE_GAP_MINUTES`**: changes every kind (E of §11.8.9). **"Same sign of the residual" as a further condition** (trace A-B2): the continuation across runs (D46) cannot check it without reading stored evidence, so the two paths would differ; the probe counts joins of opposite sign instead |
+| D44 | What is joined | **Episodes, after detection; never alert samples, never the calibration.** `calibrate_k`, the window choice, `k`, the hour table and `clean_budget` keep the 60 min gap and are byte for byte today's (`residual_rule.py:197-228`, `pair_checks.py:251-292`). The join takes the list `detect` returns today and joins neighbours. So no alert sample is added or removed, every piece lies inside exactly one joined episode, and an episode with no neighbour within a day is exactly today's episode, evidence included | **`merge_runs` at the cycle inside `_detect_one`** (the one-line form of D24a): with a season map the episodes are filtered by the month of their onset after `_detect_one` (`site_context.py:212-221`); a joined episode that starts in another season's month would be dropped with the pieces it holds. **The join inside `calibrate_k` too**: the budget would be met at a lower `k`, which makes new alert samples. That is a second change, and not a join |
+| D45 | Which pieces may be joined | Two neighbours (by onset) of one binding when the later one starts not later than the earlier one's end plus one day cycle (`<=`, the runner's own comparison, `site_detection_runner.py:986`), **and** both were found under the same band (evidence `k`, `window_minutes`, `season`, `calibration` equal, absent equals absent; `shadow_only` equal), **and**, for `pair_air_canopy` with a site context, both onsets are outside every marked period or inside the same one | **No band condition**: the joined evidence would carry one `k` for pieces of two. **No period condition**: the runner drops a crop-assuming episode by its onset (`:1036-1043`); a chain that starts inside a marked period would take the pieces after the period's end with it. That would lose real rows |
+| D46 | Across runs (timer, later uploads) | The three pair kinds declare `continues_episodes = True` and `episode_gap_hours` = the cycle, and offer `continued_from` (the mechanism of ADR-107 D7, used by §11.8.9 Decision 3). The lookback stays (the longest window): the join across runs reads stored rows, not older readings | **Upload only**: a live site would keep nightly rows while an upload of the same data shows one: a contradiction between the paths (§8.2). **A lookback of one cycle**: a wider frame for every kind (F10) and no gain |
+| D47 | Which kinds | All three pair kinds: the join is a property of the shared rule (`_PairCheck`). Measured on `pair_air_canopy` only: tenant_1 has no redundant pair, and `pair_psychrometric` is shadow | **`pair_air_canopy` only**: one rule with two episode definitions |
+| D48 | The budget count | The out-of-fold week counts of the runner (`:468-478`) count what `detect` returns, so they count **joined rows**. That is the honest count of what a grower would get per clean week. It can only fall or stay. The probe reports both counts per clean week and whether the budget verdict flips (F40) | **Counting pieces in the runner**: a second count beside the rows, a runner change, and the budget would describe rows nobody is shown |
+| D49 | Evidence of a joined episode | The first piece's evidence, with: `duration_hours` from the first onset to the last end; `sample_count` the sum; `residual_mean`, `share_beyond_k` and the two `clean_band` values the means weighted by each piece's `sample_count`; two new keys, `pieces` (count) and `active_hours` (sum of the pieces' durations). Only joined episodes carry the new keys | **Recomputing over the whole span**: by day the difference is inside its band; the mean would be diluted and `share_beyond_k` would fall below the rule's own share. **Showing `pieces` on the card**: three more tasks (schema, snapshot, web); not asked. The evidence service passes known keys only (`detector_evidence_service.py:36-37`) |
+| D50 | Order | Probe first (`T-MG-1`, Mac run M12), reading fixed in §11.12.4; the product task `T-MG-2` only on `go`, with the committed report as its STEP 0; its PR merges only on M13 (§11.12.7) | Building first: the brief asks for the probe first |
+| D51 | Owners | `T-MG-1`, `T-MG-1c`: qa-engineer (`tests/`). `T-MG-2`: ml-engineer (`src/models/`), with the tests of its own change. **No backend task**: the runner, the store, the alert writer and the explainer are not edited | A runner-side join (backend): two owners for one rule, and research callers of `detect` would still get pieces |
+
+#### 11.12.3 Rule MG1, exactly
+
+- **Cycle** = one hour per bucket of the hour-of-day table, as a time: 24 h. In code it is derived from the
+  table's length, not written as a number.
+- **Pieces** = the episodes the kind returns today for one binding, in order of onset. Span of a piece =
+  `[onset, end]` (an ongoing piece ends at the frame's last sample). The onset already lies one window before
+  the first alert sample (`pair_checks.py:332`).
+- **Band of a piece** = (`k`, `window_minutes`, `season`, `calibration`) of its evidence and its `shadow_only`.
+- Two neighbouring pieces A, B are **joined** when `B.onset <= end of the chain so far + cycle`, their bands
+  are equal, and (crop-assuming kind with a context) their onsets have the same marked period or none.
+- A **joined episode**: onset and `detected` of its first piece; end and `ongoing` of its last; evidence by D49.
+- **Across runs**: `_continue_stored` with `episode_gap_hours` = the cycle (same comparison, `:986`).
+- On stored rows (the probe): the same rule on `site_detector_episodes` rows, the band read from the stored
+  evidence. The probe cannot see `shadow_only`; `calibration` stands for it (`site_context.py:216-217`).
+
+#### 11.12.4 The pre-registered reading of the probe (Mac run M12)
+
+Counts only, checked by `setpoint_probe.check_counts_only` before the file is written. One verdict word, the
+first that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `no_binding` | no stored `pair_air_canopy` row with usable params, no file span, or no episode of the kind | architect pass; nothing built |
+| `not_comparable` | a stored episode has no label, or the out-of-fold "before" differs from the stored `week_counts` in some clean week | architect pass on the printed lines; the figures are not used |
+| `no_labels` | no piece is labelled true | architect pass; nothing built |
+| `piece_lost` | a piece does not lie inside exactly one joined episode | cannot happen by the rule: the probe is wrong. Stop |
+| `lost_case` | a real case that passes on the pieces fails on the joined episodes | **no product task**; architect pass with the case lines |
+| `wider` | a real case matches more episodes after the join than before (a joined episode reaches a window no piece reached) | **no product task**; architect pass |
+| `no_gain` | R02's matched count of the kind is not lower after the join | nothing built: the rule does not join what the brief asked about |
+| `go` | every piece covered, no case worse, R02's count of the kind lower | `T-MG-2` may be dispatched. With `budget_flip` true (F40), its PR also waits for Eugene on that sentence |
+
+Reported on every word, and no condition of it: R02, R03, R11, R12 before and after (kind and total, result);
+pieces by label (true, false, unclear; the rules of ADR-047 D4 on this run's rows, as D40) and how many of
+each lie in a joined episode of two or more; joined episodes by what they hold (`true_only`, `with_true`,
+`false_only`, `unclear_only`, `false_and_unclear`); the length band of each joined episode of two or more
+pieces; the silences between neighbouring pieces in bands; joins of opposite residual sign; neighbours within
+a cycle that are **not** joined because the band differs; per clean week, out of fold: stored, pieces, joined;
+`budget_met_before`, `budget_met_after`, `budget_flip`; for every other site kind the silences between
+neighbouring rows of one binding in the same bands (F36). **41 true, 118 pieces, 43 in R02 are M11's and the
+score's figures and no target. Nothing of MG1 changes after the run, on any word.**
+
+Expected by the architect (reasoning, not measured): `go`; R02 stays `fail` (F38).
+
+#### 11.12.5 Answer 2: calibration, F22 and the budget
+
+- **F39. The weeks an alert row blocks do not change (F22).** A week is blocked when an alert-mode row
+  **overlaps** it (`site_detection_data.py:323-333`), not by onset. A joined row covers its pieces and silences
+  of at most a day. A week is seven days: every week the joined row overlaps holds part of a piece, which
+  blocked it before. Deduced, not measured; M13 step 3 measures.
+- **F40. The budget gets easier to meet; this is a behaviour change.** Out of fold, each clean week is one
+  frame, so pieces join inside a week only; the count falls or stays (D48). A binding held in `shadow` for
+  "budget not met" can become `alerting` where the kind's switch is `True` and no force-off holds. The
+  demotion (more than 3 alert rows by onset in each of the two newest weeks, `:1086-1110`) also counts joined
+  rows: at tenant_1 the binding ends "shadow: over budget" today because of the nightly rows (trace A-F4);
+  joined, it may stay `alerting`. **In production nothing shows while the force-off lists the pair kinds
+  (log entry 36). The day that variable changes, the joined counts decide the state.**
+- **F41. `k` and the window do not move** (D44). A task test pins it.
+- **F42. Shadow rows still block nothing.** In production the joined rows are shadow rows.
+
+#### 11.12.6 Answer 6: what is lost, and what changes for the grower
+
+**Lost: nothing real, by the rule's form.** Every alert sample of today lies inside an episode after the join;
+no episode is dropped; the probe counts it (`piece_lost`). M11's rule dropped 38 of 41 true episodes because it
+was a filter. MG1 is not a filter.
+
+What changes, listed apart; none of it is a simplification:
+
+| # | Change | Where it shows |
+|---|---|---|
+| B1 | Fewer rows: nights of one condition are one row | episode list, review queue, alert rows (one `anomaly_episodes` row per joined episode) |
+| B2 | The row is longer: start = the first piece's start, end = the last piece's end. **It includes the hours between the pieces, when the difference was inside its band.** The row does not say which nights | list, Monitoring band, difference chart (the chart still shows each night) |
+| B3 | Numbers on the card are averages over the pieces; the duration is the whole span | evidence card |
+| B4 | One LLM explanation per joined row instead of one per night. A row whose evidence changed is explained again on the next upload (ADR-037) | explainer; fewer calls. How the pack cuts a series of weeks was not read |
+| B5 | An unrelated break of the same pair that starts within a day of the last one is the same row | list |
+| B6 | Budget and demotion count joined rows (F40) | binding state, wherever the force-off does not hold |
+| B7 | On the timer a long piece no longer gets a new row per run (D46) | live sites |
+| B8 | **Stored piece rows are not removed.** The store keys a row by onset (`site_detector_store.py:233`). After the change a new run extends the first piece's row; the rows of the later pieces stay as they are, inside it. They leave only when the site's data is cleared and uploaded again | list of a site that has old rows |
+
+**Production today:** `SITE_DETECTOR_ALERTING_FORCE_OFF` lists the three pair kinds, so new joined rows are
+shadow and not in the list. Rows written in alert mode before 29 Dec keep their mode (B8 applies to them).
+
+Open with Eugene, not planned: whether old piece rows are removed (a deletion of rows that may carry
+explanations and operator verdicts); whether the card shows the number of pieces.
+
+#### 11.12.7 Tasks, Mac runs and pins
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-MG-1` | qa-engineer | The probe `merge_probe.py` and its tests: MG1 on the stored rows of the real upload, labels by ADR-047 D4, counts-only report, verdict word | none (tests only) |
+| `T-MG-1c` | qa-engineer | Commit the M12 report as the orchestrator placed it | none (a record) |
+| `T-MG-2` | ml-engineer | MG1 in `pair_checks.py` (D44 to D49), tests. STEP 0 reads the committed M12 report and stops unless it reads `go` | **B1 to B7** |
+
+`T-MG-1c` needs `T-MG-1`; `T-MG-2` needs both merged.
+
+**M12** (free, read-only, one upload into a scratch site; a person on Eugene's Mac; needs Eugene's typed
+words; the orchestrator asks), after `T-MG-1` is merged:
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.merge_probe --out-dir "$HOME/grovsen-control-set-m12"
+```
+
+Bring back the printed lines and `control_set_merge_probe.json`; the orchestrator places it at
+`tasks/m12/control_set_merge_probe.json`. The reading is the first line's `verdict=` word against §11.12.4.
+M11's file could not be committed because its relay was not byte-exact (log entry 39); `T-MG-1c` therefore
+accepts a file with the same parsed content and reports whether the bytes are equal.
+
+**M13, the orchestrator's merge condition for the PR of `T-MG-2`** (free; same Mac, one session; not a
+verifier check). Commands: (1) `run_all --no-switch-arms` on `origin/main` and on the branch; (2) the probe on
+the branch; (3) on the branch, the same file uploaded a second time into one scratch site; (4)
+`run_product_pairs` on `origin/main` and on the branch. First line that applies:
+
+| What M13 shows | Then |
+|---|---|
+| `set_version` or `cases_sha256` differ between the runs, or the count of the kind's episodes on `main` (`meta.episodes_by_source`) differs from M12's piece count | not comparable; reported; nothing tuned |
+| A case that passes on `main` fails on the branch, or any case matches more episodes on the branch | the PR stays open; architect pass |
+| The branch's count of the kind in R02, or its total of the kind, differs from M12's joined counts; or the probe on the branch still finds pieces to join | the kind and the probe disagree; back to the architect with both counts |
+| `run_product_pairs`: a fault family of a pair kind is found less often on the branch | the PR stays open for Eugene with the two reports (the gate evidence of PR-G3 moved) |
+| None of the above | the PR goes to Eugene with: the R02, R03, R11, R12 lines; the joined episodes with their length bands and what they hold; B1 to B8; F40 with the binding's state on both runs; step 3's result (reported, not a condition: calibration weeks, state and row count on the second upload) |
+
+Pins, by Grep over `src/` and `tests/` before the plan:
+
+- **Not moved:** `merge_runs` and `SITE_DETECTOR_EPISODE_GAP_MINUTES` (pinned at
+  `tests/models/test_site_detection_contracts.py:140-149`; read by `stuck_tolerant.py:382`,
+  `pinned_at_limit.py:84`, `relation_breaks.py:362`, and tests of those kinds); `episodes_from_alerts`
+  (`tests/models/test_site_detection_residual_rule.py`); `EPISODE_GAP_SECONDS` and
+  `ANOMALY_EPISODE_GAP_SECONDS` (another path, F37); `SITE_REGIME_EPISODE_GAP_HOURS`. No constant of
+  `src/config.py` is added or changed.
+- **No new kind, no switch change:** the registry and switch pins (`test_site_detection_contracts.py:44-51`,
+  `test_site_detection_pair_checks.py:156-158`, `test_site_detection_switch.py`, `_kill_switch.py`),
+  `types.json`, `test_schema.py` and `cases.json` do not move.
+- **No test pins that a pair kind lacks** `continues_episodes`, `episode_gap_hours` or `detects_with_context`
+  (the two lists at `test_site_detection_pinned_at_limit.py:384` and `_setpoint_check.py:304` are about their
+  own kinds).
+- **May move, in the scope of `T-MG-2`:** `tests/models/test_site_detection_pair_checks.py`,
+  `test_site_detection_pair_context.py`, `test_site_detection_crop_assumption.py`, only where a test fails for
+  the one reason that two of its episodes less than a day apart are now one. 48 files under `tests/` name a
+  pair kind; which of the others count pair episodes less than a day apart is not known without a run. The
+  task has a stop rule for them (the lesson of ADR-115 and ADR-116). **Amended 2027-01-01 (§11.12.9):** the
+  stop rule fired once; `tests/api/test_regime_periods_control_cases.py` is in scope for one closed edit.
+- Research code with its own 60 min (`tests/research/injection/test_metrics.py:69`, `lstm/score_detector.py:62`,
+  `relation/rule_v2.py:71`) merges its own alerts and is not the product's gap. `run_product_pairs` counts the
+  product's rows: M13 step 4.
+
+#### 11.12.8 Limits
+
+- Nothing was run. No count here is measured by this pass.
+- MG1 was chosen after the trace showed nightly pieces: not a blind rule. It types no number and reads no
+  label; M12 is its only test, on one site, one file, one binding.
+- "One day cycle" joins any two episodes of one pair within a day, related or not (B5). At a site with a
+  noisy pair the joined episode can run for weeks and holds false pieces with true ones; the probe counts what
+  each joined episode holds, and the labels are rules, not a person's judgement (ADR-047).
+- Across runs the join is by time only: the band and the marked period are not checked there, and a row left
+  ongoing is continued from its `updated_at` (the limit of §11.8.9 Decision 3).
+- `pair_psychrometric` and `pair_redundant` get the rule unmeasured (D47).
+- The generated cases are not scored by the probe; M13 step 1 scores them.
+- How `run_product_pairs` matches an episode to a fault was not read. A joined episode keeps its first piece's
+  `detected`; a fault that begins within a day after an earlier piece is then "detected" before it began.
+  M13 step 4 measures; the reading is fixed above. **Read on 2027-01-01 after M13: §11.12.10.**
+- Not verified (no shell): that `slope_probe.py` on `origin/main` offers reusable functions for the binding,
+  the labels and the fold loop (`T-MG-1` reads it in STEP 0); that the stored evidence of every pair row holds
+  `k` and `window_minutes`; which existing tests fail under MG1; the Mac paths (those of `T-SL-1`).
+- No score and no test count is briefed.
+
+#### 11.12.9 Amendment (2027-01-01): the regime control test of the deleted period reads how far the pair rows reach into the block, not their onsets
+
+On the orchestrator's brief `analysis/detection-refactor/t-mg-2-scope-brief-2026-01-01.md`. Amends `T-MG-2`
+only (one path added to `files_scope`, one passage added to `spec`, one acceptance criterion amended and one
+added, `notes`). Rule MG1 (§11.12.3), D43 to D51, M13 and its reading, and every other task are unchanged. No
+production flag is touched.
+
+**What the worker found** (`tasks/done/worker-T-MG-2.json`, status `blocked`, commit `f53fedef` on
+`agent/T-MG-2`; every figure in this paragraph is the worker's, 2027-01-01). STEP 0 passed (a) to (h); MG1 is
+built with its eighteen tests; no existing test in scope needed an edit. The run of the spec: 1 failed,
+1217 passed, 3 skipped. The one failure is outside `files_scope`:
+`tests/api/test_regime_periods_control_cases.py::test_deleting_the_period_brings_the_crop_check_episodes_back_and_removes_the_activity_episodes`.
+After the period is deleted, the block's pieces are one ongoing row (29 pieces) with its onset 15 minutes
+before `BLOCK_START`; `crop_check_in_block` (`:368-369`) counts `pair_air_canopy` rows by onset inside the
+block and finds none (`:582`). No piece is lost. The worker stopped by the STOP RULE.
+
+**Why only this test** (read, not run: the architect has no shell). The three states of the row that starts
+before the block:
+
+| State | Rows of `pair_air_canopy` that touch the block | How it comes about |
+|---|---|---|
+| Stored week by week (`_store`, `:120-137`), no period | one row with its onset before the block, and rows with onsets inside it | Each block week is its own timer run. A stored row left ongoing has no `end_ts`, so its reference is `updated_at` (`site_detection_runner.py:960`), the wall clock of the test run; the case's data is dated 2032, so `onset <= reference + gap` (`:986`) is false and the next week's chain is a new row. This is the limit of §11.12.8 ("a row left ongoing is continued from its `updated_at`"), and it is why the four preconditions `assert crop_check_in_block(...)` (`:455`, `:465`, `:529`, `:597`) still hold |
+| Period marked | one row, onset before the block, holding the first night only | `reconcile_regime_episodes` deletes the rows with an onset inside the period (`regime_apply.py:130-141`). The run that follows joins no piece outside the period with one inside (D45), drops the chain inside (runner `:1036-1043`) and writes the first night's piece on its stored onset; the upsert replaces `end_ts`, `is_ongoing` and `evidence` (`site_detector_store.py:274-283`). The test file's docstring already says this row stays (`:21-24`, ADR-107 D6) |
+| Period deleted | one row, same onset, ongoing, all pieces | one run over the whole block (`regime_apply.py:203-211`): one chain |
+
+**The brief's proposed assertion is corrected here.** The brief asks to count rows that overlap the block and
+says "when the period exists, none". That is not so: the first night's row overlaps the block while the
+period is marked (second line of the table, and `:21-24` of the test file). A plain overlap count is not
+empty in the marked state, so `assert overlapping(rows)` after the deletion could not fail: a vacuous test
+(lessons: "Vacuous tests passed review"). The assertion must compare the two states.
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D52 | The assertion after the deletion | A new helper `crop_check_reach(rows)`: the latest end, cut at `BLOCK_END`, of a `pair_air_canopy` row whose onset is before `BLOCK_END` (a row without an end reaches `BLOCK_END`); `BLOCK_START` when there is none. `marked_reach = crop_check_reach(marked)` is read while the period exists; after the deletion `assert crop_check_reach(rows) > marked_reach` replaces `:582`, with the same message. **Why it keeps the meaning:** "the episodes come back" means the crop check reports block nights again that it did not report while the period stood. With pieces (`origin/main`) the later nights are rows of their own and the reach grows; with MG1 the one row grows from the first night to the whole block. It holds under both, and it fails when nothing comes back (equal reach) | **Rows that overlap the block, not empty** (the brief): true in the marked state too; cannot fail. **`evidence['pieces'] > 1` on the row**: pins MG1's evidence key in a regime test and says nothing on `origin/main`'s form. **A probe time** (for example 03:00 of the block's last night is covered): a typed time; which nights the rule reports on this fixture is not measured. **Covered hours of the block (union of the rows)**: the same verdict with more code. **Changing the fixture so that the first piece starts inside the block**: a test input changed to avoid the join; forbidden by the task |
+| D53 | The marked-state assertions stay by onset | `crop_check_in_block(...) == []` (`:479`, `:538`, `:551`, `:574`, `:603`) and the helper are not changed: ADR-107 D6 is a rule by onset, and the tests pin it | Replacing the helper in every test: five more edits to assertions that pass, and the `== []` form by overlap would fail on the first night's row, which is there by design |
+| D54 | Owner of the edit | `tests/api/test_regime_periods_control_cases.py` enters `T-MG-2`'s `files_scope`; the ml-engineer edits it. `tests/` is qa-engineer's row, and `CLAUDE.md` lets a worker include the tests of its own change when `files_scope` lists them: the assertion moves because of this change and must move in the same commit (the pattern of ADR-115 D1, ADR-116 D1) | A qa-engineer task: neither branch is green alone |
+| D55 | The edit is closed | Four things, nothing else in the file: the helper after `crop_check_in_block`; the line `marked_reach = ...` after `:574`; the replaced assertion at `:582` with a comment naming this section; one sentence added to the module docstring after `:24` saying that since MG1 the nights of an unmarked block read in one pass are one row with that early onset, so the test of the deleted period compares reach. No other test, helper, fixture or input changes; no skip, no xfail | Leaving the docstring: it explains the onset of the first row and would not say why one test reads spans |
+
+**What the changed test now also measures.** If, under MG1, the row that starts before the block were not cut
+back to its first night when the period is marked, `marked_reach` would be `BLOCK_END` and the assertion would
+fail. The onset assertions of D53 cannot see that case. If it fails for that reason the worker stops and
+reports; nobody tunes the test or the rule.
+
+**Other places that read pair episodes by onset, count or equality** (Grep over `tests/` and `src/`,
+2027-01-01, for the three kind ids, the class names, `detector_series`, `duration_hours`, `sample_count`,
+`onset` comparisons and episode counts; 48 files under `tests/` name a pair kind). "Green" is the worker's run
+on `f53fedef`, not the architect's.
+
+| Place | What it reads | Under MG1 |
+|---|---|---|
+| `test_regime_periods_control_cases.py:582` | pair rows by onset in the block, after the deletion | **fails; D52** |
+| same file `:455`, `:465`, `:529`, `:597` | the same helper, as a precondition, on the week-by-week store | green. Holds through the `updated_at` limit above: if that limit is ever removed, or the fixture is stored in one pass, these four fail the same way and take D52's form |
+| same file `:479`, `:538`, `:551`, `:574`, `:603` | no pair row with an onset in the marked block | green; D53 |
+| `tests/api/test_site_detection_agreement.py:363`, `:377-380` | a pair row with its onset in the fault window; rows of one binding do not overlap | green. One offset of six hours (`:84`): one piece. The no-overlap check would see old piece rows inside a joined row (B8); its fixture has none |
+| `tests/api/test_site_detection_alerts.py`, `_invariance.py`, `_runner_context.py`, `test_detector_evidence_e2e.py`, `test_detector_series_api.py`, `test_site_detector_mute_api.py`, `test_site_detector_store.py`, `tests/api/llm/test_f1_site_detector*.py` | pair rows by id, mode, order by onset, evidence keys | green (all selected by the run's `-k`) |
+| `tests/models/test_site_detection_pair_checks.py`, `_pair_context.py`, `_crop_assumption.py` | episodes of `detect`, counts and spans | green with no edit (42 passed); already in scope |
+| `tests/research/control_set/`, `tests/research/product/test_run_product_pairs.py`, `test_real_data_check.py` | stored rows and hand-made rows | green |
+| `tests/api/test_anomaly_episode_spans.py`, `test_anomaly_episode_verdict_field.py`, `tests/api/kb/test_seed_content.py`, `tests/vendors/test_channel_roles.py`, `tests/research/kb_eval/`, `kb_retest/`, `relation_graph/test_breaks.py`, `tests/research/product/test_humidity_ideas.py`, `test_product_faults.py`, `test_real_data_recheck.py`, `test_recheck_followup.py`, `test_season_rest_read.py`, `test_season_rest_fault.py:661-683` | hand-made rows with a pair id, ids in a set, the plan, calibration rows | safe by reading the hits: no `detect` of a pair kind feeds an episode comparison. Not all of them were in the worker's run |
+| `tests/research/product/test_season_rest_snapshot.py` | the snapshot built twice and compared with itself | safe by its head (`:1-60`); the rest of the file was not read |
+| `tests/research/product/season_rest_read.py:203-221`, `real_data_recheck.py:469`, `recheck_followup.py:200` | pair episodes of a new run equal to a stored earlier run by (binding, onset, end) | **will differ by design on the next Mac run against a report made before MG1.** Not in CI (their tests use hand-made rows). A reading for the orchestrator, no edit |
+| `src/`: runner `:1036-1043`, `regime_apply.py:131`, `site_detection_data.py:145-166` (by onset); `:323-333` (by overlap, F39); the budget and demotion counts (F40); `episode_repeats.py:148-158` (distinct onsets) | stored rows | read in §11.12.2 to §11.12.6, except `episode_repeats.py`: a repeat count over distinct onsets falls with the rows (B1); not read further |
+
+Limits of this amendment:
+
+- Nothing was run. The table's second column is read from the code; "green" is one worker run that selected
+  tests by keyword, and the CI full suite has not run on the branch. The STOP RULE stays in force.
+- `crop_check_reach` treats a row without an end as reaching `BLOCK_END`. A pair row left ongoing by the
+  upload of the clean weeks would give both states the same reach and the test would fail, not pass. None is
+  expected on this fixture; not measured.
+- **Found while reading, not planned, for Eugene with the PR text (it belongs beside B2 and B8):** the regime
+  pass removes a crop-assuming row by its **onset** (ADR-107 D6). With pieces, at most one night's row
+  straddles the start of a newly marked period. With MG1 a joined row may have begun days before the period
+  and cover all of it. It is shortened only if the run over the touched span finds a piece of the same chain
+  before the period's start inside its frame (as in the control case, where the period starts with the
+  condition); otherwise the stored row keeps an end inside or after the marked period. Not measured, no task:
+  the fix, if wanted, is in `regime_apply.py` (backend) and needs a decision on what "contradicted" means for
+  a row that spans a period.
+
+#### 11.12.10 Amendment (2027-01-01): the recall drop of M13 step 4 is a fault absorbed into an earlier row, not a lost detection; it is measured by span before anything changes (`T-MG-3`, `T-MG-3c`; Mac run M16)
+
+On the orchestrator's brief `analysis/detection-refactor/mg1-recall-brief-2027-01-01.md`. Plan only. **Rule MG1
+(§11.12.3), D43 to D55, the readings of M12 and M13 and the task `T-MG-2` are not changed.** PR 479 stays where
+M13's reading put it: open, for Eugene, with both reports. This amendment adds one measurement (tests only) with
+its own reading. No production flag is touched.
+
+The architect has no shell: nothing was run. Read for this pass: the brief;
+`tests/research/product/run_product_pairs.py` (all), `site_run_detector.py` (all), `product_faults.py:60-200`,
+`run_product_stuck.py:120-140`, `:395-415`; `tests/research/injection/detector_api.py`, `metrics.py`, `weeks.py`
+(all), `faults.py:1-175`; `tests/research/product/test_run_product_pairs.py:1-135`, `:180-213`; on the branch
+(worktree `.claude/worktrees/T-MG-2`, `agent/T-MG-2`) `src/models/site_detection/pair_checks.py` (all),
+`residual_rule.py:160-228`, `src/api/services/site_detection_runner.py:1005-1074`,
+`site_detector_store.py:234-286`; on this checkout `src/api/services/site_detection_alerts.py:10-90`,
+`src/config.py:3129-3132`, `tests/research/control_set/score.py:71-76`. **Not read:** the M13 reports (on the
+Mac, not in the repo; every M13 figure below is the brief's, 2027-01-01, `1217c6f2` against `830c1a94`);
+`real_data_check.py` (it does not match episodes to injected faults: `run_product_pairs` does, through
+`detector_api.evaluate`); whether the worktree's head is `1217c6f2`.
+
+**Answer 1: (c), in a form the brief did not list.** No alert sample is lost and no episode is dropped; but a
+fault whose pieces join a row that began earlier gets **no row of its own**, and the harness counts rows by the
+one moment each was first detected. Part of the measured drop is the harness's own schedule meeting the rule's
+cycle exactly.
+
+- **F54. The harness matches a point, not a span.** One stored row gives one alert, at its `detected_ts`
+  (`site_run_detector.py:590-597`; per listed channel, `:596`). A fault is a hit when such a point lies in
+  `[fault onset, fault end + 60 min]` (`metrics.py:79-92`, `faults.py:58`). The row's onset and end are never
+  read by the harness (the query selects neither, `:575-580`).
+- **F55. A joined row has one point, its first piece's.** `_joined` returns `replace(first, end=..., ongoing=...,
+  evidence=...)` (`pair_checks.py:283-288`): `onset` and `detected` are the first piece's (§11.12.3), and the
+  store writes that `detected` (`site_detector_store.py:264`). In the harness every run deletes the scope's
+  rows first (`site_run_detector.py:555-560`), so the continuation across runs plays no part. A fault whose
+  first piece is not the first of its chain therefore has no point in its window. That is the limit §11.12.8
+  named; M13 step 4 has now measured it.
+- **F56. Nothing is dropped by the join.** `join_day_cycle` puts every episode into exactly one chain
+  (`pair_checks.py:301-317`); a band or period that differs only **prevents** a join (`:307-311`). The runner
+  filters that follow are the ones of `origin/main` (`site_detection_runner.py:1033-1043`), and the harness
+  site has no marked period. M13 agrees: no case lost or wider, the probe on the branch finds 0 pieces to join,
+  clean coincidence unchanged. So "episodes dropped by the join's band check" (the brief's b) is excluded by the
+  code. **Not excluded, and it is real:** the fault is inside a longer row and no new row appears (B5 of
+  §11.12.6). For a grower in alert mode that is no new entry in the list for the second fault.
+- **F57. The schedule puts two injected faults exactly one cycle apart in half of the weeks.** Two events per
+  clean week, on day 3 and day 5, at hours twelve hours of day apart (`faults.py:28-33`, `:167-171`;
+  `product_faults.py:194-199`). For the weeks `i` (position in `CLEAN_WEEKS`) with `i % 6` in 3, 4, 5 the day-3
+  hour is the later one (14, 18, 22 against 2, 6, 10). A 12 h fault (`canopy_offset`, `product_faults.py:75`;
+  `level_shift`, `faults.py:93`) then ends on day 4 at the hour at which the second fault begins on day 5:
+  **24 h, the cycle of D43.** By the two week lists (`weeks.py:12-14`) that is 6 of the 13 calibration weeks and
+  6 of the 12 test weeks. `decouple_temp_up` is 4 h at 14:00 on both days (`faults.py:97-103`): 44 h apart,
+  never within a cycle.
+- **F58. At tenant_1's band the second fault's piece falls inside the cycle by 20 minutes** (arithmetic, not
+  measured; it assumes the fault is beyond `k` at every sample, a 5 minute cadence, the 60 min window of trace
+  A1 and the share 0.8 of `src/config.py:3132`). The first alert needs 10 of 12 samples beyond `k`
+  (`residual_rule.py:181-186`): 45 min after the fault's onset; the piece's onset is one window earlier
+  (`pair_checks.py:462`): 15 min before the fault's onset (the same 15 minutes the worker saw in §11.12.9). The
+  first fault's last alert is 5 min after its end. So the second piece starts 23 h 40 min after the chain's end
+  and joins (`<=`, `:308`).
+- **F59. What this predicts against what M13 shows (the brief's figures).** By F57 and F58 the schedule alone
+  loses the second fault of 6 test weeks and of 6 calibration weeks for the 12 h families, and none for
+  `decouple_temp_up`. M13: test 23 to 15, 23 to 15, 24 to 16 (8 lost each); calibration 25 to 19, 26 to 17, 26
+  to 18 (6, 9, 8 lost); `decouple_temp_up` test 0, 1 and 4 lost. So **most of the drop of the 12 h families has
+  the size of the schedule effect, and a smaller part is not explained by it** (2 of 8 on test; all of
+  `decouple_temp_up`'s): those faults joined a row that began at a piece of the data itself, or were bridged by
+  one. Which events are which cannot be read from the M13 reports: they hold counts per variant, no event.
+- **F60. The budget figures of M13 (test sum 11 to 9, calibration 9 to 6) are D48**: the harness counts rows of
+  the clean run by their `detected` per week (`run_product_pairs.py:191-208`), and joined rows are fewer.
+- **F61. The brief's side note (alert rows with `fault_type` equal to the kind: 0 of 44).** By the code this is
+  the same on `origin/main` and is not an effect of MG1: `fault_type_for` returns the kind's own name for
+  `setpoint_not_reached` and `pinned_at_limit` only and `unknown` for every other kind
+  (`site_detection_alerts.py:75-89`, §11.10). The row's `detector` column was not read. No task.
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D67 | Next step | **Measure first, in the harness, with no product change** (`T-MG-3`; Mac run M16 on the same product code as M13). F59 is arithmetic from the code against counts; per event nothing is known. A rule variant chosen now would be fitted to a drop whose larger part may be the harness's own schedule | **A variant of MG1 now**: see the candidates below; each costs rows in R02 or shows nothing new, and none is needed if Eugene accepts B5 at its measured size. **Changing the schedule** (day 3 and day 6): the existing figures of `origin/main` would move, and a fault one cycle after another is a fair case to keep |
+| D68 | The match for a row with a span | Per injected fault, two answers side by side. **`point`**: today's hit, unchanged (F54). **`span`**: a row of the check that lists the fault's channel, whose `[onset_ts, end_ts]` overlaps the fault's hit window (the overlap of the control set, `score.py:76`; a row left ongoing ends at the frame's last timestamp), **and that is not a row of the clean run** (same detector, channels, onset, detected, end). Recall keeps its name and its definition; the span answer is a second column | **Replacing the point by the span**: a joined row of weeks overlaps every window inside it, alerting or not (B2), so span alone overstates the branch; and every committed figure of PR-13 would change its meaning. **Matching pieces**: the store holds no pieces after the join, and the harness must not call `_detect_one` (a private function of `src/`). **One product run per fault**: fifty whole-year runs per variant |
+| D69 | What makes the span answer safe to read | It is read **only for faults that `point` finds on the "before" arm.** Such a fault has an alert piece on `origin/main`; by D44 and F56 that piece lies inside a row of the branch, and that row differs from the clean run. So `before.point` and not `after.span` contradicts the rule's form and is a stop word. Where `before.point` is false, `span` is reported and not read | Reading `span` for every fault: the leniency of D68 |
+| D70 | Attribution of a lost fault | For the covering row with the latest onset, one word for where its `detected_ts` lies: `in_window`, `earlier_injected` (in the hit window of another injected fault of the same frame), `earlier_other` (before the window, in no injected fault's window), `after_window`, `none`. Plus a report band for how much earlier the row's onset is than the fault's onset, and a flag `one_cycle_after_previous` computed from the schedule (second fault of the week, its onset not later than the first one's end plus the cycle) | Splitting by "real" and "artifact" in the harness: that is a judgement; the words are facts about rows |
+| D71 | Existing figures | **Every key the report has today and the whole Markdown report are computed by unchanged lines.** The new data is one new top-level key, `span_match`, in the JSON. `SiteRunDetector.last_episodes` keeps its four-field rows (the recorder compares them, `run_product_pairs.py:169`; a test builds them by hand, `test_run_product_pairs.py:197`); the spans go to a new attribute. No file under `tests/research/injection/` is edited (`test_runner_leaves_rr1_evaluate_untouched`). The product path is not run once more (`product_path_calls` is pinned, `test_run_product_pairs.py:124`) | A flag `--match span` that changes `hits`: two meanings under one key |
+| D72 | Events in a counts-only report | An event is named by its week number and its slot (1 or 2) in the week: integers the report already allows. No timestamp, no reading | Event timestamps: `detector_api.py:5-7` forbids them |
+| D73 | The two arms of M16 | **One harness, two product files.** The harness is the one of `origin/main` after `T-MG-3` merged. `T-MG-2` changes one file under `src/` (its criterion 4). Arm `before`: `origin/main`. Arm `after`: the same checkout with `src/models/site_detection/pair_checks.py` taken from `origin/agent/T-MG-2`, in a scratch worktree on the Mac. The report carries the sha256 of that file, so the arm is named by content | **Merging `origin/main` into the PR branch first**: it moves the PR's head before Eugene has read M13. **Running the old harness**: it has no span |
+| D74 | Owner | qa-engineer (`tests/`): `T-MG-3` (harness and comparison, with tests), `T-MG-3c` (the record of M16) | ml-engineer: no product file is edited |
+
+**The pre-registered reading of M16.** The comparison (`pair_span_compare`) prints one word, the first that
+applies, over every family, variant, check and both splits:
+
+| Word | Means | What follows |
+|---|---|---|
+| `not_comparable` | the two reports differ in tenant file, seed, checks, variants, event list or calibrated `k` and window; a report lacks `span_match`; the sum of `point` differs from the report's own `hits` somewhere; or both arms ran the same product file | reported; nothing tuned; architect pass |
+| `covered_lost` | a fault that `point` finds on `before` is in no changed row on `after` | contradicts D44. PR 479 stays open; architect pass with the counts. Nobody adjusts MG1 or the harness |
+| `absorbed_other` | every such fault is covered, and at least one fault lost by `point` lies in a row whose `detected_ts` is not at another injected fault | B5 on the data's own pieces, now with a size. PR 479 stays open for Eugene with the counts by word and by lead band, and the question below |
+| `absorbed_injected_only` | every fault lost by `point` lies in a row that began at another injected fault | the drop of M13 is two injected faults joined (F57). PR 479 goes to Eugene with that sentence and the counts; it is still B5 |
+| `no_loss` | no fault is lost by `point` | disagrees with M13; reported; architect pass |
+
+Before the word is read, the orchestrator compares the unchanged figures of the two new reports (`hits` and
+`events` per variant, check and split) with M13's two reports on the Mac: if an arm differs from its M13 report,
+M16 is not comparable with M13 (main moved, or the product file is not the one M13 ran) and only that is
+reported. **No word merges the PR and no word changes MG1.** Expected by the architect (reasoning, not
+measured): `absorbed_other`, with most lost faults of the 12 h families flagged `one_cycle_after_previous` and
+worded `earlier_injected`, and the lost faults of `decouple_temp_up` worded `earlier_other`. The figures of F59
+are the brief's and no target.
+
+**Answer 2: what the measurement does to the figures of `origin/main`.** Nothing that exists moves (D71). In
+the new column `origin/main` can read higher than its recall: a piece that began before a fault and was
+lengthened by it is a span match and not a point match. That is reported for both arms and read for neither
+alone (D69).
+
+**Answer 3: variants of MG1, none planned.** Each is held until M16 is read and Eugene has answered.
+
+| Candidate | What it would do | What it costs in R02 | Typed number |
+|---|---|---|---|
+| Join only when the next piece starts within one cycle of the previous piece's **start** | separates the two scheduled faults (36 h start to start) | a night that begins a few minutes later than the night before is no longer joined: R02 goes back toward its nightly rows. Not measured; `merge_probe` can measure it on stored rows before any build | none |
+| Join only pieces that share hours of day | separates a fault at other hours | pieces of one night at different hours split. It does not separate the scheduled faults (their pieces meet in one hour, F58) nor any fault at the same hours | none |
+| A cap on the chain's length or piece count | bounds how early a row can start | none until the cap | **yes: rejected** |
+| No join across a "fault-like jump" | separates a new fault | unknown | **yes (a size for the jump): rejected** |
+| The joined row starts at the later piece | | the earlier pieces lose their row or keep their own: no join | rejected |
+| **Keep MG1; the joined row says when its last piece began** (an evidence key beside `pieces`, shown on the card) | the grower sees that an old row flared up again, and when; the harness could count it | nothing | none. Needs ml-engineer (the key) and frontend (the card); it is the open item of §11.12.6 |
+
+The architect's recommendation: no grouping variant. If Eugene does not accept B5 as it is, the last line
+first; the first line only if he wants separate rows, and then through a probe on stored rows.
+
+**Answer 4: what the grower sees.** Two different early starts:
+
+- **One window early, on every pair row, today.** The onset is one rule window before the first alert
+  (`pair_checks.py:462`): 15 minutes before a step fault at tenant_1 (F58). Not new, not MG1.
+- **A chain early, new with MG1.** A fault that begins within a day of the end of an earlier row of the same
+  pair is shown as that row growing: its start is the earlier row's start, hours or weeks before, and the row
+  includes the in-band hours between (B2, B5). For one condition that returns every night (R02) that start is
+  the right one. For an unrelated fault it is a wrong start, and the rule cannot tell the two apart without a
+  label or a typed number. The difference chart still shows each night; the row itself says `pieces` only in
+  its evidence, not on the card.
+
+The architect's answer: acceptable in shadow, which is production today (the force-off lists the pair kinds);
+**not acceptable to leave unsaid where the kind alerts**, because the second fault raises no new row. The
+question for Eugene, to be asked with M16's counts: *"A new fault of a pair that starts within a day after an
+older episode of the same pair does not get its own row; the old row gets longer. Keep it so, show on the card
+when the row last flared up, or split such rows?"*
+
+**Tasks.**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-MG-3` | qa-engineer | `SiteRunDetector` records each row's span; `run_product_pairs` adds `span_match` (D68 to D72); new `pair_span_compare` with the five words; tests | none (tests only) |
+| `T-MG-3c` | qa-engineer | Commit the two M16 reports and the comparison as the orchestrator placed them; re-derive the comparison from the two | none (a record) |
+
+`T-MG-3c` needs `T-MG-3`. **M16** (free, read-only, a person on Eugene's Mac, needs Eugene's typed words; the
+orchestrator asks), after `T-MG-3` is merged; the commands are in the notes of `T-MG-3`.
+
+Limits of this amendment:
+
+- Nothing was run. F58 and F59 are arithmetic from the code and the brief's counts; the tenant file's cadence,
+  and that the calibrated window in M13 was 60 min, are taken from `faults.py:55` and trace A1, not measured.
+- The span answer cannot prove that a fault made an alert piece on the branch; D69 leans on D44 and on the
+  tests of `T-MG-2` that pin it. A fault that `point` misses on `origin/main` is outside the reading.
+- One site, one file, one binding; `pair_psychrometric` and `pair_redundant` are inactive there (the brief).
+- On the timer a joined row is continued from stored rows (D46); the harness uploads once and does not measure
+  that path. What a grower is told when a stored row grows (B4, the explainer) was not read.
+- D73 holds only while `pair_checks.py` on `origin/main` is the file of `830c1a94`; the orchestrator checks it
+  before M16 (notes of `T-MG-3`).
+- No score and no test count is briefed.
+
+### 11.13 Amendment of 2027-01-01: a norm by regime for the air-canopy pair and for the pipes, measured offline first (rules RN1 and RP1; probes `T-RN-1`, `T-RN-2`; records `T-RN-1c`, `T-RN-2c`; Mac runs M14 and M15)
+
+Goal: the brief `analysis/detection-refactor/regime-norm-brief-2027-01-01.md`. Decision source: Eugene, 31 Dec
+(«Так погоджую»), step 2 of the agreed order: «Норма за режимом для труб і пари „повітря і листок“. Для пари
+враховуємо сонце й вологість, а не лише годину доби. Прогнозу для неї ще немає, спершу міряємо.» One change
+at a time; production untouched without his typed word.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, a switch, a flag or a Railway variable. Rule MG1 (§11.12, PR 479) and the
+result of M11 (§11.11) are not touched.** Read for this pass: the brief;
+`research/anomaly-literature-full-study-2026-12-31.md` §3, §5, §6 and
+`anomaly-literature-supplement-2026-12-31.md` (all); `decisions-log-2026-12-24.md` entries 30 to 39; §4, §9,
+§11.11, §11.12 of this ADR; ADR-048 §1 to D3 and §9.1; ADR-055 §4; ADR-016 §1.5, §2.1; ADR-064 §14.4 (the
+lines on tenant_1's nodes); `src/models/site_detection/pair_checks.py`, `residual_rule.py`, `site_context.py`,
+`relation_catalogue.py`, `registry.py` (all), `stuck_tolerant.py:40-139`, `:870-1200`, `regime_activity.py`
+(the pipe lines), `src/vendors/channel_roles.py:1-140`, `src/config.py` (the constants named below);
+`tests/research/control_set/slope_probe.py:1-100`, `:300-610`, `merge_probe.py:220-280` and the names of both,
+`cases.json` (all), `tests/research/product/real_data_check.py:560-720`, `:770-885`, `:960-1073`,
+`tests/research/results/real_data_check.md`, `product_pairs.md`, `control_set_merge_probe.json` (all),
+`tests/research/relation/tables/tenant_1_s_roles.json`; the task records `T-SL-1`, `T-SL-1c`, `T-MG-1`,
+`T-MG-1c`, `T-MG-2`.
+**Not read:** the KPI report with changes C1 to C9 (artifact `EogxAf1dh6zEmy2A3SDU5e`): the architect cannot
+open it; what the brief says of it is taken as the brief's. The papers themselves (only the two study files).
+`setpoint_check.py`, `pinned_probe.py`, `episodes.py` and `score.py` beyond their names; the M11 report (not
+committed, log entry 39); the Mac's files. The checkout read has no MG1 in `pair_checks.py`, which agrees with
+"PR 479 open"; both probes below are written to read the same whether or not it is merged (D60).
+
+**How Eugene's sentence is read (the architect's reading, said so that it can be corrected).** «а не лише
+годину доби» = "not only the hour of day": the hour **stays** in the norm and sun and humidity are added to
+it. «Прогнозу для неї ще немає» = nobody has a figure for what the change would give; so no figure is promised
+here and the first task is a measurement.
+
+#### 11.13.1 Answer 1: what the regime can add, and which variables the file holds
+
+- **F43. What the hour-of-day band cannot see.** The band compares a sample with the same UTC hour of the
+  clean weeks (§4). The hour stands in for the sun. It stops standing in for it in three ways: the day gets
+  shorter after the clean weeks end (the calibration weeks of the real file are 32 to 44, that is August to
+  early November; 49 of the 118 episodes sit in four joined chains of weeks 45 to 48, almost all `unclear`,
+  `control_set_merge_probe.json`); a dull day and a bright day share one hour bucket; and at night the hour
+  says nothing about what moves the leaf against the air. This is the cause the study calls number 1 (a norm
+  from the wrong regime; supplement lines 11, 23, 39 to 40).
+- **F44. Sun and humidity are physically the right first pair by day.** Radiation warms the leaf above the
+  air; transpiration cools it, and transpiration falls as the air gets humid. **By night the sun is zero**, so
+  of Eugene's two variables only humidity can describe a night, and the episodes of this kind are mostly
+  nightly (F34). What else moves a leaf against the air at night is in the file too: the outside temperature
+  (a cold roof), the screen, the pipes. They are measured as single-variable arms (D57), not put into the
+  rule.
+
+Candidate variables, by inventory role and quantity (`channel_roles.py:69-133`; the 13 keys of tenant_1's
+Connext header, `tenant_1_s_roles.json`, ADR-041 line 52; the real file's nodes as ADR-064 §14.4 lists them):
+
+| Variable | Channel at tenant_1 | Role / quantity | In the file | Used by RN1 |
+|---|---|---|---|---|
+| Sun | `light` (the **meteo** sensor, outdoor: ADR-016 §1.5, ADR-038) | `exogenous_weather` / `global_radiation` | yes | **primary arm**, and alone |
+| Humidity | `humidity` | `indoor_sensor` / `relative_humidity` | yes | **primary arm**, and alone |
+| Outside temperature | `outdoor_temp` | `exogenous_weather` / `air_temperature` | yes | alone (second reading) |
+| Screen | `measured_screen_1` | `actuator_state` / `screen_position` | yes | alone (second reading) |
+| Ventilation | `measured_leeward_vent_2` | `actuator_state` / `vent_position` | yes; still in 0.967 of the test-week windows (ADR-064 §14.4) | alone (second reading) |
+| Heating state | `measured_pipe_1_temp`, `_2_temp` | `heating_circuit` / `pipe_temperature` | yes, as pipe temperature only | alone, first pipe (second reading) |
+| Wind | `wind_speed` | `exogenous_weather` / `wind_speed` | yes | alone (second reading) |
+| Rain | `rain` | weather, **no quantity** in the role map | yes | **out**: cannot be found by quantity |
+| Humidity deficit | `measured_hd` | derived from air temperature and humidity at this site (`product_pairs.md:13`) | yes | **out**: it restates the air temperature |
+| Heating setpoint | `calculated_heating_temp` | `setpoint` / `heating_temperature_setpoint` | yes | in RP1 (pipes), not in RN1 |
+| Light **inside** the house (PAR) | — | — | **missing** | out |
+| A valve, pump or boiler state; a **pipe setpoint** | — | — | **missing** | out |
+| Outside humidity; CO2; a second indoor air, leaf or humidity sensor | — | — | **missing** | out |
+
+The inventory of the Mac's file is not read by the architect. The probe finds every variable by role and
+quantity in the scratch site's own inventory and reports which it found; a variable the file does not hold
+gives no arm.
+
+#### 11.13.2 Answer 3: what exists for pipe temperature today, and what "norm for pipes" means here
+
+| What | Where | What it is | State |
+|---|---|---|---|
+| `stuck_tolerant` on each pipe, with the heating-rest excuse | `stuck_tolerant.py:882-1015`, ADR-055 §4 | A **stuck** check. A flat pipe is excused while heating is not demanded (air above the heating setpoint by more than the air's noise floor, else outside warmer than inside). This already is a regime, but for flatness only | shadow; forced off in production (log entry 36). By our rules 7 + 11 true against 4 + 21 false after the excuse (§9 item 2) |
+| `activity_in_empty_house`, activity `pipe` | `regime_activity.py:204-209`, `config.py:3048` | Pipe at least 5 °C above the air inside a period marked empty. A typed value; acts only in marked periods | forced off |
+| `setpoint_not_reached` | `setpoint_check.py` | Air against the **air** heating setpoint. Reads no pipe | shown (§11.10); R14 passes |
+| Catalogue lines `pipe_heats_air`, `heating_setpoint_drives_pipe`, `pipe_dries_air` | `relation_catalogue.py:165-206` | Data. No detector is registered for them (`:11`), and on the real file the pipes had no confirmed link (ADR-064 §14.4) | not a detector |
+| Rolling z on pipe columns | §11.7 | Narrowed to air temperature and humidity; pipes no longer alert there | R05 |
+
+- **F45. No detector holds a norm for a pipe today.** There is no band, no residual and no expected level for a
+  pipe temperature anywhere on the site-detector path. The file holds **no pipe setpoint** and no valve state,
+  so "the pipe follows what the controller asked of it" cannot be checked: that variable is out.
+- **F46. So "norm by regime for pipes" is read here as the smallest thing the file can carry:** the level a
+  pipe holds **above the air** (`pipe − air`, the quantity `regime_activity.py:207` already uses), normal for
+  the hour of day and for the heating regime *demanded* / *not demanded*. The regime is the product's own
+  definition (ADR-055 §4.2) with the margin the product already calibrated; nothing is typed.
+  **This is the architect's reading of one word of Eugene's.** If he meant the stuck excuse of row 1, or a
+  pipe against a pipe setpoint, `T-RN-2` is not dispatched; nothing else of this section depends on it.
+- **F47. What the pipe measurement is for.** Not a new alert. It answers two questions nobody has measured:
+  can this site's clean weeks teach a pipe level per heating regime at all; and, in the one confirmed heating
+  event (R14, 12 Nov to 25 Dec, air far below its setpoint, "cause open"), were the pipes below their usual
+  level for a demanded regime (heat was not delivered) or above it (heat was delivered and not held)? Either
+  answer is evidence about "can the operator trust the control"; neither is built into the product here.
+
+#### 11.13.3 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D56 | Where the norm by regime sits | **Two offline probes**, `tests/research/control_set/regime_probe.py` (pair) and `pipe_regime_probe.py` (pipes), in the pattern of `slope_probe.py` and `merge_probe.py`. No file under `src/` changes | **A switch on the kind, off by default**: something new that stays switched off (Eugene, 23 Dec). **A product change now**: no measurement says it loses nothing real. **A shadow kind for pipes**: a new type of §3.1 is Eugene's decision (§9), and nothing has been measured |
+| D57 | The form of the norm (pair) | **The hour table stays; each hour's clean samples are split in two at their own median**, first by sun, then by humidity (rule RN1, §11.13.4). The verdict is read on that arm, `hour_sun_humidity`, because it is Eugene's sentence. Second readings, no condition of the verdict: the hour with **one** variable, for each variable of §11.13.1 the inventory holds; and one arm **without** the hour (`sun_humidity`: the sun ranked into as many cells as the hour table has buckets, ties merged, then the humidity split) | **A regression of the gap on sun and humidity**: a forecast model, a second implementation of a relation (§6 R1) and more moving parts than a table; Eugene asked for a norm. **Bins at typed radiation or humidity levels** (for example 200 W/m², 85 %): typed numbers where the site's clean data give the cut. **More than two sides per split**: a count nobody can derive; two is the smallest split there is. **Replacing the hour by the sun** as the rule: against "not only the hour"; measured as a second reading because it is the form that follows a shorter day (F43) |
+| D58 | When a split is made | Only when **each side holds finite clean residuals from at least `SITE_DETECTOR_MIN_CLEAN_WEEKS` distinct clean weeks** (the product's own number for "enough weeks to calibrate", `config.py:2978`). Otherwise the cell keeps its parent's centre and scale. A night hour, where every sun reading is the same, is therefore not split by sun and is still split by humidity | **A minimum sample count**: a typed number. **No condition**: a side with a handful of samples gives a scale of a few values, and the floor would then decide the alert |
+| D59 | The rule after the norm | **The product's own, unchanged**: out-of-fold `z` per clean week, the window and `k` chosen by `calibrate_k` against the same budget, `persistent_alerts`, `episodes_from_alerts`, the onset one window before the first alert sample (`pair_checks.py:269-286`, `:316-332`). Cuts, centres and scales of a fold come from the other weeks only. So an arm differs from today in the table and in nothing else, and **`k` is re-chosen per arm**: a tighter norm can give a lower `k` and find more, not fewer | **Keeping today's `k` and window for every arm**: the budget would no longer hold on the clean weeks of an arm; the comparison would favour whichever table is wider |
+| D60 | What the arms are compared with | The probe's own **`hour` arm**, built with `residual_rule.hour_scale` and the same code path as the other arms. It must reproduce the product first: its window and `k` equal the stored params', every one of its episodes lies inside exactly one stored row of the binding and every stored row holds one (so joined rows of MG1 pass, pieces pass). If not, the word is `not_comparable` and no figure is used (lesson: "reproduce the production path before trusting a harness number") | **The stored rows as "before"**: after PR 479 they are joined rows; kept / dropped would then be read on chains, and the 41 are pieces |
+| D61 | Kept, dropped, new | By overlap in time. A piece of the `hour` arm is **kept** when an episode of the arm overlaps it, else **dropped**. An episode of the arm is **new** when it overlaps no piece of the `hour` arm | **By onset equality**: the window and `k` differ per arm, so onsets move |
+| D62 | Labels, also of new episodes | The unchanged rules of ADR-047 D4 (`real_data_check.measure_episodes`, `classify`, P1 to P5), applied **to each arm's own episodes**, the `hour` arm included. A new episode is labelled by the same rules as any other. 41, 19 and 58 are M12's figures for the stored pieces and no target | **A label only for stored rows**: a new episode would have none, and the brief asks how they are labelled. **A new rule for "explained by the regime"**: written by the pass that wants a result |
+| D63 | Pipes: the rule | RP1 (§11.13.6): residual `pipe − air`; regime per sample = the demand definition of ADR-055 §4.2 with the stored margin; table = hour, split by regime under D58; then D59. Two arms: `hour`, `hour_demand`. **No label**: no rule of ADR-047 exists for a pipe band. An episode is placed by time: in the confirmed event (R14's expected period), in a real case that expects silence on that pipe (R05, R11, R12, R13), or elsewhere | **Applying P1 to P5 to a pipe**: they are written for the canopy pair. **A new label rule**: as D62 |
+| D64 | The readings, fixed before any run | One word per probe, the first that applies (§11.13.5, §11.13.6). A product change may be **planned** only on `go`, by an architect pass, with Eugene's gate | Reading the printed lines first and choosing the rule after |
+| D65 | Owner | **qa-engineer** for the four tasks: `tests/` is its row; the row "ml-engineer (research)" does not name `tests/research/control_set/`. Same owner as `T-SL-1`, `T-MG-1` and their `-1c` tasks | ml-engineer: no row gives it that path |
+
+#### 11.13.4 Rule RN1, exactly (pair)
+
+- **Binding**, **residual** `r`, **clean weeks**: as SL1 (§11.11.3): the `Bound` of the registered
+  `pair_air_canopy` detector with a stored row; `r = detector.residual(bound, frame)`; the clean weeks are the
+  keys of `budget['week_counts']` of that row, each `[start, start + 7 days)`.
+- **Regime channels**, from the scratch site's inventory, never by key: sun = the first usable binding whose
+  quantity is in `SITE_CONTEXT_LIGHT_QUANTITIES` (the choice `stuck_tolerant.plan` makes, `:1099`); humidity =
+  the first of `by_quantity(indoor_sensor, relative_humidity)`; and for the single-variable arms the first of
+  `by_quantity` for (`exogenous_weather`, `air_temperature`), (`actuator_state`, `screen_position`),
+  (`actuator_state`, `vent_position`), (`heating_circuit`, `pipe_temperature`), (`exogenous_weather`,
+  `wind_speed`). A channel of the binding itself is never a regime channel.
+- **Hour level** = `residual_rule.hour_scale` of the clean residuals: the product's table, 24 centres and
+  scales with its floor.
+- **A split** of a parent cell by a variable `v`: cut = the median of the finite readings of `v` over the
+  parent's clean samples with a finite `r`; side `high` = `v > cut`, side `low` = `v <= cut`. **Made** only
+  under D58. A made side has centre = the median of its finite clean residuals and scale =
+  `RESIDUAL_RULE_MAD_TO_SIGMA` × their MAD, not below the floor of `hour_scale`
+  (`RESIDUAL_RULE_SCALE_FLOOR_FRACTION` × the pooled scale, strictly positive).
+- **Arm `hour_sun_humidity`** (the verdict's): per UTC hour, the sun split; inside each made sun side, or
+  inside the hour when the sun split is not made, the humidity split.
+  **Arms `hour_<v>`**: per hour, the one split by `v`. **Arm `hour`**: no split.
+  **Arm `sun_humidity`**: no hour. The finite clean sun readings are cut at their j/N quantiles, N = the number
+  of rows of the `hour_scale` table, equal cuts merged; a rank cell is made under D58, else it takes the pooled
+  centre and scale; inside each made rank cell the humidity split.
+- **Cell of a sample** at detection: its hour (or rank cell); then the side of each made split whose variable
+  is finite at that sample. A sample without a finite reading of the variable stays in the parent cell.
+  `z = (r − centre[cell]) / scale[cell]`. Same-time readings only; no lag, nothing from the future.
+- **Window, `k`, episodes**: D59. An arm with no window and `k` that meet the budget is **unusable**.
+- **Clean weeks, out of fold** (second reading): per clean week W the arm is fitted on the other weeks
+  (cuts, table, window, `k`) and detects on W; the count is the episodes with their onset in W.
+
+#### 11.13.5 The pre-registered reading of the pair probe (Mac run M14)
+
+Counts only, checked by `setpoint_probe.check_counts_only` before the file is written. The verdict is read on
+the arm `hour_sun_humidity` against the arm `hour`; the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `no_binding` | no bound pair, no stored row, no clean week, or no file span | architect pass; nothing built |
+| `no_regime_channel` | the inventory holds no usable sun channel or no usable humidity channel, or one has no finite reading in the clean weeks | nothing to measure at this site; nothing built |
+| `not_comparable` | the stored params hold `seasonal` or `regime`; or the `hour` arm does not reproduce the stored rows (D60); or an episode of either arm has no label | architect pass on the printed lines; the figures are not used |
+| `no_split` | no split is made at any hour: the arm is the `hour` arm | nothing built: the clean weeks cannot carry the norm |
+| `not_usable` | the arm finds no window and `k` that meet the budget | nothing built: the norm by regime is noisier on clean weeks than the hour alone |
+| `no_labels` | no piece of the `hour` arm is labelled true | architect pass; nothing built |
+| `true_lost` | at least one true piece is dropped | **Not adopted. No product task. It waits for Eugene** with the `true_dropped` lines (week, length band, sun side, humidity side, the real cases it lies in, whether the humidity channel had an episode of its own over it) |
+| `lost_case` | a real case that passes on the `hour` arm fails on the arm | no product task; architect pass |
+| `silent_case_worse` | a real case that expects 0 matches more episodes of the kind on the arm | no product task; architect pass |
+| `no_gain` | the arm holds no fewer episodes labelled false or unclear than the `hour` arm (each arm by its own labels, whole file) | nothing built |
+| `go` | none of the above | **A product change may be planned** (§11.13.7). It is not built by this pass |
+
+Reported on every word, and no condition of it: per arm (every arm of D57) usable, the window as a band word,
+whether `k` is lower, equal or higher than the `hour` arm's, splits made and possible, episodes, episodes by
+label, kept / dropped per label, new per label, the count after a join by MG1's rule
+(`merge_probe.join_pieces`), the out-of-fold count per clean week and whether the budget is met; per real case
+that names a channel of the binding (R02, R03, R11, R12 among them): the kind before and after, kept and
+dropped per label, new per label, result before and after; the samples of the file without a sun reading and
+without a humidity reading; dropped pieces that lie under an episode of another kind on the humidity channel.
+**Nothing of RN1 changes after the run, on any word. A second-reading arm is never adopted from this run: a
+pass that wants another variable registers its own reading before its own run.**
+
+Expected by the architect (reasoning, not measured): `true_lost`. "True" by rule P4 means "the gap is far from
+the same hours on neighbouring days" (`real_data_check.py:693`); a bright day among dull ones is exactly that,
+and it is also exactly what a norm by sun explains. The `true_dropped` lines are made to show that case apart
+from the others (F48).
+
+#### 11.13.6 Rule RP1 and the pre-registered reading of the pipe probe (Mac run M15)
+
+- **Pipes** = every `Bound` of the registered `stuck_tolerant` detector whose stored row's params hold
+  `heating_rest` with an `air` channel, a `margin` and a `setpoint` or `outdoor` channel (the product chose
+  them by role and quantity, `stuck_tolerant.py:894-940`). Each pipe is measured alone.
+- **Residual** `r = pipe − air` on the air channel's index.
+- **Regime of a sample** (ADR-055 §4.2, `stuck_tolerant.py:994-1004`): with finite air and setpoint,
+  `not_demanded` when `air − setpoint > margin`, else `demanded`; else with finite air and outdoor,
+  `not_demanded` when `outdoor − air > margin`, else `demanded`; else `unknown`.
+- **Clean weeks** = the keys of `budget['week_counts']` of the pipe's stored `stuck_tolerant` row.
+- **Arm `hour_demand`**: the hour level; per hour one split into `demanded` and `not_demanded`, made under
+  D58; an `unknown` sample stays in the hour's cell. **Arm `hour`**: no split. Then D59, by the same functions
+  as RN1.
+- **Place** of an episode: `in_event` when it overlaps the expected period of case R14; else `in_silent_case`
+  when it overlaps the expected period of a real case that expects 0 and names the pipe; else `elsewhere`.
+  **Sign**: `below` or `above` by the sign of its mean `z`.
+
+Counts only. The verdict is read on `hour_demand` over all pipes; the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `no_binding` | no pipe with such a stored row, no clean week, or no file span | nothing to measure; nothing built |
+| `no_split` | at no pipe and no hour is the split made: the clean weeks do not hold both regimes | nothing built: this file cannot teach a pipe level per regime |
+| `not_usable` | at no pipe does the arm find a window and `k` that meet the budget | nothing built |
+| `silent_case_hit` | the arm has an episode `in_silent_case` at some pipe | nothing built: it would alert in a week Eugene confirmed as normal |
+| `no_signal` | no pipe has an episode `in_event` | nothing built: the band says nothing on the one confirmed heating event |
+| `go` | none of the above | **Eugene is asked one question with the counts**: is a check "pipe outside its usual level for the heating regime" wanted as a kind? It would be a new type of §3.1 and his decision (§9). Nothing is built from `go` |
+
+Reported on every word: per pipe and arm usable, the window band, splits made and possible, episodes by place
+and by sign, the out-of-fold count per clean week, the budget; per pipe the hours of R14's period by regime
+(`demanded`, `not_demanded`, `unknown`) and, of the `in_event` episodes, how many are `below` and `above`
+(F47). **Nothing of RP1 changes after the run, on any word.**
+
+#### 11.13.7 What is lost if the norm by regime is adopted
+
+**It must be nothing real, and that is not shown.** By the rule's form (reasoning, not measured):
+
+- **F48. A norm by regime removes episodes on purpose.** A gap that is usual for that much sun and humidity is
+  no longer reported. That is the gain when the cause is the weather, and the loss when the cause is real and
+  moves the regime variable too. M14 counts both and cannot tell them apart; the labels are rules, not an
+  operator's judgement (ADR-047, §9 item 16).
+- **F49. The humidity channel is itself under suspicion in the weeks that matter.** R01: humidity at 100 %
+  from 24 Nov to 25 Dec, "sensor probably faulty" (§11.9). That period lies inside R02's, where the pair has
+  43 pieces. With the humidity split, those weeks are judged against the clean samples of the humid side. **A
+  fault of one sensor would then set the norm of another check.** The probe counts dropped pieces that lie
+  under an episode of another kind on the humidity channel. A product rule would need an answer to this
+  before anything else (for example: no split while the regime channel has an open episode); not planned.
+- **F50. The sun channel is outdoors.** It does not see the screen or a lamp. A closed screen on a bright day
+  is a `high` sun sample with a shaded leaf.
+- **F51. A two-way split follows a shorter day only halfway.** An hour that was light in the clean weeks and
+  is dark in December lands on the `low` side of that hour, among dull autumn samples, not among night
+  samples. The arm `sun_humidity` has no such limit and loses the hour's night structure instead. Which matters
+  more is what the two arms show.
+- **F52. What the probes cannot show:** the generated faults of `product_pairs.md` (a canopy offset 23 of 24,
+  an air step 24 of 24). A sensor offset does not move the sun or the humidity reading, so by reasoning it
+  stays outside any cell's band; that is not measured (F32 stands).
+- **F53. Pipes: nothing is lost because nothing is changed.** RP1 adds a measurement. No pipe alert exists
+  today that it could remove.
+
+What a `go` on M14 would allow, and still need (not planned, listed so that nobody starts from `go` alone):
+(1) Eugene's gate: the kind's switch is merged `True` (`config.py:3018`), and a new norm changes its episodes
+wherever the force-off does not hold; it would replace the table for sites that hold the channels, with **no
+switch** (nothing new that stays off); (2) an answer to F49; (3) `run_product_pairs` on `origin/main` and on
+the branch, on the Mac: the recall on generated offsets and steps must not fall (as M13 step 4); (4) an
+architect pass that Greps `tests/` and `src/` for every pin of the kind's params, evidence keys and episodes
+(46 files under `tests/` name the kind today; the stored `hour_scale` shape of 24 and 24 is read by
+`_scale_from_params`, `residual_view` and the difference chart of ADR-099) and puts them in one scope, with
+the stop rule of ADR-115 and ADR-116; the edit point is `src/models/site_detection/` (ml-engineer), the runner
+loads regime channels through `Bound.context_channels` (already there, ADR-048 D1), so a backend task is
+needed only if `detect` must read them (today everything detection needs is frozen in params: a regime norm
+needs readings at detection, which is a contract change of ADR-048 D1).
+
+#### 11.13.8 Tasks, Mac runs and pins
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-RN-1` | qa-engineer | `regime_probe.py` and its tests: rule RN1 and its arms on the real upload, labels by ADR-047 D4, the counts-only report, the verdict word | none (tests only) |
+| `T-RN-1c` | qa-engineer | Commit the M14 report as the orchestrator placed it | none (a record) |
+| `T-RN-2` | qa-engineer | `pipe_regime_probe.py` and its tests: rule RP1 with the engine of `T-RN-1`; and (§11.13.10) the keyword `given_sides` in that engine | none (tests only) |
+| `T-RN-2c` | qa-engineer | Commit the M15 report as the orchestrator placed it | none (a record) |
+
+`T-RN-2` needs `T-RN-1` (it imports the engine); each `-c` task needs its probe. **`T-RN-2` is dispatched only
+after Eugene has confirmed the reading of F46** (one question, the orchestrator asks).
+
+**M14 and M15** (free, read-only, one upload each into a scratch site that is removed at the end, no paid
+call, nothing written inside the repository; a person on Eugene's Mac; each needs Eugene's typed words; the
+orchestrator asks), on `origin/main` after the probe's task is merged:
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.regime_probe --out-dir "$HOME/grovsen-control-set-m14"
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.pipe_regime_probe --out-dir "$HOME/grovsen-control-set-m15"
+```
+
+Bring back the printed lines and `control_set_regime_probe.json`, respectively
+`control_set_pipe_regime_probe.json`; the orchestrator places them at `tasks/m14/` and `tasks/m15/` of the main
+checkout. The reading is the first line's `verdict=` word against §11.13.5, respectively §11.13.6. The paths
+are those of the notes of `T-SL-1`; they were not checked.
+
+Pins, by Grep over `tests/`, `src/`, `scripts/` and `.github/` on 2027-01-01:
+
+- **No new kind, no new source, no constant:** the registry and switch pins
+  (`tests/models/test_site_detection_contracts.py`, `test_site_detection_pair_checks.py`,
+  `test_site_detection_switch.py`, `_kill_switch.py`), `types.json`, `test_schema.py`, `cases.json` and
+  `set_version` do not move. `src/config.py` is not edited.
+- The probe modules of `tests/research/control_set/` are named only by their own files and tests and by the
+  two kind tests that call the probe they belong to (`tests/models/test_site_detection_pinned_at_limit.py:306`,
+  `_setpoint_check.py:227`). No test lists the modules of that directory and none reads
+  `tests/research/results/control_set_*_probe.json`.
+- CI's collection floor is a minimum; new tests do not touch it.
+- So `files_scope` of each probe task is exactly its two new files, and of each record task its one result
+  file (force-added: `.gitignore` has `results/`). **Amended by §11.13.10:** `T-RN-2` also holds
+  `regime_probe.py` and `test_regime_probe.py`, for one closed edit.
+
+#### 11.13.9 Limits
+
+- Nothing was run. No count of this section is measured by this pass; 41, 19, 58, 118, 43 and 50 are M12's,
+  the score's and the brief's figures and are no target.
+- RN1 was written after M11, M12 and the trace were known: not a blind rule. It types no number and reads no
+  label; M14 is its only test, on one site, one file, one binding, with 8 clean weeks from one season.
+- A made side of an hour holds about a quarter of that hour's clean samples. Its median and MAD are noisier
+  than the hour's; the floor and the re-chosen `k` absorb part of that and the probe cannot say how much.
+- The regime is read at the same sample. Radiation warms a leaf over minutes to an hour
+  (`relation_catalogue.py:148-151`); no lag is modelled.
+- UTC hours, as the product (`residual_rule.py:20`).
+- The labels of an arm depend on that arm's own episode set (the reference windows of P2 to P4 leave out the
+  binding's other episodes), so the counts of two arms by label are not counts of the same thing twice.
+- Up to ten arms are reported (the hour, seven single variables, Eugene's pair, the pair without the hour) and
+  one decides. The others invite choosing after the fact; the reading forbids it.
+- Whether the scratch site's inventory holds every variable of §11.13.1 under the role and quantity named, and
+  whether the stored pipe rows hold `heating_rest` without a stored config (ADR-055 §4.3 says so), is not
+  verified; `no_regime_channel` and `no_binding` catch a difference.
+- Not verified (no shell): that `measure_episodes` labels hand-built episode rows of an arm as it labels
+  stored rows (read at `real_data_check.py:976-1073`, not run); the run time (each arm re-chooses the window
+  and `k` once per fold); the Mac paths.
+- No score and no test count is briefed.
+
+#### 11.13.10 Amendment of 2027-01-01: the engine takes a split by given sides (ADR-119; `T-RN-2` widened)
+
+Source: the brief `analysis/detection-refactor/t-rn-2-scope-brief-2027-01-01.md`. The worker of `T-RN-2`
+stopped, rightly: the engine as merged by `T-RN-1` (PR 481) splits a cell only at the median of a numeric
+column (`regime_probe.py:255-257`), and a two-valued coding of the regime loses the split whenever the
+higher-coded regime holds most of an hour's clean samples (the worker measured `(0, 24)` against `(24, 24)`
+splits for the two codings of one frame). Decisions, options and the full list of gaps: ADR-119. Plan only;
+nothing was run.
+
+- **D66. One optional keyword, `given_sides` (default `()`), on `fit_cells`, `out_of_fold`, `_rule_of` and
+  `run_arm`, reaching `_grow`.** For a variable word named in it, the cut of a split is the constant
+  `GIVEN_CUT = 0.0` instead of the clean median: side `high` = a finite reading above 0, side `low` = a finite
+  reading at or below 0, no finite reading = the parent cell. The weeks condition of D58, the centre and the
+  floored scale of a made side, D59 and every other line of the engine are as they were. `_assign`,
+  `standardise_cells` and `splits_of` do not change; the cells and the raw arm gain no key.
+- **RN1 is the same, byte for byte.** No call of rule RN1 passes the keyword (`analyse` calls `run_arm`
+  without it, `regime_probe.py:711`). With the empty default the cut is the same `float(np.median(...))` and
+  no other statement changes. §11.13.4, §11.13.5, the arms and the reading of M14 stand as written; M14 may
+  run before or after `T-RN-2` merges.
+- **RP1 is the same rule (§11.13.6), now with a way to run it.** The pipe probe hands the engine a column
+  `demand`: 1.0 where the regime is `demanded`, 0.0 where `not_demanded`, NaN where `unknown`; the arm
+  `hour_demand` is `run_arm(..., variables=('demand',), given_sides=('demand',))`. Which word is coded above 0
+  changes no cell and no count. "The expected period" of a case in §11.13.6 is `expected.period` as written,
+  without the tolerance hours (the architect's literal reading).
+- **Scope.** `T-RN-2` (qa-engineer) holds `regime_probe.py` and `test_regime_probe.py` for this edit only:
+  the five functions, the constant and their docstrings; in the test file lines are added, none removed. Its
+  acceptance holds the regression that RN1 is unchanged: the existing tests, and one script run on
+  `origin/main` and on the branch whose printed digests (RN1's five arm shapes on a closed-formula frame, the
+  report built from them, the report of fixture A) must be equal.
+- **Other gaps of the same kind, closed in the task's spec** (ADR-119 D5): the engine coerces every variable
+  column to a number (`regime_probe.py:204-211`), so the regime goes in as a code, not as words; `budget_met`,
+  the window word and `k_against_hour` are computed by private helpers of the pair probe (`:892-899`, `:904`,
+  `:933`), so the pipe module may import `budget_stats` and `meets_budget` and writes its own two word
+  helpers; `run_arm` returns no `z` (`:468-489`), so the sign of an episode is read from
+  `standardise_cells` on the arm's cells; its episodes are mappings, not tuples (`:453-455`); duplicated
+  timestamps are dropped before the engine, as `:690`.
+- **Limits.** The line numbers are of the worktree copy at `e575362b`; the main checkout read by the
+  architect does not hold the file. The regression script was written from reading and not run. `GIVEN_CUT`
+  is a typed number in a module whose verifier criterion said "no typed cut": it is a boundary between two
+  side codes, unreachable from RN1, and is recorded here so that nobody reads it as a level of a reading.

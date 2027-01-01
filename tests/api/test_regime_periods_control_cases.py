@@ -6,7 +6,7 @@ the production weeks before the block as one upload (``raw_readings`` through
 ``run_site_detectors(trigger="upload")``), then every later week as the
 detection timer sees new rows (``persist_readings_chunk`` and
 ``run_site_detectors(trigger="timer")`` over that week; the timer never
-refreshes the inventory). The real registry runs: all five kinds. A period is created or deleted only
+refreshes the inventory). The real registry runs: every registered kind. A period is created or deleted only
 through the API route (POST / DELETE ``/api/greenhouses/{id}/regime-periods``);
 the route's own background pass (``run_regime_change_in_background``, RP-4)
 applies it, on a session of the same database. Assertions read what is stored:

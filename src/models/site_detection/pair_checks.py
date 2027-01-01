@@ -19,9 +19,17 @@ usable statuses only); no channel is chosen by its key. A missing channel is an
 A pair check cannot say which probe is wrong: an episode lists every bound
 channel and its evidence carries the verdict word ``pair``.
 
-The existing fixed rules are not changed: ``PSYCHROMETRIC_HD_TOLERANCE`` /
-``validate_row`` and ``THERMAL_DIVERGENCE`` stay as they are. Event time only:
-no clock is read.
+Physical model layer (ADR-101 section 3.5.1): the psychrometric check
+(``pair_psychrometric``) is the implementation of relation PH-1, and the
+air-canopy check (``pair_air_canopy``) is the implementation of relation PH-3;
+both are taxonomy type ``physics_inconsistency``. The redundant-pair check is
+taxonomy type ``pair_divergence``. Do not build PH-1 or PH-3 a second time
+(ADR-101 sections 3.5.5 and 6 R1).
+
+This module is the one implementation of PH-1 and does not use the fixed
+tolerance of ``validate_row`` (``PSYCHROMETRIC_HD_TOLERANCE``);
+``THERMAL_DIVERGENCE`` is a separate fixed rule this module does not change.
+Event time only: no clock is read.
 """
 
 from __future__ import annotations
@@ -406,7 +414,13 @@ class _PairCheck:
 
 
 class PsychrometricPairCheck(_PairCheck):
-    """Measured humidity deficit vs Tetens from air temperature and RH."""
+    """Relation PH-1 (ADR-101 section 3.5.1), an identity: measured humidity deficit vs computed.
+
+    The measured humidity deficit is compared with the deficit computed
+    (Tetens) from air temperature and relative humidity. The check is unusable
+    (reason ``derived``) when the site's deficit is computed from the same
+    probes: the clean residual is then too tight to carry information.
+    """
 
     detector_id = "pair_psychrometric"
     residual_formula = "measured humidity deficit − humidity deficit computed from air temperature and relative humidity"
@@ -450,6 +464,11 @@ def _finite_median(values: np.ndarray) -> Optional[float]:
 
 class AirCanopyPairCheck(_PairCheck):
     """Canopy temperature vs air temperature of one location.
+
+    Relation PH-3 (ADR-101 section 3.5.1): a band on the difference canopy
+    temperature minus air temperature for the hour of day. It finds a shifted
+    difference; it does not test whether the two series move together
+    (ADR-101 section 4).
 
     Site context (ADR-048 D3, D4). With a valid ``day_window`` the hourly
     centres stay and the spread is one per control regime

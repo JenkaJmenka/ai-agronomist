@@ -271,8 +271,11 @@ class TestFixtureAResponseEpisodes:
 
     @pytest.fixture(scope="class")
     def episodes(self) -> list:
+        # T-ST-3: the statistical episodes of fixture A are on pipe, deficit
+        # and canopy columns, so the sweep runs on the path before the
+        # rolling-z allow-list (tests._rolling_z_alert_list).
         return sorted(
-            fixture_a_response(REFERENCE_CHUNK_SIZE).episodes or [],
+            fixture_a_response(REFERENCE_CHUNK_SIZE, every_column_alerts=True).episodes or [],
             key=lambda episode: (episode.detector, str(episode.start_ts)),
         )
 

@@ -1,17 +1,23 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+
+import { Button } from "@/components/ui/Button";
 import { SidePanel } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { DriftWatchEpisode, DriftWatchInput } from "@/features/drift-watch/api/driftWatch";
+import { DriftChartThumbnail } from "@/features/drift-watch/components/DriftChartThumbnail";
 import { DriftEpisodeDetails } from "@/features/drift-watch/components/DriftEpisodeDetails";
 import { DriftFeedbackButtons } from "@/features/drift-watch/components/DriftFeedbackButtons";
 import { DriftInputSummary } from "@/features/drift-watch/components/DriftInputSummary";
-import { DriftSeriesCharts } from "@/features/drift-watch/components/DriftSeriesCharts";
 import type { DriftPanelMode } from "@/features/drift-watch/hooks/driftPanelTypes";
 import type { DriftFocus } from "@/features/drift-watch/hooks/useDriftDeepLink";
 import { useDriftPanel } from "@/features/drift-watch/hooks/useDriftPanel";
 import { DASH, directionArrow, formatTs, offsetText } from "@/features/drift-watch/lib/driftFormat";
 import { episodeKey } from "@/features/drift-watch/lib/driftSeries";
+import { buildDriftChartHref } from "@/features/drift-watch/lib/driftWatchLink";
+import { useScope } from "@/lib/useScope";
 
 interface DriftWatchPanelProps {
   readonly mode: DriftPanelMode;
@@ -30,6 +36,9 @@ const PANEL_IDS = {
 /** The Drift Watch detail panel (ADR-088 D2): one shared SidePanel, episode or input mode. */
 export function DriftWatchPanel({ mode, episode, input, inputId, focus }: DriftWatchPanelProps) {
   const { close } = useDriftPanel();
+  const { tenant, gh } = useScope();
+  const search = useSearchParams();
+  const carry = new URLSearchParams(search?.toString() ?? "");
 
   if (mode === "episode" && episode) {
     const arrow = directionArrow(episode.direction);
@@ -47,8 +56,9 @@ export function DriftWatchPanel({ mode, episode, input, inputId, focus }: DriftW
         <p className="text-sm text-text-muted" data-testid="drift-panel-summary">
           {summary}
         </p>
-        <DriftSeriesCharts
+        <DriftChartThumbnail
           inputId={episode.input_id}
+          channel={episode.target_channel}
           focus={{
             episodeKey:
               focus?.episodeKey ??
@@ -56,6 +66,23 @@ export function DriftWatchPanel({ mode, episode, input, inputId, focus }: DriftW
             episodeTs: focus?.episodeTs ?? episode.first_detected_ts,
           }}
         />
+        <Button asChild variant="secondary" size="sm">
+          <Link
+            href={buildDriftChartHref(
+              {
+                tenant,
+                gh,
+                inputId: episode.input_id,
+                episode: episode.first_detected_ts,
+                direction: episode.direction,
+              },
+              carry,
+            )}
+            data-testid="drift-open-full"
+          >
+            Open full width
+          </Link>
+        </Button>
         <DriftEpisodeDetails episode={episode} />
         <DriftInputSummary input={input} />
         <DriftFeedbackButtons episode={episode} />
@@ -70,7 +97,19 @@ export function DriftWatchPanel({ mode, episode, input, inputId, focus }: DriftW
         title={`Input · ${input?.target_channel ?? inputId}`}
         onClose={close}
       >
-        <DriftSeriesCharts inputId={inputId} focus={null} />
+        <DriftChartThumbnail
+          inputId={inputId}
+          channel={input?.target_channel ?? inputId}
+          focus={null}
+        />
+        <Button asChild variant="secondary" size="sm">
+          <Link
+            href={buildDriftChartHref({ tenant, gh, inputId }, carry)}
+            data-testid="drift-open-full"
+          >
+            Open full width
+          </Link>
+        </Button>
         <DriftInputSummary input={input} />
       </SidePanel>
     );

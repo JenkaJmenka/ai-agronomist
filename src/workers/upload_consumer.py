@@ -22,6 +22,7 @@ from src.api.services.anomaly_episode_writer import (
     persist_stuck_fault_episodes,
     persist_upload_episodes,
 )
+from src.api.services.calibration_screen import persist_calibration_screen
 from src.api.services.drift_watch_service import run_drift_watch_shadow
 from src.api.services.lstm_switch import lstm_enabled
 from src.api.services.cold_run_upload import (
@@ -36,7 +37,7 @@ from src.api.services.csv_persist import (
 )
 from src.api.services.upload_portions import (
     PortionScores,
-    finalize_scores,
+    finalize_scores_with_screen,
     score_portion,
 )
 from src.models.scoring.stream_stages import (
@@ -619,7 +620,7 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
         stuck=finalize_stuck,
     )
 
-    response, _, flushed_state = finalize_scores(
+    response, _, flushed_state, screen_spans = finalize_scores_with_screen(
         portions,
         tenant_id=job.tenant_id,
         greenhouse_id=job.greenhouse_id or "default",
@@ -646,6 +647,14 @@ async def _finalize(msg: UploadFinalizeMessage, db: AsyncSession) -> None:
             tenant_id=job.tenant_id,
             greenhouse_id=job.greenhouse_id or "default",
             episodes=response.episodes,
+        )
+        # ADR-101 section 11.7.9: the rolling-z weeks as a calibration screen
+        # of their own, written before run_site_detectors reads the clean weeks.
+        await persist_calibration_screen(
+            db,
+            tenant_id=job.tenant_id,
+            greenhouse_id=job.greenhouse_id or "default",
+            spans=screen_spans,
         )
         # ADR-005: canonical scores + producer-native scores keyed by timestamp.
         _canonical_by_ts, _raw_by_ts = build_upload_score_dicts(

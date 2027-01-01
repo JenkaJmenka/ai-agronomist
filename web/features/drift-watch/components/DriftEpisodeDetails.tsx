@@ -1,7 +1,7 @@
 "use client";
 
 import type { DriftWatchEpisode } from "@/features/drift-watch/api/driftWatch";
-import { DASH, formatTs, offsetText } from "@/features/drift-watch/lib/driftFormat";
+import { DASH, formatDecimal, formatTs, offsetText } from "@/features/drift-watch/lib/driftFormat";
 import { directionWord } from "@/features/drift-watch/lib/driftSeries";
 
 const LABEL_TEXT: Record<string, string> = {
@@ -22,7 +22,10 @@ export function DriftEpisodeDetails({ episode }: { readonly episode: DriftWatchE
     ["Last confirmed", episode.last_confirmed_ts ? formatTs(episode.last_confirmed_ts) : DASH],
     ["Direction", directionWord(episode.direction)],
     ["Offset", offsetText(episode) ?? DASH],
-    ["Peak statistic", episode.peak_statistic != null ? episode.peak_statistic.toFixed(2) : DASH],
+    [
+      "Peak statistic",
+      episode.peak_statistic != null ? formatDecimal(episode.peak_statistic, 2) : DASH,
+    ],
     ["Input status at detection", episode.input_status_at_detection || DASH],
     ["Ongoing", episode.ongoing ? "yes" : "no"],
     ["Alerting", episode.armed ? "armed" : "Shadow (informational)", "episode-alerting"],

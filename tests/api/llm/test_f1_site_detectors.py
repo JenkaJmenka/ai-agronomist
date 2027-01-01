@@ -1,4 +1,4 @@
-"""F1 for site detectors (ADR-056 D3-D7, D9): fixed pair-check reasoning, prompt rule 8, three validator rules."""
+"""F1 for site detectors (ADR-056 D3-D7, D9; ADR-101 §11.10): fixed reasoning, prompt rule 8, three validator rules."""
 from __future__ import annotations
 
 import datetime as dt
@@ -116,6 +116,32 @@ async def test_non_pair_reasoning_unchanged(db_session, detector_id):
     [hit] = pack.rule_hits
     assert hit.reasoning == f"Detector {detector_id} contributed to this episode"
     assert sd.reasoning_for(detector_id) == hit.reasoning
+
+
+def test_reasoning_of_the_two_shown_kinds_says_probably_and_cause_unknown():
+    # ADR-101 §11.10 D31: fixed sentences, exact text, no digit (ADR-018 §4.3).
+    pinned = sd.reasoning_for("pinned_at_limit")
+    setpoint = sd.reasoning_for("setpoint_not_reached")
+    assert pinned == (
+        "Check pinned_at_limit: the reading stayed at its physical limit for longer than in any "
+        "clean week of this site. The sensor is probably faulty; the check cannot prove it."
+    )
+    assert setpoint == (
+        "Check setpoint_not_reached: on a day's average the air stayed below its heating setpoint "
+        "by more than in any clean week of this site. The check does not know the cause."
+    )
+    assert not re.search(r"\d", pinned)
+    assert not re.search(r"\d", setpoint)
+    assert "probably" in pinned
+    assert "does not know the cause" in setpoint
+    for other in ("stuck_tolerant", "activity_in_empty_house"):
+        assert sd.reasoning_for(other) == f"Detector {other} contributed to this episode"
+    assert sd.PAIR_CHECK_IDS
+    for pair_id in sd.PAIR_CHECK_IDS:
+        expected = f"Pair check {pair_id}: two readings differ, the check cannot say which probe is wrong."
+        if pair_id == "pair_air_canopy":
+            expected += " This check still raises many false episodes at night."
+        assert sd.reasoning_for(pair_id) == expected
 
 
 async def test_built_pair_pack_passes_guard(db_session):

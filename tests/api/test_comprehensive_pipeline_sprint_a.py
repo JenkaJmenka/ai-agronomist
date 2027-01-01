@@ -8,7 +8,6 @@ Verifies:
 
 Also exercises all previously uncovered lines:
   218        – run_batch() ValueError for wrong shape
-  265-271    – physics-suppressed early return
   305-307    – EWMA/POT load-exception warning
   305 (line) – finite dynamic threshold applied (_effective_threshold = _dynamic)
   327        – ensemble score is non-voting (does not set is_anomaly / fault_type)
@@ -39,14 +38,21 @@ from src.api.services.comprehensive_pipeline import (
     _observe_online_learner,
     build_default_baseline,
 )
-from src.config import INPUT_DIM, LATENT_DIM, MODEL_CONFIG, RANDOM_SEED, SEQ_LEN
+from src.config import (
+    INPUT_DIM,
+    LATENT_DIM,
+    MODEL_CONFIG,
+    PSYCHROMETRIC_HD_TOLERANCE,
+    RANDOM_SEED,
+    SEQ_LEN,
+)
 from src.db.models import Base, LearningState
 from src.models.ensemble_detector import EnsembleResult
 from src.models.ewma_tracker import EWMATracker
 from src.models.inference import AnomalyDetector
 from src.models.lstm_vae import LSTMVAE
-from src.models.physics_validator import ValidationResult
 from src.models.pot_threshold import POTThresholdFitter
+from src.models.psychrometric_validator import calculate_humidity_deficit
 
 
 # ---------------------------------------------------------------------------
@@ -128,23 +134,6 @@ def patch_normal_score():
 
 
 @pytest.fixture
-def patch_physics_neutral():
-    """Return a neutral (not suppressed, not confirmed) physics result.
-
-    Tests that rely on LSTM or ensemble behaviour must suppress the
-    physics confirmation path to avoid time-of-day non-determinism: the
-    nocturnal-light rule fires at UTC night hours (22-04) for random
-    sequences whose denormalized light channel exceeds 50 lux.
-    """
-    neutral = ValidationResult(suppressed=False, confirmed=False, reason="")
-    with patch(
-        "src.api.services.comprehensive_pipeline.PhysicsValidator.validate",
-        return_value=neutral,
-    ):
-        yield
-
-
-@pytest.fixture
 def patch_anomaly_score():
     """Force raw_score=2.0 → anomaly_score=1.0, well above ANOMALY_THRESHOLD.
 
@@ -170,7 +159,7 @@ class TestA1StoreIncidentGating:
 
     @pytest.mark.asyncio
     async def test_no_incident_for_normal_reading(
-        self, pipeline, db_session, patch_normal_score, patch_physics_neutral
+        self, pipeline, db_session, patch_normal_score
     ):
         """Normal reading (no sensor fault, no band breach): incident_id must be None.
 
@@ -205,24 +194,6 @@ class TestA1StoreIncidentGating:
         assert result["is_anomaly"] is True
         assert result["incident_id"] is not None
         assert isinstance(result["incident_id"], str)
-
-    @pytest.mark.asyncio
-    async def test_incident_is_none_when_physics_suppresses(
-        self, pipeline, db_session
-    ):
-        """Physics-suppressed result must have incident_id=None (A1 + suppression)."""
-        suppressed = ValidationResult(suppressed=True, confirmed=False, reason="sim_suppress")
-        with patch(
-            "src.api.services.comprehensive_pipeline.PhysicsValidator.validate",
-            return_value=suppressed,
-        ):
-            result = await pipeline.run(
-                customer_id="a1_suppressed",
-                sequence=_sample_sequence(),
-                db=db_session,
-            )
-        assert result["incident_id"] is None
-        assert result["is_anomaly"] is False
 
 
 class TestGateIncidentPersistence:
@@ -272,11 +243,11 @@ class TestRuleVoteFusion:
 
     @pytest.mark.asyncio
     async def test_spike_vote_keeps_full_pipeline_output(
-        self, pipeline, db_session, patch_physics_neutral
+        self, pipeline, db_session
     ):
-        """Physics is patched neutral: a confirmed physics fault deliberately
-        outranks rule votes, and the light channel trips nocturnal-light
-        confirmation whenever the suite runs at night."""
+        """A spike vote on a mid-range window: no physics check confirms
+        (the window is inside the plausibility limits and carries no
+        measured_hd), so the rule vote pins the fault type."""
         sequence = np.asarray(_sample_sequence(), dtype=np.float32)
         # The spike vote is cast for sample t-lag and needs the samples after
         # it back at the pre-event level, so the jump goes on that sample and
@@ -305,7 +276,7 @@ class TestRuleVoteFusion:
 
     @pytest.mark.asyncio
     async def test_reasoning_names_the_algorithm_that_fired(
-        self, pipeline, db_session, patch_physics_neutral
+        self, pipeline, db_session
     ):
         """Reasoning must describe the detection algorithm, not the model's
         pattern guess. Regression for the P2 gap where root_cause was
@@ -363,14 +334,12 @@ class TestA2TrackerCacheDict:
 
     @pytest.mark.asyncio
     async def test_tracker_cache_populated_by_load(
-        self, pipeline, db_session, patch_physics_neutral
+        self, pipeline, db_session
     ):
         """After a pipeline.run(), _tracker_cache has an entry for (tenant, gh).
 
         ADR-014 B3: the cache is keyed per greenhouse; run() defaults the
-        greenhouse to "default". Physics is patched neutral: suppression
-        short-circuits before the tracker load, and the nocturnal-light rule
-        is wall-clock-dependent.
+        greenhouse to "default".
         """
         await pipeline.run(
             customer_id="a2_load",
@@ -384,7 +353,7 @@ class TestA2TrackerCacheDict:
 
     @pytest.mark.asyncio
     async def test_tracker_cache_hit_skips_db(
-        self, pipeline, db_session, patch_physics_neutral
+        self, pipeline, db_session
     ):
         """Second call for same (tenant, gh) uses cached trackers (no extra DB execute)."""
         customer_id = "a2_cache_hit"
@@ -550,50 +519,11 @@ class TestRunBatch:
 
 
 # ---------------------------------------------------------------------------
-# Lines 265-271, 466 – Physics-suppressed early return + _suppressed_result
+# Line 466 – _suppressed_result
 # ---------------------------------------------------------------------------
 
 
 class TestPhysicsSuppressed:
-    @pytest.mark.asyncio
-    async def test_suppressed_result_is_non_anomaly(self, pipeline, db_session):
-        """Physics-suppressed result has is_anomaly=False and no incident_id."""
-        suppressed = ValidationResult(suppressed=True, confirmed=False, reason="test_suppression")
-        with patch(
-            "src.api.services.comprehensive_pipeline.PhysicsValidator.validate",
-            return_value=suppressed,
-        ):
-            result = await pipeline.run(
-                customer_id="suppressed_tenant",
-                sequence=_sample_sequence(),
-                db=db_session,
-            )
-
-        assert result["is_anomaly"] is False
-        assert result["incident_id"] is None
-        assert result["physics_validation"] == "test_suppression"
-        assert result["root_cause"] == "physically_suppressed"
-        assert result["confidence"] == 0.0
-        assert result["confidence_level"] == "very_low"
-
-    @pytest.mark.asyncio
-    async def test_suppressed_result_has_pipeline_version(self, pipeline, db_session):
-        """Suppressed result still includes pipeline_version and timestamp."""
-        suppressed = ValidationResult(suppressed=True, confirmed=False, reason="sim")
-        with patch(
-            "src.api.services.comprehensive_pipeline.PhysicsValidator.validate",
-            return_value=suppressed,
-        ):
-            result = await pipeline.run(
-                customer_id="suppressed_schema",
-                sequence=_sample_sequence(),
-                db=db_session,
-            )
-
-        assert "pipeline_version" in result
-        assert "timestamp" in result
-        assert result["pipeline_version"] == "2.0"
-
     def test_suppressed_result_static_method_returns_correct_schema(self):
         """_suppressed_result() static method (line 466) returns all expected keys."""
         result = ComprehensiveInferencePipeline._suppressed_result(
@@ -614,6 +544,69 @@ class TestPhysicsSuppressed:
         assert result["anomaly_score"] == pytest.approx(0.42)
         assert result["physics_validation"] == "nocturnal_light"
         assert result["is_anomaly"] is False
+
+
+# ---------------------------------------------------------------------------
+# Measured-HD overlay (ADR-101 item 19, not changed by T-PV-3)
+# ---------------------------------------------------------------------------
+
+
+def _computed_hd_of_last_step(sequence: List[List[float]]) -> float:
+    """Humidity deficit the pipeline computes for the window's last step."""
+    last = _denormalize_sequence(np.asarray(sequence, dtype=np.float64))[-1]
+    return calculate_humidity_deficit(float(last[0]), float(last[1]))
+
+
+class TestMeasuredHdOverlay:
+    """The overlay of _run_physics_check outlives the PhysicsValidator call.
+
+    Both tests pass on origin/main before T-PV-3 as well: they pin what the
+    removal of rules 1 and 2 must not change.
+    """
+
+    @pytest.mark.asyncio
+    async def test_measured_hd_mismatch_still_confirms_humidity_fault(
+        self, pipeline, db_session, patch_normal_score
+    ):
+        sequence = _sample_sequence()
+        measured = _computed_hd_of_last_step(sequence) + 3 * PSYCHROMETRIC_HD_TOLERANCE + 1.0
+        with patch(
+            "src.api.services.comprehensive_pipeline.BandBreachDetector.detect",
+            return_value=[],
+        ):
+            result = await pipeline.run(
+                customer_id="hd_mismatch",
+                sequence=sequence,
+                db=db_session,
+                climate_context={"measured_hd": measured},
+                # Midday: on origin/main the old nocturnal-light rule would
+                # otherwise outrank the agreement at night (wall clock).
+                sequence_timestamp="2026-07-02T12:00:00+00:00",
+            )
+        assert result["is_anomaly"] is True
+        assert result["fault_type"] == "humidity_fault"
+        assert result["physics_validation"] == "psychrometric_inconsistency"
+
+    @pytest.mark.asyncio
+    async def test_measured_hd_agreement_is_still_reported(
+        self, pipeline, db_session, patch_normal_score
+    ):
+        sequence = _sample_sequence()
+        measured = _computed_hd_of_last_step(sequence)
+        with patch(
+            "src.api.services.comprehensive_pipeline.BandBreachDetector.detect",
+            return_value=[],
+        ):
+            result = await pipeline.run(
+                customer_id="hd_agree",
+                sequence=sequence,
+                db=db_session,
+                climate_context={"measured_hd": measured},
+                # Midday: on origin/main the old nocturnal-light rule would
+                # otherwise outrank the agreement at night (wall clock).
+                sequence_timestamp="2026-07-02T12:00:00+00:00",
+            )
+        assert result["physics_validation"] == "psychrometric_consistent"
 
 
 # ---------------------------------------------------------------------------
@@ -729,7 +722,7 @@ class TestFiniteDynamicThreshold:
 class TestEnsembleNonVoting:
     @pytest.mark.asyncio
     async def test_ensemble_flag_does_not_promote_anomaly(
-        self, pipeline, db_session, patch_normal_score, patch_physics_neutral
+        self, pipeline, db_session, patch_normal_score
     ):
         """ensemble.is_anomaly / fault_type do not set the pipeline result.
 
@@ -765,7 +758,7 @@ class TestEnsembleNonVoting:
 
     @pytest.mark.asyncio
     async def test_ensemble_fault_type_does_not_bypass_classifier(
-        self, pipeline, db_session, patch_physics_neutral
+        self, pipeline, db_session
     ):
         """Ensemble fault_type no longer skips FaultClassifier.classify."""
         voted = EnsembleResult(
@@ -792,7 +785,7 @@ class TestEnsembleNonVoting:
 
     @pytest.mark.asyncio
     async def test_none_fault_type_uses_classifier(
-        self, pipeline, db_session, patch_physics_neutral
+        self, pipeline, db_session
     ):
         """When ensemble.fault_type is None, FaultClassifier.classify IS called."""
         normal = EnsembleResult(
@@ -917,7 +910,7 @@ class TestOnlineLearnerException:
 
     @pytest.mark.asyncio
     async def test_learner_not_called_for_normal_reading(
-        self, pipeline, db_session, patch_normal_score, patch_physics_neutral
+        self, pipeline, db_session, patch_normal_score
     ):
         """Online learner is NOT called when is_anomaly=False.
 

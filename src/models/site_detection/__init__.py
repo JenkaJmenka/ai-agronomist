@@ -13,6 +13,7 @@ from src.models.site_detection.contracts import (
     Inactive,
     SiteDetector,
     assert_json_value,
+    assert_params_value,
 )
 from src.models.site_detection.registry import registered_detectors
 
@@ -24,5 +25,6 @@ __all__ = [
     "Inactive",
     "SiteDetector",
     "assert_json_value",
+    "assert_params_value",
     "registered_detectors",
 ]
