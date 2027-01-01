@@ -117,7 +117,16 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from tests.research.control_set import merge_probe, pinned_probe, run, schema, score, setpoint_probe, slope_probe, stuck_probe
+from tests.research.control_set import (
+    merge_probe,
+    pinned_probe,
+    run,
+    schema,
+    score,
+    setpoint_probe,
+    slope_probe,
+    stuck_probe,
+)
 
 MODULE = "tests.research.control_set.regime_probe"
 REPORT_FILE = "control_set_regime_probe.json"
@@ -269,7 +278,10 @@ def fit_cells(clean: Mapping[Any, pd.DataFrame], *, variables: Sequence[str], by
     ``variables[1:]``. Returns ``{'by_hour', 'variables', 'table', 'floor', 'pooled', 'cuts', 'roots'}``; a node is
     ``{'centre', 'scale', 'split', 'tried'}`` and a made split ``{'variable', 'cut', 'high', 'low'}``.
     """
-    from src.config import RESIDUAL_RULE_SCALE_FLOOR_FRACTION, SITE_DETECTOR_MIN_CLEAN_WEEKS
+    from src.config import (
+        RESIDUAL_RULE_SCALE_FLOOR_FRACTION,
+        SITE_DETECTOR_MIN_CLEAN_WEEKS,
+    )
     from src.models.site_detection.residual_rule import hour_scale
 
     variables = tuple(variables)
@@ -409,7 +421,10 @@ def _spans(z: pd.Series, window_minutes: float, k: float) -> list[tuple[pd.Times
                                                                           bool]]:
     """``(onset, detected, end, ongoing)`` of the product's detection (``pair_checks._detect_one``)."""
     from src.config import RESIDUAL_RULE_SHARE
-    from src.models.site_detection.residual_rule import episodes_from_alerts, persistent_alerts
+    from src.models.site_detection.residual_rule import (
+        episodes_from_alerts,
+        persistent_alerts,
+    )
 
     s = pd.Series(np.asarray(z, dtype="float64"), index=_utc_index(pd.Series(z).index)).sort_index(kind="stable")
     if s.empty:
@@ -754,7 +769,10 @@ async def _probe(db: Any, meta: Mapping[str, Any], cases: Sequence[Mapping[str, 
     from sqlalchemy import select
 
     from src.api.services.site_detection_data import load_channel_frame
-    from src.api.services.site_detection_runner import load_channel_bindings, plan_detector
+    from src.api.services.site_detection_runner import (
+        load_channel_bindings,
+        plan_detector,
+    )
     from src.db.models import SiteDetector
     from src.models.site_detection.contracts import Bound
     from tests.research.control_set import episodes
@@ -1055,7 +1073,7 @@ def render_text(report: Mapping[str, Any]) -> list[str]:
     arms = {a["arm"]: a for a in report["arms"]}
     hour = arms.get(ARM_HOUR) or {}
     prim = arms.get(PRIMARY_ARM) or {}
-    lines = [
+    lines = [(
         f"regime probe: verdict={report['verdict']} rule={report['rule']} arm={report['primary_arm']} "
         f"hour_reproduces={report['hour_reproduces']} labels_complete={report['labels_complete']} "
         f"hour_episodes={hour.get('episodes')} hour_by_label={_tfu(hour.get('by_label'))} "
@@ -1065,7 +1083,7 @@ def render_text(report: Mapping[str, Any]) -> list[str]:
         f"silent_cases_worse={','.join(report['silent_cases_worse']) or '-'} "
         f"stored_rows={report['stored_rows']} rows_are_pieces={report['rows_are_pieces']} "
         f"channels={','.join(report['channels']) or '-'} bindings={report['bindings']}"
-    ]
+    )]
     for a in report["arms"]:
         lines.append(f"arm {a['arm']} usable={a['usable']} window={a['window']} k_against_hour={a['k_against_hour']} "
                      f"splits={a['splits_made']}/{a['splits_possible']} episodes={a['episodes']} "

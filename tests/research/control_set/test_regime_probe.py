@@ -140,7 +140,10 @@ def hand_arm(episodes, *, k=2.0, window=60.0, splits=(3, 5), folds=()) -> dict[s
             "splits_possible": splits[1], "episodes": list(episodes), "labels_complete": True, "folds": list(folds)}
 
 
-def hand_raw(arms: dict[str, Any], stored_eps=(), *, end=T(27, 23, 55)) -> dict[str, Any]:
+FILE_END = T(27, 23, 55)
+
+
+def hand_raw(arms: dict[str, Any], stored_eps=(), *, end=FILE_END) -> dict[str, Any]:
     raw = rp.raw_base(channels=[AIR, CANOPY], bindings=1, file_start=T(0), file_end=end, stored=stored_eps,
                       regime=REGIME)
     raw.update(no_binding=False, hour_reproduces=True, arms=arms, calibration_weeks=[0],
@@ -414,7 +417,7 @@ def test_the_arm_without_the_hour_ranks_the_sun_in_the_hour_tables_number_of_cel
     made = {c: node["made"] for c, node in cells["roots"].items()}
     assert True in made.values() and False in made.values()
     pooled = cells["pooled"]
-    for c, node in cells["roots"].items():
+    for node in cells["roots"].values():
         if not node["made"]:
             assert (node["centre"], node["scale"]) == (pooled["centre"], pooled["scale"]) and node["split"] is None
         else:
