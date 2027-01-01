@@ -608,6 +608,48 @@ def test_an_arm_without_a_result_or_with_typed_noise_left_reads_not_run(tmp_path
     assert nc.build_report(cases_path, raws)["verdict"] == nc.NOT_RUN
 
 
+def test_each_labelled_row_gets_the_first_word_of_classify_or_the_set_is_incomplete(monkeypatch) -> None:
+    from tests.research.product import real_data_check as rdc
+
+    t0 = pd.Timestamp("2026-03-03T00:00:00+00:00")
+    rows = [
+        {"detector_id": "stuck_tolerant", "binding_key": "b1", "channels": ["air"], "onset_ts": t0,
+         "end_ts": t0 + pd.Timedelta(hours=7), "is_ongoing": False},
+        {"detector_id": "pair_air_canopy", "binding_key": "p1", "channels": ["air", "can"], "onset_ts": t0,
+         "end_ts": None, "is_ongoing": True},
+        {"detector_id": "other_kind", "binding_key": "o1", "channels": ["air"], "onset_ts": t0, "end_ts": None,
+         "is_ongoing": True},
+    ]
+    seen: dict[str, Any] = {}
+
+    def measure(**kwargs):
+        seen.update(kwargs)
+        return [{"detector": e["detector_id"], "binding_key": e["binding_key"], "onset": rdc.iso(e["onset_ts"]),
+                 "measures": {"tag": e["binding_key"]}} for e in kwargs["episodes"]]
+
+    def classify(detector, measures, unit=""):
+        return ({"b1": "true", "p1": "unclear"}[measures["tag"]], "R", "reason")
+
+    monkeypatch.setattr(rdc, "measure_episodes", measure)
+    monkeypatch.setattr(rdc, "classify", classify)
+    frame = pd.DataFrame({"air": [1.0]}, index=pd.DatetimeIndex([t0]))
+    file_end = t0 + pd.Timedelta(days=9)
+    out, complete = nc.label_rows(rows, [{"detector_id": "stuck_tolerant"}], frame, t0, file_end, file_end)
+    assert complete is True
+    assert [(r["detector_id"], r["binding_key"], r["label"]) for r in out] == [
+        ("stuck_tolerant", "b1", "true"), ("pair_air_canopy", "p1", "unclear")]
+    assert out[0]["end"] == (t0 + pd.Timedelta(hours=7)).isoformat() and out[1]["end"] == file_end.isoformat()
+    assert (seen["alerts"], seen["mapping"], len(seen["episodes"])) == ([], {}, 2)
+
+    # a row without exactly one record has no label, and the set is not complete
+    monkeypatch.setattr(rdc, "measure_episodes", lambda **kw: measure(**kw)[:1])
+    out, complete = nc.label_rows(rows, [], frame, t0, file_end, file_end)
+    assert complete is False and [r["label"] for r in out] == ["true", None]
+    out, complete = nc.label_rows(rows, [], None, None, None, file_end)
+    assert complete is False and [r["label"] for r in out] == [None, None]
+    assert nc.label_rows([], [], None, None, None, file_end) == ([], True)
+
+
 def test_label_words_are_real_data_checks() -> None:
     from tests.research.product import real_data_check as rdc
 
@@ -690,6 +732,138 @@ def test_without_the_tenant_file_the_command_is_blocked(monkeypatch, tmp_path, c
     assert nc.main(["--out-dir", str(out)]) == 3
     assert capsys.readouterr().out.startswith("blocked:")
     assert not out.exists()
+
+
+class FakeLaunch:
+    """Stands in for ``leave_one_out._launch``: writes what a child would write and records each start."""
+
+    def __init__(self, raws: dict[str, dict[str, Any]]):
+        self.raws = raws
+        self.calls: list[dict[str, Any]] = []
+        self.running = 0
+
+    def __call__(self, cmd, *, env, timeout):
+        assert self.running == 0, "two arms at once"
+        self.running += 1
+        try:
+            name = cmd[cmd.index("--arm-child") + 1]
+            json_out = Path(cmd[cmd.index("--json-out") + 1])
+            self.calls.append({"name": name, "tenant": env[run.TENANT_ENV], "timeout": timeout,
+                               "cases": cmd[cmd.index("--cases") + 1]})
+            raw = self.raws[name]
+            if raw.get("exit"):
+                return subprocess.CompletedProcess(cmd, raw["exit"], "", "Traceback\nValueError: level 12.5 at 2026-03-01")
+            payload: dict[str, Any] = {"arm": name, "status": raw["status"]}
+            if raw["status"] == "ok":
+                payload["result"] = raw["result"]
+                nc.child_paths(name, json_out.parent)[1].write_text(json.dumps(raw["detail"]), encoding="utf-8")
+            json_out.write_text(json.dumps(payload), encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        finally:
+            self.running -= 1
+
+
+def test_the_command_runs_the_arms_one_after_the_other_and_writes_the_report(monkeypatch, tmp_path, capsys) -> None:
+    from tests.research.control_set import leave_one_out
+
+    cases_path = _write_cases(tmp_path / "set")
+    stand_in = tmp_path / "stand_in.csv"
+    stand_in.write_text("not read\n", encoding="utf-8")
+    monkeypatch.setenv(run.TENANT_ENV, str(stand_in))
+    monkeypatch.delenv(run.FORCE_OFF_ENV, raising=False)
+    fake = FakeLaunch(_raws())
+    monkeypatch.setattr(leave_one_out, "_launch", fake)
+    out = tmp_path / "out"
+    assert nc.main(["--out-dir", str(out), "--cases", str(cases_path), "--timeout", "30"]) == 0
+    assert [c["name"] for c in fake.calls] == ["today", "clean_weeks"]
+    assert all(c["tenant"] == str(stand_in.resolve()) and c["timeout"] == 30.0 for c in fake.calls)
+    text = (out / nc.REPORT_FILE).read_text(encoding="utf-8")
+    assert text.endswith("}\n")
+    written = json.loads(text)
+    nc.check_counts_only(written)
+    assert written["verdict"] == nc.GO
+    assert (out / nc.WORK_DIR_NAME / "arm_clean_weeks_detail.json").is_file()
+    printed = capsys.readouterr().out
+    assert printed.startswith("noise probe: verdict=go rule=NC1 ")
+    assert "2026-" not in printed
+
+    # a child that fails: status error with its masked last line, the verdict not_run, the report still written
+    raws = _raws()
+    raws["clean_weeks"] = {"exit": 2}
+    monkeypatch.setattr(leave_one_out, "_launch", FakeLaunch(raws))
+    entry = nc.run_child("clean_weeks", stand_in, cases_path=cases_path, work_dir=tmp_path / "w2")
+    assert (entry["status"], entry["result"], entry["exit_code"]) == ("error", None, 2)
+    assert entry["stderr_last"] == "ValueError: level #.# at #-#-#"
+    assert nc.main(["--out-dir", str(out), "--cases", str(cases_path)]) == 0
+    printed = capsys.readouterr().out
+    assert printed.startswith("noise probe: verdict=not_run ") and "error clean_weeks: exit=2" in printed
+
+    raws["clean_weeks"] = {"status": "switch_unavailable"}
+    monkeypatch.setattr(leave_one_out, "_launch", FakeLaunch(raws))
+    entry = nc.run_child("clean_weeks", stand_in, cases_path=cases_path, work_dir=tmp_path / "w3")
+    assert (entry["status"], entry["result"]) == ("switch_unavailable", None)
+    with pytest.raises(KeyError):
+        nc.run_child("statistical_off", stand_in, cases_path=cases_path, work_dir=tmp_path / "w4")
+    with pytest.raises(ValueError):
+        nc.run_child("today", stand_in, cases_path=cases_path, work_dir=Path(__file__).parent / "nc_work")
+
+
+def test_the_child_applies_its_arm_first_and_writes_the_detail_beside_its_result(monkeypatch, tmp_path) -> None:
+    assert nc.apply_arm("today") == "ok"
+    with pytest.raises(KeyError):
+        nc.apply_arm("statistical")
+    with pytest.raises(KeyError):
+        nc.run_noise_arm("unused.csv", cases_path="unused.json", arm="statistical")
+    order: list[str] = []
+    real_apply = nc.apply_arm
+
+    def apply(name):
+        order.append(f"apply {name}")
+        return real_apply(name) if name == "today" else "switch_unavailable"
+
+    def arm(tenant, *, cases_path, arm):
+        order.append(f"run {arm}")
+        return {"total": {"passed": 0, "cases": 0}}, {"real": {"episodes": []}}
+
+    monkeypatch.setattr(nc, "apply_arm", apply)
+    monkeypatch.setattr(nc, "run_noise_arm", arm)
+    monkeypatch.setenv(run.TENANT_ENV, "unused.csv")
+    json_out = tmp_path / "arm_today.json"
+    assert nc.main(["--arm-child", "today", "--json-out", str(json_out)]) == 0
+    assert order == ["apply today", "run today"]
+    assert json.loads(json_out.read_text(encoding="utf-8"))["status"] == "ok"
+    assert json.loads((tmp_path / "arm_today_detail.json").read_text(encoding="utf-8")) == {"real": {"episodes": []}}
+
+    order.clear()
+    json_out = tmp_path / "arm_clean_weeks.json"
+    assert nc.main(["--arm-child", "clean_weeks", "--json-out", str(json_out)]) == 0
+    assert order == ["apply clean_weeks"]                                   # no upload without the switch
+    assert json.loads(json_out.read_text(encoding="utf-8")) == {"arm": "clean_weeks", "status": "switch_unavailable"}
+
+
+def test_both_arms_run_in_real_children_on_fixture_a(tmp_path) -> None:
+    from tests.api.test_fixture_a_stuck_contract import FIXTURE_A
+
+    period = {"start": "2026-12-16T00:00:00+00:00", "end": "2026-12-17T00:00:00+00:00"}
+    case = _case("R13", "real", "normal", period=period, episodes="0")
+    case["channels"] = ["humidity"]                  # a channel fixture A holds
+    case["expected"]["channels"] = ["humidity"]
+    case["chart_panels"] = [["humidity"]]
+    cases_path = _write_cases(tmp_path / "set", [case])
+    work = tmp_path / "work"
+    raws = {name: nc.run_child(name, FIXTURE_A, cases_path=cases_path, work_dir=work) for name in nc.ARMS}
+    for name in nc.ARMS:
+        assert raws[name]["status"] == "ok", raws[name]
+        assert isinstance(raws[name]["result"]["meta"]["typed_noise_left"], int)
+        for kind in (run.REAL, run.GENERATED):
+            assert isinstance(raws[name]["detail"][kind]["episodes"], list)
+    assert raws["today"]["detail"]["real"]["rule"] is None                  # arm today runs no rule
+    assert isinstance(raws["clean_weeks"]["detail"]["real"]["rule"], list)
+    assert isinstance(raws["clean_weeks"]["detail"]["generated"]["rule"], list)
+    assert raws["clean_weeks"]["detail"]["generated"]["labelled"] is None  # no labels on the generated upload
+    report = nc.build_report(cases_path, raws)
+    assert report["verdict"] in nc.VERDICTS and report["arms"]["today"]["status"] == "ok"
+    nc.check_counts_only(report)
 
 
 def test_probe_through_the_upload_returns_a_raw_result() -> None:
