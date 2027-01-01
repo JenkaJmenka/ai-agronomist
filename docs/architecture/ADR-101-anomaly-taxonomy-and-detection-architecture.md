@@ -19,6 +19,9 @@
   **Amended 2027-01-01 (§11.13):** step 2 of the order Eugene agreed on 31 Dec: a norm by regime for the
   air-canopy pair (sun and humidity beside the hour of day) and for the pipes, measured offline first (rules
   RN1 and RP1, probes only, no `src/` change). That pass adds `T-RN-1`, `T-RN-1c`, `T-RN-2` and `T-RN-2c`.
+  **Amended 2027-01-01 (§11.13.10, ADR-119):** the engine of `T-RN-1` could split only at a median, so the
+  pipe probe could not split by regime. The engine gets one optional keyword (`given_sides`, default = the
+  median split); `T-RN-2` is widened by that closed edit. RN1, RP1 and both readings are unchanged.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -3995,7 +3998,7 @@ needs readings at detection, which is a contract change of ADR-048 D1).
 |---|---|---|---|
 | `T-RN-1` | qa-engineer | `regime_probe.py` and its tests: rule RN1 and its arms on the real upload, labels by ADR-047 D4, the counts-only report, the verdict word | none (tests only) |
 | `T-RN-1c` | qa-engineer | Commit the M14 report as the orchestrator placed it | none (a record) |
-| `T-RN-2` | qa-engineer | `pipe_regime_probe.py` and its tests: rule RP1 with the engine of `T-RN-1` | none (tests only) |
+| `T-RN-2` | qa-engineer | `pipe_regime_probe.py` and its tests: rule RP1 with the engine of `T-RN-1`; and (§11.13.10) the keyword `given_sides` in that engine | none (tests only) |
 | `T-RN-2c` | qa-engineer | Commit the M15 report as the orchestrator placed it | none (a record) |
 
 `T-RN-2` needs `T-RN-1` (it imports the engine); each `-c` task needs its probe. **`T-RN-2` is dispatched only
@@ -4027,7 +4030,8 @@ Pins, by Grep over `tests/`, `src/`, `scripts/` and `.github/` on 2027-01-01:
   `tests/research/results/control_set_*_probe.json`.
 - CI's collection floor is a minimum; new tests do not touch it.
 - So `files_scope` of each probe task is exactly its two new files, and of each record task its one result
-  file (force-added: `.gitignore` has `results/`).
+  file (force-added: `.gitignore` has `results/`). **Amended by §11.13.10:** `T-RN-2` also holds
+  `regime_probe.py` and `test_regime_probe.py`, for one closed edit.
 
 #### 11.13.9 Limits
 
@@ -4051,3 +4055,44 @@ Pins, by Grep over `tests/`, `src/`, `scripts/` and `.github/` on 2027-01-01:
   stored rows (read at `real_data_check.py:976-1073`, not run); the run time (each arm re-chooses the window
   and `k` once per fold); the Mac paths.
 - No score and no test count is briefed.
+
+#### 11.13.10 Amendment of 2027-01-01: the engine takes a split by given sides (ADR-119; `T-RN-2` widened)
+
+Source: the brief `analysis/detection-refactor/t-rn-2-scope-brief-2027-01-01.md`. The worker of `T-RN-2`
+stopped, rightly: the engine as merged by `T-RN-1` (PR 481) splits a cell only at the median of a numeric
+column (`regime_probe.py:255-257`), and a two-valued coding of the regime loses the split whenever the
+higher-coded regime holds most of an hour's clean samples (the worker measured `(0, 24)` against `(24, 24)`
+splits for the two codings of one frame). Decisions, options and the full list of gaps: ADR-119. Plan only;
+nothing was run.
+
+- **D66. One optional keyword, `given_sides` (default `()`), on `fit_cells`, `out_of_fold`, `_rule_of` and
+  `run_arm`, reaching `_grow`.** For a variable word named in it, the cut of a split is the constant
+  `GIVEN_CUT = 0.0` instead of the clean median: side `high` = a finite reading above 0, side `low` = a finite
+  reading at or below 0, no finite reading = the parent cell. The weeks condition of D58, the centre and the
+  floored scale of a made side, D59 and every other line of the engine are as they were. `_assign`,
+  `standardise_cells` and `splits_of` do not change; the cells and the raw arm gain no key.
+- **RN1 is the same, byte for byte.** No call of rule RN1 passes the keyword (`analyse` calls `run_arm`
+  without it, `regime_probe.py:711`). With the empty default the cut is the same `float(np.median(...))` and
+  no other statement changes. §11.13.4, §11.13.5, the arms and the reading of M14 stand as written; M14 may
+  run before or after `T-RN-2` merges.
+- **RP1 is the same rule (§11.13.6), now with a way to run it.** The pipe probe hands the engine a column
+  `demand`: 1.0 where the regime is `demanded`, 0.0 where `not_demanded`, NaN where `unknown`; the arm
+  `hour_demand` is `run_arm(..., variables=('demand',), given_sides=('demand',))`. Which word is coded above 0
+  changes no cell and no count. "The expected period" of a case in §11.13.6 is `expected.period` as written,
+  without the tolerance hours (the architect's literal reading).
+- **Scope.** `T-RN-2` (qa-engineer) holds `regime_probe.py` and `test_regime_probe.py` for this edit only:
+  the five functions, the constant and their docstrings; in the test file lines are added, none removed. Its
+  acceptance holds the regression that RN1 is unchanged: the existing tests, and one script run on
+  `origin/main` and on the branch whose printed digests (RN1's five arm shapes on a closed-formula frame, the
+  report built from them, the report of fixture A) must be equal.
+- **Other gaps of the same kind, closed in the task's spec** (ADR-119 D5): the engine coerces every variable
+  column to a number (`regime_probe.py:204-211`), so the regime goes in as a code, not as words; `budget_met`,
+  the window word and `k_against_hour` are computed by private helpers of the pair probe (`:892-899`, `:904`,
+  `:933`), so the pipe module may import `budget_stats` and `meets_budget` and writes its own two word
+  helpers; `run_arm` returns no `z` (`:468-489`), so the sign of an episode is read from
+  `standardise_cells` on the arm's cells; its episodes are mappings, not tuples (`:453-455`); duplicated
+  timestamps are dropped before the engine, as `:690`.
+- **Limits.** The line numbers are of the worktree copy at `e575362b`; the main checkout read by the
+  architect does not hold the file. The regression script was written from reading and not run. `GIVEN_CUT`
+  is a typed number in a module whose verifier criterion said "no typed cut": it is a boundary between two
+  side codes, unreachable from RN1, and is recorded here so that nobody reads it as a level of a reading.
