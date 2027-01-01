@@ -16,6 +16,9 @@
   **Amended 2026-12-31 (§11.12):** Eugene, 31 Dec 19:24: the system learns to join the pieces of one event.
   Rule MG1 (pair-check episodes of one binding not more than one day cycle apart are one episode), measured
   by a probe first. That pass adds `T-MG-1`, `T-MG-1c` and the gated product task `T-MG-2`.
+  **Amended 2027-01-01 (§11.13):** step 2 of the order Eugene agreed on 31 Dec: a norm by regime for the
+  air-canopy pair (sun and humidity beside the hour of day) and for the pipes, measured offline first (rules
+  RN1 and RP1, probes only, no `src/` change). That pass adds `T-RN-1`, `T-RN-1c`, `T-RN-2` and `T-RN-2c`.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -3737,3 +3740,314 @@ Limits of this amendment:
   condition); otherwise the stored row keeps an end inside or after the marked period. Not measured, no task:
   the fix, if wanted, is in `regime_apply.py` (backend) and needs a decision on what "contradicted" means for
   a row that spans a period.
+
+### 11.13 Amendment of 2027-01-01: a norm by regime for the air-canopy pair and for the pipes, measured offline first (rules RN1 and RP1; probes `T-RN-1`, `T-RN-2`; records `T-RN-1c`, `T-RN-2c`; Mac runs M14 and M15)
+
+Goal: the brief `analysis/detection-refactor/regime-norm-brief-2027-01-01.md`. Decision source: Eugene, 31 Dec
+(«Так погоджую»), step 2 of the agreed order: «Норма за режимом для труб і пари „повітря і листок“. Для пари
+враховуємо сонце й вологість, а не лише годину доби. Прогнозу для неї ще немає, спершу міряємо.» One change
+at a time; production untouched without his typed word.
+
+Plan only. The architect has no shell: nothing was run, `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, a switch, a flag or a Railway variable. Rule MG1 (§11.12, PR 479) and the
+result of M11 (§11.11) are not touched.** Read for this pass: the brief;
+`research/anomaly-literature-full-study-2026-12-31.md` §3, §5, §6 and
+`anomaly-literature-supplement-2026-12-31.md` (all); `decisions-log-2026-12-24.md` entries 30 to 39; §4, §9,
+§11.11, §11.12 of this ADR; ADR-048 §1 to D3 and §9.1; ADR-055 §4; ADR-016 §1.5, §2.1; ADR-064 §14.4 (the
+lines on tenant_1's nodes); `src/models/site_detection/pair_checks.py`, `residual_rule.py`, `site_context.py`,
+`relation_catalogue.py`, `registry.py` (all), `stuck_tolerant.py:40-139`, `:870-1200`, `regime_activity.py`
+(the pipe lines), `src/vendors/channel_roles.py:1-140`, `src/config.py` (the constants named below);
+`tests/research/control_set/slope_probe.py:1-100`, `:300-610`, `merge_probe.py:220-280` and the names of both,
+`cases.json` (all), `tests/research/product/real_data_check.py:560-720`, `:770-885`, `:960-1073`,
+`tests/research/results/real_data_check.md`, `product_pairs.md`, `control_set_merge_probe.json` (all),
+`tests/research/relation/tables/tenant_1_s_roles.json`; the task records `T-SL-1`, `T-SL-1c`, `T-MG-1`,
+`T-MG-1c`, `T-MG-2`.
+**Not read:** the KPI report with changes C1 to C9 (artifact `EogxAf1dh6zEmy2A3SDU5e`): the architect cannot
+open it; what the brief says of it is taken as the brief's. The papers themselves (only the two study files).
+`setpoint_check.py`, `pinned_probe.py`, `episodes.py` and `score.py` beyond their names; the M11 report (not
+committed, log entry 39); the Mac's files. The checkout read has no MG1 in `pair_checks.py`, which agrees with
+"PR 479 open"; both probes below are written to read the same whether or not it is merged (D60).
+
+**How Eugene's sentence is read (the architect's reading, said so that it can be corrected).** «а не лише
+годину доби» = "not only the hour of day": the hour **stays** in the norm and sun and humidity are added to
+it. «Прогнозу для неї ще немає» = nobody has a figure for what the change would give; so no figure is promised
+here and the first task is a measurement.
+
+#### 11.13.1 Answer 1: what the regime can add, and which variables the file holds
+
+- **F43. What the hour-of-day band cannot see.** The band compares a sample with the same UTC hour of the
+  clean weeks (§4). The hour stands in for the sun. It stops standing in for it in three ways: the day gets
+  shorter after the clean weeks end (the calibration weeks of the real file are 32 to 44, that is August to
+  early November; 49 of the 118 episodes sit in four joined chains of weeks 45 to 48, almost all `unclear`,
+  `control_set_merge_probe.json`); a dull day and a bright day share one hour bucket; and at night the hour
+  says nothing about what moves the leaf against the air. This is the cause the study calls number 1 (a norm
+  from the wrong regime; supplement lines 11, 23, 39 to 40).
+- **F44. Sun and humidity are physically the right first pair by day.** Radiation warms the leaf above the
+  air; transpiration cools it, and transpiration falls as the air gets humid. **By night the sun is zero**, so
+  of Eugene's two variables only humidity can describe a night, and the episodes of this kind are mostly
+  nightly (F34). What else moves a leaf against the air at night is in the file too: the outside temperature
+  (a cold roof), the screen, the pipes. They are measured as single-variable arms (D57), not put into the
+  rule.
+
+Candidate variables, by inventory role and quantity (`channel_roles.py:69-133`; the 13 keys of tenant_1's
+Connext header, `tenant_1_s_roles.json`, ADR-041 line 52; the real file's nodes as ADR-064 §14.4 lists them):
+
+| Variable | Channel at tenant_1 | Role / quantity | In the file | Used by RN1 |
+|---|---|---|---|---|
+| Sun | `light` (the **meteo** sensor, outdoor: ADR-016 §1.5, ADR-038) | `exogenous_weather` / `global_radiation` | yes | **primary arm**, and alone |
+| Humidity | `humidity` | `indoor_sensor` / `relative_humidity` | yes | **primary arm**, and alone |
+| Outside temperature | `outdoor_temp` | `exogenous_weather` / `air_temperature` | yes | alone (second reading) |
+| Screen | `measured_screen_1` | `actuator_state` / `screen_position` | yes | alone (second reading) |
+| Ventilation | `measured_leeward_vent_2` | `actuator_state` / `vent_position` | yes; still in 0.967 of the test-week windows (ADR-064 §14.4) | alone (second reading) |
+| Heating state | `measured_pipe_1_temp`, `_2_temp` | `heating_circuit` / `pipe_temperature` | yes, as pipe temperature only | alone, first pipe (second reading) |
+| Wind | `wind_speed` | `exogenous_weather` / `wind_speed` | yes | alone (second reading) |
+| Rain | `rain` | weather, **no quantity** in the role map | yes | **out**: cannot be found by quantity |
+| Humidity deficit | `measured_hd` | derived from air temperature and humidity at this site (`product_pairs.md:13`) | yes | **out**: it restates the air temperature |
+| Heating setpoint | `calculated_heating_temp` | `setpoint` / `heating_temperature_setpoint` | yes | in RP1 (pipes), not in RN1 |
+| Light **inside** the house (PAR) | — | — | **missing** | out |
+| A valve, pump or boiler state; a **pipe setpoint** | — | — | **missing** | out |
+| Outside humidity; CO2; a second indoor air, leaf or humidity sensor | — | — | **missing** | out |
+
+The inventory of the Mac's file is not read by the architect. The probe finds every variable by role and
+quantity in the scratch site's own inventory and reports which it found; a variable the file does not hold
+gives no arm.
+
+#### 11.13.2 Answer 3: what exists for pipe temperature today, and what "norm for pipes" means here
+
+| What | Where | What it is | State |
+|---|---|---|---|
+| `stuck_tolerant` on each pipe, with the heating-rest excuse | `stuck_tolerant.py:882-1015`, ADR-055 §4 | A **stuck** check. A flat pipe is excused while heating is not demanded (air above the heating setpoint by more than the air's noise floor, else outside warmer than inside). This already is a regime, but for flatness only | shadow; forced off in production (log entry 36). By our rules 7 + 11 true against 4 + 21 false after the excuse (§9 item 2) |
+| `activity_in_empty_house`, activity `pipe` | `regime_activity.py:204-209`, `config.py:3048` | Pipe at least 5 °C above the air inside a period marked empty. A typed value; acts only in marked periods | forced off |
+| `setpoint_not_reached` | `setpoint_check.py` | Air against the **air** heating setpoint. Reads no pipe | shown (§11.10); R14 passes |
+| Catalogue lines `pipe_heats_air`, `heating_setpoint_drives_pipe`, `pipe_dries_air` | `relation_catalogue.py:165-206` | Data. No detector is registered for them (`:11`), and on the real file the pipes had no confirmed link (ADR-064 §14.4) | not a detector |
+| Rolling z on pipe columns | §11.7 | Narrowed to air temperature and humidity; pipes no longer alert there | R05 |
+
+- **F45. No detector holds a norm for a pipe today.** There is no band, no residual and no expected level for a
+  pipe temperature anywhere on the site-detector path. The file holds **no pipe setpoint** and no valve state,
+  so "the pipe follows what the controller asked of it" cannot be checked: that variable is out.
+- **F46. So "norm by regime for pipes" is read here as the smallest thing the file can carry:** the level a
+  pipe holds **above the air** (`pipe − air`, the quantity `regime_activity.py:207` already uses), normal for
+  the hour of day and for the heating regime *demanded* / *not demanded*. The regime is the product's own
+  definition (ADR-055 §4.2) with the margin the product already calibrated; nothing is typed.
+  **This is the architect's reading of one word of Eugene's.** If he meant the stuck excuse of row 1, or a
+  pipe against a pipe setpoint, `T-RN-2` is not dispatched; nothing else of this section depends on it.
+- **F47. What the pipe measurement is for.** Not a new alert. It answers two questions nobody has measured:
+  can this site's clean weeks teach a pipe level per heating regime at all; and, in the one confirmed heating
+  event (R14, 12 Nov to 25 Dec, air far below its setpoint, "cause open"), were the pipes below their usual
+  level for a demanded regime (heat was not delivered) or above it (heat was delivered and not held)? Either
+  answer is evidence about "can the operator trust the control"; neither is built into the product here.
+
+#### 11.13.3 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D56 | Where the norm by regime sits | **Two offline probes**, `tests/research/control_set/regime_probe.py` (pair) and `pipe_regime_probe.py` (pipes), in the pattern of `slope_probe.py` and `merge_probe.py`. No file under `src/` changes | **A switch on the kind, off by default**: something new that stays switched off (Eugene, 23 Dec). **A product change now**: no measurement says it loses nothing real. **A shadow kind for pipes**: a new type of §3.1 is Eugene's decision (§9), and nothing has been measured |
+| D57 | The form of the norm (pair) | **The hour table stays; each hour's clean samples are split in two at their own median**, first by sun, then by humidity (rule RN1, §11.13.4). The verdict is read on that arm, `hour_sun_humidity`, because it is Eugene's sentence. Second readings, no condition of the verdict: the hour with **one** variable, for each variable of §11.13.1 the inventory holds; and one arm **without** the hour (`sun_humidity`: the sun ranked into as many cells as the hour table has buckets, ties merged, then the humidity split) | **A regression of the gap on sun and humidity**: a forecast model, a second implementation of a relation (§6 R1) and more moving parts than a table; Eugene asked for a norm. **Bins at typed radiation or humidity levels** (for example 200 W/m², 85 %): typed numbers where the site's clean data give the cut. **More than two sides per split**: a count nobody can derive; two is the smallest split there is. **Replacing the hour by the sun** as the rule: against "not only the hour"; measured as a second reading because it is the form that follows a shorter day (F43) |
+| D58 | When a split is made | Only when **each side holds finite clean residuals from at least `SITE_DETECTOR_MIN_CLEAN_WEEKS` distinct clean weeks** (the product's own number for "enough weeks to calibrate", `config.py:2978`). Otherwise the cell keeps its parent's centre and scale. A night hour, where every sun reading is the same, is therefore not split by sun and is still split by humidity | **A minimum sample count**: a typed number. **No condition**: a side with a handful of samples gives a scale of a few values, and the floor would then decide the alert |
+| D59 | The rule after the norm | **The product's own, unchanged**: out-of-fold `z` per clean week, the window and `k` chosen by `calibrate_k` against the same budget, `persistent_alerts`, `episodes_from_alerts`, the onset one window before the first alert sample (`pair_checks.py:269-286`, `:316-332`). Cuts, centres and scales of a fold come from the other weeks only. So an arm differs from today in the table and in nothing else, and **`k` is re-chosen per arm**: a tighter norm can give a lower `k` and find more, not fewer | **Keeping today's `k` and window for every arm**: the budget would no longer hold on the clean weeks of an arm; the comparison would favour whichever table is wider |
+| D60 | What the arms are compared with | The probe's own **`hour` arm**, built with `residual_rule.hour_scale` and the same code path as the other arms. It must reproduce the product first: its window and `k` equal the stored params', every one of its episodes lies inside exactly one stored row of the binding and every stored row holds one (so joined rows of MG1 pass, pieces pass). If not, the word is `not_comparable` and no figure is used (lesson: "reproduce the production path before trusting a harness number") | **The stored rows as "before"**: after PR 479 they are joined rows; kept / dropped would then be read on chains, and the 41 are pieces |
+| D61 | Kept, dropped, new | By overlap in time. A piece of the `hour` arm is **kept** when an episode of the arm overlaps it, else **dropped**. An episode of the arm is **new** when it overlaps no piece of the `hour` arm | **By onset equality**: the window and `k` differ per arm, so onsets move |
+| D62 | Labels, also of new episodes | The unchanged rules of ADR-047 D4 (`real_data_check.measure_episodes`, `classify`, P1 to P5), applied **to each arm's own episodes**, the `hour` arm included. A new episode is labelled by the same rules as any other. 41, 19 and 58 are M12's figures for the stored pieces and no target | **A label only for stored rows**: a new episode would have none, and the brief asks how they are labelled. **A new rule for "explained by the regime"**: written by the pass that wants a result |
+| D63 | Pipes: the rule | RP1 (§11.13.6): residual `pipe − air`; regime per sample = the demand definition of ADR-055 §4.2 with the stored margin; table = hour, split by regime under D58; then D59. Two arms: `hour`, `hour_demand`. **No label**: no rule of ADR-047 exists for a pipe band. An episode is placed by time: in the confirmed event (R14's expected period), in a real case that expects silence on that pipe (R05, R11, R12, R13), or elsewhere | **Applying P1 to P5 to a pipe**: they are written for the canopy pair. **A new label rule**: as D62 |
+| D64 | The readings, fixed before any run | One word per probe, the first that applies (§11.13.5, §11.13.6). A product change may be **planned** only on `go`, by an architect pass, with Eugene's gate | Reading the printed lines first and choosing the rule after |
+| D65 | Owner | **qa-engineer** for the four tasks: `tests/` is its row; the row "ml-engineer (research)" does not name `tests/research/control_set/`. Same owner as `T-SL-1`, `T-MG-1` and their `-1c` tasks | ml-engineer: no row gives it that path |
+
+#### 11.13.4 Rule RN1, exactly (pair)
+
+- **Binding**, **residual** `r`, **clean weeks**: as SL1 (§11.11.3): the `Bound` of the registered
+  `pair_air_canopy` detector with a stored row; `r = detector.residual(bound, frame)`; the clean weeks are the
+  keys of `budget['week_counts']` of that row, each `[start, start + 7 days)`.
+- **Regime channels**, from the scratch site's inventory, never by key: sun = the first usable binding whose
+  quantity is in `SITE_CONTEXT_LIGHT_QUANTITIES` (the choice `stuck_tolerant.plan` makes, `:1099`); humidity =
+  the first of `by_quantity(indoor_sensor, relative_humidity)`; and for the single-variable arms the first of
+  `by_quantity` for (`exogenous_weather`, `air_temperature`), (`actuator_state`, `screen_position`),
+  (`actuator_state`, `vent_position`), (`heating_circuit`, `pipe_temperature`), (`exogenous_weather`,
+  `wind_speed`). A channel of the binding itself is never a regime channel.
+- **Hour level** = `residual_rule.hour_scale` of the clean residuals: the product's table, 24 centres and
+  scales with its floor.
+- **A split** of a parent cell by a variable `v`: cut = the median of the finite readings of `v` over the
+  parent's clean samples with a finite `r`; side `high` = `v > cut`, side `low` = `v <= cut`. **Made** only
+  under D58. A made side has centre = the median of its finite clean residuals and scale =
+  `RESIDUAL_RULE_MAD_TO_SIGMA` × their MAD, not below the floor of `hour_scale`
+  (`RESIDUAL_RULE_SCALE_FLOOR_FRACTION` × the pooled scale, strictly positive).
+- **Arm `hour_sun_humidity`** (the verdict's): per UTC hour, the sun split; inside each made sun side, or
+  inside the hour when the sun split is not made, the humidity split.
+  **Arms `hour_<v>`**: per hour, the one split by `v`. **Arm `hour`**: no split.
+  **Arm `sun_humidity`**: no hour. The finite clean sun readings are cut at their j/N quantiles, N = the number
+  of rows of the `hour_scale` table, equal cuts merged; a rank cell is made under D58, else it takes the pooled
+  centre and scale; inside each made rank cell the humidity split.
+- **Cell of a sample** at detection: its hour (or rank cell); then the side of each made split whose variable
+  is finite at that sample. A sample without a finite reading of the variable stays in the parent cell.
+  `z = (r − centre[cell]) / scale[cell]`. Same-time readings only; no lag, nothing from the future.
+- **Window, `k`, episodes**: D59. An arm with no window and `k` that meet the budget is **unusable**.
+- **Clean weeks, out of fold** (second reading): per clean week W the arm is fitted on the other weeks
+  (cuts, table, window, `k`) and detects on W; the count is the episodes with their onset in W.
+
+#### 11.13.5 The pre-registered reading of the pair probe (Mac run M14)
+
+Counts only, checked by `setpoint_probe.check_counts_only` before the file is written. The verdict is read on
+the arm `hour_sun_humidity` against the arm `hour`; the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `no_binding` | no bound pair, no stored row, no clean week, or no file span | architect pass; nothing built |
+| `no_regime_channel` | the inventory holds no usable sun channel or no usable humidity channel, or one has no finite reading in the clean weeks | nothing to measure at this site; nothing built |
+| `not_comparable` | the stored params hold `seasonal` or `regime`; or the `hour` arm does not reproduce the stored rows (D60); or an episode of either arm has no label | architect pass on the printed lines; the figures are not used |
+| `no_split` | no split is made at any hour: the arm is the `hour` arm | nothing built: the clean weeks cannot carry the norm |
+| `not_usable` | the arm finds no window and `k` that meet the budget | nothing built: the norm by regime is noisier on clean weeks than the hour alone |
+| `no_labels` | no piece of the `hour` arm is labelled true | architect pass; nothing built |
+| `true_lost` | at least one true piece is dropped | **Not adopted. No product task. It waits for Eugene** with the `true_dropped` lines (week, length band, sun side, humidity side, the real cases it lies in, whether the humidity channel had an episode of its own over it) |
+| `lost_case` | a real case that passes on the `hour` arm fails on the arm | no product task; architect pass |
+| `silent_case_worse` | a real case that expects 0 matches more episodes of the kind on the arm | no product task; architect pass |
+| `no_gain` | the arm holds no fewer episodes labelled false or unclear than the `hour` arm (each arm by its own labels, whole file) | nothing built |
+| `go` | none of the above | **A product change may be planned** (§11.13.7). It is not built by this pass |
+
+Reported on every word, and no condition of it: per arm (every arm of D57) usable, the window as a band word,
+whether `k` is lower, equal or higher than the `hour` arm's, splits made and possible, episodes, episodes by
+label, kept / dropped per label, new per label, the count after a join by MG1's rule
+(`merge_probe.join_pieces`), the out-of-fold count per clean week and whether the budget is met; per real case
+that names a channel of the binding (R02, R03, R11, R12 among them): the kind before and after, kept and
+dropped per label, new per label, result before and after; the samples of the file without a sun reading and
+without a humidity reading; dropped pieces that lie under an episode of another kind on the humidity channel.
+**Nothing of RN1 changes after the run, on any word. A second-reading arm is never adopted from this run: a
+pass that wants another variable registers its own reading before its own run.**
+
+Expected by the architect (reasoning, not measured): `true_lost`. "True" by rule P4 means "the gap is far from
+the same hours on neighbouring days" (`real_data_check.py:693`); a bright day among dull ones is exactly that,
+and it is also exactly what a norm by sun explains. The `true_dropped` lines are made to show that case apart
+from the others (F48).
+
+#### 11.13.6 Rule RP1 and the pre-registered reading of the pipe probe (Mac run M15)
+
+- **Pipes** = every `Bound` of the registered `stuck_tolerant` detector whose stored row's params hold
+  `heating_rest` with an `air` channel, a `margin` and a `setpoint` or `outdoor` channel (the product chose
+  them by role and quantity, `stuck_tolerant.py:894-940`). Each pipe is measured alone.
+- **Residual** `r = pipe − air` on the air channel's index.
+- **Regime of a sample** (ADR-055 §4.2, `stuck_tolerant.py:994-1004`): with finite air and setpoint,
+  `not_demanded` when `air − setpoint > margin`, else `demanded`; else with finite air and outdoor,
+  `not_demanded` when `outdoor − air > margin`, else `demanded`; else `unknown`.
+- **Clean weeks** = the keys of `budget['week_counts']` of the pipe's stored `stuck_tolerant` row.
+- **Arm `hour_demand`**: the hour level; per hour one split into `demanded` and `not_demanded`, made under
+  D58; an `unknown` sample stays in the hour's cell. **Arm `hour`**: no split. Then D59, by the same functions
+  as RN1.
+- **Place** of an episode: `in_event` when it overlaps the expected period of case R14; else `in_silent_case`
+  when it overlaps the expected period of a real case that expects 0 and names the pipe; else `elsewhere`.
+  **Sign**: `below` or `above` by the sign of its mean `z`.
+
+Counts only. The verdict is read on `hour_demand` over all pipes; the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `no_binding` | no pipe with such a stored row, no clean week, or no file span | nothing to measure; nothing built |
+| `no_split` | at no pipe and no hour is the split made: the clean weeks do not hold both regimes | nothing built: this file cannot teach a pipe level per regime |
+| `not_usable` | at no pipe does the arm find a window and `k` that meet the budget | nothing built |
+| `silent_case_hit` | the arm has an episode `in_silent_case` at some pipe | nothing built: it would alert in a week Eugene confirmed as normal |
+| `no_signal` | no pipe has an episode `in_event` | nothing built: the band says nothing on the one confirmed heating event |
+| `go` | none of the above | **Eugene is asked one question with the counts**: is a check "pipe outside its usual level for the heating regime" wanted as a kind? It would be a new type of §3.1 and his decision (§9). Nothing is built from `go` |
+
+Reported on every word: per pipe and arm usable, the window band, splits made and possible, episodes by place
+and by sign, the out-of-fold count per clean week, the budget; per pipe the hours of R14's period by regime
+(`demanded`, `not_demanded`, `unknown`) and, of the `in_event` episodes, how many are `below` and `above`
+(F47). **Nothing of RP1 changes after the run, on any word.**
+
+#### 11.13.7 What is lost if the norm by regime is adopted
+
+**It must be nothing real, and that is not shown.** By the rule's form (reasoning, not measured):
+
+- **F48. A norm by regime removes episodes on purpose.** A gap that is usual for that much sun and humidity is
+  no longer reported. That is the gain when the cause is the weather, and the loss when the cause is real and
+  moves the regime variable too. M14 counts both and cannot tell them apart; the labels are rules, not an
+  operator's judgement (ADR-047, §9 item 16).
+- **F49. The humidity channel is itself under suspicion in the weeks that matter.** R01: humidity at 100 %
+  from 24 Nov to 25 Dec, "sensor probably faulty" (§11.9). That period lies inside R02's, where the pair has
+  43 pieces. With the humidity split, those weeks are judged against the clean samples of the humid side. **A
+  fault of one sensor would then set the norm of another check.** The probe counts dropped pieces that lie
+  under an episode of another kind on the humidity channel. A product rule would need an answer to this
+  before anything else (for example: no split while the regime channel has an open episode); not planned.
+- **F50. The sun channel is outdoors.** It does not see the screen or a lamp. A closed screen on a bright day
+  is a `high` sun sample with a shaded leaf.
+- **F51. A two-way split follows a shorter day only halfway.** An hour that was light in the clean weeks and
+  is dark in December lands on the `low` side of that hour, among dull autumn samples, not among night
+  samples. The arm `sun_humidity` has no such limit and loses the hour's night structure instead. Which matters
+  more is what the two arms show.
+- **F52. What the probes cannot show:** the generated faults of `product_pairs.md` (a canopy offset 23 of 24,
+  an air step 24 of 24). A sensor offset does not move the sun or the humidity reading, so by reasoning it
+  stays outside any cell's band; that is not measured (F32 stands).
+- **F53. Pipes: nothing is lost because nothing is changed.** RP1 adds a measurement. No pipe alert exists
+  today that it could remove.
+
+What a `go` on M14 would allow, and still need (not planned, listed so that nobody starts from `go` alone):
+(1) Eugene's gate: the kind's switch is merged `True` (`config.py:3018`), and a new norm changes its episodes
+wherever the force-off does not hold; it would replace the table for sites that hold the channels, with **no
+switch** (nothing new that stays off); (2) an answer to F49; (3) `run_product_pairs` on `origin/main` and on
+the branch, on the Mac: the recall on generated offsets and steps must not fall (as M13 step 4); (4) an
+architect pass that Greps `tests/` and `src/` for every pin of the kind's params, evidence keys and episodes
+(46 files under `tests/` name the kind today; the stored `hour_scale` shape of 24 and 24 is read by
+`_scale_from_params`, `residual_view` and the difference chart of ADR-099) and puts them in one scope, with
+the stop rule of ADR-115 and ADR-116; the edit point is `src/models/site_detection/` (ml-engineer), the runner
+loads regime channels through `Bound.context_channels` (already there, ADR-048 D1), so a backend task is
+needed only if `detect` must read them (today everything detection needs is frozen in params: a regime norm
+needs readings at detection, which is a contract change of ADR-048 D1).
+
+#### 11.13.8 Tasks, Mac runs and pins
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-RN-1` | qa-engineer | `regime_probe.py` and its tests: rule RN1 and its arms on the real upload, labels by ADR-047 D4, the counts-only report, the verdict word | none (tests only) |
+| `T-RN-1c` | qa-engineer | Commit the M14 report as the orchestrator placed it | none (a record) |
+| `T-RN-2` | qa-engineer | `pipe_regime_probe.py` and its tests: rule RP1 with the engine of `T-RN-1` | none (tests only) |
+| `T-RN-2c` | qa-engineer | Commit the M15 report as the orchestrator placed it | none (a record) |
+
+`T-RN-2` needs `T-RN-1` (it imports the engine); each `-c` task needs its probe. **`T-RN-2` is dispatched only
+after Eugene has confirmed the reading of F46** (one question, the orchestrator asks).
+
+**M14 and M15** (free, read-only, one upload each into a scratch site that is removed at the end, no paid
+call, nothing written inside the repository; a person on Eugene's Mac; each needs Eugene's typed words; the
+orchestrator asks), on `origin/main` after the probe's task is merged:
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.regime_probe --out-dir "$HOME/grovsen-control-set-m14"
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.pipe_regime_probe --out-dir "$HOME/grovsen-control-set-m15"
+```
+
+Bring back the printed lines and `control_set_regime_probe.json`, respectively
+`control_set_pipe_regime_probe.json`; the orchestrator places them at `tasks/m14/` and `tasks/m15/` of the main
+checkout. The reading is the first line's `verdict=` word against §11.13.5, respectively §11.13.6. The paths
+are those of the notes of `T-SL-1`; they were not checked.
+
+Pins, by Grep over `tests/`, `src/`, `scripts/` and `.github/` on 2027-01-01:
+
+- **No new kind, no new source, no constant:** the registry and switch pins
+  (`tests/models/test_site_detection_contracts.py`, `test_site_detection_pair_checks.py`,
+  `test_site_detection_switch.py`, `_kill_switch.py`), `types.json`, `test_schema.py`, `cases.json` and
+  `set_version` do not move. `src/config.py` is not edited.
+- The probe modules of `tests/research/control_set/` are named only by their own files and tests and by the
+  two kind tests that call the probe they belong to (`tests/models/test_site_detection_pinned_at_limit.py:306`,
+  `_setpoint_check.py:227`). No test lists the modules of that directory and none reads
+  `tests/research/results/control_set_*_probe.json`.
+- CI's collection floor is a minimum; new tests do not touch it.
+- So `files_scope` of each probe task is exactly its two new files, and of each record task its one result
+  file (force-added: `.gitignore` has `results/`).
+
+#### 11.13.9 Limits
+
+- Nothing was run. No count of this section is measured by this pass; 41, 19, 58, 118, 43 and 50 are M12's,
+  the score's and the brief's figures and are no target.
+- RN1 was written after M11, M12 and the trace were known: not a blind rule. It types no number and reads no
+  label; M14 is its only test, on one site, one file, one binding, with 8 clean weeks from one season.
+- A made side of an hour holds about a quarter of that hour's clean samples. Its median and MAD are noisier
+  than the hour's; the floor and the re-chosen `k` absorb part of that and the probe cannot say how much.
+- The regime is read at the same sample. Radiation warms a leaf over minutes to an hour
+  (`relation_catalogue.py:148-151`); no lag is modelled.
+- UTC hours, as the product (`residual_rule.py:20`).
+- The labels of an arm depend on that arm's own episode set (the reference windows of P2 to P4 leave out the
+  binding's other episodes), so the counts of two arms by label are not counts of the same thing twice.
+- Up to ten arms are reported (the hour, seven single variables, Eugene's pair, the pair without the hour) and
+  one decides. The others invite choosing after the fact; the reading forbids it.
+- Whether the scratch site's inventory holds every variable of §11.13.1 under the role and quantity named, and
+  whether the stored pipe rows hold `heating_rest` without a stored config (ADR-055 §4.3 says so), is not
+  verified; `no_regime_channel` and `no_binding` catch a difference.
+- Not verified (no shell): that `measure_episodes` labels hand-built episode rows of an arm as it labels
+  stored rows (read at `real_data_check.py:976-1073`, not run); the run time (each arm re-chooses the window
+  and `k` once per fold); the Mac paths.
+- No score and no test count is briefed.
