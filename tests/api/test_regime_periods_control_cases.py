@@ -21,7 +21,10 @@ on the newest complete weeks, which then include the unmarked block, and
 on the quiet case; reported in RP-5, not asserted here). Measured and kept by
 the rule by onset (ADR-107 D6): the first night's ``pair_air_canopy`` episode
 has its onset 15 minutes before the block's first day, so marking the block
-does not remove it.
+does not remove it. Since rule MG1 (ADR-101 section 11.12) the nights of an
+unmarked block read in one pass are one row with that onset, so the test of the
+deleted period compares how far the pair rows reach into the block, not their
+onsets.
 """
 
 from __future__ import annotations
@@ -369,6 +372,19 @@ def crop_check_in_block(rows: list[Ep]) -> list[Ep]:
     return [e for e in rows if e.detector_id == AIR_CANOPY and in_block(e.onset)]
 
 
+def crop_check_reach(rows: list[Ep]) -> dt.datetime:
+    """How far into the block the pair_air_canopy rows report, by span and not by onset (ADR-101 section 11.12.9).
+
+    Starts from BLOCK_START; every pair_air_canopy row with its onset before BLOCK_END
+    reaches its end cut at BLOCK_END (a row without an end reaches BLOCK_END).
+    """
+    reach = BLOCK_START
+    for e in rows:
+        if e.detector_id == AIR_CANOPY and e.onset < BLOCK_END:
+            reach = max(reach, BLOCK_END if e.end is None else min(e.end, BLOCK_END))
+    return reach
+
+
 def humidity_at_limit_in_block(rows: list[Ep]) -> list[Ep]:
     """stuck_tolerant episodes on relative humidity frozen at 100 % (within their dwell width) with onset in the block."""
     out = []
@@ -572,6 +588,7 @@ async def test_deleting_the_period_brings_the_crop_check_episodes_back_and_remov
     period = await post_period(client, caplog, "empty", BLOCK_FIRST_DAY, BLOCK_LAST_DAY)
     marked = await episodes(site)
     assert crop_check_in_block(marked) == [], brief(crop_check_in_block(marked))
+    marked_reach = crop_check_reach(marked)
     assert {e.binding_key for e in activity(marked)} >= {PIPE_BINDING, VENT_BINDING}
     activity_anomaly_ids = {e.anomaly_episode_id for e in activity(marked) if e.anomaly_episode_id}
 
@@ -579,7 +596,10 @@ async def test_deleting_the_period_brings_the_crop_check_episodes_back_and_remov
 
     rows = await episodes(site)
     assert await period_count(site) == 0
-    assert crop_check_in_block(rows), "the crop-check episodes of the block did not come back"
+    # Since rule MG1 the block's nights are one row whose onset is the first night's, before the
+    # block, so the test reads how far the rows reach into the block against the marked state
+    # (ADR-101 section 11.12.9).
+    assert crop_check_reach(rows) > marked_reach, "the crop-check episodes of the block did not come back"
     assert activity(rows) == [], f"activity episodes left after the period was deleted: {brief(activity(rows))}"
     anomalies = await anomaly_rows(site)
     assert ACTIVITY not in anomalies.values()
