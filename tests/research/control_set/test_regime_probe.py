@@ -809,3 +809,145 @@ def test_probe_through_the_upload_returns_a_verdict_word(monkeypatch, tmp_path, 
     assert text.endswith("}\n") and text.startswith("{\n \"rule\"")
     assert written["verdict"] in rp.VERDICTS and written["rule"] == rp.RULE
     assert capsys.readouterr().out.startswith(f"regime probe: verdict={written['verdict']} rule=RN1 ")
+
+
+# ---------------------------------------------------------------------------
+# PART A of T-RN-2: a split by given sides (ADR-119 D1, D2)
+# ---------------------------------------------------------------------------
+
+
+def _coded(weeks: int, *, swapped: bool = False) -> pd.DataFrame:
+    """Column ``d``: 1.0 on samples i with i % 5 < 3 (three of every five consecutive samples, so the positive code
+    holds most of every hour of every week), else 0.0; ``swapped`` exchanges the two codes. r is 0.5 higher on the
+    samples of the first code and varies by the minute and the day."""
+    idx = index(7 * weeks)
+    first = (np.arange(len(idx)) % 5) < 3
+    r = 1.0 + 0.5 * first + 0.01 * (idx.minute / 5.0) + 0.02 * ((days_of(idx) % 5) - 2)
+    d = np.where(first, 0.0, 1.0) if swapped else np.where(first, 1.0, 0.0)
+    return pd.DataFrame({"r": r, "d": d}, index=idx)
+
+
+def test_a_given_side_variable_is_split_by_its_sign_whatever_the_majority() -> None:
+    weeks = SITE_DETECTOR_MIN_CLEAN_WEEKS + 2
+    majority, minority = _coded(weeks), _coded(weeks, swapped=True)
+    clean_maj, clean_min = clean_of(majority, weeks), clean_of(minority, weeks)
+    for f in clean_maj.values():                    # the construction: the positive code holds most of every hour
+        share = f.groupby(f.index.hour)["d"].mean()
+        assert len(share) == 24 and (share > 0.5).all()
+
+    given_maj = rp.fit_cells(clean_maj, variables=("d",), given_sides=("d",))
+    given_min = rp.fit_cells(clean_min, variables=("d",), given_sides=("d",))
+    assert rp.splits_of(given_maj) == (24, 24) and rp.splits_of(given_min) == (24, 24)
+    z_maj = rp.standardise_cells(majority, given_maj)
+    z_min = rp.standardise_cells(minority, given_min)
+    assert np.isfinite(z_maj.to_numpy()).all()
+    assert np.array_equal(z_maj.to_numpy(), z_min.to_numpy())          # the same partition, whichever code is high
+
+    for frame, cells in ((majority, given_maj), (minority, given_min)):
+        both = pd.concat(clean_of(frame, weeks).values())
+        for h in (0, 12, 23):
+            at = both[both.index.hour == h]
+            split = cells["roots"][h]["split"]
+            assert split["cut"] == rp.GIVEN_CUT == 0.0
+            assert split["high"]["centre"] == float(np.median(at.loc[at["d"] > 0.0, "r"]))
+            assert split["low"]["centre"] == float(np.median(at.loc[at["d"] <= 0.0, "r"]))
+            assert split["high"]["centre"] != split["low"]["centre"]
+
+    # without given_sides the median split: the majority coding's median is the positive code, so no sample lies
+    # above it and no split is made; this is the gap the keyword closes
+    median_maj = rp.splits_of(rp.fit_cells(clean_maj, variables=("d",)))
+    median_min = rp.splits_of(rp.fit_cells(clean_min, variables=("d",)))
+    assert median_maj == (0, 24) and median_min == (24, 24)
+
+
+def test_a_given_side_split_needs_enough_clean_weeks_on_both_sides_and_a_sample_without_a_side_stays_in_its_parent_cell(
+        ) -> None:
+    assert SITE_DETECTOR_MIN_CLEAN_WEEKS == 4          # the construction below counts weeks against this
+    weeks = 8
+
+    def frame(positive_weeks: set[int], code_elsewhere: float) -> pd.DataFrame:
+        """At 12:00-12:55 the code is 1.0 in ``positive_weeks`` and 0.0 in the others (r 0.5 higher on 1.0); at the
+        other hours the code is ``code_elsewhere``."""
+        idx = index(7 * weeks)
+        week = days_of(idx) // 7
+        pos = np.isin(week, list(positive_weeks)) & (idx.hour == 12)
+        d = np.where(idx.hour == 12, np.where(pos, 1.0, 0.0), code_elsewhere)
+        r = 1.0 + 0.01 * (idx.minute / 5.0) + 0.5 * pos
+        return pd.DataFrame({"r": r, "d": d}, index=idx)
+
+    # made: four weeks on the high side, eight on the low side
+    made = rp.fit_cells(clean_of(frame({0, 1, 2, 3}, 0.0), weeks), variables=("d",), given_sides=("d",))
+    assert made["roots"][12]["split"] is not None
+    assert made["roots"][3]["split"] is None and made["roots"][3]["tried"] == ["d"]     # one side empty: not made
+
+    # not made: the high side holds three weeks (the low side eight)
+    few_high = frame({0, 1, 2}, 0.0)
+    cells = rp.fit_cells(clean_of(few_high, weeks), variables=("d",), given_sides=("d",))
+    table = hour_scale({w: f["r"] for w, f in clean_of(few_high, weeks).items()})
+    root = cells["roots"][12]
+    assert root["split"] is None and root["tried"] == ["d"]
+    assert (root["centre"], root["scale"]) == (float(table.at[12, "centre"]), float(table.at[12, "scale"]))
+
+    # not made: the low side holds three weeks (the high side eight)
+    few_low = frame({0, 1, 2, 3, 4}, 1.0)
+    cells = rp.fit_cells(clean_of(few_low, weeks), variables=("d",), given_sides=("d",))
+    table = hour_scale({w: f["r"] for w, f in clean_of(few_low, weeks).items()})
+    root = cells["roots"][12]
+    assert root["split"] is None
+    assert (root["centre"], root["scale"]) == (float(table.at[12, "centre"]), float(table.at[12, "scale"]))
+
+    # at detection: a code above 0 takes the high side, at or below 0 the low side, NaN the hour's cell
+    hour12 = made["roots"][12]
+    t = [T(60, 12, 5), T(60, 12, 10), T(60, 12, 15), T(60, 12, 20), T(60, 12, 25)]
+    probe = pd.DataFrame({"r": [1.7] * 5, "d": [1.0, 0.0, np.nan, -1.0, 0.25]}, index=pd.DatetimeIndex(t))
+    z = rp.standardise_cells(probe, made).to_numpy()
+    expect = [hour12["split"]["high"], hour12["split"]["low"], hour12, hour12["split"]["low"], hour12["split"]["high"]]
+    assert list(z) == [(1.7 - n["centre"]) / n["scale"] for n in expect]
+    assert len({hour12["centre"], hour12["split"]["high"]["centre"], hour12["split"]["low"]["centre"]}) == 3
+
+
+def test_given_sides_reach_the_fold_cells_and_the_arm() -> None:
+    weeks = SITE_DETECTOR_MIN_CLEAN_WEEKS + 2
+    frame = _coded(weeks)                    # the majority coding: the median split is not made
+    clean = clean_of(frame, weeks)
+
+    oof = rp.out_of_fold(clean, variables=("d",), given_sides=("d",))
+    median = rp.out_of_fold(clean, variables=("d",))
+    assert list(oof) == list(clean)
+    for w, f in clean.items():
+        others = {o: g for o, g in clean.items() if o != w}
+        expected = rp.standardise_cells(f, rp.fit_cells(others, variables=("d",), given_sides=("d",)))
+        assert np.array_equal(oof[w].to_numpy(), expected.to_numpy(), equal_nan=True)
+        assert not np.array_equal(oof[w].to_numpy(), median[w].to_numpy(), equal_nan=True)   # the keyword counts
+
+    assert rp.run_arm(frame, starts(weeks), variables=("d",))["splits_made"] == 0
+    arm = rp.run_arm(frame, starts(weeks), variables=("d",), given_sides=("d",))
+    assert arm["usable"] is True and arm["splits_made"] > 0
+    assert arm["cells"]["roots"][12]["split"]["cut"] == rp.GIVEN_CUT
+    assert len(arm["folds"]) == weeks
+    assert all(type(f["fold"]) is int for f in arm["folds"])
+
+
+def test_without_given_sides_the_engine_is_the_median_split() -> None:
+    import inspect
+
+    for fn in (rp.fit_cells, rp.out_of_fold, rp._rule_of, rp.run_arm):
+        assert inspect.signature(fn).parameters["given_sides"].default == (), fn.__name__
+    assert inspect.signature(rp._grow).parameters["given"].default == frozenset()
+
+    made = _hour12({0, 1, 2, 3})
+    clean = clean_of(made, 8)
+    plain = rp.fit_cells(clean, variables=("sun",))
+    empty = rp.fit_cells(clean, variables=("sun",), given_sides=())
+    cuts = {h: (n["split"] or {}).get("cut") for h, n in plain["roots"].items()}
+    assert cuts == {h: (n["split"] or {}).get("cut") for h, n in empty["roots"].items()}
+    assert np.array_equal(rp.standardise_cells(made, plain).to_numpy(), rp.standardise_cells(made, empty).to_numpy(),
+                          equal_nan=True)
+    both = pd.concat(clean.values())
+    at12 = both[(both.index.hour == 12) & np.isfinite(both["r"].to_numpy())]
+    assert cuts[12] == float(np.median(at12["sun"].to_numpy())) and cuts[12] != rp.GIVEN_CUT
+
+    with pytest.raises(ValueError):
+        rp.fit_cells(clean, variables=("sun",), given_sides=("humidity",))
+    with pytest.raises(ValueError):
+        rp.fit_cells(clean_of(_night_and_day(), 8), variables=("sun", "humidity"), by_hour=False, given_sides=("sun",))
