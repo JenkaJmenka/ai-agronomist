@@ -12158,8 +12158,8 @@
       "notes": "NEW 2027-01-01 (architect; ADR-120 D1, D2, D5). Effort: XS. Owner: backend-engineer (src/api/ row; claude-opus-5-5, .claude/agents/backend-engineer.md:11); the provider's own test file is in files_scope as in ADR-032 section 5 (F1-FIX-TOOLCHOICE): the replaced test pins the old behaviour, so a split qa task would leave the branch red. Base origin/main. No production effect while LLM_AI_REVIEW_ENABLED is off; F1, F2 and relations keep auto. The product AI review already sends task ai_review (pinned at tests/api/test_ai_review_service.py:119), so no service edit is needed. CALLERS (ADR-120 section 3): task ai_review is sent by ai_review_service.py:171 and the research runners tests/research/kb_retest/run.py:146 and tests/research/ai_review_eval/run.py:130; they follow without an edit (their tests use fake providers). THE FLAG GATE (ADR-120 D4, Eugene's decision, not a task): LLM_AI_REVIEW_ENABLED may go on only after CUT-3's probe read accepted for the model of LLM_ANTHROPIC_MODEL on Railway. NOT VERIFIED by the architect (no shell): any command; whether any current model accepts a forced tool (ADR-032 records claude-sonnet-5-5 rejecting it on 2026-12-09); that no other test outside files_scope pins auto for an ai_review request (a Grep for tool_choice under tests/ found only test_anthropic_provider.py:46 and :140-145). No test count is briefed.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
