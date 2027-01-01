@@ -4258,3 +4258,270 @@ nothing was run.
   architect does not hold the file. The regression script was written from reading and not run. `GIVEN_CUT`
   is a typed number in a module whose verifier criterion said "no typed cut": it is a boundary between two
   side codes, unreachable from RN1, and is recorded here so that nobody reads it as a level of a reading.
+
+### 11.14 Amendment of 2027-01-01: the noise type calibrated on the site's clean weeks, measured offline first (rule NC1; probe `T-NC-1`, record `T-NC-1c`, product task `T-NC-2`; Mac runs M18 and M19)
+
+Goal: the brief `analysis/detection-refactor/noise-clean-weeks-brief-2027-01-01.md` (coordinator, 1 Jan 18:28):
+the first change of the new round is to calibrate the noise stage on the site's clean weeks, for case R13.
+Decision source: Eugene, 1 Jan 15:31, typed «Давай розбирати чому система пропускає конкретні ситуації, потім
+запустимо повторно раунд покращень»; the ranking is `docs/refactor/why-10-cases-fail-2027-01-01.md` (C3, rank 2).
+The brief's figures, not measured by this pass: control set v3 on main `ce7f9c68` 13/23, confirmed 7/14; Mac run
+M17 (leave-one-out, filter and switch): without `noise` 14/23, R13 gained, nothing lost; R13 holds exactly one
+`noise` row.
+
+Plan only. The architect has no shell: nothing was run and `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, a switch, a flag or a Railway variable.** Read for this pass: the brief; the
+analysis above (all); `row-check-A-2026-12-23.md` (all); `decisions-log-2026-12-24.md` entries 1 to 39; §2, §3.1,
+§5, §6, §8.2, §9 and §11.13 of this ADR; ADR-116 (all);
+`src/models/noise_detector.py` (all), `src/models/scoring/votes.py:60-180`, `:335-386`,
+`window_stages.py:130-357`, `:655-691`, `profiles.py` (all), `context.py` (all), `src/config.py:1694-1785`,
+`:2775-2883`, `:2965-3060`; `src/api/services/site_detection_data.py:150-428`,
+`site_detection_runner.py:590-649` and its lookback lines; `src/models/site_detection/registry.py`,
+`contracts.py`, `pinned_at_limit.py` (all); `tests/research/control_set/statistical_arms.py`, `switches.py`
+(all), `episodes.py:1-280`, `:380-562`, `run.py:225-366`, `leave_one_out.py:196-290`, `pinned_probe.py:472-540`,
+`cases.json` (R13, G03), `types.json` (the `noise` lines); `tests/research/product/real_data_check.py:1-130`
+and its function list; the pin tests named in §11.14.5.
+**Not read:** the M17 report (not in the repository); `src/live/scoring.py` beyond the two lines that pass the
+clean windows; `cold_run_upload.py` and `upload_portions.py` beyond `:150-165` (how a noise hit becomes an
+`anomaly_episodes` row, its onset and its grouping are **not known to this pass**); `slope_probe.py` and
+`merge_probe.py` beyond their names; `site_detection_runner.py` as a whole; the agent files (models are those
+of the table in `CLAUDE.md`).
+
+#### 11.14.1 What the code does today (answer to "read the noise stage; does a change reach live?")
+
+- **F62. One statistic, three settings, none from the site's clean weeks.** The statistic is the normalised
+  second-difference variance of a 2nd-order high-passed window of `SEQ_LEN` rows (`noise_detector.py:119-137`;
+  `config.py:206`), light excluded (`votes.py:64-66`).
+  - **Upload:** `window_stages.noise_stage` (`:316-357`) takes its detector from `votes.noise_detector_for`
+    (`votes.py:338-363`), which returns the fixed detector for every profile that is not `RING_CALIBRATED`.
+    `BATCH_PROFILE` says `NoiseBaseline.NONE` (`profiles.py:124`), and the stage does not read that field (it
+    reads `legacy_noise_rule_enabled` only, `:324`; row check A, "Other"). So upload uses the typed
+    `NOISE_BASELINE_VARIANCE` (`config.py:1700-1716`), the typed ratio 10 (`:1734`), and 3 times that ratio
+    where the window's mean light is above a typed 300 W/m² (`:2876-2883`; `window_stages.py:289-313`).
+  - **Live:** `STREAM_PROFILE` is `RING_CALIBRATED` (`profiles.py:141`): the baseline is the median statistic
+    of the live ring's recent clean windows (`calibrate_noise_baseline`, `noise_detector.py:306-390`), not
+    below a typed floor (`config.py:1722-1727`), with typed ratios 20 and 30 (`:1749`, `:1782-1785`).
+  - **API:** fixed baseline, ratio 10 (`profiles.py:158`).
+- **F63. R8, as asked.** A change inside `noise_stage`, or of a `"batch"` value, reaches **upload only**. A
+  change inside `NoiseDetector` or `noise_detector_for` reaches all three paths. Neither gives live the site's
+  clean weeks: the ring is a rolling set of windows, not the weeks of `select_clean_weeks`. A registered
+  site-detector kind runs after an upload has persisted **and on the 900 s timer on stored rows** (§5), so it
+  reaches a live site through the runner, as every kind of §5 stage 3 does.
+- **F64. The stage cannot read clean weeks where it runs.** It runs while the file is scored in portions
+  (`window_rule_stages`, `window_stages.py:658-691`), before the rows are stored. The clean weeks are a query
+  on stored rows and stored episodes (`select_clean_weeks`, `site_detection_data.py:336-428`). On the first
+  upload of a site no clean week exists yet, and every control-set run is a first upload into a scratch site
+  (`episodes.py:478-525`): **a level handed to the stage in place would change nothing the control set sees.**
+- **F65. The circle.** A noise row is an `anomaly_episodes` row, and any such row blocks its week (condition
+  (b), `site_detection_data.py:244-261`, `:325`). Today's clean weeks are therefore weeks in which the typed
+  stage is silent, and any level learned from them is **at or below** the typed threshold of the same light
+  regime. Two consequences, by reasoning:
+  - a level per light regime, or per hour of day, can only **add** rows; it cannot remove R13's;
+  - one level per channel can remove a row only when the row's windows are at or below the typed light
+    value and their statistic lies under the largest clean daylight statistic.
+
+  Once the typed stage no longer writes rows, the weeks only it blocked can become clean weeks, and the level
+  is then learned from weeks the typed stage flags. M17's switch arm measured the score in that state, not the
+  levels.
+- **F66. ADR-047 D4 has no rule for a noise row.** `real_data_check.classify` knows `stuck_tolerant` and
+  `pair_air_canopy` only (`real_data_check.py:78-80`, `:705-721`). "Noise rows by label" cannot be counted as
+  the brief words it. The labelled set is the stuck and pair site episodes; a noise change can move them only
+  through the calibration weeks (the coupling of M1 and M3).
+- **F67. "Not robust" stays.** One outlier dominates a window's statistic (row check A item 3), and the
+  largest clean statistic is itself set by one window. NC1 does not change the statistic.
+- **F68. One season.** R13 is the week of 16 to 23 July. The runner takes the newest clean weeks
+  (`site_detection_runner.py:603-637`); in every v3 probe those are weeks 32 to 44. A level learned in late
+  summer and autumn is applied to July (reason 4 of the analysis).
+
+#### 11.14.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D75 | Where "calibrated on the site's clean weeks" lives | **A registered site-detector kind `noise`** (type 5 of §3.1; the protocol of ADR-030 §4: `plan` by role and quantity, `calibrate` on clean week frames, `detect` on stored rows). The typed stream stage is not edited. Amendment 1 cut the migration of the window rules to one runner as refactoring without gain; this is not a migration for its own sake: the clean weeks exist only on the runner's side (F64) | **Hand the levels to `noise_stage`**: two owners (backend must store and pass them), nothing on a first upload, invisible to the control set (F64). **Only switch the typed stage off for upload** (what M17 measured): gains R13 and leaves type 5 with no owner on upload; the generated noise case would be found by `spike_mad` alone. **Give upload the live ring mode**: typed ratios and a typed floor, and a ring is not the clean weeks (F62). **A robust statistic**: another rule than the one asked; a later pass if NC1 reads `no_gain` |
+| D76 | The level | Per channel, **one baseline and one ratio, both from the clean weeks**: baseline = the median clean statistic (what `calibrate_noise_baseline` already means); ratio = the largest clean statistic over that baseline. An alert needs statistic / baseline strictly above the ratio. No light value, no multiplier, no grid | **Per hour of day or per light side**: can only add rows (F65), with fewer samples per cell. **A ratio chosen against the budget on a grid** (`calibrate_k`): a typed grid, and the level it finds is not above the clean maximum. **A typed margin above the maximum**: a typed number. **Keeping 300 W/m² and the factor 3**: typed, tenant-fitted (`config.py:2871-2883`) |
+| D77 | Window and statistic | **The stage's own**: `SEQ_LEN` consecutive finite samples of the channel, high-pass and second-difference variance as `noise_detector.py:119-137`. A window is read only when no step inside it is as long as `SITE_DETECTOR_EPISODE_GAP_MINUTES` (the product's existing "same run" gap), so a window never spans a hole in the data | **A window in minutes**: a new number. **No gap condition**: a hole inside a window reads as variance |
+| D78 | Channels | Scorable `indoor_sensor` channels of quantity `air_temperature` or `relative_humidity` (the Core tier of §3.1 row 5), by role and quantity | **The stage's column names** (`temperature`, `humidity`, `co2`): names, not roles; CO2 was never measured on a fault. **Canopy temperature**: the stage does not score it today; adding a channel is a second change |
+| D79 | What the probe measures | **The state the product would reach**, in two fresh child processes on the same file: arm `today` (as merged), and arm `clean_weeks` = the typed stage off through the existing `noise` switch of the control set (`switches.py:78-79`) **plus** rule NC1 applied to the stored rows with the clean weeks the runner itself chose in that upload. Both uploads (real and generated) in both arms | **NC1 on today's upload only**: its clean weeks would be today's, not the ones the product would have once the typed rows are gone (F65), and the coupling with the other kinds' calibration would not be measured. **Typed constants replaced in a child**: measures an in-place stage that F64 rules out |
+| D80 | The reading, fixed before the run | Eight words in a fixed order (§11.14.4). The brief's three conditions are `no_gain`, `lost_case`, `true_lost`. **One condition is added by this pass:** `noise_missed`, when a generated case whose type is `noise` is matched by a `noise` episode today and by none in the arm. Without it, a rule that finds nothing at all would read `go`. The labelled set is the stuck and pair site episodes (F66); a true one is kept when an episode of the same kind and binding overlaps it in the arm | **`go` on the brief's three conditions alone**: "calibrated" could then mean "switched off". **A new label rule for noise rows**: written by the pass that wants a result (§11.13.3 D62) |
+| D81 | The product, in two steps | **Step 1 (`T-NC-2`, planned, behind `go`):** the kind `noise`, registered last, alerting switch `False`: it stores shadow rows and changes no alert. **Step 2 (not planned here):** the typed stage stops alerting on upload. Step 2 is what removes R13's row. It reverses Eugene's decision of 2026-11-30 (`config.py:2790-2799`; §9 item 22), so it needs his typed word, and its pins could not be closed by reading (§11.14.5) | **Both steps in one task**: the brief asks for every pin up front, and for step 2 this pass can list only the ones it found. **Step 2 first**: type 5 would have no owner on upload in between; the new owner should exist before the old one leaves |
+| D82 | Owners | `T-NC-1`, `T-NC-1c`: **qa-engineer** (`tests/`; the row "ml-engineer (research)" does not name `tests/research/control_set/`). `T-NC-2`: **ml-engineer** (`src/models/`, `src/config.py`), with the tests of its own change listed in `files_scope` (the pattern of T-SP-2 and T-PIN-2, ADR-115, ADR-116) | backend-engineer for the kind: the runner, the store and the alert writer are not edited |
+
+#### 11.14.3 Rule NC1, exactly
+
+- **Channels:** every binding of `selection.scorable(bindings)` whose (role, quantity) is
+  (`indoor_sensor`, `air_temperature`) or (`indoor_sensor`, `relative_humidity`). Each channel alone.
+- **Series:** the channel's finite samples in time order, the first of a duplicated timestamp kept.
+- **Window** ending at sample `i`: the `N = SEQ_LEN` samples `i − N + 1 … i`. It is **valid** when every step
+  between neighbouring samples inside it is shorter than `SITE_DETECTOR_EPISODE_GAP_MINUTES`.
+- **Statistic** of a valid window: the variance of the second differences of the window after the zero-phase
+  2nd-order Butterworth high-pass at `NoiseDetector.HP_CUTOFF`, divided by the sum of squares of (1, −2, 1).
+  It equals `calibrate_noise_baseline` of that one window.
+- **Clean weeks:** the weeks the runner chose for a one-channel kind on that channel in the same upload: the
+  keys of `budget['week_counts']` of the stored `stuck_tolerant` row whose channels are exactly that channel
+  (the source every probe of §11.9 to §11.13 uses). Each week frame is read by itself: no window crosses a
+  week edge.
+- **Calibration:** `baseline` = the median of the finite statistics of all clean weeks pooled; `ratio` = their
+  maximum divided by `baseline`. **Usable** when at least `SITE_DETECTOR_MIN_CLEAN_WEEKS` clean weeks hold a
+  finite statistic and `baseline` is above 0; otherwise the channel has no level and the rule is silent on it
+  (reason words `no_weeks`, `few_weeks`, `flat_baseline`).
+- **Alert sample:** the last sample of a valid window whose statistic / `baseline` is strictly above `ratio`.
+- **Episode:** the alert samples merged by `budget.merge_runs` at `SITE_DETECTOR_EPISODE_GAP_MINUTES`. Start =
+  the first sample of the first alerting window; end = the last alert sample; ongoing when that is the
+  channel's last sample.
+- **Clean weeks, out of fold** (a second reading): per clean week, the level from the other clean weeks and
+  the episodes on that week's own frame. In sample the count is 0 by the rule's form.
+
+#### 11.14.4 The probe and its pre-registered reading (Mac run M18)
+
+`tests/research/control_set/noise_probe.py`, two arms in fresh child processes (D79), counts only, one command.
+The verdict is the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `not_run` | an arm gave no result, the `noise` switch is unavailable or left a typed noise episode, or the two arms differ in set version, cases hash, commit or tenant file | architect pass on the printed lines; no figure is used |
+| `no_binding` | the real upload of the arm has no channel with a level | nothing built |
+| `not_comparable` | a stuck or pair episode of either arm has no label | architect pass; no figure is used |
+| `true_lost` | a stuck or pair episode labelled true today has no episode of the same kind and binding over it in the arm | **no product task**; it waits for Eugene with the counts per kind |
+| `lost_case` | a case that passes today fails in the arm | no product task; architect pass |
+| `noise_missed` | a generated case of type `noise` that a `noise` episode matches today is matched by none in the arm | no product task: the rule no longer finds the fault it owns |
+| `no_gain` | R13 does not go from fail to pass | nothing built. The next candidate is a robust statistic (F67), by its own pass and its own run |
+| `go` | none of the above | `T-NC-2` may be dispatched |
+
+Reported on every word, and no condition of it:
+
+- per arm the score; whether each upload's calibration view of the site detectors equals today's, and which
+  bindings moved;
+- per channel and upload: usable or the reason word, the calibration weeks, the number of clean windows,
+  NC1's episodes and their length bands, today's `noise` episodes kept (an NC1 episode of the channel overlaps
+  them) and dropped, NC1 episodes that are new, the out-of-fold count per clean week with today's `noise`
+  episodes in that week, whether the budget is met;
+- for today's `noise` episodes and for NC1's: how many lie under a labelled true, false or unclear stuck or
+  pair episode on a shared channel, and how many alone. This is the reading by label that the file can carry
+  (F66);
+- per case with a `noise` episode in either arm, and R13: the result and the `noise` count before and after.
+
+**Nothing of NC1 changes after the run, on any word.**
+
+Expected by the architect: not predicted. For `go`: M17's switch arm already gained R13, so `go` needs only
+that NC1 puts no episode into R13's week and still finds the generated noise case. Against: the level is
+learned in another season (F68), and with the typed stage off it may be learned from weeks the typed stage
+flags (F65), which could lift it above the generated fault (`noise_missed`).
+
+#### 11.14.5 The product task, the step that is not planned, and the pins
+
+**`T-NC-2` (ml-engineer; behind `go`).** One new file `src/models/site_detection/noise_level.py` holding rule
+NC1 as the kind `noise`; one line in `registry.py` (registered last); in `src/config.py` the channel pairs
+`SITE_NOISE_CHANNELS` and `"noise": False` in `SITE_DETECTOR_ALERTING_ENABLED`. No other constant; the typed
+noise constants and `LEGACY_NOISE_RULE_ENABLED` are not touched. Behaviour: on every upload and on the timer,
+on the api and the worker service, shadow rows of kind `noise` are stored for the two channel kinds. No alert,
+no production variable, no clean week moves (shadow rows block no week, `site_detection_data.py:263-282`).
+
+Pins of step 1, by Grep over `tests/` and `src/` for `registered_detectors`, `_DETECTORS`,
+`SITE_DETECTOR_ALERTING_ENABLED`, an index from the end of the registry, and the id of the last kind:
+
+| Place | What it pins | In `files_scope` of `T-NC-2` |
+|---|---|---|
+| `tests/models/test_site_detection_contracts.py:43-51` | the full registry order | yes |
+| `tests/models/test_site_detection_pair_checks.py:158` | the full registry order | yes |
+| `tests/models/test_site_detection_kill_switch.py:157-165`, `:170-179` | the full switch map, twice | yes |
+| `tests/models/test_site_detection_pinned_at_limit.py:371-376` | the last registered kind | yes |
+| `tests/models/test_site_detection_setpoint_check.py:289-293` | the last two registered kinds | yes |
+
+Not pins (read in ADR-116 §2, not re-read): the files that compute ids from the registry or compare key sets.
+`types.json` already maps the source `noise` (`:87`), and `episodes.py:224-230` gives a site row its kind id as
+its source, so the set's files do not move. No `web/` file is in the task: a shadow kind reaches no card
+(ADR-116 open point 3). The stop rule of ADR-115 and ADR-116 stays for any other test.
+
+**Step 2, not planned: the typed stage stops alerting on upload** (`LEGACY_NOISE_RULE_ENABLED["batch"]`,
+`config.py:2795-2799`, ml-engineer's file). It waits for M18, for `T-NC-2`, for Eugene's typed word (D81), and
+for an architect pass that starts from a **measured** list of failing tests, because reading did not close it.
+Found so far, for that pass:
+
+- `tests/models/test_scoring_window_stages_b7.py:141-155` (asserts the batch profile runs the noise stage);
+- `tests/parity/test_scoring_parity.py:111-125` with the comment at `:90-104` (the `noise` case agrees between
+  upload and live only while upload runs the stage);
+- `tests/workers/test_stat_chunk_invariance.py:566-634` (upload noise alerts across chunk sizes; it asserts
+  the fixture gives noise alerts);
+- `tests/research/control_set/test_leave_one_out.py:352-358` (the control child reads every switch as on), and
+  the `noise` arm of `switches.py:78-79`, which would then switch nothing;
+- tests that build their profile from `BATCH_PROFILE` and compare with stored output:
+  `tests/models/test_scoring_stream_stages_a7.py:68-74` with `tests/fixtures/upload_stream_a7_golden.json`,
+  `tests/parity/test_upload_statistical_snapshot.py:384` with `tests/fixtures/upload_statistical_snapshot.json`,
+  `tests/fixtures/scoring_parity_snapshot.json`. Whether each moves was **not** established.
+
+Twenty-two files under `tests/` (outside `tests/research/`) name `BATCH_PROFILE` or the `noise` vote; the five
+bullets are the ones read.
+
+#### 11.14.6 What a grower sees, and what the probe cannot show
+
+| After | Upload episode list | Live |
+|---|---|---|
+| `T-NC-1`, `T-NC-1c` | nothing changes | nothing changes |
+| `T-NC-2` | **nothing changes**: the typed noise rows are as today; the new rows are shadow | nothing changes in the alerts; shadow rows of the kind are stored by the timer |
+| Step 2 (not planned) | **every typed noise row disappears**, not "fewer": R13's, the one in R01, and the ones the generated cases rest on. The kind's rows are shadow, so the grower sees **no** noise alert from an upload | the typed live vote is as today (F62): upload and live then differ for type 5, which R8 forbids as an end state |
+| A later gate on the kind (not planned) | **fewer and other rows**: only windows above the site's own clean maximum, on air temperature and humidity; none on CO2. It needs Eugene's gate, the site's budget, the alert label and the card name (the work of §11.10, backend and frontend) | the same rows through the timer; the typed live vote is then a second owner, and its removal is one more decision |
+
+What the probe cannot show:
+
+- One file, one site, one year: the level of one greenhouse, from about eight clean weeks of one season
+  (F68). Nothing about another site's budget.
+- **Night sensitivity.** One level per channel is the largest clean statistic of any hour. Noise that is
+  smaller than the site's clean daytime maximum is no longer found at night; the set holds one generated
+  noise case, in one week.
+- Whether R13's row is a real one-sample glitch (the label question L1 of the analysis). The probe counts
+  rows; it does not say which side is right.
+- Whether a noise row is true or false: no rule labels one (F66).
+- Live: the probe runs uploads only. The kind on the timer reads short spans; its windows at the start of a
+  span depend on the lookback, which is not measured.
+- How the stored typed rows are grouped, and so whether "kept" by overlap is one-to-one (not read).
+
+#### 11.14.7 Tasks, Mac runs, and whose word each step needs
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-NC-1` | qa-engineer | `noise_probe.py` and its tests: the two arms, rule NC1, the labels, the counts-only report, the verdict word | none (tests only) |
+| `T-NC-1c` | qa-engineer | Commit the M18 report as the orchestrator placed it | none (a record) |
+| `T-NC-2` | ml-engineer | The kind `noise` (rule NC1), shadow, with its pins; STEP 0 reads the committed M18 report | shadow rows only |
+
+| Step | Needs |
+|---|---|
+| Dispatch `T-NC-1` | nothing beyond this plan |
+| **Mac run M18** (free, read-only, no paid call, four uploads into scratch sites that are removed) | **Eugene's typed words** (the orchestrator asks) |
+| Dispatch `T-NC-1c` | the M18 file at `tasks/m18/` |
+| Dispatch `T-NC-2` | the committed report reads `go` (the task's STEP 0 stops on any other word) |
+| **Mac run M19** before `T-NC-2` merges (free; `run_all` on `origin/main` and on the branch) | **Eugene's typed words** |
+| Step 2; any `True` for the kind; any change of `SITE_DETECTOR_ALERTING_FORCE_OFF` | **Eugene's typed word each**; none is planned or implied by `go` |
+
+M18, on `origin/main` after `T-NC-1` is merged:
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.noise_probe --out-dir "$HOME/grovsen-control-set-m18"
+```
+
+Bring back the printed lines and `control_set_noise_probe.json`; the orchestrator places it at
+`tasks/m18/control_set_noise_probe.json` of the main checkout. The paths are those of §11.13.8, not checked.
+
+M19 (the merge condition of `T-NC-2`, in its notes): `run_all --no-switch-arms` on `origin/main` and on the
+branch. Pre-registered, the first line that applies: the set version or the cases hash differ = not
+comparable, report; a case that passes on main fails on the branch = the PR stays open, architect pass;
+neither = the PR goes to Eugene with the count of `noise` rows per case on both sides. The branch still runs
+the typed stage, so its clean weeks are today's and not the arm's: the kind's counts on the branch are
+reported and are **not** expected to equal M18's, and R13 is expected to stay failing until step 2.
+
+#### 11.14.8 Limits
+
+- Nothing was run. 13/23, 14/23 and "one noise row" are the brief's; no count here is measured by this pass.
+- NC1 was written knowing M17 and the analysis: not a blind rule. It types no number and reads no label.
+- **The probe's arm and step 1 are not the same state.** The arm has the typed stage off (step 2's state);
+  `T-NC-2` leaves it on. `go` therefore says what steps 1 and 2 give together. Step 1 alone does not gain R13.
+- The clean weeks are read from the stored `stuck_tolerant` row of the channel. That they equal what the
+  runner would hand a new one-channel kind rests on `site_detection_runner.py:601-637` as read (no season map
+  in a scratch site); it is not run.
+- The level is a maximum: one clean window sets it (F67). A site whose clean weeks hold one rough hour gets a
+  rule that finds little.
+- The added condition `noise_missed` rests on the generated cases whose `type` is `noise` (one in the set as
+  read, G03).
+- `lookback_hours` of the kind is the pair kinds' shared value; on a site slower than that value divided by
+  `SEQ_LEN`, a timer run has no full window at the start of its span. Not measured.
+- The pins of step 2 are a reading list, not a closed list (§11.14.5).
+- No score and no test count is briefed.
