@@ -7,6 +7,8 @@ reads 3 C low for the last 10 days (a +3 C step in ``dev``).
 from __future__ import annotations
 
 import datetime as dt
+import logging
+import re
 from typing import Generator
 
 import pytest
@@ -17,13 +19,28 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.api.auth import clear_test_api_keys, register_test_api_key
 from src.api.main import app
+from src.api.services import drift_watch_series_cache
 from src.db.models import Base, DriftWatchEpisode, DriftWatchFeedback, DriftWatchInput
 from src.db.session import get_db
+from tests.api._drift_watch_series_helpers import (
+    default_window_frame,
+    direct_replay_points,
+    field,
+    timing_lines,
+)
 from tests.api.test_drift_watch_alert_writer import DATA_END, G, N, T, _rows, _upload
 
 KEY = {"X-API-Key": "secret-series"}
 URL = f"/api/drift-watch/inputs/{T}/{G}/temp_paired/series"
 STEP_START = DATA_END - dt.timedelta(hours=24 * 10 - 2)
+
+
+@pytest.fixture(autouse=True)
+def _clear_series_cache() -> Generator[None, None, None]:
+    """ADR-118 D2: no test reads a series cached by another test."""
+    drift_watch_series_cache.clear()
+    yield
+    drift_watch_series_cache.clear()
 
 
 @pytest_asyncio.fixture
@@ -136,3 +153,84 @@ def test_replay_onsets_episode_matches_stored_episode(client: TestClient) -> Non
     assert all(o["reason"] == "episode" for o in oos), (
         f"some OOS onsets not matched to an episode: {[o for o in oos if o['reason'] != 'episode']}"
     )
+
+
+_TIMING_KEYS = (
+    "window_h", "frame_h", "raw_rows", "points", "db_read_ms", "frame_ms",
+    "replay_ms", "points_ms", "episodes_ms", "total_ms",
+)
+
+
+def test_series_logs_one_timing_line_with_every_phase(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """ADR-118 D1: one INFO line per 200 response with every phase in whole ms."""
+    with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
+        r = client.get(URL, headers=KEY)
+    assert r.status_code == 200
+    body = r.json()
+    lines = timing_lines(caplog)
+    assert len(lines) == 1, lines
+    vals = {}
+    for key in _TIMING_KEYS:
+        value = field(lines[0], key)
+        assert re.fullmatch(r"\d+", value), f"{key}={value} is not a whole number"
+        vals[key] = int(value)
+    assert vals["points"] == len(body["points"]) > 0
+    assert vals["raw_rows"] > 0
+    assert vals["window_h"] == 13 * 168
+    assert vals["total_ms"] >= vals["replay_ms"]
+
+    # ADR-118 D2: the line ends with fingerprint_ms and cache; a repeat is a hit
+    # that skipped the read, the frame, the replay and the points.
+    # ADR-118 D9: queue_ms (a whole number) sits directly before cache.
+    def cache_fields(line: str) -> tuple[int, str]:
+        m = re.search(r"\sfingerprint_ms=(\d+) queue_ms=(\d+) cache=(hit|miss|none)$", line)
+        assert m is not None, f"fingerprint_ms/queue_ms/cache missing from the end of {line!r}"
+        assert int(m.group(2)) >= 0
+        return int(m.group(1)), m.group(3)
+
+    assert cache_fields(lines[0])[1] == "miss"
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
+        r2 = client.get(URL, headers=KEY)
+    assert r2.status_code == 200
+    assert r2.json() == body
+    lines2 = timing_lines(caplog)
+    assert len(lines2) == 1, lines2
+    assert cache_fields(lines2[0])[1] == "hit"
+    for key in ("db_read_ms", "frame_ms", "replay_ms", "points_ms"):
+        m = re.search(rf"\s{key}=(\d+)\s", lines2[0])
+        assert m is not None and m.group(1) == "0", f"{key} on a hit: {lines2[0]!r}"
+    m = re.search(r"\spoints=(\d+)\s", lines2[0])
+    assert m is not None and int(m.group(1)) == len(body["points"])
+
+
+@pytest.mark.asyncio
+async def test_series_points_equal_a_direct_replay(
+    client: TestClient, seeded: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The timing statements change no number: the body equals a direct replay.
+
+    On this fixture the CUSUM state converges long before the window, so the
+    window's points alone do not depend on the frame start; the route's logged
+    ``frame_h`` is compared with the test's own frame to pin the bounds too.
+    """
+    with caplog.at_level(logging.INFO, logger="src.api.routes.drift_watch"):
+        body = client.get(URL, headers=KEY).json()
+    timing = timing_lines(caplog)
+    assert len(timing) == 1
+    m = re.search(r"\sframe_h=(\d+)\s", timing[0])
+    assert m is not None
+    frame = await default_window_frame(seeded)
+    assert int(m.group(1)) == len(frame) > 0
+    expected = await direct_replay_points(seeded)
+    got = []
+    for p in body["points"]:
+        ts = dt.datetime.fromisoformat(p["ts"].replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=dt.timezone.utc)
+        got.append({**p, "ts": ts})
+    assert len(got) == len(expected) > 0
+    for g_pt, e_pt in zip(got, expected):
+        assert g_pt == e_pt

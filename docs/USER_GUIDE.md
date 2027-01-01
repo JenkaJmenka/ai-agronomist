@@ -656,8 +656,9 @@ themselves are unchanged.
 
 ### The full-width chart page
 
-- **Three numbers on top:** the gap now, days since the drift started, and the
-  speed of the drift.
+- **Three numbers on top:** the gap, days since the drift started, and the
+  speed of the drift. A note says when the gap is measured at the end of the
+  data. If the gap has the opposite sign to the episode, the note says so.
 - **Year strip:** a full-year strip with a draggable window. It replaces the old
   13, 26 and 52 week buttons.
 - **Main chart:** target and reference, the gap filled between them, and an
@@ -665,7 +666,8 @@ themselves are unchanged.
   the 24 h mean. The default window is 3 weeks, starting a few days before the
   episode.
 - **Drift-score strip:** a thin strip under the chart with the alert threshold.
-  One time axis is shared by both.
+  One time axis is shared by both. A line tells you when the chart window ends
+  earlier than the data. The first load can take some seconds.
 - The table sparkline in *Episodes to review* is larger (240 x 56).
 
 Drift Watch alerts stay off for an input in shadow / test mode (see

@@ -137,6 +137,8 @@ interface MountExtras {
   /** Rendered beside the chart, inside the same URL adapter. */
   readonly children?: ReactNode;
   readonly onUrlUpdate?: OnUrlUpdateFunction;
+  /** The page URL's query at mount. */
+  readonly searchParams?: Record<string, string>;
 }
 
 function mount(
@@ -146,7 +148,11 @@ function mount(
   extras: MountExtras = {},
 ) {
   render(
-    <NuqsTestingAdapter hasMemory onUrlUpdate={extras.onUrlUpdate}>
+    <NuqsTestingAdapter
+      hasMemory
+      onUrlUpdate={extras.onUrlUpdate}
+      searchParams={extras.searchParams}
+    >
       {extras.children}
       <DriftKChart
         inputId={INPUT}
@@ -275,7 +281,7 @@ describe("DriftKChart", () => {
       [2, 1],
     ]);
     for (const band of bands) {
-      expect(call<string>(band.fill)).toBe(chartTokens().episodeBand);
+      expect(call<string>(band.fill)).toBe(chartTokens().gapFill);
     }
     // Window data: the default window, target column then reference column.
     const x = (main?.data[0] ?? []) as number[];
@@ -286,6 +292,18 @@ describe("DriftKChart", () => {
     expect(main?.options.legend?.show).toBe(false);
     expect(screen.queryByTestId("chart-legend")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: /chan_x in u: target and reference/ })).toBeTruthy();
+  });
+
+  it("fills the gap of the main chart with the gap fill token", () => {
+    mount();
+    const bands = lastChart(MAIN_HEIGHT)?.options.bands ?? [];
+    expect(bands).toHaveLength(2);
+    expect(chartTokens().gapFill).not.toBe(chartTokens().episodeBand);
+    for (const band of bands) {
+      expect(typeof band.fill).toBe("function");
+      expect(call<string>(band.fill)).toBe(chartTokens().gapFill);
+      expect(call<string>(band.fill)).not.toBe(chartTokens().episodeBand);
+    }
   });
 
   it("draws the deviation with zero line and alert floors for a non-paired input", () => {
@@ -417,6 +435,43 @@ describe("DriftKChart", () => {
     expect(screen.getByTestId("headline-gap")).toHaveTextContent("+2.0 u");
     expect(screen.getByTestId("headline-days")).toHaveTextContent("—");
     expect(screen.getByTestId("headline-speed")).toHaveTextContent("—");
+  });
+
+  it("dates the gap by the last reading, not by the end of the series window", () => {
+    const windowEnd = YEAR_TO + 3 * DAY;
+    mount(series({ window_end: iso(windowEnd) }));
+    const caption = screen.getByTestId("headline-gap-caption").textContent ?? "";
+    expect(formatDate(YEAR_TO)).not.toBe(formatDate(windowEnd));
+    expect(caption).toContain(formatDate(YEAR_TO));
+    expect(caption).not.toContain(formatDate(Date.parse(iso(windowEnd))));
+  });
+
+  it("says the gap is later than the chart when the default window ends before the end of the data", () => {
+    const onset = YEAR_TO - 26 * DAY;
+    const episode: DriftWatchEpisode = {
+      ...PAGE_EPISODE,
+      first_detected_ts: iso(onset + DAY),
+      onset_estimate_ts: iso(onset),
+    };
+    mount(series(), episode);
+    const endMs = xRangeOf(lastChart(MAIN_HEIGHT))[1] * 1000;
+    expect(endMs).toBe(onset + 18 * DAY);
+    expect(endMs).toBeLessThan(YEAR_TO);
+    expect(screen.getByTestId("headline-gap-caption").textContent).toContain(formatDate(YEAR_TO));
+    const later = screen.getByTestId("headline-gap-later");
+    expect(later.textContent).toBe(`later than the chart below, which ends ${formatTs(endMs)}`);
+    cleanup();
+
+    // A window of the last 21 days up to the end of the year holds the end of the data.
+    mount(series(), episode, undefined, {
+      searchParams: {
+        [CHART_WINDOW_KEYS.from]: iso(YEAR_TO - 21 * DAY),
+        [CHART_WINDOW_KEYS.to]: iso(YEAR_TO),
+      },
+    });
+    expect(xRangeOf(lastChart(MAIN_HEIGHT))).toEqual([(YEAR_TO - 21 * DAY) / 1000, YEAR_TO / 1000]);
+    expect(screen.getByTestId("headline-gap-caption").textContent).toContain(formatDate(YEAR_TO));
+    expect(screen.queryByTestId("headline-gap-later")).not.toBeInTheDocument();
   });
 
   it("gives both charts the same x range and moves them together when the window moves, without a request", async () => {
