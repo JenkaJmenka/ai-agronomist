@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 import types
+import typing
 
 import httpx
 import pytest
@@ -10,8 +11,9 @@ import respx
 
 from src.api.services.llm.errors import LlmHttpError, LlmSchemaError, LlmTimeout
 from src.api.services.llm.gateway import LlmGateway
-from src.api.services.llm.providers.anthropic import AnthropicProvider
+from src.api.services.llm.providers.anthropic import FORCED_TOOL_TASKS, AnthropicProvider
 from src.api.services.llm.settings import LlmSettings
+from src.api.services.llm.types import LlmTask
 from tests.api.llm.conftest import GREENHOUSE, TENANT, Answer, make_req
 
 URL = "https://api.anthropic.com/v1/messages"
@@ -137,12 +139,16 @@ def _tool_block(name="answer", input=None):
                                  input=input if input is not None else {"cause_code": "c", "refs": []})
 
 
-async def test_request_never_forces_tool_choice():
+@pytest.mark.parametrize("task", typing.get_args(LlmTask))
+async def test_request_forces_the_answer_tool_only_for_ai_review(task):
     fake = _FakeClient([_tool_block()])
-    req = _guarded_req()
+    req = dataclasses.replace(_guarded_req(), task=task)
     await AnthropicProvider(api_key=None, model="m", client=fake).complete(req)
     kw = fake.kwargs
-    assert kw["tool_choice"] == {"type": "auto"}
+    if task == "ai_review":
+        assert kw["tool_choice"] == {"type": "tool", "name": "answer"}
+    else:
+        assert kw["tool_choice"] == {"type": "auto"}
     assert len(kw["tools"]) == 1
     assert kw["tools"][0]["name"] == "answer"
     assert kw["tools"][0]["input_schema"] == Answer.model_json_schema()
@@ -152,6 +158,48 @@ async def test_request_never_forces_tool_choice():
     rest = kw["system"][len(system):]
     assert "calling the `answer` tool" in rest
     assert "Do not write any text outside the tool call." in rest
+
+
+def test_forced_tool_tasks_is_exactly_ai_review():
+    assert FORCED_TOOL_TASKS == frozenset({"ai_review"})
+
+
+async def test_only_tool_choice_differs_between_ai_review_and_other_tasks():
+    base = _guarded_req()
+    kwargs = {}
+    for task in ("ai_review", "f1_explain"):
+        fake = _FakeClient([_tool_block()])
+        await AnthropicProvider(api_key=None, model="m", client=fake).complete(
+            dataclasses.replace(base, task=task))
+        kwargs[task] = dict(fake.kwargs)
+    assert kwargs["ai_review"].pop("tool_choice") == {"type": "tool", "name": "answer"}
+    assert kwargs["f1_explain"].pop("tool_choice") == {"type": "auto"}
+    assert kwargs["ai_review"] == kwargs["f1_explain"]
+    assert kwargs["ai_review"]["max_tokens"] == base.max_output_tokens
+
+
+@respx.mock
+async def test_ai_review_request_body_on_the_wire_forces_the_answer_tool():
+    route = respx.post(URL).mock(return_value=httpx.Response(200, json=_msg([
+        {"type": "tool_use", "id": "t1", "name": "answer", "input": {"cause_code": "c", "refs": []}},
+    ])))
+    req = dataclasses.replace(make_req(), task="ai_review")
+    resp = await _gw().complete(req, tenant_id=TENANT, greenhouse_id=GREENHOUSE)
+    assert resp.parsed == Answer(cause_code="c", refs=[])
+    body = json.loads(route.calls[0].request.content)
+    assert body["tool_choice"] == {"type": "tool", "name": "answer"}
+    assert body["max_tokens"] == req.max_output_tokens
+    assert [t["name"] for t in body["tools"]] == ["answer"]
+    assert "thinking" not in body
+
+
+async def test_ai_review_without_tool_block_is_still_a_schema_error():
+    fake = _FakeClient([types.SimpleNamespace(type="text", text="Review follows.")], stop_reason="max_tokens")
+    req = dataclasses.replace(_guarded_req(), task="ai_review")
+    with pytest.raises(LlmSchemaError) as e:
+        await AnthropicProvider(api_key=None, model="m", client=fake).complete(req)
+    assert e.value.raw_text == "Review follows."
+    assert fake.kwargs["tool_choice"] == {"type": "tool", "name": "answer"}
 
 
 async def test_text_only_response_raises_schema_error():
