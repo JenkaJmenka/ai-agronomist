@@ -3439,6 +3439,9 @@ they were not checked.
 
 ### 11.12 Amendment of 2026-12-31: the pieces of one event are joined into one episode (rule MG1; probe `T-MG-1`, record `T-MG-1c`, product task `T-MG-2`; Mac runs M12 and M13)
 
+*Amended 2027-01-01: §11.12.9 (one regime test in the scope of `T-MG-2`) and §11.12.10 (M13 step 4 found pair
+faults less often on the branch; the analysis, the span measurement `T-MG-3`, `T-MG-3c` and Mac run M16).*
+
 Goal: the brief `analysis/detection-refactor/merge-pieces-brief-2026-12-31.md`. Decision source: Eugene,
 31 Dec 19:24, typed «Так вчимо систему обʼєднувати шматки однієї події», answering the coordinator's
 question (R02 shows 49 episodes instead of one: do we teach the system to merge the pieces of one event?).
@@ -3660,7 +3663,7 @@ Pins, by Grep over `src/` and `tests/` before the plan:
 - The generated cases are not scored by the probe; M13 step 1 scores them.
 - How `run_product_pairs` matches an episode to a fault was not read. A joined episode keeps its first piece's
   `detected`; a fault that begins within a day after an earlier piece is then "detected" before it began.
-  M13 step 4 measures; the reading is fixed above.
+  M13 step 4 measures; the reading is fixed above. **Read on 2027-01-01 after M13: §11.12.10.**
 - Not verified (no shell): that `slope_probe.py` on `origin/main` offers reusable functions for the binding,
   the labels and the fold loop (`T-MG-1` reads it in STEP 0); that the stored evidence of every pair row holds
   `k` and `window_minutes`; which existing tests fail under MG1; the Mac paths (those of `T-SL-1`).
@@ -3743,6 +3746,165 @@ Limits of this amendment:
   condition); otherwise the stored row keeps an end inside or after the marked period. Not measured, no task:
   the fix, if wanted, is in `regime_apply.py` (backend) and needs a decision on what "contradicted" means for
   a row that spans a period.
+
+#### 11.12.10 Amendment (2027-01-01): the recall drop of M13 step 4 is a fault absorbed into an earlier row, not a lost detection; it is measured by span before anything changes (`T-MG-3`, `T-MG-3c`; Mac run M16)
+
+On the orchestrator's brief `analysis/detection-refactor/mg1-recall-brief-2027-01-01.md`. Plan only. **Rule MG1
+(§11.12.3), D43 to D55, the readings of M12 and M13 and the task `T-MG-2` are not changed.** PR 479 stays where
+M13's reading put it: open, for Eugene, with both reports. This amendment adds one measurement (tests only) with
+its own reading. No production flag is touched.
+
+The architect has no shell: nothing was run. Read for this pass: the brief;
+`tests/research/product/run_product_pairs.py` (all), `site_run_detector.py` (all), `product_faults.py:60-200`,
+`run_product_stuck.py:120-140`, `:395-415`; `tests/research/injection/detector_api.py`, `metrics.py`, `weeks.py`
+(all), `faults.py:1-175`; `tests/research/product/test_run_product_pairs.py:1-135`, `:180-213`; on the branch
+(worktree `.claude/worktrees/T-MG-2`, `agent/T-MG-2`) `src/models/site_detection/pair_checks.py` (all),
+`residual_rule.py:160-228`, `src/api/services/site_detection_runner.py:1005-1074`,
+`site_detector_store.py:234-286`; on this checkout `src/api/services/site_detection_alerts.py:10-90`,
+`src/config.py:3129-3132`, `tests/research/control_set/score.py:71-76`. **Not read:** the M13 reports (on the
+Mac, not in the repo; every M13 figure below is the brief's, 2027-01-01, `1217c6f2` against `830c1a94`);
+`real_data_check.py` (it does not match episodes to injected faults: `run_product_pairs` does, through
+`detector_api.evaluate`); whether the worktree's head is `1217c6f2`.
+
+**Answer 1: (c), in a form the brief did not list.** No alert sample is lost and no episode is dropped; but a
+fault whose pieces join a row that began earlier gets **no row of its own**, and the harness counts rows by the
+one moment each was first detected. Part of the measured drop is the harness's own schedule meeting the rule's
+cycle exactly.
+
+- **F54. The harness matches a point, not a span.** One stored row gives one alert, at its `detected_ts`
+  (`site_run_detector.py:590-597`; per listed channel, `:596`). A fault is a hit when such a point lies in
+  `[fault onset, fault end + 60 min]` (`metrics.py:79-92`, `faults.py:58`). The row's onset and end are never
+  read by the harness (the query selects neither, `:575-580`).
+- **F55. A joined row has one point, its first piece's.** `_joined` returns `replace(first, end=..., ongoing=...,
+  evidence=...)` (`pair_checks.py:283-288`): `onset` and `detected` are the first piece's (§11.12.3), and the
+  store writes that `detected` (`site_detector_store.py:264`). In the harness every run deletes the scope's
+  rows first (`site_run_detector.py:555-560`), so the continuation across runs plays no part. A fault whose
+  first piece is not the first of its chain therefore has no point in its window. That is the limit §11.12.8
+  named; M13 step 4 has now measured it.
+- **F56. Nothing is dropped by the join.** `join_day_cycle` puts every episode into exactly one chain
+  (`pair_checks.py:301-317`); a band or period that differs only **prevents** a join (`:307-311`). The runner
+  filters that follow are the ones of `origin/main` (`site_detection_runner.py:1033-1043`), and the harness
+  site has no marked period. M13 agrees: no case lost or wider, the probe on the branch finds 0 pieces to join,
+  clean coincidence unchanged. So "episodes dropped by the join's band check" (the brief's b) is excluded by the
+  code. **Not excluded, and it is real:** the fault is inside a longer row and no new row appears (B5 of
+  §11.12.6). For a grower in alert mode that is no new entry in the list for the second fault.
+- **F57. The schedule puts two injected faults exactly one cycle apart in half of the weeks.** Two events per
+  clean week, on day 3 and day 5, at hours twelve hours of day apart (`faults.py:28-33`, `:167-171`;
+  `product_faults.py:194-199`). For the weeks `i` (position in `CLEAN_WEEKS`) with `i % 6` in 3, 4, 5 the day-3
+  hour is the later one (14, 18, 22 against 2, 6, 10). A 12 h fault (`canopy_offset`, `product_faults.py:75`;
+  `level_shift`, `faults.py:93`) then ends on day 4 at the hour at which the second fault begins on day 5:
+  **24 h, the cycle of D43.** By the two week lists (`weeks.py:12-14`) that is 6 of the 13 calibration weeks and
+  6 of the 12 test weeks. `decouple_temp_up` is 4 h at 14:00 on both days (`faults.py:97-103`): 44 h apart,
+  never within a cycle.
+- **F58. At tenant_1's band the second fault's piece falls inside the cycle by 20 minutes** (arithmetic, not
+  measured; it assumes the fault is beyond `k` at every sample, a 5 minute cadence, the 60 min window of trace
+  A1 and the share 0.8 of `src/config.py:3132`). The first alert needs 10 of 12 samples beyond `k`
+  (`residual_rule.py:181-186`): 45 min after the fault's onset; the piece's onset is one window earlier
+  (`pair_checks.py:462`): 15 min before the fault's onset (the same 15 minutes the worker saw in §11.12.9). The
+  first fault's last alert is 5 min after its end. So the second piece starts 23 h 40 min after the chain's end
+  and joins (`<=`, `:308`).
+- **F59. What this predicts against what M13 shows (the brief's figures).** By F57 and F58 the schedule alone
+  loses the second fault of 6 test weeks and of 6 calibration weeks for the 12 h families, and none for
+  `decouple_temp_up`. M13: test 23 to 15, 23 to 15, 24 to 16 (8 lost each); calibration 25 to 19, 26 to 17, 26
+  to 18 (6, 9, 8 lost); `decouple_temp_up` test 0, 1 and 4 lost. So **most of the drop of the 12 h families has
+  the size of the schedule effect, and a smaller part is not explained by it** (2 of 8 on test; all of
+  `decouple_temp_up`'s): those faults joined a row that began at a piece of the data itself, or were bridged by
+  one. Which events are which cannot be read from the M13 reports: they hold counts per variant, no event.
+- **F60. The budget figures of M13 (test sum 11 to 9, calibration 9 to 6) are D48**: the harness counts rows of
+  the clean run by their `detected` per week (`run_product_pairs.py:191-208`), and joined rows are fewer.
+- **F61. The brief's side note (alert rows with `fault_type` equal to the kind: 0 of 44).** By the code this is
+  the same on `origin/main` and is not an effect of MG1: `fault_type_for` returns the kind's own name for
+  `setpoint_not_reached` and `pinned_at_limit` only and `unknown` for every other kind
+  (`site_detection_alerts.py:75-89`, §11.10). The row's `detector` column was not read. No task.
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D67 | Next step | **Measure first, in the harness, with no product change** (`T-MG-3`; Mac run M16 on the same product code as M13). F59 is arithmetic from the code against counts; per event nothing is known. A rule variant chosen now would be fitted to a drop whose larger part may be the harness's own schedule | **A variant of MG1 now**: see the candidates below; each costs rows in R02 or shows nothing new, and none is needed if Eugene accepts B5 at its measured size. **Changing the schedule** (day 3 and day 6): the existing figures of `origin/main` would move, and a fault one cycle after another is a fair case to keep |
+| D68 | The match for a row with a span | Per injected fault, two answers side by side. **`point`**: today's hit, unchanged (F54). **`span`**: a row of the check that lists the fault's channel, whose `[onset_ts, end_ts]` overlaps the fault's hit window (the overlap of the control set, `score.py:76`; a row left ongoing ends at the frame's last timestamp), **and that is not a row of the clean run** (same detector, channels, onset, detected, end). Recall keeps its name and its definition; the span answer is a second column | **Replacing the point by the span**: a joined row of weeks overlaps every window inside it, alerting or not (B2), so span alone overstates the branch; and every committed figure of PR-13 would change its meaning. **Matching pieces**: the store holds no pieces after the join, and the harness must not call `_detect_one` (a private function of `src/`). **One product run per fault**: fifty whole-year runs per variant |
+| D69 | What makes the span answer safe to read | It is read **only for faults that `point` finds on the "before" arm.** Such a fault has an alert piece on `origin/main`; by D44 and F56 that piece lies inside a row of the branch, and that row differs from the clean run. So `before.point` and not `after.span` contradicts the rule's form and is a stop word. Where `before.point` is false, `span` is reported and not read | Reading `span` for every fault: the leniency of D68 |
+| D70 | Attribution of a lost fault | For the covering row with the latest onset, one word for where its `detected_ts` lies: `in_window`, `earlier_injected` (in the hit window of another injected fault of the same frame), `earlier_other` (before the window, in no injected fault's window), `after_window`, `none`. Plus a report band for how much earlier the row's onset is than the fault's onset, and a flag `one_cycle_after_previous` computed from the schedule (second fault of the week, its onset not later than the first one's end plus the cycle) | Splitting by "real" and "artifact" in the harness: that is a judgement; the words are facts about rows |
+| D71 | Existing figures | **Every key the report has today and the whole Markdown report are computed by unchanged lines.** The new data is one new top-level key, `span_match`, in the JSON. `SiteRunDetector.last_episodes` keeps its four-field rows (the recorder compares them, `run_product_pairs.py:169`; a test builds them by hand, `test_run_product_pairs.py:197`); the spans go to a new attribute. No file under `tests/research/injection/` is edited (`test_runner_leaves_rr1_evaluate_untouched`). The product path is not run once more (`product_path_calls` is pinned, `test_run_product_pairs.py:124`) | A flag `--match span` that changes `hits`: two meanings under one key |
+| D72 | Events in a counts-only report | An event is named by its week number and its slot (1 or 2) in the week: integers the report already allows. No timestamp, no reading | Event timestamps: `detector_api.py:5-7` forbids them |
+| D73 | The two arms of M16 | **One harness, two product files.** The harness is the one of `origin/main` after `T-MG-3` merged. `T-MG-2` changes one file under `src/` (its criterion 4). Arm `before`: `origin/main`. Arm `after`: the same checkout with `src/models/site_detection/pair_checks.py` taken from `origin/agent/T-MG-2`, in a scratch worktree on the Mac. The report carries the sha256 of that file, so the arm is named by content | **Merging `origin/main` into the PR branch first**: it moves the PR's head before Eugene has read M13. **Running the old harness**: it has no span |
+| D74 | Owner | qa-engineer (`tests/`): `T-MG-3` (harness and comparison, with tests), `T-MG-3c` (the record of M16) | ml-engineer: no product file is edited |
+
+**The pre-registered reading of M16.** The comparison (`pair_span_compare`) prints one word, the first that
+applies, over every family, variant, check and both splits:
+
+| Word | Means | What follows |
+|---|---|---|
+| `not_comparable` | the two reports differ in tenant file, seed, checks, variants, event list or calibrated `k` and window; a report lacks `span_match`; the sum of `point` differs from the report's own `hits` somewhere; or both arms ran the same product file | reported; nothing tuned; architect pass |
+| `covered_lost` | a fault that `point` finds on `before` is in no changed row on `after` | contradicts D44. PR 479 stays open; architect pass with the counts. Nobody adjusts MG1 or the harness |
+| `absorbed_other` | every such fault is covered, and at least one fault lost by `point` lies in a row whose `detected_ts` is not at another injected fault | B5 on the data's own pieces, now with a size. PR 479 stays open for Eugene with the counts by word and by lead band, and the question below |
+| `absorbed_injected_only` | every fault lost by `point` lies in a row that began at another injected fault | the drop of M13 is two injected faults joined (F57). PR 479 goes to Eugene with that sentence and the counts; it is still B5 |
+| `no_loss` | no fault is lost by `point` | disagrees with M13; reported; architect pass |
+
+Before the word is read, the orchestrator compares the unchanged figures of the two new reports (`hits` and
+`events` per variant, check and split) with M13's two reports on the Mac: if an arm differs from its M13 report,
+M16 is not comparable with M13 (main moved, or the product file is not the one M13 ran) and only that is
+reported. **No word merges the PR and no word changes MG1.** Expected by the architect (reasoning, not
+measured): `absorbed_other`, with most lost faults of the 12 h families flagged `one_cycle_after_previous` and
+worded `earlier_injected`, and the lost faults of `decouple_temp_up` worded `earlier_other`. The figures of F59
+are the brief's and no target.
+
+**Answer 2: what the measurement does to the figures of `origin/main`.** Nothing that exists moves (D71). In
+the new column `origin/main` can read higher than its recall: a piece that began before a fault and was
+lengthened by it is a span match and not a point match. That is reported for both arms and read for neither
+alone (D69).
+
+**Answer 3: variants of MG1, none planned.** Each is held until M16 is read and Eugene has answered.
+
+| Candidate | What it would do | What it costs in R02 | Typed number |
+|---|---|---|---|
+| Join only when the next piece starts within one cycle of the previous piece's **start** | separates the two scheduled faults (36 h start to start) | a night that begins a few minutes later than the night before is no longer joined: R02 goes back toward its nightly rows. Not measured; `merge_probe` can measure it on stored rows before any build | none |
+| Join only pieces that share hours of day | separates a fault at other hours | pieces of one night at different hours split. It does not separate the scheduled faults (their pieces meet in one hour, F58) nor any fault at the same hours | none |
+| A cap on the chain's length or piece count | bounds how early a row can start | none until the cap | **yes: rejected** |
+| No join across a "fault-like jump" | separates a new fault | unknown | **yes (a size for the jump): rejected** |
+| The joined row starts at the later piece | | the earlier pieces lose their row or keep their own: no join | rejected |
+| **Keep MG1; the joined row says when its last piece began** (an evidence key beside `pieces`, shown on the card) | the grower sees that an old row flared up again, and when; the harness could count it | nothing | none. Needs ml-engineer (the key) and frontend (the card); it is the open item of §11.12.6 |
+
+The architect's recommendation: no grouping variant. If Eugene does not accept B5 as it is, the last line
+first; the first line only if he wants separate rows, and then through a probe on stored rows.
+
+**Answer 4: what the grower sees.** Two different early starts:
+
+- **One window early, on every pair row, today.** The onset is one rule window before the first alert
+  (`pair_checks.py:462`): 15 minutes before a step fault at tenant_1 (F58). Not new, not MG1.
+- **A chain early, new with MG1.** A fault that begins within a day of the end of an earlier row of the same
+  pair is shown as that row growing: its start is the earlier row's start, hours or weeks before, and the row
+  includes the in-band hours between (B2, B5). For one condition that returns every night (R02) that start is
+  the right one. For an unrelated fault it is a wrong start, and the rule cannot tell the two apart without a
+  label or a typed number. The difference chart still shows each night; the row itself says `pieces` only in
+  its evidence, not on the card.
+
+The architect's answer: acceptable in shadow, which is production today (the force-off lists the pair kinds);
+**not acceptable to leave unsaid where the kind alerts**, because the second fault raises no new row. The
+question for Eugene, to be asked with M16's counts: *"A new fault of a pair that starts within a day after an
+older episode of the same pair does not get its own row; the old row gets longer. Keep it so, show on the card
+when the row last flared up, or split such rows?"*
+
+**Tasks.**
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-MG-3` | qa-engineer | `SiteRunDetector` records each row's span; `run_product_pairs` adds `span_match` (D68 to D72); new `pair_span_compare` with the five words; tests | none (tests only) |
+| `T-MG-3c` | qa-engineer | Commit the two M16 reports and the comparison as the orchestrator placed them; re-derive the comparison from the two | none (a record) |
+
+`T-MG-3c` needs `T-MG-3`. **M16** (free, read-only, a person on Eugene's Mac, needs Eugene's typed words; the
+orchestrator asks), after `T-MG-3` is merged; the commands are in the notes of `T-MG-3`.
+
+Limits of this amendment:
+
+- Nothing was run. F58 and F59 are arithmetic from the code and the brief's counts; the tenant file's cadence,
+  and that the calibrated window in M13 was 60 min, are taken from `faults.py:55` and trace A1, not measured.
+- The span answer cannot prove that a fault made an alert piece on the branch; D69 leans on D44 and on the
+  tests of `T-MG-2` that pin it. A fault that `point` misses on `origin/main` is outside the reading.
+- One site, one file, one binding; `pair_psychrometric` and `pair_redundant` are inactive there (the brief).
+- On the timer a joined row is continued from stored rows (D46); the harness uploads once and does not measure
+  that path. What a grower is told when a stored row grows (B4, the explainer) was not read.
+- D73 holds only while `pair_checks.py` on `origin/main` is the file of `830c1a94`; the orchestrator checks it
+  before M16 (notes of `T-MG-3`).
+- No score and no test count is briefed.
 
 ### 11.13 Amendment of 2027-01-01: a norm by regime for the air-canopy pair and for the pipes, measured offline first (rules RN1 and RP1; probes `T-RN-1`, `T-RN-2`; records `T-RN-1c`, `T-RN-2c`; Mac runs M14 and M15)
 
