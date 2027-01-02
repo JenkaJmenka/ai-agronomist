@@ -35,10 +35,23 @@ class LlmConnectionError(LlmTransientError):
 
 
 class LlmHttpError(LlmError):
-    """HTTP status error. Retryable only for 429 and 5xx."""
+    """HTTP status error. Retryable only for 429 and 5xx.
 
-    def __init__(self, status_code: int, message: str = "") -> None:
+    error_type and error_message keep the API's own error text for the caller
+    (ADR-122 D1); they are never part of str(exc).
+    """
+
+    def __init__(
+        self,
+        status_code: int,
+        message: str = "",
+        *,
+        error_type: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
         self.status_code = status_code
+        self.error_type = error_type
+        self.error_message = error_message
         super().__init__(f"provider HTTP {status_code} {message}".strip())
 
     @property

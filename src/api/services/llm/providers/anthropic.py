@@ -24,6 +24,20 @@ _TOOL_INSTRUCTION = (
 )
 # Tasks whose request forces the answer tool; every other task sends "auto" (ADR-120 D1).
 FORCED_TOOL_TASKS: frozenset[str] = frozenset({"ai_review"})
+# Longest API error type / message kept on LlmHttpError, in characters (ADR-122 D2).
+API_ERROR_TEXT_MAX = 300
+
+
+def _api_error_fields(body: Any) -> tuple[str | None, str | None]:
+    """error.type and error.message of a decoded JSON error body, each cut; None when absent."""
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return None, None
+    fields = []
+    for key in ("type", "message"):
+        value = error.get(key)
+        fields.append(value[:API_ERROR_TEXT_MAX] if isinstance(value, str) else None)
+    return fields[0], fields[1]
 
 
 class AnthropicProvider:
@@ -71,7 +85,10 @@ class AnthropicProvider:
         except sdk.APIConnectionError as exc:
             raise LlmConnectionError(type(exc).__name__) from exc
         except sdk.APIStatusError as exc:
-            raise LlmHttpError(exc.status_code, type(exc).__name__) from exc
+            error_type, error_message = _api_error_fields(exc.body)
+            raise LlmHttpError(
+                exc.status_code, type(exc).__name__, error_type=error_type, error_message=error_message
+            ) from exc
 
         raw = None
         for block in msg.content:
