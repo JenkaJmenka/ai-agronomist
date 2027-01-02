@@ -12236,8 +12236,8 @@
       "notes": "NEW 2027-01-02 (architect; ADR-122 D1, D2). Effort: XS. Owner: backend-engineer (src/api/ row; claude-opus-5-5, .claude/agents/backend-engineer.md:11); the provider's own test file is in files_scope as in CUT-1 and ADR-032 section 5. Base origin/main. No production behaviour change: every reader of LlmHttpError reads status_code, retryable, the class name or str(exc), all unchanged (ADR-122 section 3: gateway.py:46-49 and :99-114, workers/main.py:252 with the F1 terminal hook storing str(exc), run_ab.py:965-976, run_hypotheses.py:166, cutoff_check.py:350-392); tests that build LlmHttpError(400) or LlmHttpError(400, 'x') positionally keep working because the new fields are keyword-only. The product worker logs already show the body through the chained SDK exception (ADR-122 section 1 item 4), so no log change. LLM_AI_REVIEW_ENABLED stays OFF. NOT VERIFIED by the architect (no shell): any command; that Anthropic's 400 bodies for a limit or a tool_choice rejection have the error.type / error.message form (the SDK expects it, _exceptions.py:88-91). No test count is briefed.",
       "assignee": "backend-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
