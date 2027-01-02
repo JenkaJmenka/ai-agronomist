@@ -22,6 +22,9 @@
   **Amended 2027-01-01 (§11.13.10, ADR-119):** the engine of `T-RN-1` could split only at a median, so the
   pipe probe could not split by regime. The engine gets one optional keyword (`given_sides`, default = the
   median split); `T-RN-2` is widened by that closed edit. RN1, RP1 and both readings are unchanged.
+  **Amended 2027-01-02 (§11.15):** which excuse hides control-set case G09, and what a time cap on it (R7)
+  would add or break, is measured offline first (rule EC1, probe only, no `src/` change). That pass adds
+  `T-EX-1` and `T-EX-1c`; no product task is planned.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -4524,4 +4527,250 @@ reported and are **not** expected to equal M18's, and R13 is expected to stay fa
 - `lookback_hours` of the kind is the pair kinds' shared value; on a site slower than that value divided by
   `SEQ_LEN`, a timer run has no full window at the start of its span. Not measured.
 - The pins of step 2 are a reading list, not a closed list (§11.14.5).
+- No score and no test count is briefed.
+
+### 11.15 Amendment of 2027-01-02: which excuse hides the jittered humidity hold (G09), and what a time cap on it would add or break, measured offline first (rule EC1; probe `T-EX-1`, record `T-EX-1c`; Mac run M20)
+
+Goal: the brief `analysis/detection-refactor/g09-excuse-brief-2027-01-01.md` (coordinator, 1 Jan 18:28): the
+first change of the new round is the time limit on the excuse that hides control-set case G09, starting with
+the measurement of which excuse it is. Source of the ranking: `docs/refactor/why-10-cases-fail-2027-01-01.md`
+(G09, C1, rank 1). The rule it applies is R7 of §6: "no excuse clears a flat line for an unlimited time", the
+cap taken from the site's clean weeks. The brief's figures, not measured by this pass: set v3 on main
+`ce7f9c68` 13/23 (M17); G09 gets 0 rows of the stuck types; `stuck_tolerant` found this variant 18/24 before
+the rest-level excuses (`tests/research/results/product_stuck.md:66`).
+
+Plan only. The architect has no shell: nothing was run and `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, a switch, a flag or a Railway variable, and no product task is planned**: the
+brief puts it after a go word and Eugene's yes. Read for this pass: the brief; the analysis above (all); §6,
+§11.9.1 and §11.14 of this ADR; ADR-102 §10; `src/models/site_detection/stuck_tolerant.py:1-130`, `:271-567`,
+`:591-652`, `:669-878`, `:965-968`, `:1023-1413`; `site_context.py:76-85`, `:149-181`;
+`tests/research/control_set/stuck_probe.py`, `score.py` (all), `run.py:95-366`, `episodes.py:60-184`,
+`:200-561`, `generated.py:57-111`, `pinned_probe.py:455-554`, `leave_one_out.py:117-126`, `cases.json` (G05,
+G09, the heads of R08 to R13, G01, G02); `tests/research/injection/faults.py:255-277`;
+`product_stuck.md:40-89`; the test names of `test_stuck_probe.py`; the tasks `T-NC-1`, `T-NC-1c`, `T-NC-2`.
+**Not read:** the M17 report (not in the repository); `site_detection_runner.py` (how the runner frames,
+filters and stores a `stuck_tolerant` episode is **not known to this pass**); `budget.py` beyond the two
+calls at `stuck_tolerant.py:1226-1227`; `schema.py`, `corpus.py`; ADR-061, ADR-090; the tests of
+`stuck_tolerant`. **`tests/research/control_set/noise_probe.py` is not in this checkout although `T-NC-1` is
+recorded done**: the checkout may be behind `origin/main`, so every line number below is of this checkout
+and the worker finds places by content.
+
+#### 11.15.1 What the code does today
+
+- **F69. Four excuses clear a flat window inside `detect`; one has a bound in time.** All four only turn a
+  flagged sample into a cleared one (`_decisions`, `stuck_tolerant.py:335-361`):
+
+  | Excuse | Stored under | Clears at | Bound in time |
+  |---|---|---|---|
+  | pooled dwell value | `params["dwell_values"]` | `:336` | **none** |
+  | season rest level | `params["dwell_values_by_season"]` | `:341-355` | `max_rest_hours` per level (`:352-354`); none for a season stored without the list (`:349-351`) |
+  | limit rest (`always`, else dark or a stored band) | `params["limit_rest"]` | `:337-338` with `_explained_rest` (`:694-753`) | **none** |
+  | heating rest | `params["heating_rest"]` | `:339-340` | **none**; at any level; heating pipes only |
+
+  Three things hide a hold without being an excuse: the window is not flat (spread or persistence, `:335`),
+  it holds too few samples (`:359-361`), or the run is shorter than `min_duration_hours` (`:1375-1389`).
+- **F70. As the set is scored, the season block should not exist.** `run.run_arm` stores an operational
+  config only when `stored_config` is given (`run.py:279-285`; the default is None), and without a season
+  map `_season_rest_spec` is None (`stuck_tolerant.py:1033`). By reading, "a season rest level" cannot be
+  G09's excuse in a plain run. With which options M17 ran is not known here; the probe reports the block, it
+  does not assume.
+- **F71. G09's hold level is a night value.** The hold repeats the channel's first finite value at the onset
+  (02:00), with jitter in steps of the sensor's resolution (`faults.py:269-276`). A pooled dwell value and
+  the physical limit are both plausible homes for it. Not measured.
+- **F72. The product already has a level with a cap, and public `detect` takes one from the params.** The
+  season term clears a level only while the unbroken stretch has rested no longer than the level's cap
+  (`_beyond_cap`, `:461-476`). `detect` reads the block from `params` (`:1360`, `:496-525`) and needs only a
+  month map with text keys and levels with a parallel cap list (`site_context.season_of`, `:159-164`). So a
+  cap on the pooled values can be measured through the public `detect`, with no file under `src/` changed:
+  the pooled values are moved into a block of one season with their caps.
+- **F73. A cap can only add flagged samples.** Every other term of `_decisions` is unchanged, so the
+  flagged samples with a cap are a superset of today's. Episodes can be new, longer or joined; none
+  disappears, but a count can fall when two are joined. By reading, not run.
+- **F74. The limit already has its capped owner.** R7 says: past the cap the episode is type 11 at a limit.
+  Type 11 exists since §11.9 (`pinned_at_limit`, rules D25 and D25a). A second capped rest at the limit
+  inside `stuck_tolerant` would give one event two owners (R1).
+- **F75. `stuck_probe.py` cannot answer the question.** It refuses generated ids (`:508-516`), makes the
+  real upload only (`:565`), its arms are the rolling-z arms, and its one ablation drops the pooled values
+  and the season block together (`no_dwell_params`, `:152-157`) and never the limit rest.
+- **F76. Whole-file `detect` and the stored rows may differ.** The stuck probe has a word for it
+  (`lost_after_detect`, `stuck_probe.py:279-280`), and the runner was not read. Any score built from
+  `detect` episodes therefore needs a control that reproduces today first.
+
+#### 11.15.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D83 | Where the probe lives | **A new module `excuse_probe.py`** with its test file. It imports the pure helpers of `stuck_probe.py` and edits no existing file | **Extend `stuck_probe.py`** (the analysis' wording): its children are rolling-z arms on the real upload, its tests pin the refusal of a generated id (`test_an_unknown_or_generated_case_id_is_refused`), and six other probes import it. A second purpose there moves pins for no gain |
+| D84 | How "which excuse" is measured | **By the public `detect` on the stored rows with the stored params, one excuse removed at a time and one kept at a time.** An excuse *clears alone* when, kept as the only one, it leaves no episode in G09's window while the params without any excuse leave one | **Reading the level against the dwell list only** (`at_dwell`): says where the level lies, not what `detect` does with a 24 h window; kept as a cross-check. **Calling `_decisions`**: a private function; the probes call public names only. **Removal alone**: §11.9.1 found three independent excuses over one stay; removing one then shows nothing |
+| D85 | Which excuse gets a cap arm | **The pooled dwell values only.** The season level is capped already (F69). The limit has its capped owner (F74). The heating rest has no level and does not bind humidity. The dark rest is the limit rest | **A cap arm per excuse**: three arms the product would not build. If the probe names another excuse, the reading says so (`other_excuse`) and nothing is built |
+| D86 | The cap of a pooled value | **The longest clean rest within `dwell_width` of the value**, over the binding's calibration weeks, each week frame read by itself; a rest is an episode of `detect` with the bare params (no excuse, no minimum duration), its length the episode's `duration_hours`. The neighbourhood is the one detection clears in (`_near_any`, `:271-275`) | **The longest run of the value's group** (ADR-090's cap for a season level, `_dwell_values_with_rest`): needs the private grouping, and is never longer than the chosen cap, so it adds more rows. **A typed number of hours**: R7 forbids it. **The minimum-duration table**: a tuned value of one tenant file |
+| D87 | How the cap is applied in the probe | **Through the product's own capped-level term (F72)**: `dwell_values` emptied, the values and caps put into the season block. A control is part of the rule: the same block with caps that never bind must give exactly the stored params' episodes, else the binding is not built | **A copy of `_decisions` in the probe**: a second implementation that can drift from the product's |
+| D88 | How an arm is scored | **By replacement, with a control arm.** The stored `stuck_tolerant` site rows of each usable binding are replaced by that binding's `detect` episodes. Arm `detect_stored` uses the stored params; if any case's result differs from the stored rows' score, the probe reads `not_comparable` (F76) | **Adding only the new episodes to the stored ones**: a joined or longer episode would be counted twice. **Trusting `detect` without the control** |
+| D89 | Scope of the cap | **Two scopes, both measured: every usable binding (`cap_all`), and only the bindings of G09's quantity (`cap_quantity`).** R7 is written for every excuse, so the wide scope is preferred; the narrow one is the fall-back and would be a quantity tuple in `config.py`, as `SITE_LIMIT_REST_WITHOUT_EXPLANATION` is | **Humidity only**: a rule scoped by the case that asked for it. **All only**: one lost air-temperature case would end a change that may be sound for humidity |
+| D90 | The reading, fixed before the run | Thirteen words in a fixed order (§11.15.4). **One condition is added by this pass:** `silent_gain`, when a silent case with no `stuck_tolerant` row today has one in the arm. R13 fails today on one `noise` row only (§11.14); a stuck row gained there would cancel the case §11.14 is about to gain, and no pass-or-fail count would show it | **The brief's conditions alone** (a passing case breaks; R08 to R10, G02, G05 keep their rows; the score does not fall): all three are blind to a new row in a case that already fails |
+| D91 | Run form and owner | **One process, two uploads (real, generated), no switch, no child.** qa-engineer (`tests/`; the row "ml-engineer (research)" does not name `tests/research/control_set/`) | Fresh children: they exist to set a switch before `src` is imported; this probe sets none |
+
+#### 11.15.3 Rule EC1, exactly
+
+- **Bindings:** every `stuck_tolerant` binding of the upload whose stored row is in state `shadow` or
+  `alerting` with `params["usable"]` true. Each binding alone.
+- **Width:** `params["dwell_width"]`, else `params["tolerance"]` (as `detect` reads it, `:1357`).
+- **Clean rests:** per calibration week of the binding (the keys of the stored `budget["week_counts"]`), the
+  episodes of public `detect` on that week's frame alone with the bare params (`usable`, `min_hours`,
+  `tolerance`, `min_samples`, `dwell_width`, no dwell value). A rest is (`frozen_level`, `duration_hours`).
+- **Cap** of a pooled value `d`: the largest `duration_hours` of the clean rests with
+  `abs(frozen_level - d) <= width`. A value without such a rest means the weeks or frames are not the
+  calibration's: the binding is **not built** (`dwell_not_reproduced`).
+- **Capped params:** a deep copy of the stored params with `dwell_values` empty and
+  `dwell_values_by_season` rebuilt. Without a stored block: one season `all` for the twelve months, its
+  levels the pooled values, its `max_rest_hours` their caps. With a stored block: every season name of its
+  map keeps its levels and caps and gains the pooled values and caps after them; a stored season that has
+  levels but no valid cap list makes the binding not built (`season_uncapped`).
+- **Control (part of the rule):** the same block with every pooled cap infinite must give, on the whole
+  file, exactly the episodes of the stored params (onset, end, ongoing). Otherwise not built
+  (`transport_differs`). A binding without a pooled value is not built (`no_pooled_values`).
+- **Episodes:** public `detect` on the whole file with the capped params. Against the stored params'
+  episodes of the binding: *new* overlaps none, *grown* overlaps one and has another span, *joined* overlaps
+  two or more.
+- **Clean weeks, out of fold:** per calibration week, the caps from the other weeks (a value without a rest
+  there gets 0) and the episodes on that week's own frame, beside the stored params' count on it.
+- **Scopes:** `cap_all` applies the capped params to every built binding; `cap_quantity` only to built
+  bindings whose inventory quantity is the quantity of a binding on one of G09's expected channels.
+
+Nothing of EC1 is a parameter, and nothing of it changes after the run.
+
+#### 11.15.4 The probe and its pre-registered reading (Mac run M20)
+
+`tests/research/control_set/excuse_probe.py`, counts only, one command, two uploads into scratch sites.
+
+**Part A, which excuse.** For G09 and each binding on its expected channels, on the generated upload: the
+number of `detect` episodes that overlap G09's window with the stored params, with no excuse, with no excuse
+and no minimum duration, without each excuse, and with each excuse alone. One word per binding, the first
+that applies:
+
+| Word | Means |
+|---|---|
+| `no_binding` | no stored row, not runnable, or not usable |
+| `found` | a stored row overlaps the window |
+| `lost_after_detect` | `detect` with the stored params finds it; no stored row does |
+| `not_flat` | nothing is found even with no excuse and no minimum duration: the rule does not see the hold as flat |
+| `too_short` | found only once the minimum duration is dropped |
+| `pooled_dwell`, `season_rest`, `limit_rest`, `heating_rest` | exactly this excuse clears the window alone |
+| `several` | more than one does (the list is reported) |
+| `joint` | none does alone; together they do |
+
+Beside the word: the excuses present, the ones that clear alone, the ones whose removal shows the hold,
+whether the hold level lies at a pooled value, a season level or the limit, which parts the limit rest holds
+(`always`, light, setpoint), and how many seasons with levels carry caps.
+
+**Part B, the cap.** Four scores on the same two uploads: `stored` (the rows as stored), `detect_stored`
+(the control of D88), `cap_quantity`, `cap_all`. The verdict is the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `not_run` | an upload gave no probe result, or G09 scores `error` | architect pass on the printed lines; no figure is used |
+| `no_binding` | no usable `stuck_tolerant` binding on G09's channel | nothing built; architect pass |
+| `not_comparable` | a case's result differs between `stored` and `detect_stored` | architect pass (the runner must be read); no figure is used |
+| `found_today` | G09 passes on the stored rows | the premise is gone; nothing built |
+| `no_excuse` | no G09 binding reads an excuse word (`not_flat`, `too_short`, `lost_after_detect`) | **no cap**: R7 is not what hides G09. Architect pass on the word |
+| `other_excuse` | the pooled values do not clear G09 alone on any binding, and no binding reads `joint` | **no cap in `stuck_tolerant`**. `limit_rest`: the hold is type 11's (F74), its own pass. `season_rest`: capped already; the cap is longer than the hold, or the params are old |
+| `not_built` | EC1 is built on no G09 binding | architect pass on the reason word |
+| `no_gain` | G09 does not go from fail to pass with the cap | nothing built: clean weeks rest at that level as long as the fault holds, or a second excuse still clears it |
+| `lost_case` | a case that passes in `detect_stored` fails in `cap_quantity` | no product task; architect pass |
+| `row_lost` | a passing signal case with a `stuck_tolerant` row in `detect_stored` has none in `cap_quantity` | no product task; architect pass (F73 says it cannot happen) |
+| `silent_gain` | a silent case with no `stuck_tolerant` row in `detect_stored` has one in `cap_quantity` | no product task; it waits for Eugene with the case ids and counts |
+| `go_quantity` | none of the above, and `cap_all` has a lost case, a lost row or a silent gain | an architect pass may plan the cap **for the quantity tuple only**, after Eugene's yes; what the wide scope broke is reported |
+| `go` | none of the above | an architect pass may plan the cap for every `stuck_tolerant` binding, after Eugene's yes |
+
+Reported on every word, and no condition of it:
+
+- per binding and upload: the quantity, the excuses present, whether EC1 is built or the reason word, the
+  number of pooled values, the caps by length band, the episodes with the stored and the capped params, how
+  many are new, grown and joined, the new ones by length band, the stored rows, per calibration week the
+  stored and the out-of-fold count, and whether the out-of-fold counts meet the budget;
+- per case, all of them: the result under the four scores, and the `stuck_tolerant` rows per channel with
+  the stored and the capped params. This also answers an open point of the analysis (§6): on which channels
+  the `stuck_tolerant` rows of R11, R12 and R02 sit;
+- the lists behind `lost_case`, `row_lost` and `silent_gain` for both scopes.
+
+Expected by the architect: not predicted. For a cap: a night level is the typical pooled value (F71), and a
+24 h hold is longer than a night. Against: the hold may sit at the limit (`other_excuse`); late-summer clean
+weeks may rest at that level for a day or more (`no_gain`); and a cap learned in weeks 32 to 44 is applied
+to a winter week whose rests are longer (`silent_gain`, or more rows in R11 and R12).
+
+#### 11.15.5 What a go word allows, and what the cap would change
+
+A go word allows an **architect pass**, not a dispatch. The product change is not planned here. What is
+known of it now:
+
+- **Place:** `stuck_tolerant.py` (ml-engineer): the pooled values get a parallel cap list at calibration,
+  and `_decisions` applies it as the season term does. Stored params without the list keep clearing without
+  a bound until the binding recalibrates, so the pass must decide how a recalibration is forced (ADR-090
+  used a mark in the context signature, `:1038-1041`).
+- **Behaviour:** new or longer `stuck_tolerant` episodes on upload and on the timer. On a shadow binding
+  (humidity, §3.2) a grower sees nothing. **On an alerting binding every new episode is an alert row, and an
+  alert row blocks its week for calibration**: the coupling that moved R08 to R10 twice (M1, M3).
+- **Pins, a reading list by Grep for `dwell_values` and `max_rest_hours`, not closed and not read:**
+  `tests/models/test_site_detection_stuck_tolerant.py`, `tests/models/test_site_detection_stuck_season_rest.py`,
+  `tests/api/test_site_detection_runner_season_rest.py`, `tests/research/control_set/test_episodes.py`
+  (`params_view`), `test_run.py`, `test_stuck_probe.py`, `test_statistical_arms.py`, and sixteen files under
+  `tests/research/product/`. That pass starts from this list and a measured list of failing tests.
+- **The two tasks of this plan move no pin.** No kind, source, constant or params key is added; no test
+  lists the modules of `tests/research/control_set/` or the files of `tests/research/results/` (Grep for
+  `iterdir`, `glob`, `pkgutil` and the report file names); `stuck_probe.py` is imported, not edited.
+
+#### 11.15.6 What the probe cannot show
+
+- **The second-order effect on calibration.** Both cap arms use today's calibration weeks. New alert rows
+  on an alerting binding would block weeks and move the params of every kind. A shadow binding moves none.
+- **The timer.** The probe runs `detect` on the whole file. A cap counts the rest from the start of the
+  stretch; on a timer span that start can lie before the frame, so live may clear for longer than the cap.
+  The season cap has the same limit today. Not measured.
+- **Whether an added row is true.** No label is read. A count in a normal week says a rest was longer than
+  any clean one, not that a sensor failed.
+- **Another season.** The caps come from the calibration weeks, weeks 32 to 44 in every v3 probe. The
+  out-of-fold counts say how stable a cap is inside those weeks, nothing about winter.
+- **Another site, another variant.** One file; one generated event with the label `proposed`. The fault
+  check that named this onset lost eight variants there (ADR-102 §10.1); the probe reads one.
+- **R7 as a whole.** After a go the limit rest, the heating rest and a season stored without caps still
+  clear without a bound.
+- **That the product's cap would equal the probe's.** EC1 rides on the season term; a product task needs
+  its own test that the kind and the probe agree.
+
+#### 11.15.7 Tasks, the Mac run, and whose word each step needs
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-EX-1` | qa-engineer | `excuse_probe.py` and its tests: part A, rule EC1, the four scores, the counts-only report, the verdict word | none (tests only) |
+| `T-EX-1c` | qa-engineer | Commit the M20 report as the orchestrator placed it | none (a record) |
+
+| Step | Needs |
+|---|---|
+| Dispatch `T-EX-1` | nothing beyond this plan |
+| **Mac run M20** (free, read-only, no paid call, two uploads into scratch sites that are removed) | **Eugene's typed words** (the orchestrator asks) |
+| Dispatch `T-EX-1c` | the M20 file at `tasks/m20/` |
+| An architect pass for the product task | the committed report reads `go` or `go_quantity`, **and Eugene's yes** |
+
+M20, on `origin/main` after `T-EX-1` is merged:
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.excuse_probe --out-dir "$HOME/grovsen-control-set-m20"
+```
+
+Bring back the printed lines and `control_set_excuse_probe.json`; the orchestrator places it at
+`tasks/m20/control_set_excuse_probe.json` of the main checkout. The paths are those of §11.14.7, not checked.
+
+#### 11.15.8 Limits
+
+- Nothing was run. 13/23, "0 stuck rows" and 18/24 are the brief's; no count here is measured by this pass.
+- EC1 was written knowing the analysis and §11.9.1: not a blind rule. It types no number and reads no label.
+- The cap of D86 is not ADR-090's cap for a season level; it is never shorter. If a product task took
+  ADR-090's, it would add more rows than M20 reports.
+- F70 and F73 are readings. The probe reports the season block and the count of stored episodes a capped
+  episode does not cover; neither is assumed.
+- The control `detect_stored` compares case results, not rows. A row-level difference that changes no
+  result is reported and does not stop the reading.
+- `silent_gain` and `row_lost` are the architect's additions to the brief's conditions (D90).
+- The run time of M20 is not known: per binding several whole-file `detect` calls on two uploads.
+- This checkout may be behind `origin/main` (see the note on `noise_probe.py` above).
 - No score and no test count is briefed.
