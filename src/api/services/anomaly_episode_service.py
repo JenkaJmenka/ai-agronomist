@@ -69,6 +69,14 @@ earlier -- at upload time, by never persisting/flagging that row at all
 (``COLD_RUN_STAT_POST_RELEASE_SUPPRESS_HOURS`` in
 ``src/api/services/upload_portions.py``) -- so it never reaches this module
 to be tagged either way.
+
+Limit-stay grouping (ADR-101 §11.23): when a page holds a ``pinned_at_limit``
+alert row on one channel, the ``stuck_fault``, ``stuck_tolerant`` and ``noise``
+rows of that channel inside the stay, or ending at most one day before its
+start, are not listed as rows of their own. The rule lives in
+``limit_stay_grouping.py`` and is applied once, in ``_collect_episodes``, so
+the list and the spans agree. Stored rows, alert rows, explanations and
+verdicts are untouched: the grouping happens at the read only.
 """
 
 from __future__ import annotations
@@ -86,6 +94,11 @@ from src.api.services.anomaly_episode_grouping import (  # noqa: F401
 )
 from src.api.services.anomaly_episode_writer import _PERSISTED_DETECTOR
 from src.api.services.anomaly_group_queries import _fetch_minimal_flagged_rows
+from src.api.services.limit_stay_grouping import (
+    GroupRow,
+    lead_window,
+    members_of_limit_stays,
+)
 from src.api.services.sample_enrichment import (
     _build_sample,
     _build_sorted_incidents,
@@ -245,6 +258,9 @@ async def _collect_episodes(
     truncated = reading_cut or len(drift_episodes) > limit or len(site_episodes) > limit
     drift_episodes = drift_episodes[:limit]
     site_episodes = site_episodes[:limit]
+    reading_episodes, site_episodes = _without_limit_stay_members(
+        reading_episodes, site_episodes,
+    )
     # ADR-018 §7.2: one record/explanation join for the whole page. A drift
     # or site-detector episode IS its persisted row, so it matches by its own
     # id (site-detector episodes already carry ``record_id``).
@@ -255,6 +271,42 @@ async def _collect_episodes(
         db, episodes, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
     )
     return episodes, truncated
+
+
+def _without_limit_stay_members(
+    reading_episodes: list[dict[str, Any]],
+    site_episodes: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Drop the rows that belong to a stay at the limit in this page (ADR-101 §11.23, D144, D147).
+
+    The rule is ``limit_stay_grouping.members_of_limit_stays``; only the stays
+    of this page are anchors. Order is kept, every other row is the same
+    object, no field is added; drift episodes are never given here.
+    """
+    rows = [
+        GroupRow(
+            channels=(ep["channel"],),
+            detectors=(ep["detector"],),
+            start=_parse_iso(ep["start_ts"]),
+            end=_parse_iso(ep["end_ts"]),
+        )
+        for ep in reading_episodes
+    ] + [
+        GroupRow(
+            channels=tuple(ep["affected_sensors"]),
+            detectors=(ep["detector"],),
+            start=_parse_iso(ep["start_ts"]),
+            end=_parse_iso(ep["end_ts"]),
+        )
+        for ep in site_episodes
+    ]
+    members = members_of_limit_stays(rows, window=lead_window())
+    if not members:
+        return reading_episodes, site_episodes
+    n = len(reading_episodes)
+    kept_reading = [ep for i, ep in enumerate(reading_episodes) if i not in members]
+    kept_site = [ep for j, ep in enumerate(site_episodes) if n + j not in members]
+    return kept_reading, kept_site
 
 
 async def _attach_record_and_explanation(
