@@ -30,12 +30,18 @@ This module is the one implementation of PH-1 and does not use the fixed
 tolerance of ``validate_row`` (``PSYCHROMETRIC_HD_TOLERANCE``);
 ``THERMAL_DIVERGENCE`` is a separate fixed rule this module does not change.
 Event time only: no clock is read.
+
+Rule MG1 (ADR-101 section 11.12): after detection, the episodes one binding's
+``detect`` returns are joined into one when the next starts not later than one
+day cycle (the period of the hour-of-day table) after the chain's latest end and
+was found under the same band; calibration still counts the pieces. Stored
+episodes are continued across runs for the same cycle (``continued_from``).
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -86,6 +92,11 @@ DERIVED_REASON = "derived: humidity deficit is computed from temperature and hum
 REDUNDANT_MISSING_REASON = f"missing: second {ROLE_INDOOR} of one quantity"
 
 _HOURS = range(24)
+
+# Rule MG1's gap: the period of the rule's own hour-of-day standardisation, one
+# hour per bucket of ``_HOURS`` (ADR-101 section 11.12.2 D43). Not a tuned value.
+_DAY_CYCLE = pd.Timedelta(hours=len(_HOURS))
+_ONE_HOUR = pd.Timedelta(hours=1)
 
 # Regime words of ``pair_air_canopy`` with a day window (ADR-048 D3).
 REGIME_DAY = "day"
@@ -211,6 +222,102 @@ class ResidualView:
 
 
 # ---------------------------------------------------------------------------
+# rule MG1: join the pieces of one event (ADR-101 section 11.12)
+# ---------------------------------------------------------------------------
+
+# Evidence keys of the band a piece was found under (ADR-101 section 11.12.3);
+# the Episode's ``shadow_only`` completes it.
+_BAND_KEYS: Tuple[str, ...] = ("k", "window_minutes", "season", "calibration")
+# Evidence values a joined episode takes as the sample-weighted mean of its pieces (D49).
+_WEIGHTED_KEYS: Tuple[str, ...] = ("residual_mean", "share_beyond_k")
+_WEIGHTED_BAND_KEYS: Tuple[str, ...] = ("median", "scale")
+_ABSENT = object()
+
+SamePeriod = Callable[[Episode, Episode], bool]
+
+
+def _band(ep: Episode) -> Tuple[Any, ...]:
+    """(k, window_minutes, season, calibration, shadow_only) of ``ep``; an absent key equals an absent key only."""
+    evidence = ep.evidence or {}
+    return tuple(evidence.get(key, _ABSENT) for key in _BAND_KEYS) + (bool(ep.shadow_only),)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _weighted_mean(values: Sequence[Any], weights: Sequence[int]) -> Optional[float]:
+    """Mean of the numeric ``values`` weighted by ``weights``; None when none is numeric or the weights sum to 0."""
+    pairs = [(float(v), float(w)) for v, w in zip(values, weights) if _is_number(v)]
+    total = sum(w for _, w in pairs)
+    if not pairs or total <= 0:
+        return None
+    return float(sum(v * w for v, w in pairs) / total)
+
+
+def _joined(pieces: Sequence[Episode]) -> Episode:
+    """One Episode for a chain of two or more pieces (ADR-101 section 11.12.2 D49); no input is mutated."""
+    first, last = pieces[0], pieces[-1]
+    evs = [p.evidence or {} for p in pieces]
+    counts = [int(ev.get("sample_count") or 0) for ev in evs]
+    durations = [float(ev["duration_hours"]) for ev in evs if _is_number(ev.get("duration_hours"))]
+    last_duration = evs[-1].get("duration_hours")
+
+    evidence: Dict[str, Any] = dict(evs[0])
+    span = (pd.Timestamp(last.onset) - pd.Timestamp(first.onset)) / _ONE_HOUR
+    evidence["duration_hours"] = float(span + (float(last_duration) if _is_number(last_duration) else 0.0))
+    evidence["sample_count"] = int(sum(counts))
+    for key in _WEIGHTED_KEYS:
+        evidence[key] = _weighted_mean([ev.get(key) for ev in evs], counts)
+    first_band = evs[0].get("clean_band")
+    if isinstance(first_band, Mapping):
+        band = dict(first_band)
+        for key in _WEIGHTED_BAND_KEYS:
+            band[key] = _weighted_mean(
+                [ev["clean_band"].get(key) if isinstance(ev.get("clean_band"), Mapping) else None for ev in evs],
+                counts,
+            )
+        evidence["clean_band"] = band
+    evidence["pieces"] = len(pieces)
+    evidence["active_hours"] = float(sum(durations))
+    return replace(
+        first,
+        end=None if last.ongoing else last.end,
+        ongoing=bool(last.ongoing),
+        evidence=evidence,
+    )
+
+
+def join_day_cycle(episodes: Sequence[Episode], *, same_period: Optional[SamePeriod] = None) -> List[Episode]:
+    """Rule MG1 (ADR-101 section 11.12.3): the episodes of one binding with the pieces of one event joined.
+
+    Taken in order of onset, the next episode B joins the chain when
+    ``B.onset <= chain end + _DAY_CYCLE`` (the chain end is the latest end of
+    its pieces; an ongoing piece is always last), B's band (``_band``) equals
+    that of the chain's last piece, and ``same_period(last piece, B)`` is true
+    when given. A chain of one piece is returned as the same object; a chain
+    of two or more is one Episode by ``_joined``. Pure: no input is mutated.
+    """
+    ordered = sorted(episodes, key=lambda ep: pd.Timestamp(ep.onset))
+    chains: List[List[Episode]] = []
+    chain_end: Optional[pd.Timestamp] = None
+    for ep in ordered:
+        if chains and chain_end is not None:
+            last = chains[-1][-1]
+            if (
+                pd.Timestamp(ep.onset) <= chain_end + _DAY_CYCLE
+                and _band(ep) == _band(last)
+                and (same_period is None or same_period(last, ep))
+            ):
+                chains[-1].append(ep)
+                chain_end = None if ep.end is None else max(chain_end, pd.Timestamp(ep.end))
+                continue
+        chains.append([ep])
+        chain_end = None if ep.end is None else pd.Timestamp(ep.end)
+    return [chain[0] if len(chain) == 1 else _joined(chain) for chain in chains]
+
+
+# ---------------------------------------------------------------------------
 # shared detector body
 # ---------------------------------------------------------------------------
 
@@ -222,6 +329,10 @@ class _PairCheck:
     lookback_hours: float = float(max(RESIDUAL_RULE_WINDOW_MINUTES)) / 60.0
     # The residual in role and quantity words, never a channel key (ADR-099 D4).
     residual_formula: str = ""
+    # Rule MG1 across runs (ADR-101 section 11.12.2 D46): the runner extends a
+    # stored episode when the new one starts within one day cycle of it.
+    continues_episodes = True
+    episode_gap_hours: float = float(len(_HOURS))
 
     def plan(self, bindings: Sequence[ChannelBinding]) -> List[PlanEntry]:  # pragma: no cover - abstract
         raise NotImplementedError
@@ -298,8 +409,27 @@ class _PairCheck:
         return {}
 
     def detect(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
-        """Episodes of a persistent residual beyond k of its clean per-hour band."""
-        return self._detect_one(bound, frame, params)
+        """Episodes of a persistent residual beyond k of its clean per-hour band, joined by rule MG1."""
+        return join_day_cycle(self._detect_one(bound, frame, params))
+
+    def continued_from(self, episode: Episode, onset: pd.Timestamp) -> Episode:
+        """``episode`` moved onto the earlier stored ``onset`` of the episode it continues (ADR-101 section 11.12.2 D46).
+
+        A copy whose ``evidence['duration_hours']`` grows by the hours from
+        ``onset`` to the episode's own onset; every other evidence value is
+        unchanged and the input episode and its evidence are not mutated. When
+        ``onset`` is not earlier than the episode's onset, the episode is
+        returned unchanged.
+        """
+        new_onset = pd.Timestamp(onset)
+        if not new_onset < pd.Timestamp(episode.onset):
+            return episode
+        added = float((pd.Timestamp(episode.onset) - new_onset) / _ONE_HOUR)
+        evidence = dict(episode.evidence or {})
+        duration = evidence.get("duration_hours")
+        if _is_number(duration):
+            evidence["duration_hours"] = float(duration) + added
+        return replace(episode, onset=new_onset, evidence=evidence)
 
     def _detect_one(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
         """Today's detection with one set of params."""
@@ -486,6 +616,8 @@ class AirCanopyPairCheck(_PairCheck):
     calibrates_per_season = True
     # Canopy against air assumes a crop: every episode (ADR-107 D6).
     declares_crop_assumption = True
+    # The runner passes ``context=`` to detect: rule MG1's marked-period condition (ADR-101 section 11.12.2 D45).
+    detects_with_context = True
     _QUANTITIES: Tuple[str, ...] = (Q_AIR_T, Q_CANOPY_T)
 
     def assumes_crop(self, bound: Bound, context: Optional[SiteContext], episode: Episode) -> bool:
@@ -559,13 +691,33 @@ class AirCanopyPairCheck(_PairCheck):
         }
         return params
 
-    def detect(self, bound: Bound, frame: pd.DataFrame, params: Mapping[str, Any]) -> List[Episode]:
-        """Today's detection, per season of the onset when params hold ``seasonal``."""
+    def detect(
+        self,
+        bound: Bound,
+        frame: pd.DataFrame,
+        params: Mapping[str, Any],
+        context: Optional[SiteContext] = None,
+    ) -> List[Episode]:
+        """Detection per season of the onset when params hold ``seasonal``, then joined by rule MG1.
+
+        The join comes after the season tagging (ADR-101 section 11.12.2 D44).
+        With a context, two pieces join only when both onsets lie in the same
+        marked period or in none (D45): the runner drops a crop-assuming
+        episode by its onset, so a chain begun inside a period must not take
+        the pieces after it.
+        """
 
         def detect_one(f: pd.DataFrame, p: Mapping[str, Any]) -> List[Episode]:
             return self._detect_one(bound, f, p)
 
-        return site_context.detect_by_season(detect_one, frame, params)
+        pieces = site_context.detect_by_season(detect_one, frame, params)
+        if context is None:
+            return join_day_cycle(pieces)
+
+        def same_period(a: Episode, b: Episode) -> bool:
+            return site_context.regime_at(context, a.onset) == site_context.regime_at(context, b.onset)
+
+        return join_day_cycle(pieces, same_period=same_period)
 
     def view_params(self, params: Mapping[str, Any], at: Any) -> Optional[Mapping[str, Any]]:
         """The params of the season of ``at`` (UTC month), chosen exactly as ``detect_by_season`` does.
