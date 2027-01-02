@@ -1,7 +1,10 @@
 # ADR-032: The Anthropic provider does not force the tool choice (addendum to ADR-018 §3.1)
 
 - Status: Accepted (2026-12-09, Eugene's goal brief). §2 item 1 amended by ADR-120 (2027-01-01, proposed): task
-  `ai_review` only gets a forced `answer` tool; every other task keeps `auto`.
+  `ai_review` only gets a forced `answer` tool; every other task keeps `auto`. **That amendment is withdrawn by
+  ADR-124 (2027-01-02):** re-measured on 2027-01-02, `claude-sonnet-5-5` still rejects `tool_choice` `tool` with
+  HTTP 400 `invalid_request_error` "tool_choice: type "tool" and "any" are not supported for this model." with no
+  `thinking` argument sent, while `auto` is accepted. §2 item 1 holds again for **every** task, `ai_review` included.
 - Date: 2026-12-09
 - Deciders: architect (for Eugene)
 - Related: ADR-018 §3.1 (provider, retries, `LlmSchemaError`), §5.3 (validator), §7.3 (consumer);

@@ -2,6 +2,8 @@
 
 - Status: **Proposed, 2027-01-02. Plan only.** Follow-up to ADR-120. **`LLM_AI_REVIEW_ENABLED` stays OFF in every
   task.** The one paid step (`CUT-6`) never starts without Eugene's typed go.
+- Outcome (2027-01-02 17:37 UTC, Eugene's Mac, commit `17d60242`): reading **`FORCED REJECTED`**. D8's "new ADR"
+  is ADR-124; D1 and D2 stay.
 - Date: 2027-01-02
 - Deciders: Eugene (the go for `CUT-6`, every merge, the flag, and any product change after `FORCED REJECTED`).
   The architect decides the rest below.
