@@ -219,3 +219,95 @@ async def test_tool_use_response_parses():
     assert resp.model == "claude-test"
     assert (resp.input_tokens, resp.output_tokens) == (13, 5)
     assert resp.finish_reason == "tool_use"
+
+
+# --- ADR-122 D1/D2: the API's error type and message are kept on LlmHttpError ---
+
+_API_ERROR_TEXT = "Your credit balance is too low to access the Anthropic API."
+
+
+async def _http_error(response):
+    route = respx.post(URL).mock(return_value=response)
+    with pytest.raises(LlmHttpError) as e:
+        await _gw().complete(make_req(), tenant_id=TENANT, greenhouse_id=GREENHOUSE)
+    assert route.call_count == 1
+    return e.value
+
+
+def _error_body(error_type, message):
+    return {"type": "error", "error": {"type": error_type, "message": message}}
+
+
+@respx.mock
+async def test_http_error_keeps_the_api_error_type_and_message():
+    exc = await _http_error(httpx.Response(400, json=_error_body("invalid_request_error", _API_ERROR_TEXT)))
+    assert exc.status_code == 400
+    assert exc.error_type == "invalid_request_error"
+    assert exc.error_message == _API_ERROR_TEXT
+
+
+@respx.mock
+async def test_http_error_message_is_truncated_to_300_characters():
+    from src.api.services.llm.providers.anthropic import API_ERROR_TEXT_MAX
+
+    assert API_ERROR_TEXT_MAX == 300
+    message = "".join(chr(ord("a") + i % 26) for i in range(1000))
+    long_type = "t" * 299 + "XYZ"
+    exc = await _http_error(httpx.Response(400, json=_error_body(long_type, message)))
+    assert exc.error_message == message[:300]
+    assert len(exc.error_message) == 300
+    assert exc.error_type == long_type[:300]
+    assert len(exc.error_type) == 300
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        (httpx.Response(400, text="upstream says no: <html>bad</html>"), (None, None)),
+        (httpx.Response(400, json={"type": "error"}), (None, None)),
+        (httpx.Response(400, json={"type": "error", "error": "invalid_request_error"}), (None, None)),
+        (httpx.Response(400, json=_error_body(7, ["not", "a", "string"])), (None, None)),
+        (httpx.Response(400, json=_error_body("invalid_request_error", None)), ("invalid_request_error", None)),
+        (httpx.Response(400, json=_error_body({"nested": 1}, _API_ERROR_TEXT)), (None, _API_ERROR_TEXT)),
+    ],
+    ids=["text-body", "no-error-key", "error-not-object", "type-message-not-str",
+         "message-not-str", "type-not-str"],
+)
+@respx.mock
+async def test_http_error_fields_are_none_without_a_json_error_object(response, expected):
+    exc = await _http_error(response)
+    assert (exc.error_type, exc.error_message) == expected
+    assert str(exc) == "provider HTTP 400 BadRequestError"
+
+
+@respx.mock
+async def test_http_error_text_holds_no_request_or_header():
+    route = respx.post(URL).mock(
+        return_value=httpx.Response(400, json=_error_body("invalid_request_error", _API_ERROR_TEXT)))
+    with pytest.raises(LlmHttpError) as e:
+        await _gw().complete(make_req(), tenant_id=TENANT, greenhouse_id=GREENHOUSE)
+    exc = e.value
+    sent = route.calls[0].request
+    assert sent.headers["x-api-key"] == "test-key"
+    payload = make_req().evidence.to_json()
+    assert payload in json.loads(sent.content)["messages"][0]["content"]
+    for text in (exc.error_type, exc.error_message, str(exc)):
+        assert "test-key" not in text
+        assert payload not in text
+        assert "x-api-key" not in text.lower()
+    assert exc.error_message == _API_ERROR_TEXT
+
+
+@respx.mock
+async def test_http_error_str_and_retryable_are_unchanged():
+    exc = await _http_error(httpx.Response(400, json=_error_body("invalid_request_error", _API_ERROR_TEXT)))
+    assert str(exc) == "provider HTTP 400 BadRequestError"
+    assert exc.args == ("provider HTTP 400 BadRequestError",)
+    assert exc.retryable is False
+    assert LlmHttpError(429).retryable is True
+    assert LlmHttpError(503).retryable is True
+    assert LlmHttpError(400).retryable is False
+    assert LlmHttpError(400).error_type is None
+    assert LlmHttpError(400).error_message is None
+    assert str(LlmHttpError(400, "BadRequestError", error_type="t", error_message="m")) == \
+        "provider HTTP 400 BadRequestError"
