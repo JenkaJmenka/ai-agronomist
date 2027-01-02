@@ -5882,3 +5882,233 @@ of the `-c` pattern follows when the orchestrator has the file and names the run
   read against the proposal, not against Eugene's label (ADR-102 §11.4).
 - That 08:50 is UTC is the brief's statement, as in §11.19.8.
 - No score and no test count is briefed.
+
+### 11.22 Amendment of 2027-01-02: the rows shortly before a stay at the limit, and the noise rows inside it, counted with the stay as ONE episode, measured offline first; and whether R04's start tolerance lets a correct detector pass (rule RG2; probe `T-RG-2`, record `T-RG-2c`; Mac run M26)
+
+Goal: the brief `analysis/detection-refactor/r01-noise-group-brief-2027-01-02.md` (coordinator order of 2 Jan
+12:51 UTC). The brief's figures, **not measured by this pass**: M24 (rule RG1, PR 506) groups 17 `stuck_fault`
+and 2 `stuck_tolerant` rows under R01's `pinned_at_limit` stay and leaves R01 with 2 matched episodes: the group
+and one `noise` row on humidity, 24 Nov 14:15 to 15:40, before the stay's start (22:00). The group alone passes
+with the end 08:50. Set version 4 (`T-R01-END`, main `9acd31c2`) stores that end. M25 (set version 4): 14 of 23;
+R04 matches 0 rows.
+
+Two questions: (1) does a general rule that also takes the rows shortly before the stay make R01 pass, and what
+does it hide elsewhere; (2) does R04's start tolerance of 0.1 h still let a correct detector pass.
+
+Plan only. **Nothing here changes `src/`, `cases.json`, `types.json`, a switch, a flag or a Railway variable, and
+no product task is planned.** R11 and R12 are not a target of this rule (the brief: M21 loses real episodes
+there); they are scored like every other case.
+
+#### 11.22.1 What this pass read, and the state of `origin/main`
+
+**The architect has no shell: no fetch, nothing run.** `.git/refs/remotes/origin/main` holds `9acd31c2`, the
+commit the brief names. The main checkout is on `claude/project-thread-255m40` (`30569935`) and is **not**
+`origin/main`: its `cases.json` is still version 3. The version 4 lines of R01 and R04 were read in the worktree
+`.claude/worktrees/T-R01-END`. Step 0 of `T-RG-2` measures every name and value below on `origin/main` itself.
+
+Read: the brief; §11.19 to §11.21 and §11.12.10 of this ADR; §3.1; in the checkout
+`tests/research/control_set/limit_group_probe.py` and `score.py` (both whole), `episodes.py:140-265`, `:425-562`,
+`noise_probe.py:380-495`, `merge_probe.py:88-130`, `:216-257`, `humidity_stuck_probe.py:192-199`, `types.json`,
+`cases.json:1-210`; `src/models/site_detection/pinned_at_limit.py` (whole), `setpoint_check.py:62-73`,
+`src/config.py:1141-1143`, `:2989`; `tests/research/product/real_data_check.py:47-83`, `:828-855`;
+`tests/research/injection/faults.py:1-62`; the `cap` keys of `tests/research/results/control_set_pinned_probe.json`;
+the task records `T-RG-1`, `T-RG-1c`, `T-R01-END`. **Not read:** the M24 and M25 reports (not in the repository;
+`T-RG-1c` is `todo`); ADR-047 (its D4 words are read as `noise_probe.label_rows` applies them); ADR-102;
+`test_limit_group_probe.py` beyond its test names; the noise stage of the upload; anything under `web/`.
+
+#### 11.22.2 Findings
+
+- **F111. Rule D25a already carries a window for "the same stay".** Two runs at the limit are one stay when the
+  silence between them is not longer than `merge_gap(cap)`: the larger of the site gap and the cap
+  (`pinned_at_limit.py:136-146`). Every stored stay row holds that value as `evidence['merge_gap_hours']`
+  (`:327`). It is per site and per channel; nothing is typed.
+- **F112. Rule D24a carries a second one: a day.** `setpoint_check.WINDOW_HOURS` (`setpoint_check.py:62`) is the
+  window of the daily mean and the merge gap of its episodes (`:258`). It belongs to another kind and another
+  quantity; it is the same for every site. Rule MG1's cycle is the same length (§11.12.3).
+- **F113. On the figures at hand the two windows disagree about R01's noise row, by 20 minutes.** The silence
+  between the row's end (15:40) and the stay's start (22:00) is 6 h 20 min (the brief's times). The committed
+  report of the pinned probe holds `cap_source` `exact_gate` and `cap_minutes` 360 for the site's binding
+  (`control_set_pinned_probe.json`, an older run): a merge gap of 6 h. **So by the stay's own window the row is
+  not taken, and by the day it is.** Arithmetic on reported figures; the gap stored on today's `origin/main` is
+  not measured by this pass.
+- **F114. The normalised episodes do not carry the evidence** (`episodes.py:171-174`, `:224-230`). The probe
+  must read the stay rows' `merge_gap_hours` in the upload's reading session, as `pinned_probe.py:498-520`
+  reads site rows, and pair them with the anchors by channel and start instant
+  (`humidity_stuck_probe.same_row`).
+- **F115. A row taken from before the stay leaves its own place.** The group keeps the stay's span (D118), so a
+  row before it no longer stands at its own time. A case that matched only that row loses the match; **a silent
+  week ("0") that matched only that row would then pass, which is a hidden row, not a gain.** RG1 could not do
+  this (F103); RG2 can. The probe has a stop word for it (`match_removed`).
+- **F116. Labels exist for two kinds only.** `noise_probe.label_rows` labels `stuck_tolerant` and
+  `pair_air_canopy` rows of the real upload (`noise_probe.py:385-413`, `real_data_check.py:80`). A `noise` or
+  `stuck_fault` row has no ADR-047 word; the report says `unlabelled` for it. What RG2 adds to RG1 is mostly
+  such rows, so **"a true row hidden" is measured two ways**: by label where one exists, and by case (a row
+  that a case with an expected episode matched today).
+- **F117. R04 and the 0.1 h tolerance, by reading `score.py`.** R04 expects exactly 1 episode on `humidity` or
+  `measured_hd`, any type, period 09:05 to 09:35, start tolerance 0.1 h, end tolerance 1 h (version 4). Its
+  window is 08:59 to 10:35 (`score.py:68-72`). The one matched episode passes when its start is within 6 minutes
+  of 09:05 and its end within 1 h of 09:35 (`:157-165`; `timedelta(hours=0.1)` is 360 s exactly). With
+  five-minute samples (`faults.py:55`; the brief): **an episode that starts at the step sample, one sample
+  later or one sample earlier passes; two samples off (10 minutes) fails with `start_out_of_tolerance`.** This
+  holds for an episode that ends at the label's end and for an episode of one sample. Arithmetic; the unit test
+  of `T-RG-2` measures it on the committed case.
+
+#### 11.22.3 Answer to the second question
+
+**Yes: a detector that dates the step at its own sample, or one sample late, passes R04 with 0.1 h.** The
+tolerance leaves exactly one sample each way (F117). Two cautions go with the yes:
+
+- **A detector that is right about the event but dates its start by a rule window fails.** The pair kinds put
+  the onset one rule window (15 minutes at tenant_1) before the first alert (§11.12.10 F58); a rule that needs
+  several samples before it fires and dates the row at its first alert is late by those samples. Either form is
+  three samples or more off and reads `start_out_of_tolerance`. Such a line is read against the coordinator's
+  tolerance, not against Eugene's label (§11.21.7).
+- **Today the question does not decide R04.** M25 reads 0 matched rows: R04 fails on `count`, before any
+  tolerance is looked at. No kind owns a step on humidity (§3.1 row 4).
+
+The tolerance was the coordinator's choice (D125) and stays. If the unit test disagrees with F117, the worker
+stops and reports; nobody adjusts the tolerance or the test toward the other.
+
+#### 11.22.4 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D132 | Form | **A new module beside `limit_group_probe.py`, which it imports and does not edit**; views of the stored episodes in one process, as D115 | Editing `limit_group_probe.py`: its report shape is what `T-RG-1c` records, and on version 4 it reads `not_comparable` by design (§11.21.4) |
+| D133 | Which sources may join (the brief's a) | **The sources whose type in `types.json` has the target `stuck`, `stuck_at_physical_limit` or `noise`**: the faults of one sensor on one channel. Today: `pinned_at_limit`, `stuck_fault`, `stuck_tolerant`, `noise`. Every source of the row must be one of them. **A source with no target (`statistical`) or not in the file is never taken.** Three target names are typed, no source name and no number | The brief's negative form ("not of another family"): it would take `statistical`, the type of R04's step and of any unusual value, which says something about the climate, not about the probe. The rows left out for this reason are counted (`not_family`) so the difference is visible |
+| D134 | **The window of RG2 (the brief's b)** | **The stay's own stored merge gap of rule D25a** (F111): a row joins when the silence between its end and the stay's start is not longer than the gap the kind itself bridges between two runs at the limit. Per site, per channel, read from the stored row | A typed number of hours. The cap alone: the stored gap is the cap or the site gap, whichever is larger, and is what the kind uses |
+| D135 | **A second arm, scored in the same run and adopted by nobody: the day of rule D24a** (F112) | The brief names both windows. **The architect knew F113 when choosing**: the stay's own gap is expected to miss R01's noise row by 20 minutes, and a day to take it. Choosing the day for that reason would fit the rule to one row; choosing the own gap alone would spend the run on a known answer. So the rule is D134, its word is the verdict, and the day arm has its own word and its own full account of what it hides. Which window a product would use is Eugene's, with both accounts | One arm with the day: fitted (the brief forbids it). One arm with the own gap: a second Mac run would follow for the day. A sweep over more windows: only these two exist in the rules |
+| D136 | What is taken, where | On exactly the stay's channel, a family row (D133) that is not an anchor and not an RG1 member, and that either **overlaps the stay** (`inside`: the noise rows RG1 left standing) or **ends before the stay's start with a silence not longer than the window** (`lead`). The silence is measured from the stay's start only, never from a taken row: no chain | Chaining from row to row: the reach before the stay would have no bound |
+| D137 | How the taken rows count | **As no episode of their own.** The group is one episode with the stay's span, table, mode and `ongoing` (D118 kept) and the sorted union of the sources. A taken row that ends after the stay's end stops the reading (`member_beyond_span`, as RG1); a taken row that starts before the window opens is counted (`starts_before_window`) | The union of the spans: the start R01 is judged on would move to the noise row, and the group would reach into other windows |
+| D138 | Lost and hidden | **Dropped cannot happen** (checked as `row_lost`). **`match_removed`** (F115): a case matched a row today, the row is taken, and its group does not match the case. **`hidden_in_older_group`** (the brief's measure, the span idea of §11.12.10): a taken row that starts more than a day (the D24a window, F112) after its group's start and that is either labelled true or matched today by a case that expects an episode and that the group's anchor does not match. The same count for RG1's own members is **reported and is no condition**: those rows lie inside a reading held at the limit and are Eugene's to judge (D121) | Counting RG1's members into the stop word: every row of a month-long stay starts more than a day after it, so the word would say nothing about RG2 |
+| D139 | The label end | **As stored.** The stored end of R01 must equal `limit_group_probe.END_ALT` (08:50), else `not_comparable`. One label end, four views: `today`, `rg1`, `rg2_own_gap`, `rg2_day` | The two ends of RG1: Eugene has answered (§11.21) |
+| D140 | The reading | Twelve words in a fixed order (§11.22.6), one per arm; among them the brief's four | |
+| D141 | The R04 question | **In the same module and the same run**: a pure function, unit tests, one printed line, one report key. It needs no upload | A Mac run of its own: the brief forbids it |
+| D142 | Owner, run | qa-engineer (`tests/`); one process, two uploads, **one Mac command**, free, read-only | |
+
+#### 11.22.5 Rule RG2, exactly
+
+- **Step 1:** `limit_group_probe.group_episodes(episodes)`: the anchors, their RG1 members and the view `rg1`.
+- **Family sources:** the keys `s` of `types['sources']` for which `types['types'][types['sources'][s]]['target']`
+  is one of `stuck`, `stuck_at_physical_limit`, `noise`.
+- **Family row:** an episode whose `sources` are not empty and all family sources.
+- **Window of an anchor, per arm:** `own_gap`: the `merge_gap_hours` of the stored stay row that is the same row
+  as the anchor (same single channel, same start instant), when it is a finite number above 0; else the anchor
+  has no window in this arm. `day`: `setpoint_check.WINDOW_HOURS` for every anchor.
+- **Taken row of an anchor:** an episode that is not an anchor and not an RG1 member, whose `channels` are
+  exactly the anchor's one key, that is a family row, and that is
+  - `inside`: its span overlaps the anchor's (closed spans, as instants); or
+  - `lead`: `row.end < anchor.start` and `anchor.start - row.end <= window`. Without a window no row is `lead`.
+  Anchors in the order of RG1; a row that fits two anchors joins the first.
+- **Group episode:** channels, start, end, table, mode, `ongoing` = the anchor's; sources = the sorted set of the
+  sources of the anchor, its RG1 members and its taken rows.
+- **Views:** `today` = the stored episodes; `rg1` = RG1's view; `rg2_own_gap` and `rg2_day` = the stored list in
+  the same order with each anchor replaced by its group episode of that arm and the RG1 members and taken rows
+  removed. The input is not changed. The `inside` rows are the same in both arms.
+- **Counted with every taken row:** `beyond_end` (it ends after the anchor's end), `starts_before_window` (it
+  starts before `anchor.start - window`; for an anchor without a window, before `anchor.start`).
+- **Not family:** an episode on exactly an anchor's channel, `inside` or `lead` by position, that is not a family
+  row; counted under each of its sources, per arm. Unchanged in every view.
+- **Hidden:** a row whose start is later than its group's start by more than the day window.
+- **Labels:** the rows of `noise_probe.make_probe(rule=False, labels=True)` of the real upload; a taken row or
+  an RG1 member has the word of the labelled row that is the same row, else `unlabelled`.
+
+Nothing of RG2 is a parameter, and nothing of it changes after the run.
+
+#### 11.22.6 The probe and its pre-registered reading (Mac run M26)
+
+`tests/research/control_set/limit_group_rg2_probe.py`, counts only, one command, two uploads into scratch sites.
+The word is read **per arm**: `verdict` for `own_gap` (the rule), `verdict_day` for the day arm. The first word
+that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `not_run` | an upload or its probe value is missing | architect pass on the printed lines |
+| `not_comparable` | R01 is not in the set; its stored end is not 08:50; a labelled row has no label; the day window is not a positive number; in the arm `own_gap` only, a stay that R01 matches has no stored gap | architect pass; no figure is used |
+| `no_anchor` | no stay of the real upload matches R01 | architect pass |
+| `row_lost` | a stored row is neither unchanged nor inside exactly one group | the probe is wrong. Stop |
+| `member_beyond_span` | an RG1 member reaches outside its stay, or a taken row ends after it | architect pass with the counts |
+| `wider` | a group matches a case that none of its rows matched today | **no product task** |
+| `match_removed` | a case loses a matched row to a group that does not match it (F115); a silent week that "passes" this way is here | **no product task**; the case lines go to Eugene |
+| `lost_case` | a case that passes today or under RG1 fails in the arm | **no product task** |
+| `hidden_in_older_group` | a taken row that is true by label or by case starts more than a day after its group (D138) | **no product task**; the counts go to Eugene |
+| `no_gain` | no case passes in the arm that fails under RG1 | nothing built for this arm |
+| `r01_fails` | a case is gained, R01 is not | architect pass with the case lines |
+| `r01_passes` | R01 passes in the arm, and no earlier word applies | see below |
+
+What the two words together allow:
+
+| `verdict` (own gap) | `verdict_day` | Reading |
+|---|---|---|
+| `r01_passes` | any | An architect pass may plan the product change of §11.22.7 **after Eugene's yes**, with the stay's own gap as the window |
+| `no_gain` | `r01_passes` | **The architect's expectation (F113).** One question to Eugene, with the day arm's taken rows and hidden counts: *"The noise before the month lies outside the window the limit rule itself uses and inside one day. Take one day as the window for rows before a stay?"* No plan before his word |
+| `no_gain` | `no_gain` | Grouping by either existing window does not make R01 pass; the R01 lines say what still stands beside the group |
+| any stop word in an arm | | That arm is not built. The other arm is read on its own word |
+
+Reported on every word, and no condition of it: the four scores; cases gained and lost (RG1 against today, each
+arm against today and against RG1); per anchor its mode, its gap in whole minutes, the gap's source word and
+whether R01 matches it; per upload and arm the taken rows **by source, channel, mode, position and label**, the
+`not_family` rows by source, `beyond_end`, `starts_before_window`; R01 in each view (result, reason, matched,
+sources, what stands beside the group, the group alone); every case in each view, and per arm its `wider`, its
+taken matches, removed matches and hidden matches; the hidden counts of RG1's members and of the taken rows,
+each by label and by case; the labelled set and the absorbed rows by word; the R04 line of §11.22.3.
+
+#### 11.22.7 If a word allows it: how a product change would look (not planned)
+
+The forms, owners and pins of §11.19.5 hold; RG2 adds to them:
+
+- **Form B (at the read) stays the one to weigh first.** The list shows the stay as one row; the rows inside it
+  and the rows shortly before it are listed under it, the second group marked "before it". Stored rows do not
+  change. Owner **backend-engineer** (`src/api/`, the episode list); the opened list under the row is
+  **frontend-engineer** (`web/`), a second task.
+- **The window needs no new constant with the own gap**: it is read from the stay row's evidence. With the day
+  it needs a name in `src/config.py` (**ml-engineer**, a second owner) or the reuse of D24a's constant across
+  kinds, which that pass must justify.
+- **Upload and live.** A grouping at the read does not depend on the path. The stay is written by the upload
+  and the timer (§11.19.5). Which paths write the `noise` rows was not read in this pass.
+- **What the grower sees:** one row "Sensor probably faulty, reading held at its physical limit" with, under
+  it, "noise on this channel shortly before". Nothing is deleted and nothing is renamed.
+- **The control set** sees stored rows; it passes R01 only if it adopts the rule as its way of counting: an
+  amendment of ADR-102 and a qa-engineer task.
+- **No production switch or Railway variable.** Eugene's typed word for the change and for the window.
+
+#### 11.22.8 What the probe cannot show
+
+- **Whether the noise before the stay was the same fault.** It is counted, not judged; it has no label (F116).
+- **Another site.** One file. A site whose clean weeks saturate for long has a longer gap and takes more.
+- **The product**: a view of stored rows is not the list.
+- **R04**: it matches nothing today in any view.
+- **The sample interval of the tenant file**: the R04 line uses the harness constant (`faults.py:55`).
+
+#### 11.22.9 Tasks, the Mac run, and whose word each step needs
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-RG-2` | qa-engineer | `limit_group_rg2_probe.py` and its tests: rule RG2, two arms, four views, the hidden and removed counts, the R04 check, the counts-only report | none (tests only) |
+| `T-RG-2c` | qa-engineer | Commit the M26 report as the orchestrator placed it | none (a record) |
+
+`T-RG-2c` needs `T-RG-2`. **M26** (free, read-only, no paid call, a person on Eugene's Mac), on `origin/main`
+after `T-RG-2` is merged. The brief says it is covered by Eugene's standing yes for free read-only Mac checks
+(2 Jan 12:48); this pass did not verify that.
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.limit_group_rg2_probe --out-dir "$HOME/grovsen-control-set-m26"
+```
+
+Bring back the printed lines and `control_set_limit_group_rg2_probe.json`; the orchestrator places it at
+`tasks/m26/control_set_limit_group_rg2_probe.json` of the main checkout (the next free number if M26 is taken).
+An architect pass for a product task needs a word of §11.22.6 that allows it **and Eugene's yes**.
+
+#### 11.22.10 Limits
+
+- Nothing was run and `origin/main` was not fetched (§11.22.1). Every count and time of day is the brief's or a
+  committed report's; none is a target. F113 and F117 are arithmetic.
+- **RG2 was written knowing R01's rows and knowing F113**: not a blind rule. That is why the day arm is scored
+  and not adopted (D135).
+- The family of D133 is the architect's reading of "another anomaly family"; it types three target names.
+- The hidden measure by case sees only rows a case matched; a real event outside every case is seen only when
+  it has a label.
+- `match_removed`, `r01_fails`, the day arm, `not_family` and `starts_before_window` are the architect's, not
+  the brief's.
+- Whether a stored stay row of a scratch upload holds `merge_gap_hours` as read at `pinned_at_limit.py:327` is
+  not measured; without it the arm `own_gap` reads `not_comparable`.
+- No score and no test count is briefed.
