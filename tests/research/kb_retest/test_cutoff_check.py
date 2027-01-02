@@ -279,6 +279,17 @@ def _go(s: dict[str, Any], client: FakeClient, *extra: str, raw: bool = True, go
     return cc.main(_argv(s, *extra, raw=raw, go=go), provider_factory=factory, sleep=_no_sleep)
 
 
+@pytest.fixture(autouse=True)
+def forced_ai_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the provider's FORCED_TOOL_TASKS to {"ai_review"} for every test here (ADR-124 D4).
+
+    The runner tests pin the request shape of ADR-122 themselves and never read the provider's
+    production value, which ADR-124 D1 sets to frozenset(). A test that sets its own value with
+    monkeypatch.setattr runs after this fixture and wins.
+    """
+    monkeypatch.setattr(anthropic_mod, "FORCED_TOOL_TASKS", frozenset({"ai_review"}))
+
+
 @pytest.fixture
 def live(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("LLM_PROVIDER", "LLM_ENABLED", "LLM_MAX_SERIES_LEN", "LLM_ANTHROPIC_MODEL"):

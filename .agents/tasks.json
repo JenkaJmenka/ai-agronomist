@@ -12395,8 +12395,8 @@
       "notes": "NEW 2027-01-02 (architect; ADR-124 D4). Effort: XS. Owner: qa-engineer (tests/ row; claude-opus-5-5, .claude/agents/qa-engineer.md); tests/research/kb_retest/ is qa-engineer's since KB2-3. Base origin/main. Merged on its own BEFORE CUT-11, so the revert never leaves a red branch and never needs a stacked PR (ADR-124 D4, instead of the ADR-123 D6 form). After CUT-11 the runner refuses a real run (its guard needs 'ai_review' forced): correct, it would measure a request the product no longer sends; CUT-12 rebuilds it for the cap check. NOT VERIFIED by the architect (no shell): any command; that no test of the file other than those using the real provider value is affected. No test count is briefed.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {
