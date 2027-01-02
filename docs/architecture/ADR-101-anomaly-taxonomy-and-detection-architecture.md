@@ -5658,3 +5658,227 @@ checked.
 - The label step measures every stored `stuck_tolerant` and pair row of the real upload, as in M21 and M22;
   its run time is not known here.
 - No score and no test count is briefed.
+
+### 11.20 Note of 2027-01-02: R01's label end 08:50 cannot be stored as briefed; it needs one more answer from Eugene (no task planned)
+
+Goal: the brief `analysis/detection-refactor/r01-label-end-brief-2027-01-02.md`. Eugene typed on 2 Jan 10:35 UTC
+"Місяць вологості - згоден": the month at 100 % ends 2026-12-25 08:50 (last sample at the limit), not the
+stored 07:15. The brief asks for one qa-engineer task that sets R01's `period.end` and `expected.period.end` to
+`2026-12-25T08:50:00+00:00`, tolerance unchanged, `set_version` 3, and a note that names the date and 08:50.
+
+**Result: no task is added to `.agents/tasks.json`.** Read in this checkout, the edit as briefed makes the
+committed set invalid, and every valid form of it changes a tolerance, a type list or the meaning of the
+answer. Those are labels: Eugene's, not an agent's (§11.19.7). Plan only; the architect has no shell, nothing
+was run.
+
+Read for this pass: the brief; §11.19; `tests/research/control_set/cases.json:1-60`, `:156-203`;
+`schema.py:204-404`; `test_schema.py:100-224`, `:378-390`; `ai_check/test_episodes.py:203-218`; ADR-102 D2
+(`:100-131`), §5 (`:462-524`), §11.2 and §11.3 (`:786-840`); Grep over `tests/`, `docs/`, `scripts/`, `.github/`
+for `07:15`, `R01`, `cases_sha256`, `set_version`, `cases.json`. **Not read:** `limit_group_probe.py` and its
+test (task `T-RG-1` is `done`, but neither file is in this checkout, so the checkout is behind `origin/main`
+or on another line; the orchestrator compares them); the M24 report; `charts.py` beyond its paths; `types.json`.
+
+#### 11.20.1 Findings
+
+- **F106. With the end 08:50 and the tolerance unchanged, R01 and R04 conflict and `load_cases` raises.**
+  R01's window would end 09:50 (08:50 plus `tolerance_end_hours` 1, `cases.json:40`). R04's window opens 08:35
+  (09:05 minus 0.5 h, `cases.json:166`, `:183`). Both are real, share `humidity`, count `*` and expect exactly
+  `1`. `schema._pair_conflicts` (`schema.py:375-388`) then asks whether one episode could pass both: the start
+  ranges are a month apart, so it returns a conflict, and `validate_cases` fails with "conflicting cases
+  (ADR-102 L6)" (`:329-331`). `schema.load_cases()` validates on every load, so every runner, probe and chart
+  command stops, and `test_committed_cases_and_types_files_are_valid` fails (`test_schema.py:126`). Today the
+  windows do not touch (08:15 against 08:35); ADR-102 §5 chose them so on purpose (`:517-518`).
+- **F107. The rule is right, not an accident.** With R01's window open to 09:50, R04's own step episode
+  matches R01 as a second episode. R01 and R04 could never both pass. This is F101 of §11.19.1, which the
+  validator also enforces; §11.19 did not say so.
+- **F108. No tolerance of R01 alone repairs it.** 08:50 is already after 08:35. The windows stay apart only
+  when R01's end tolerance plus R04's start tolerance is **under 0.25 h** (08:50 to 09:05).
+- **F109. The note may hold no digit** (`schema.py:224-225`; `test_schema.py:378-381`; ADR-102 D2). "Confirmed
+  on 2027-01-02, data end 08:50" cannot be written there. The date and the time live in this section, in the
+  commit and in `expected.period.end`; `confirmed_at` stays `2026-12-24` as the brief says.
+- **F110. `set_version` must rise to 4**, against the brief's "stays 3": ADR-102 D2 (`:114-117`) says a change
+  of any `expected` block raises it, and §11.3 needs a row that says what version 4 compares with. No test
+  pins the committed version (Grep: the tests type their own versions in hand-built files).
+
+The orchestrator can confirm F106 in the main checkout with one command (expected output `[('R01', 'R04')]`):
+
+```
+./venv/bin/python -c "import copy; from tests.research.control_set import schema as s; c=copy.deepcopy(s.load_cases()['cases']); r=next(x for x in c if x['id']=='R01'); r['period']['end']=r['expected']['period']['end']='2026-12-25T08:50:00+00:00'; print(s.conflicts(c))"
+```
+
+#### 11.20.2 The choice for Eugene
+
+| # | Option | What it costs | |
+|---|---|---|---|
+| A | Both ends 08:50, **and** R01 `tolerance_end_hours` and R04 `tolerance_start_hours` lowered so that they sum to under 0.25 h. Architect's proposal for the numbers: 0.1 and 0.1 (six minutes each; one sample is five). R01's window then ends 08:56 and R04's opens 08:59 | Two tolerances change, one of them R04's. The one episode of R01 must end within six minutes of 08:50, and R04's must start within six minutes of 09:05. **The score can move**: the stay (it ends 08:50 by the brief's figures) no longer lies in R04's window, so R04's count changes; what R01 and R04 then read is a Mac run's to say | **recommended** |
+| B | Both ends 08:50, tolerances unchanged, and the two cases stop counting `*`: each names its own types, with no type in common | Changes what R01 means ("one episode whatever its type", ADR-102 §5) and drops rows from both counts. A larger label change than the one Eugene answered | no |
+| C | Only `period.end` (the situation on the chart) becomes 08:50; `expected.period.end` stays 07:15, as R02 keeps two periods (ADR-102 `:490-492`) | Valid and no score change, but the expectation stays 1 h 35 min early: a single episode that ends 08:50 would still read `end_out_of_tolerance` (F102). It records the answer and does not use it | only if Eugene wants no tolerance touched |
+| D | Change rule L6 or the way a window matches | An amendment of ADR-102 D4, `schema.py`, `score.py` and a new meaning for every score. Not an XS task | no |
+
+The question to Eugene, in one line: *"08:50 with the 1 h end tolerance reaches into R04 (the step at 09:05),
+and the set refuses that. May R01's end tolerance and R04's start tolerance both become 0.1 h?"* His typed
+word for A (with his numbers), or for C, opens one architect pass that writes the task.
+
+#### 11.20.3 What that task will hold (fixed now, so the next pass is short)
+
+- **Owner and scope:** qa-engineer; `files_scope` is `tests/research/control_set/cases.json` alone.
+- **Pins, by Grep of 2027-01-02 in this checkout:** none to edit. No test types R01's end, its note or the
+  committed `set_version`. The tests that read the committed set (`test_schema.py:106-206`,
+  `ai_check/test_episodes.py:203-217`, `:381-387`, `ai_check/test_score.py:603-608`, the `schema.load_cases()`
+  calls in `test_pinned_probe.py`, `test_merge_probe.py`, `test_slope_probe.py`, `test_regime_probe.py`,
+  `test_pipe_regime_probe.py`, `test_setpoint_probe.py`) check validity, ids, counts of cases, label status or
+  a hash computed from the file at test time. They pass on any valid set. `charts.py` reads the file at run
+  time and has no stored period. No doc outside `docs/architecture/` names the end 07:15.
+- **The hash:** `cases_sha256` changes. The nine committed `control_set_*.json` files under
+  `tests/research/results/` keep the old hash and version 3 and are **not edited**; no test compares them
+  with the file. Tools refuse a stored score of another hash: `leave_one_out.py:336-338` and
+  `ai_check/episodes.py:120-122`. A run after the change needs a fresh `control_set_score.json` of the same
+  run (the one command `run_all` makes it).
+- **`limit_group_probe` (M24):** it types the stored end 07:15 and reads `not_comparable` once the label
+  differs (§11.19.4, by design). Its spec says no test of it reads the committed set; not verified here. It is
+  not edited; its committed report stays the record of version 3.
+- **Note text (no digit):** `cause open. Confirmed signal or silence; period end confirmed by Eugene as the
+  last sample at the limit; period start not confirmed.` It keeps `cause open`, so `schema.py:256-257` holds.
+- **ADR-102:** the same architect pass amends §5 (`:472`, `:498`, `:517`, `:568`), D2 and §11.3 (version 4).
+- **Expected effect:** under C, no score change. Under A, R01 still fails on `count` by the brief's figure of
+  21 matched rows (not measured by this pass), and R04 may move (row A above). No number is briefed.
+- **Nothing else is built.** No `src/` file, no probe, no switch, no Railway variable.
+
+#### 11.20.4 Limits
+
+- F106 to F108 are read from `schema.py` and `cases.json` of this checkout and are arithmetic; the command
+  above measures F106. If `schema.py` on `origin/main` differs, this note is void and the brief's task stands.
+- The pin list is a Grep of a checkout that lacks at least the two `T-RG-1` files.
+- The numbers 0.1 and 0.1 are a proposal for a question, not a label and not a target.
+
+### 11.21 Amendment of 2027-01-02: option A of §11.20.2 is taken; R01 ends 08:50, two tolerances become 0.1 h, `set_version` 4 (task `T-R01-END`)
+
+Goal: the update of 2 Jan 10:41 UTC at the end of `analysis/detection-refactor/r01-label-end-brief-2027-01-02.md`.
+The coordinator chose option A under Eugene's standing rule "take the recommended one". **Eugene typed the end
+08:50 himself (10:35 UTC); the two tolerances are the coordinator's choice under that rule, not his typed
+numbers.** The note of R01 says so, and ADR-102 §12 records it.
+
+Plan only; one task; nothing under `src/`, no probe, no switch, no Railway variable. The ADR-102 text is amended
+by this pass (its §12, with D2, §5 and the row of §11.3).
+
+#### 11.21.1 What this pass read, and the state of `origin/main`
+
+**The architect has no shell: `git fetch` was not run by this pass.** What was read instead:
+
+- `.git/logs/refs/remotes/origin/main`: the last stored fetch moved `origin/main` to `c2027ea4` at 10:36 UTC of
+  2 Jan, five minutes before this dispatch. Whether the remote has moved since is not known.
+- The main checkout is on `claude/project-thread-255m40` (`d5e1a149`) and is **not** `origin/main`: it holds
+  neither `limit_group_probe.py` nor `control_set_single_noise_probe_product.json`.
+- **The pins were therefore read in the worktree `.claude/worktrees/T-RG-1`**: branch `agent/T-RG-1`, created
+  from `origin/main` `f41880ef` at 08:04 UTC of 2 Jan, plus the two probe files of `T-RG-1`. It is the nearest
+  tree to `origin/main` a Read can reach. What `origin/main` gained between `f41880ef` and `c2027ea4` was not
+  read. **Step 0 of the task re-measures every pin on `origin/main` itself**, so a difference stops the worker
+  instead of passing unseen.
+
+Read in that worktree: `cases.json` (R01, R04 whole; the ids, periods, channels and tolerances of all 23 cases);
+`schema.py` whole; `test_schema.py:1-235`; `ai_check/test_episodes.py:16-20`, `:94-107`, `:203-218`, `:368-387`;
+`ai_check/test_score.py:599-610`; the `schema.load_cases()` calls of `test_merge_probe.py:521-532`,
+`test_pinned_probe.py:480-486`, `:514-530`, `test_setpoint_probe.py:616-652`; Grep over `tests/` for
+`CASES_PATH`, `load_cases(`, `cases.json`; over `tests/research/control_set/test_*.py` for `results/`; over
+`docs/` (outside `docs/architecture/`) and `scripts/` for `07:15`, `cases_sha256`, `control_set`; over
+`.github/workflows/` for `tests/research`; `charts.py` (its period and tolerance lines); `run_all.py` (its
+arguments). **Not read:** the M24 report (not committed, `T-RG-1c` is `todo`, no file under `tasks/m24/`);
+`score.py` (F99 of §11.19.1 is taken as read there); the nine result files; `limit_group_probe.py` beyond its
+`--cases` default and its report keys.
+
+#### 11.21.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D124 | The label | **R01 `period.end` and `expected.period.end` = `2026-12-25T08:50:00+00:00`** (Eugene, 2 Jan 10:35 UTC). Start unchanged (17:45, not confirmed) | Option C (only `period.end`): records the answer and does not use it (§11.20.2) |
+| D125 | The tolerances | **R01 `tolerance_end_hours` 1 -> 0.1; R04 `tolerance_start_hours` 0.5 -> 0.1.** Sum 0.2 h, under the 0.25 h of F108. R01's window then ends 08:56 and R04's opens 08:59; one sample is five minutes. R01's start tolerance (6) and R04's end tolerance (1) stay | Unequal numbers (0.2 and 0, or 0 and 0.2): a tolerance of 0 fails an episode one sample off. Larger numbers: the set refuses them (F106) |
+| D126 | `set_version` | **4** (ADR-102 D2: an `expected` block changes). The row of ADR-102 §11.3 says what version 4 compares with | 3, as the first brief said: two score files of one version with different expectations |
+| D127 | The note of R01 | `cause open. Confirmed signal or silence; period end confirmed by Eugene as the last sample at the limit; period start and tolerances not confirmed.` No digit (F109); keeps `cause open` (`schema.py:256-257`). **"and tolerances" is added to the text of §11.20.3**: the tolerances are the coordinator's | The date and the time in the note: the validator rejects a digit |
+| D128 | What stays | `label_status`, `confirmed_by`, `confirmed_at` (`2026-12-24`) of both cases; R04's note (`period limits not confirmed` is still true of R04); every other case; `types.json` | A new `confirmed_at`: the field dates the signal-or-silence answer; the end's date lives here and in the commit |
+| D129 | The edit | **By hand, six lines of `cases.json`** (`:2`, `:24`, `:37`, `:40`, `:46`, `:183` in the tree read). No re-serialising: a rewritten file would hide the change in a diff of a thousand lines | `json.dump` of the loaded document |
+| D130 | Scope | **`tests/research/control_set/cases.json` alone**, qa-engineer. No pin moves by reading (§11.21.3). A test that fails is reported, not edited | Listing test files "in case": a scope wider than the finding invites an edit of a test toward the new file |
+| D131 | The score | **Not part of the task.** A free Mac run by the orchestrator reads it (§11.21.5). No figure is briefed | A score in the acceptance: the architect has none |
+
+#### 11.21.3 Pins, listed up front (tree of §11.21.1; line numbers of that tree)
+
+| What | Where | Moves? |
+|---|---|---|
+| Validity, 23 cases, 19 types, no conflict | `test_schema.py:120-127` | no: the new set is valid by reading (below); the counts do not change |
+| Ids, kinds, channels of real cases | `test_schema.py:130-147` | no |
+| Generated cases and G09, G05 | `test_schema.py:150-206` | no: no generated case is touched |
+| A hash computed from the file at test time | `ai_check/test_episodes.py:217`; `test_merge_probe.py:530`, `test_pinned_probe.py:522`, `test_setpoint_probe.py:625`, and the same line in `test_slope_probe.py`, `test_regime_probe.py`, `test_pipe_regime_probe.py` | no: both sides are computed in the test |
+| The committed file is read and not written | `ai_check/test_episodes.py:372-387`, `ai_check/test_score.py:603-608` | no |
+| The committed cases through an upload of fixture A | `test_merge_probe.py:521-532`, `test_pinned_probe.py:514-530`, `test_setpoint_probe.py:616-652`, and the like tests of the slope, regime and pipe probes | **by reading no**: each asserts a verdict word of the module and shapes, no count. **Not proven**: fixture A holds the days around 25 Dec, so R01 and R04 are scored on it with the new windows; step 0 and the package run of the task measure it |
+| The committed `set_version` | none (Grep: tests type versions only in files they build) | no |
+| R01's end, its note, either tolerance as a literal of the committed set | none in `tests/`; `limit_group_probe.END_STORED` is the probe's own constant | no test reads the committed set against it (verifier of `T-RG-1`, its evidence line on `cases.json`) |
+| `charts.py` | reads the file at run time (`:67-85`, `:148-149`, `:340-371`); no stored period | no; the next chart of R01 shows the shaded period to 08:50 |
+| Docs | none outside `docs/architecture/` names the end 07:15 (Grep of `docs/`, `scripts/`) | no |
+| CI | `tests/research` runs in `research-tests.yml` (`pytest (research)`), not in `backend-tests.yml` | the task's PR needs **that** job green as well |
+| Result files | the `control_set_*.json` files under `tests/research/results/` carry older hashes and versions 2 or 3; no test compares them with the file | **not edited** |
+
+Validity by reading (`schema.py:348-394`): R01's window becomes 24 Nov 11:45 to 25 Dec 08:56; R04's 25 Dec
+08:59 to 10:35. They no longer intersect, so `_pair_conflicts` returns False for the pair. R01's window grows
+by 41 minutes at its end (08:15 to 08:56); the only other real case that expects `humidity` there is R04 (R11
+to R13 are weeks of February, May and July; R02, R06, R07 and R14 do not expect `humidity`, and no case has it
+as a silent channel). R04's window only shrinks.
+
+#### 11.21.4 How a run after the change differs
+
+- **A new `cases_sha256` and `set_version` 4** in every report.
+- `leave_one_out.py:337-338` and `ai_check/episodes.py:120-122` refuse a stored score of another hash: a tool
+  that pairs a score with the cases needs a `control_set_score.json` of the same run (`run_all` makes it).
+- **`limit_group_probe` reads `not_comparable`** from then on (its first end constant no longer equals the stored
+  end; §11.19.4, by design). **Mac run M24 has not been brought back** (no file under `tasks/m24/`). If M24 is
+  still wanted as a measurement, it runs on `origin/main` **before** `T-R01-END` is merged; after the merge its
+  word is `not_comparable` and `T-RG-1c` would record only that. The orchestrator decides the order; the plan
+  does not wait for it.
+- Every earlier probe report stays the record of version 3 and is not edited.
+
+#### 11.21.5 Expected effect, and the Mac run (the orchestrator's, free; not a task)
+
+- **R01: still fails on `count`** by the brief's figure of 21 matched rows (not measured by this pass; no
+  target). The noise row before the stay still lies in the start window (F100).
+- **R04 may move, either way.** The rows that end 08:50 (the stay and the last `stuck_fault` row, by the
+  brief's figures) no longer reach R04's window, so its matched count can fall. And its one episode must now
+  start within six minutes of 09:05: a step episode that starts earlier than 08:59 or later than 09:11 reads
+  `start_out_of_tolerance`. What R04 reads is the run's to say.
+- **No other case can move by the rule's form**: a per-case line depends on the case's own `expected` block and
+  the stored episodes (F99), and only R01 and R04 change.
+
+The run, by a person on Eugene's Mac, with Eugene's words for a free Mac run (command of ADR-102 D9):
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.run_all --out-dir "$HOME/grovsen-control-set-v4"
+```
+
+Reading, fixed now:
+
+1. The reference is a version 3 score **of the same product code**. `T-R01-END` changes no product file, so a
+   `run_all` on `origin/main` just before the merge (another out-dir) is that reference. If the orchestrator
+   uses an older version 3 score instead, detector changes merged since are mixed in, and step 3 cannot be read.
+2. A change of R01's or R04's line between the two is **the effect of the label** and is reported as such,
+   apart from every detector gain. It is not a gain of detection.
+3. **If any other case differs, stop**: by the rule's form it cannot, so either the two runs are not of the same code
+   or the reading above is wrong. Architect pass with both files.
+
+Committing the version 4 score is **not planned here**. It needs one decision first: a new file name (the
+committed `control_set_score.json` is the version 2 record of ADR-111 §9 and is not overwritten). A record task
+of the `-c` pattern follows when the orchestrator has the file and names the run.
+
+#### 11.21.6 Task
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-R01-END` | qa-engineer (`tests/`) | Six lines of `cases.json`: D124 to D127 | none in the product; the control set's expectations for R01 and R04 |
+
+#### 11.21.7 Limits
+
+- No fetch and nothing run by this pass (§11.21.1). The pins are a reading of a tree behind `c2027ea4`
+  (by how many commits is not known); step 0 of the task is the measurement.
+- The tolerances 0.1 and 0.1 are not Eugene's typed numbers. If he names others, that is a set change of its
+  own (version 5).
+- Six minutes is one sample and a minute. An episode that a later product change moves by two samples at the
+  end of the stay or at the step fails R01 or R04 on tolerance although the detection is right; such a line is
+  read against the proposal, not against Eugene's label (ADR-102 §11.4).
+- That 08:50 is UTC is the brief's statement, as in §11.19.8.
+- No score and no test count is briefed.

@@ -9,6 +9,8 @@
   **Amended 2026-12-24**: Eugene confirmed signal or silence for the 14 real cases R01 to R14 (not their period
   limits); `set_version` 3 marks the label state; task `CS-12`. The record is §11. D2, L4, §5 and §8 are updated;
   the examples of §4 still show version 2.
+  **Amended 2027-01-02**: Eugene confirmed the end of R01 (25 Dec 08:50); R01's end tolerance and R04's start
+  tolerance become 0.1 h; `set_version` 4; task `T-R01-END`. The record is §12; D2, §5, §5.1 and §11.3 are updated.
 - Date: 2026-12-23
 - Deciders: Eugene (goal, labels); architect (design, tasks)
 - Tasks: `CS-1` .. `CS-9` and `CS-12` in `.agents/tasks.json`, all qa-engineer, all under
@@ -111,7 +113,7 @@ of Eugene that names the case ids; that edit is a later task, not planned here. 
 that message exists for R01 to R14, and CS-12 is the task. `confirmed_by_eugene` on these 14 means "signal or
 silence confirmed", nothing more; the note of each case says so. G01 to G09 stay `proposed`.)**
 
-`set_version` is 2 (it was 1 until CS-9) **and becomes 3 with CS-12 (§11)**. A change of any `expected` block, a
+`set_version` is 2 (it was 1 until CS-9) **and becomes 3 with CS-12 (§11) and 4 with `T-R01-END` (§12)**. A change of any `expected` block, a
 case added or removed, **or a change of the label state** raises it. (Until §11 the rule was "confirming a label
 without changing `expected` does not raise it". It is reversed: a score file must tell which label state it was
 taken on, and the version is the field a person reads; the hash alone says "different", not "what".) Every score
@@ -469,10 +471,10 @@ Real, 14. Times UTC. "ct" = `count_types`; tolerance in hours start/end; "silent
 
 | id | type | title | expected channels | expected period | episodes | ct | tol | ref | note |
 |---|---|---|---|---|---|---|---|---|---|
-| R01 | stuck_fault | Humidity saturated for a month | humidity | 2026-11-24 17:45 -> 2026-12-25 07:15 | 1 | * | 6/1 | F | `cause open` |
+| R01 | stuck_fault | Humidity saturated for a month | humidity | 2026-11-24 17:45 -> **2026-12-25 08:50** (until `T-R01-END`: 07:15; §12) | 1 | * | **6/0.1** (until `T-R01-END`: 6/1) | F | `cause open` |
 | R02 | setpoint_excursion | Cold weeks, air far below the heating setpoint | temperature | 2026-11-12 00:00 -> 2026-12-25 00:00 | 1 | * | 48/24 | F | `cause open` |
 | R03 | pair_air_canopy | Steady plant to air offset at night | temperature, measured_plant_temp | 2026-12-26 16:00 -> 2026-12-30 09:00 | 0 | pair_air_canopy | 0/0 | F | |
-| R04 | statistical | Humidity step down in one sample | humidity, measured_hd | 2026-12-25 09:05 -> 2026-12-25 09:35 | 1 | * | 0.5/1 | F | |
+| R04 | statistical | Humidity step down in one sample | humidity, measured_hd | 2026-12-25 09:05 -> 2026-12-25 09:35 | 1 | * | **0.1/1** (until `T-R01-END`: 0.5/1; §12) | F | |
 | R05 | statistical | Heating pipes switching on and off | measured_pipe_1_temp, measured_pipe_2_temp | 2026-12-03 00:00 -> 2026-12-10 00:00 | 0 | statistical | 0/0 | F | |
 | R06 | statistical | Deficit rises with the midday sun | measured_hd | 2026-10-19 00:00 -> 2026-10-26 00:00 | 0 | statistical | 0/0 | F | |
 | R07 | statistical | Small deficit changes near saturation | measured_hd | 2026-12-04 00:00 -> 2026-12-12 00:00 | 0 | statistical | 0/0 | F | |
@@ -496,6 +498,7 @@ Why these, and what to look at on the charts:
 - R01: findings Part 1 item 2 and Part 2 "Missed". The start has a `noise` episode about 3.5 h earlier (Part 3):
   inside the 6 h start tolerance, so it counts as a second piece. Deliberate; Eugene may narrow it. Unchanged by
   the amendment: one episode for the humidity at saturation from 24 Nov 17:45 to 25 Dec 07:15, whatever its cause.
+  **(§12, 2027-01-02: the end is 25 Dec 08:50, the last sample at the limit, confirmed by Eugene.)**
 - R02 and R14 are **the same condition** (the air far below the heating setpoint), stated twice on purpose:
   - **R02 says "one piece"**: exactly one episode of any type on `temperature` for the cold period. Nightly pair
     episodes and flat-line pieces list `temperature` and count here, so today it fails on the count.
@@ -515,7 +518,9 @@ Why these, and what to look at on the charts:
 - R03: the four nights checked on the chart (Part 1 item 1). Only `pair_air_canopy` is counted. The 68 h episode
   of 23-26 Dec may reach into the window; the chart will show whether 16:00 is the right start.
 - R04: Part 1 item 3. R01's window ends at 08:15 (end tolerance 1 h) and R04's starts at 08:35 (start tolerance
-  0.5 h), so the end of the plateau and the step are never counted for each other.
+  0.5 h), so the end of the plateau and the step are never counted for each other. **(§12, 2027-01-02: with
+  R01's end at 08:50 the two tolerances are 0.1 h each: R01's window ends at 08:56 and R04's starts at 08:59. The
+  rule of this line is kept, the room for it is three minutes.)**
 - R05, R06, R07: Part 3. Weeks that hold the named examples (3 Dec and 9 Dec pipe steps; 21 Oct; 6 and 9 Dec).
   Only `statistical` is counted, so a resting-pipe `stuck_tolerant` episode does not decide these cases.
 - R08-R10: three of the nine temperature `stuck_tolerant` episodes the REAL-1 rules call true
@@ -565,7 +570,7 @@ the cases to read for it, as the committed `cases.json` holds them:
 
 | Case | What it is | What it says about a humidity rule |
 |---|---|---|
-| R01 | **Real saturation**: humidity at its upper limit from 24 Nov 17:45 to 25 Dec 07:15 (`cases.json:15-60`); exactly one episode of any type; `cause open` | whether a month at the limit is one episode, many pieces or silence. See open question 9: a rule that calls the limit a rest gives silence, and R01 reads silence as missed |
+| R01 | **Real saturation**: humidity at its upper limit from 24 Nov 17:45 to 25 Dec 07:15 (25 Dec 08:50 from `T-R01-END` on, §12) (`cases.json:15-60`); exactly one episode of any type; `cause open` | whether a month at the limit is one episode, many pieces or silence. See open question 9: a rule that calls the limit a rest gives silence, and R01 reads silence as missed |
 | R11, R12, R13 | Normal winter, spring and summer weeks; `humidity` is one of the six channels; no episode of any type | the false-alarm side: a flat night at a usual level must stay silent. R13 (week 28) is the summer one |
 | G05 | **A really stuck sensor, by construction**: humidity held at its onset value for a day, no jitter, week 30 day 3, 1 Aug 02:00 | a frozen sensor is still found. Counts every type, so read its `matched_by_source` line: today's exact flat-line rule `stuck_fault` can pass it without the per-site stuck check (`baseline_rules.md:112`, `:127`) |
 | G09 | The same kind of freeze with jitter at 7 Sep 02:00, the onset where the fault check lost its faults; only the stuck types count | the deciding case: it passes only when a stuck check reports the freeze at that onset |
@@ -829,6 +834,7 @@ holds the gate's raw output (run on `5f0c9331`, 2026-12-24); whether its verifie
 | 1 | 22 cases (CS-1) | no score exists |
 | 2 | G09 added, G08 moved (CS-9). **The run-1 baseline is of this version** | not comparable: a case more, an expectation moved |
 | 3 | The labels of R01 to R14 and their notes (CS-12). **The labels changed, not the expectations** | **comparable** in `total`, `by_type` and every per-case line: every `expected` block, period, tolerance, channel, type, id and the order of the cases are equal, and CS-12's acceptance proves it by comparing the two files key by key. **Not comparable:** the `confirmed` block (0 of 0 on version 2; of 14 cases on version 3) |
+| 4 | R01's end 25 Dec 08:50, R01's end tolerance and R04's start tolerance 0.1 h (`T-R01-END`, §12). **Two `expected` blocks changed** | **comparable per case for the 21 cases other than R01 and R04**: their `expected` blocks, ids and order are equal, and a case's line depends on its own block and the stored episodes only. **Not comparable:** the lines of R01 and R04, and therefore `total`, `confirmed` and the `by_type` lines that hold them, unless the two cases are taken out of both sides. A change of R01 or R04 between a version 3 and a version 4 score of the same product code is the effect of the label, not a detector gain |
 
 So the run-1 baseline counts (9 of 23, and each case's line) stay the figures a later run is compared with. The
 rule of ADR-111 §9.1 ("if Eugene corrects a label, the baseline and every change merged since are scored again")
@@ -889,3 +895,39 @@ What the amendment costs:
   sentence leaves the notes and the version rises again; that is a later task.
 - 14. (New) G01 to G09: the fault is known by construction, the expectation "one or more within one hour" is
   still the architect's (D2). Not asked on 2026-12-24.
+
+## 12. Amendment of 2027-01-02: the end of R01 is 25 Dec 08:50; two tolerances; `set_version` 4 (`T-R01-END`)
+
+The reasoning, the pins and the reading of the next run are in ADR-101 §11.20 and §11.21. This section is the
+record for the set.
+
+**What Eugene confirmed.** On 2 Jan 2027, 10:35 UTC, he typed "Місяць вологості - згоден" to: the month at the
+limit ends 2026-12-25 08:50 (last sample at the limit; the first below it is 08:55), not 07:15. This answers
+the end of R01's period in question 13 of §11.6. **Not confirmed by him:** R01's start (17:45), "exactly one"
+for R01, every tolerance, and anything of R04.
+
+**What follows from it, and who chose it.** With the end 08:50 and the tolerances as they were, R01's window
+reaches R04's and the validator refuses the set (rule L6; ADR-101 §11.20.1 F106). The coordinator chose option A
+of ADR-101 §11.20.2 under Eugene's standing rule "take the recommended one":
+
+| Field | Version 3 | Version 4 |
+|---|---|---|
+| R01 `period.end`, `expected.period.end` | `2026-12-25T07:15:00+00:00` | `2026-12-25T08:50:00+00:00` |
+| R01 `expected.tolerance_end_hours` | 1 | 0.1 |
+| R04 `expected.tolerance_start_hours` | 0.5 | 0.1 |
+| R01 `note` | `cause open. Confirmed signal or silence only; period limits not confirmed.` | `cause open. Confirmed signal or silence; period end confirmed by Eugene as the last sample at the limit; period start and tolerances not confirmed.` |
+| `set_version` | 3 | 4 |
+
+Nothing else changes: not R04's note, no label field, no `confirmed_at`, no other case, not `types.json`, not
+`schema.py`.
+
+| Option | Cost | Taken |
+|---|---|---|
+| **A: end 08:50 and both tolerances 0.1 h** | Two tolerances change, one of a case Eugene did not speak about. The one episode of R01 must end, and R04's must start, within six minutes of the label; one sample is five. R04's score can move | **yes** |
+| C: only `period.end` | No score change; the expectation stays 1 h 35 min early | no |
+| B, D | ADR-101 §11.20.2 | no |
+
+**Which scores compare:** the row of version 4 in §11.3. The committed score files are not edited.
+
+**Open after this amendment:** R01's start and "exactly one" (question 13); whether 0.1 h is the tolerance
+Eugene wants (his numbers would be version 5); the period limits of the other thirteen real cases.
