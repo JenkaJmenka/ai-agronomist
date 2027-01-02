@@ -12,11 +12,14 @@ hand-inserted anywhere here — a hand-built row would pin the fixture
 instead of the pipeline.
 
 The detection-time dataclasses are captured by spying on the real
-``group_alerts_into_episodes`` call inside that path: the upload response
+``group_alerts_into_episodes`` calls inside that path: the upload response
 schema drops two of the dataclass's fields (see the D3 note in
 ``test_episode_view_parity.py``), and building a ``StuckCarry`` in the test
 to call the grouper directly would risk the imputed-channel phantom-freeze
-trap described in ``test_anomaly_episode_persistence.py``.
+trap described in ``test_anomaly_episode_persistence.py``.  Every grouper
+call of the upload path is recorded in order.  The LAST is the final
+grouping, whose episodes reach the response; an earlier one is the grouping
+of the noise hits alone for rule SR1 (ADR-101 section 11.18).
 
 Consumed by ``tests/api/test_episode_view_parity.py`` and
 ``tests/api/test_recovery_tag_fixture_a.py``.
@@ -98,8 +101,11 @@ def _capture_detection_episodes() -> Iterator[list[list[Any]]]:
 
     The spy delegates to the production function with the production
     arguments and keeps only its result, so nothing about detection-time
-    grouping is simulated — it is the call ``finalize_scores`` makes,
-    observed.
+    grouping is simulated — they are the calls ``finalize_scores`` makes,
+    observed.  Every grouper call of the upload path is recorded in order:
+    the LAST is the final grouping, whose episodes reach the response; an
+    earlier one is the grouping of the noise hits alone for rule SR1
+    (ADR-101 section 11.18).
     """
     captured: list[list[Any]] = []
     real_grouper = upload_portions.group_alerts_into_episodes
@@ -151,11 +157,23 @@ async def _upload_fixture_a(session: AsyncSession) -> BothViews:
             persist_db=session,
         )
     await session.commit()
-    assert len(captured) == 1, f"expected one grouping call, saw {len(captured)}"
+    assert captured, "no grouping call was seen in the upload path"
+    final_grouping = captured[-1]
+    detection_episodes = [ep.to_dict() for ep in final_grouping]
+    response_episodes = [ep.model_dump(mode="json") for ep in response.episodes]
+    # The last call must BE what the response carries: a grouper call added
+    # later after the final one then fails here instead of feeding the pins.
+    assert [
+        (ep["channel"], ep["detector"], instant(ep["start_ts"]))
+        for ep in detection_episodes
+    ] == [
+        (ep["channel"], ep["detector"], instant(ep["start_ts"]))
+        for ep in response_episodes
+    ], "the last grouping call is not the one the response carries"
     return BothViews(
         session=session,
-        response_episodes=[ep.model_dump(mode="json") for ep in response.episodes],
-        detection_episodes=[ep.to_dict() for ep in captured[0]],
+        response_episodes=response_episodes,
+        detection_episodes=detection_episodes,
     )
 
 

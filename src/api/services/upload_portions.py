@@ -338,6 +338,37 @@ def _parse_iso_utc(ts: str) -> datetime:
 _HitT = TypeVar("_HitT", StatisticalAnomalyDetail, UploadHighAnomalyDetail)
 
 
+def _drop_single_noise_hits(
+    noise_details: list[UploadHighAnomalyDetail],
+) -> list[UploadHighAnomalyDetail]:
+    """Drop the noise hits whose grouper group is one instant (rule SR1).
+
+    The groups are those ``group_alerts_into_episodes`` forms of these hits
+    alone; every hit on the channel and at the instant of a group whose start
+    and end are the same instant is dropped, the rest (and any hit whose
+    timestamp does not parse) is kept in order (ADR-101 section 11.18). Upload
+    only: live is not affected.
+    """
+    single: set[tuple[str, datetime]] = set()
+    for episode in group_alerts_into_episodes(noise_details):
+        start = _parse_iso_utc(episode.start_ts)
+        if start == _parse_iso_utc(episode.end_ts):
+            single.add((episode.channel, start))
+    if not single:
+        return list(noise_details)
+
+    kept: list[UploadHighAnomalyDetail] = []
+    for hit in noise_details:
+        try:
+            instant = _parse_iso_utc(hit.timestamp)
+        except (ValueError, AttributeError):
+            kept.append(hit)
+            continue
+        if (hit.column, instant) not in single:
+            kept.append(hit)
+    return kept
+
+
 def _suppress_fault_window_hits(
     stat_details: list[_HitT],
     stuck_carry: StuckCarry | None,
@@ -738,6 +769,7 @@ def _finalize_scores_shared(
     noise_details = _suppress_fault_window_hits(
         noise_details, state.stuck.to_carry() if state.stuck is not None else None
     )
+    noise_details = _drop_single_noise_hits(noise_details)
 
     # Psychrometric suppression: suppress paired air-temperature +
     # humidity statistical alerts when measured HD confirms the pairing
