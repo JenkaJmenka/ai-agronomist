@@ -2349,6 +2349,8 @@ window (expected one). Otherwise the PR stays open and nothing is tuned.
 
 #### 11.8.7 Next in line: the R01 chain (not planned here)
 
+*Amended 2027-01-02: the grouping of the rows inside one stay is measured offline by §11.19 (rule RG1).*
+
 *Update 2026-12-28: Eugene answered for R01. The probe and step 1 are planned in §11.9; steps 2 and 3 stay
 unplanned.*
 
@@ -5410,3 +5412,249 @@ of the one commit (D110), then an architect pass. Nothing of SR1 changes after t
   that differ, and R13); the score check covers the rest as a count, not case by case.
 - After the merge upload and live differ for this alert form until D111 is answered.
 - No score and no test count is briefed as a target.
+
+### 11.19 Amendment of 2027-01-02: the rows inside one stay at the limit counted as ONE episode, for both ends of the R01 label, measured offline first (rule RG1; probe `T-RG-1`, record `T-RG-1c`; Mac run M24)
+
+Goal: the brief `analysis/detection-refactor/r01-group-probe-brief-2027-01-02.md` (coordinator order of 2 Jan
+07:33 UTC): the part of R01 that does not wait for the label. The brief's figures, **not measured by this
+pass** (it names the M17, M22 and M23 files as their source): R01 matches 21 rows on humidity today:
+`pinned_at_limit` 1 (24 Nov 22:00 to 25 Dec 08:50), `stuck_fault` 17 (first start 24 Nov 22:00, last end
+25 Dec 08:50), `stuck_tolerant` 2 (shadow), `noise` 1 (24 Nov 14:15 to 15:40). R01 expects exactly 1. The
+reading is 100 until 25 Dec 08:50. R04 shares 2 matched rows with R01.
+
+The question: if the rows that lie inside one stay at the limit were counted as one episode, does R01 pass,
+with the label end as stored (25 Dec 07:15) and with the end where the data leaves the limit (25 Dec 08:50);
+and is any other case, any silent week or any labelled true episode lost?
+
+Plan only. The architect has no shell: nothing was run and `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, `cases.json`, a switch, a flag or a Railway variable, and no product task is
+planned.** Read for this pass: the brief; §11.9 (`:2548-2819`), §11.10.1 to §11.10.4, §11.12 (to §11.12.8),
+§11.16 to §11.18 of this ADR; `tests/research/control_set/score.py`, `single_noise_probe.py`,
+`humidity_stuck_probe.py` (all three whole), `episodes.py:150-260`, `:440-562`, `run.py:185-227`,
+`leave_one_out.py:112-126`, `schema.py:14-78`, `noise_probe.py:380-495`, `types.json`, `cases.json` (R01, R04,
+R11 to R13, G05, G09); `src/api/services/site_detection_alerts.py:225-304`; the task records `T-HL-1` to
+`T-N1-2c`. **Not read:** ADR-102 and ADR-047 themselves (their rules are read as `score.py` and
+`noise_probe.label_rows` apply them); the M17 to M23 reports; `docs/refactor/why-10-cases-fail-2027-01-01.md`
+(the "1 Jan analysis" of the brief); `pinned_at_limit.py`; PR 479 (rule MG1 is not merged and nothing here
+depends on it); anything under `web/`.
+
+#### 11.19.1 What the score does with R01 today, and what grouping can and cannot change
+
+- **F99. "Exactly 1" is three tests in a fixed order** (`score.py:157-165`): the number of matched episodes
+  is 1; the one episode starts within `tolerance_start_hours` of the period start; it ends within
+  `tolerance_end_hours` of the period end. A match is any episode that shares a channel, has a counted type
+  and overlaps the period widened by both tolerances (`:68-98`). R01 counts every type on `humidity` with 6 h
+  before and 1 h after (`cases.json:26-41`).
+- **F100. The row before the stay still counts.** The brief's `noise` row (14:15 to 15:40) lies inside R01's
+  widened window (it opens 6 h before 17:45) and before the stay (22:00). The brief rules that it is not
+  grouped. **On the brief's own figures R01 then matches 2 episodes and fails on `count` with either label
+  end.** Arithmetic on reported figures, not a measurement.
+- **F101. The later end widens R01's window into R04.** With the end at 08:50 and 1 h after it, R01's window
+  runs to 09:50. R04's period is 09:05 to 09:35 on `humidity` and `measured_hd` (`cases.json:165-185`). Every
+  humidity row of R04's event then matches R01 too. And with either end, the group (it ends 08:50) overlaps
+  R04's window (it opens 08:35), so R04 still matches it beside its own row. This is the interlock of the
+  1 Jan analysis; grouping does not remove it. Arithmetic, not measured.
+- **F102. Without the row of F100, the end decides.** A group that ends 08:50 is 1 h 35 min after 07:15: it
+  would read `end_out_of_tolerance` with the stored end and be inside the tolerance with 08:50. The start
+  (22:00 against 17:45) is inside 6 h.
+- **F103. What a group can do to other cases, by the rule's form.** When every grouped row lies inside the
+  stay, the group has the stay's channel, a span that covers each row and every source of its rows. So a
+  case that matched one of the rows matches the group: **a `1+` case cannot lose its match and a `0` case
+  cannot be gained.** Two things can still move: a case that counts exactly 1 (R01, R04), and a case that
+  counts **named types**: the group carries the stuck sources over the whole stay, so it can match a window
+  where only the `pinned_at_limit` row lay (G09 counts the two stuck types only, `cases.json:1049-1064`). The
+  second is a false gain; the probe has a word for it (`wider`, the word of §11.12.4).
+- **F104. Nothing is dropped.** RG1 is a way of counting, not a filter: every stored row is either unchanged
+  or inside exactly one group. A labelled true `stuck_tolerant` row inside a stay is *absorbed*, not lost;
+  a `pair_air_canopy` row can never be grouped (its source is not one of the three).
+- **F105. The product already has one rule of this family, the other way round.** An alert-mode
+  `stuck_tolerant` episode that a `stuck_fault` row covers gets no alert row
+  (`site_detection_alerts.py:270-296`). Nothing joins rows to a `pinned_at_limit` row (§11.10.4 F21); that is
+  steps 2 and 3 of §11.9.4 and R3 of §6, not built.
+
+#### 11.19.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D115 | Form of the arm | **A second view of the stored episodes of each upload, in one process** (as D92, D98): the view `grouped` replaces each stay and its rows by one episode | A child that patches the alert writer or the list: a product change in test code through a private seam |
+| D116 | What a stay is | **A stored `pinned_at_limit` row** (site table, that source alone, one channel). Its span is the window; no number is typed and no channel key or quantity is named: the kind exists for relative humidity only (rule D25) | The key `humidity` (a vendor name). A window derived from the readings: that is the kind's own job, already done |
+| D117 | Which rows join | Rows on exactly the stay's channel whose sources are all among `pinned_at_limit`, `stuck_fault`, `stuck_tolerant` and whose span overlaps the stay's (closed spans), as the brief words it. **A row of any other source, or with one more source, or on another or a second channel, stays its own episode** | "Every row on the channel inside the stay": the brief excludes the noise row, and a noise or pair row says another thing than "held at the limit" |
+| D118 | The group's span | **The stay's span** (the brief: "the span of the pinned_at_limit row is the window"). A joined row that starts before the stay or ends after it is counted (`beyond`), and any such row stops the reading (`member_beyond_span`): the group would then say less than its rows | The union of the spans: a stuck row that reaches outside the stay would move the start or the end of the one episode R01 is judged on, and widen the group into other windows |
+| D119 | The two label ends | **Two typed constants** (the question's fixed input): `2026-12-25T07:15:00+00:00` and `2026-12-25T08:50:00+00:00`. The first must equal R01's stored end, else `not_comparable`. The second is set on **a deep copy of the loaded cases**, in `period.end` and `expected.period.end` of R01 only; the tolerances stay. `cases.json` is not written. **Which end is right is Eugene's open point** (`cases.json:46`: "period limits not confirmed"); the probe reports both and chooses none | Reading "the data end" from the readings: a second rule. Editing `cases.json`: a change of the set (ADR-102), and Eugene has not answered |
+| D120 | **Added by this pass: a fourth score** | The brief names three arms (today; grouped; grouped with 08:50). The probe also scores **today with 08:50**, so that each grouped score is compared with today under the same label. Otherwise the effect of the label (F101) and of the grouping cannot be told apart | Three scores only: a case "gained" in the third arm could be the label's doing |
+| D121 | Labelled true episodes | **Lost = dropped, which cannot happen** (F104; checked as `row_lost`). **Absorbed** true, false and unclear `stuck_tolerant` rows are counted and go to Eugene with any word; they are not a condition | Absorbed true rows as a stop word (D95's strictness): HL1 removed rows, RG1 keeps them inside an episode that says "sensor probably faulty" |
+| D122 | The reading, fixed before the run | Eleven words in a fixed order (§11.19.4), among them the brief's two (`r01_only_0850`, `r01_both`) and, for completeness, `r01_only_0715` and `r01_fails_both` | The brief's two words alone: F100 says neither is the expected one |
+| D123 | Run form, place, owner | One process, two uploads, no switch, no child, **one Mac command**. A new module `limit_group_probe.py` with its test file; it calls `noise_probe.make_probe(rule=False, labels=True)` as its probe callable and the helpers of `run.py`, `score.py`, `leave_one_out.py`, `humidity_stuck_probe.same_row`, and edits none. qa-engineer (`tests/`; the row "ml-engineer (research)" does not name `tests/research/control_set/`) | An arm in an existing probe: their report shapes are committed |
+
+#### 11.19.3 Rule RG1, exactly
+
+- **Anchor (a stay):** a normalised episode (`episodes.py:171-174`) whose `table` is `site_detector_episodes`,
+  whose `sources` are exactly `['pinned_at_limit']` and whose `channels` are a list of exactly one key. Any
+  mode. Anchors are taken in the order of their start instant, then input order.
+- **Member:** an episode that is not an anchor, whose `channels` are exactly the anchor's one key, whose
+  `sources` are not empty and all among `pinned_at_limit`, `stuck_fault`, `stuck_tolerant`, and whose span
+  overlaps the anchor's: `row.start <= anchor.end and row.end >= anchor.start`, compared as instants. Any
+  table, any mode. A row that overlaps two anchors joins the first.
+- **Beyond:** a member that starts before its anchor's start or ends after its anchor's end.
+- **Not grouped, and unchanged:** every other episode. Two kinds of them are counted per upload because they
+  overlap an anchor on its channel: *mixed* (a source of the three together with another source) and
+  *other source* (no source of the three; the `noise` row of R01 if it overlapped; by source).
+- **Group episode:** channels = the anchor's; start and end = the anchor's; sources = the sorted set of the
+  sources of the anchor and its members; table, mode and `ongoing` = the anchor's. An anchor without members
+  gives a group equal to itself.
+- **Views:** `today` = the stored episodes untouched. `grouped` = the same list with each anchor replaced by
+  its group episode and the members removed; nothing else changes, and the input is not changed.
+- **Label ends:** `end_0715` = the cases as loaded; `end_0850` = a deep copy in which R01's two period ends
+  are the second constant (D119).
+- **Four scores:** each view under each label end, scored as `run.run_arm` scores (`run.py:314-331`): real
+  cases on the real upload, generated cases on the generated one.
+- **Wider (per case and label end):** a group episode matches the case (`score.matches`) and neither its
+  anchor nor any of its members matched it in the view `today`.
+- **Labels (real upload only):** the ADR-047 D4 word of every stored `stuck_tolerant` and `pair_air_canopy`
+  row, through `noise_probe.make_probe(rule=False, labels=True)`. A labelled row is *absorbed* when its
+  detector is `stuck_tolerant` and it is the same row (`humidity_stuck_probe.same_row`: same single channel,
+  same start instant) as a member of a group of the real upload.
+- **The noise row of R01:** outside the stay by the brief's figures, so it is not grouped. It stays one
+  episode and is counted by R01 exactly as today. The report lists R01's matched episodes that are not a
+  group, by source, per label end.
+
+Nothing of RG1 is a parameter, and nothing of it changes after the run.
+
+#### 11.19.4 The probe and its pre-registered reading (Mac run M24)
+
+`tests/research/control_set/limit_group_probe.py`, counts only, one command, two uploads into scratch sites.
+"Lost" and "gained" compare `today` with `grouped` **under the same label end**. "R01 passes" is R01's result
+in the view `grouped`. The verdict is the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `not_run` | an upload gave no result, or the real upload no label value | architect pass on the printed lines; no figure is used |
+| `not_comparable` | R01 is not in the set, its stored end is not the first constant, or a labelled row has no label | architect pass; no figure is used. (If Eugene has changed the label meanwhile, this is the word) |
+| `no_anchor` | no anchor of the real upload matches R01 as stored | nothing to group for R01; architect pass on the R01 lines |
+| `row_lost` | a stored row is neither unchanged nor inside exactly one group, or a row off the anchors' channels differs between the views | cannot happen by the rule: the probe is wrong. Stop |
+| `member_beyond_span` | on either upload a member reaches outside its stay | the group's span is not its rows' span (D118); architect pass with the counts |
+| `wider` | with either label end, a group matches a case that none of its rows matched today | **no product task**; architect pass with the case lines (F103) |
+| `lost_case` | with either label end, a case that passes today fails grouped (R04, G05 and the silent weeks are cases like any other) | **no product task** |
+| `r01_fails_both` | R01 fails grouped with both ends | nothing built. The R01 lines say what still stands beside the group, and whether the group alone would pass with each end |
+| `r01_only_0850` | R01 passes grouped with the end 08:50 only | **the label end is Eugene's question first**; no product plan before his answer. If he confirms 08:50, the change of `cases.json` is a set change of its own (qa-engineer, ADR-102), then an architect pass |
+| `r01_only_0715` | R01 passes grouped with the stored end only | an architect pass may plan the product change after Eugene's yes (§11.19.5); he is told that the end 08:50 would fail it, and why |
+| `r01_both` | R01 passes grouped with both ends | an architect pass may plan the product change after Eugene's yes (§11.19.5); the label end no longer decides R01 |
+
+Reported on every word, and no condition of it:
+
+- the four scores; per label end the cases gained and lost; the effect of the label alone (today with 07:15
+  against today with 08:50);
+- per upload: anchors (by mode), members (by source and by mode), beyond, mixed, the overlapping rows of
+  other sources by source;
+- R01 per label end: result and reason in both views, matched counts and sources in both views, how many
+  groups it matches, **its matched episodes that are not a group, by source**, and **the result and reason R01
+  would have on its one matched group alone** (`score.score_case` on that one episode; None unless exactly
+  one group matches);
+- every case, in the order of `cases.json`, per label end: result, reason, matched count and sources in both
+  views, and its `wider` count; R04, G05, R11, R12 and R13 are in this list like all others;
+- the interplay of R01, R04 and G05: for each two of them on one upload, the episodes both match, per view
+  and label end;
+- the labelled set: true, false and unclear per kind; the absorbed `stuck_tolerant` rows by word, and how
+  many of them are in a group that R01 matches.
+
+Expected by the architect: **`r01_fails_both`, reason `count`** (F100, F101), unless an earlier word applies.
+This is arithmetic on the brief's figures. What the run adds is what nobody has: whether the 17 and the 2
+rows all lie inside the stay, what exactly stands beside the group with each end (the noise row; R04's rows
+with 08:50), whether the group alone would pass (F102), and that no other case moves.
+
+#### 11.19.5 If the word is `r01_both` or `r01_only_0715`: how a product change would look (not planned)
+
+This is steps 2 and 3 of §11.9.4 and the grouping R3 of §6. Two forms; the later pass chooses after reading
+the code named here, none of which was read beyond the lines cited.
+
+- **Form A, at the write (the form of F105).** In `site_detection_alerts.py` an alert-mode `stuck_tolerant`
+  episode inside an alert-mode `pinned_at_limit` stay of its channel gets no alert row; and the `stuck_fault`
+  rows of the upload inside such a stay are not shown as rows of their own. Owner **backend-engineer**
+  (`src/api/`). The `stuck_fault` rows are written by the upload before the site detectors run, so "not
+  shown" is either a mark on the stored row (a column: `alembic/`, same owner) or a rule at the list. **Only
+  under an alert-mode stay**: a shadow stay is not in the list (§11.9.1 F13), and the exact rule's rows are
+  then the only thing the grower sees; condition (c) of §11.9.4 step 2 (the stay must block its calibration
+  week) holds for alert rows only (§11.10.4 F22).
+- **Form B, at the read.** The episode list (`anomaly_episode_service.py`, backend-engineer) shows the stay as
+  one row and its rows under it; stored rows do not change, so nothing is lost and the revert is one commit.
+  A count or an opened list of the rows under the stay is **frontend-engineer** (`web/`), a second task. The
+  control set reads stored rows (`episodes.py:177-248`), so under form B it sees no change unless it adopts
+  RG1 as its way of counting: an amendment of ADR-102 and a qa-engineer task. **Recommended to be weighed
+  first**: it matches "one episode" (Eugene, 28 Dec) and the rule of this plan that nothing is hidden.
+- **No ml-engineer edit by reading**: no kind is added, `pinned_at_limit.py` and `src/config.py` are not
+  touched. A switch constant, if Eugene wants one, would be `src/config.py` and a second owner.
+- **Upload and live.** `stuck_fault` is an upload rule (§11.9.1 row 10); `pinned_at_limit` runs on the upload
+  and on the timer; the live tick has neither (row 11). Form A must run for both triggers of
+  `write_alert_rows` (`:231`); form B is path-independent because the list is built at query time.
+- **What the grower sees:** for a month at the limit, one row "Sensor probably faulty, reading held at its
+  physical limit: humidity" (§11.10.1 D30) instead of that row and one "stuck" row per freeze. Rows already
+  stored stay (form A) or are unchanged (form B). What stands outside the stay (the noise row before it, the
+  step down after it) stays a row of its own.
+- **Pins to put in `files_scope` up front** (a reading list by Grep of 2027-01-02 over `tests/` for
+  `pinned_at_limit`; none of the files was read): `tests/api/test_site_detection_alerts.py`,
+  `test_site_detection_pinned_kind.py`, `test_site_detection_data.py`, `tests/api/llm/test_f1_site_detectors.py`;
+  for the list: `tests/api/test_episode_grouping.py`, the harness `tests/api/_episode_view_fixtures.py` with
+  its three users (the lesson of ADR-121: a harness that counts calls is a pin), and the stored outputs of
+  §11.18.1 F97. **Registry and switch pins** (`tests/models/test_site_detection_contracts.py`,
+  `test_site_detection_switch.py`, `test_site_detection_kill_switch.py`, `test_site_detection_pinned_at_limit.py`,
+  `tests/research/control_set/test_schema.py`, `types.json`): none moves by reading, because no kind, source
+  or switch key is added. That pass starts from a measured list of failing tests, not from this one.
+- **Eugene's typed word:** for the change itself (rows leave the list or move under another row), for the
+  label end, for each Mac run. **No production switch or Railway variable is involved**;
+  `SITE_DETECTOR_ALERTING_FORCE_OFF` decides only whether the stay is an alert row at all, and its production
+  value was not read.
+
+#### 11.19.6 What the probe cannot show
+
+- **Which label end is right.** It reports both.
+- **The product.** A view of stored rows is neither form of §11.19.5: it says nothing about the list, the
+  alert rows, the explainer, calibration weeks or the timer.
+- **Whether an absorbed row was a fault of its own.** A `stuck_tolerant` row labelled true inside a stay is
+  counted, not judged.
+- **R04.** It keeps matching the group with either end (F101); making R01 and R04 both pass needs a decision
+  on the labels or on the tolerance, which is Eugene's.
+- **Another site.** One file, one stay of a month; a site that saturates healthily for long has no such row.
+
+#### 11.19.7 Tasks, the Mac run, and whose word each step needs
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-RG-1` | qa-engineer | `limit_group_probe.py` and its tests: rule RG1, the four scores, the labels, the counts-only report, the verdict word | none (tests only) |
+| `T-RG-1c` | qa-engineer | Commit the M24 report as the orchestrator placed it | none (a record) |
+
+| Step | Needs |
+|---|---|
+| Dispatch `T-RG-1` | nothing beyond this plan |
+| **Mac run M24** (free, read-only, no paid call, two uploads into scratch sites that are removed) | **Eugene's typed words.** The brief says free Mac runs are covered without a new yes until 10:00 Lisbon of 2 Jan; this pass did not verify that. **A run that starts after that time needs his new yes** (the orchestrator checks the clock; the plan does not wait for it) |
+| Dispatch `T-RG-1c` | the M24 file at `tasks/m24/` |
+| An architect pass for a product task | the committed report reads `r01_both` or `r01_only_0715`, **and Eugene's yes** |
+| A change of R01's label end | Eugene's answer; never an agent's choice |
+
+M24, on `origin/main` after `T-RG-1` is merged (if the number M24 is taken there, the orchestrator uses the
+next free one for the run and the directory; the committed file name stays):
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.limit_group_probe --out-dir "$HOME/grovsen-control-set-m24"
+```
+
+Bring back the printed lines and `control_set_limit_group_probe.json`; the orchestrator places it at
+`tasks/m24/control_set_limit_group_probe.json` of the main checkout. The paths are those of §11.18.5, not
+checked.
+
+#### 11.19.8 Limits
+
+- Nothing was run. Every count and every time of day in this section is the brief's; none is measured by this
+  pass, and none is a target. F100 to F102 are arithmetic on them.
+- The two label ends are typed as UTC, the zone of `cases.json`. That 08:50 in the brief is UTC was not
+  verified; the probe compares its first constant with the stored end and reads `not_comparable` if they
+  differ.
+- RG1 was written knowing R01's rows: not a blind rule. It types three source names and no number.
+- Whether the stay of R01 is stored in alert or in shadow mode in a scratch upload is not known; the report
+  says it, and form A of §11.19.5 depends on it.
+- Two anchors of one channel that overlap each other are not expected (one binding per channel, D25) and are
+  not handled beyond "a row joins the first".
+- The fourth score (D120), the words `member_beyond_span`, `wider`, `r01_fails_both` and `r01_only_0715`, and
+  the reading of "lost" as "dropped" (D121) are the architect's, not the brief's.
+- The label step measures every stored `stuck_tolerant` and pair row of the real upload, as in M21 and M22;
+  its run time is not known here.
+- No score and no test count is briefed.
