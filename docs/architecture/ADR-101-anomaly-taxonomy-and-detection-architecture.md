@@ -5005,3 +5005,240 @@ checked.
   that of M18's label step, not known here.
 - This checkout is behind `origin/main` (`excuse_probe.py` is absent). The probe needs nothing of it.
 - No score and no test count is briefed.
+
+### 11.17 Amendment of 2027-01-02: what leaving out a `noise` episode made of one reading would change, measured offline first (rule SR1; probe `T-N1-1`, record `T-N1-1c`; Mac run M22)
+
+Goal: the brief `analysis/detection-refactor/noise-single-reading-brief-2027-01-02.md` (coordinator order of
+2 Jan 03:20 UTC). The brief's figures, **not measured by this pass**: R13 (normal summer week, expected
+silence) holds ONE `noise` row, on temperature, 2026-07-19 14:45 to 14:45, present in every Mac run since
+24 Dec; R12 holds 3 `noise` rows; M18 (§11.14) went from 12 to 24 `noise` rows when the level came from clean
+weeks, and was not adopted; the set stands at 13/23 and the brief expects 14/23 with R13 gained.
+
+The question: if a `noise` episode whose start equals its end were neither stored nor shown, (a) how many
+`noise` episodes go, per upload and per case; (b) is a true episode lost; (c) is a generated case lost that
+passes today only on such a row; (d) which cases change. Beside it: the length of every `noise` episode in
+readings (1, 2, 3 or more), as counts.
+
+Plan only. The architect has no shell: nothing was run and `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, a switch, a flag or a Railway variable, and no product task is planned.** Read
+for this pass: the brief; §11.14 and §11.16 of this ADR (whole); `tests/research/control_set/noise_probe.py`,
+`episodes.py`, `score.py` (all three whole), `run.py:60-366`, `stuck_probe.py:113-125`, `:660-662`,
+`cases.json` (R12, R13, G02, G03, G04, G07), `types.json` (the `noise` lines);
+`tests/research/product/real_data_check.py:78-79`, `:672-711`; `src/models/episode_grouper.py:170-248`,
+`:535-604`; `src/api/services/anomaly_episode_writer.py` (whole), `upload_portions.py:712-740`, `:800-856`,
+`cold_run_upload.py:370-409`, `anomaly_episode_service.py:140-257`, `:383-461`,
+`site_detection_data.py:107-129`, `:141-149`, `:216-428`; `src/live/episode_store.py` (whole),
+`src/live/scoring.py:496-560`; `src/db/models.py:686-917`, `:1881-1919`; `src/config.py:2258`, `:2667-2674`.
+**Not read:** which timestamp of its window a noise hit is stamped on (`window_stages.noise_stage` was read
+by §11.14, not again); `build_upload_score_dicts` and `apply_anomaly_scores` (how a hit marks its
+`sensor_readings` row); `build_episodes` of the query-time grouping; `upload_consumer.py` beyond the fact that
+it calls the same writer (`:645`); the M18 to M21 reports; anything under `web/`.
+`tests/research/control_set/humidity_stuck_probe.py` is **not in this checkout** although `T-HL-1` is
+recorded done: the checkout is behind `origin/main`, so every line number below is of this checkout and the
+worker finds places by content. The probe needs nothing of that module.
+
+#### 11.17.1 What the code does today
+
+- **F85. A stored `noise` row whose start equals its end is one alert row.** The upload collects the noise
+  hits of all portions (`upload_portions.py:725`), drops those inside a stuck fault window (`:738-740`) and
+  adds the rest to `high_anomalies` (`:816-817`). `group_alerts_into_episodes` groups per channel and detector
+  at `EPISODE_GAP_SECONDS` (`episode_grouper.py:176-248`; `config.py:2258`); a group's start and end are its
+  first and last alert row (`:551`, `:575`), and `sample_count` is the number of alert rows (`:594`).
+  `persist_upload_episodes` merges spans of one channel and detector that touch and writes `onset_ts` and
+  `end_ts` (`anomaly_episode_writer.py:339-347`, `:375-376`); it does **not** store `sample_count`. So "one
+  reading" can be read from a stored row only as `onset_ts == end_ts`.
+- **F86. One alert row is one window, not one sample.** The statistic is computed over `SEQ_LEN` rows
+  (§11.14.1 F62). A single-reading `noise` row means exactly one window crossed the ratio and no other did
+  within the gap. Whether that is a one-sample glitch inside the window is not said by the row (§11.14.6).
+- **F87. The stored row does more than appear in a count.** Any `anomaly_episodes` row blocks its week for the
+  calibration of every site detector (`site_detection_data.py:244-261`, `:325`; §11.14.1 F65). A row that is
+  no longer stored can free its week, unless an alert-mode site row (`:263-282`), a rolling-z screen span
+  (`:303-316`), a suspect event (`:284-301`) or the coverage test (`:171-192`) still holds it. The runner takes
+  the newest clean weeks first (`:387`, `:404-428`). **A filter on stored rows cannot show what the site
+  detectors would do with another set of weeks**; it can say whether a week would be freed at all.
+- **F88. "Not stored" and "not shown" are two places.** The episode list the grower sees builds its reading
+  episodes at query time from flagged `sensor_readings` rows (`anomaly_episode_service.py:224-229`,
+  `:404-427`) and only then joins the stored record (`:254-256`). A row left out at the writer or at the
+  grouper would, by reading, still be listed from its flagged reading. Both go only when the alert row itself
+  is dropped before `high_anomalies` feeds the grouper (`upload_portions.py:830`) and the response
+  (`:845`; the scores are applied from it, `cold_run_upload.py:405-409`, not read further).
+- **F89. Live cannot know a one-reading episode when it opens it.** The live scorer opens a row on the first
+  anomalous tick with `end_ts = onset_ts` and publishes the event at once (`scoring.py:528-535`;
+  `episode_store.py:93-100`). The episode is one verdict per tick over all rules, not per detector
+  (`scoring.py:497-505`), and closes after `RULE_EPISODE_QUIET_TICKS` clean ticks (`:553-558`). That it had one
+  tick is known only at the close, after the grower saw it. The live noise vote also has its own baseline and
+  ratios (F62).
+- **F90. No rule labels a noise row** (F66 holds: `real_data_check.py:78-79`, `:672-711` know `stuck_tolerant`
+  and `pair_air_canopy`). "How many true noise episodes are single-reading" cannot be counted as the brief
+  words it.
+- **F91. What the set counts.** A non-linked `anomaly_episodes` row becomes an episode whose sources are the
+  parts of its detector label (`episodes.py:209-222`); `types.json:87` maps `noise`. R12 and R13 count any type
+  on six channels and expect 0 (`cases.json:556-575`, `:617-636`). G02, G03, G04 and G07 expect `1+` of any
+  type on `temperature` (`:762-777`, `:803-818`, `:844-859`, `:967-982`): each passes on any one row, a `noise`
+  row included.
+
+#### 11.17.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D98 | Form of the arm | **A filter on the stored episodes of each upload, in one process** (real, generated), as D92. Beside it the probe says which weeks the left-out rows would free (F87) | **A child that patches the writer or the grouper**: a product change written in test code through a private seam (D92). **The `noise` switch**: it removes every noise row; M17 measured that |
+| D99 | What "made of one reading" is | **A closed stored `anomaly_episodes` row whose sources are exactly `noise` and whose start instant equals its end instant** (F85): the only form a product rule could use without a typed number. The number of readings of the channel inside each `noise` episode is counted from the stored raw rows and **reported beside it**, as the 1 / 2 / 3+ distribution | **"Readings inside the span equal 1" as the rule**: it depends on the cadence and on dropped rows, and the product groups alert rows, not readings. **A minimum duration in minutes**: a typed number. **Rows that carry `noise` with a second source**: leaving the noise part out would not remove the row; they are counted and stay |
+| D100 | How "a true episode is lost" is read | F90: no noise row has a label. **A left-out row counts as a lost true episode when a `stuck_tolerant` or `pair_air_canopy` row labelled true shares its channel and overlaps it** (`noise_probe.row_word`, the reading §11.14.4 already reports). Beside it, and no condition: how many labelled rows of each kind and word are themselves single-reading (the arm does not touch them) | **A label rule for noise rows**: written by the pass that wants a result (D62, D80). **Dropping the condition**: then nothing of (b) could stop a `go` |
+| D101 | "No generated noise case lost" | Two readings, both kept: a generated case that passes today and fails in the arm is `lost_case` like any other; and **`noise_missed`** (D80): a generated case of type `noise` that a `noise` row matches today and none matches in the arm, even when another source still passes it | `lost_case` alone: G03 expects any type, so the noise type could stop finding its own fault and the score would not show it |
+| D102 | **Added by this pass:** `weeks_move` | When a left-out row is the only thing the probe can see that blocks its week, the word is `weeks_move` and not `go` (F87). The probe reads the three row kinds it can (`anomaly_episodes`, alert-mode site rows, screen spans); suspect events and coverage are not read, so the figure is "freed at most" | **Not reading it**: the coupling through calibration weeks moved R08 to R10 twice (M1, M3), and the brief's own R13 week holds one row. **Re-implementing `select_clean_weeks`**: product logic copied into test code |
+| D103 | The reading, fixed before the run | Nine words in a fixed order (§11.17.4). `no_gain` is "no case goes from fail to pass", not "R13 is not gained"; R13 is reported by name | **R13 as the only gain that counts**: the rule is not about R13 |
+| D104 | Run form, place and owner | One process, two uploads, no switch, no child. **A new module `single_noise_probe.py`** with its test file; it calls the label path and `row_word` of `noise_probe.py` and the helpers of `run.py`, `score.py`, `leave_one_out.py`, and edits none. qa-engineer (`tests/`; the row "ml-engineer (research)" does not name `tests/research/control_set/`) | A new arm inside `noise_probe.py`: its two arms run in children for a switch and its report shape is committed |
+
+#### 11.17.3 Rule SR1, exactly
+
+- **Noise episode of an upload:** a normalised episode (`episodes.py:171-174`) whose `table` is
+  `anomaly_episodes` and whose `sources` hold `noise`.
+- **Single:** a noise episode that is not ongoing and whose start and end are the same instant (compared as
+  instants, not as text).
+- **Left-out episode:** a single noise episode whose `sources` are exactly `['noise']`. A single noise episode
+  with a second source is *mixed*: counted, never left out. Every other episode stays as it is.
+- **Arms:** `today` (the stored episodes) and `without_single` (the same without the left-out ones), each
+  scored as `run.run_arm` scores (`run.py:314-331`): real cases on the real upload, generated cases on the
+  generated one.
+- **Readings of a noise episode:** the number of finite samples of its first channel in the stored raw rows
+  (`load_channel_frame` over the whole file) with `start <= t <= end`. Bands: `readings_0`, `readings_1`,
+  `readings_2`, `readings_3_plus`, and `unknown` when the channel has no stored column.
+- **Labels (real upload only):** the ADR-047 D4 word of every stored `stuck_tolerant` and `pair_air_canopy`
+  row through `noise_probe.make_probe(rule=False, labels=True)`. The word of a noise episode is
+  `noise_probe.row_word` over those rows: `under_true`, `under_false`, `under_unclear`, `alone`.
+  **True lost** = the left-out episodes of the real upload whose word is `under_true`.
+- **Weeks (per upload):** weeks are `[Monday 00:00 UTC, + 7 days)`, numbered from the Monday of the file's
+  first row (`episodes.week_origin`, `week_index`). A stored row *meets* a week as
+  `site_detection_data._overlaps` says (`:141-149`): its onset is before the week's end, and it is ongoing, has
+  no end, or ends at or after the week's start. For each week a left-out row meets: the other
+  `anomaly_episodes` rows of the scope that meet it (every row that is not itself left out, linked rows
+  included), the alert-mode `site_detector_episodes` rows, and the `calibration_screen_spans` rows. **Freed at
+  most** = the weeks where all three counts are 0.
+- **The stored rows and the episodes must be the same set:** the number of raw `anomaly_episodes` rows that
+  meet the left-out rule must equal the number of left-out episodes of that upload; otherwise
+  `not_comparable`.
+
+Nothing of SR1 is a parameter, and nothing of it changes after the run.
+
+#### 11.17.4 The probe and its pre-registered reading (Mac run M22)
+
+`tests/research/control_set/single_noise_probe.py`, counts only, one command, two uploads into scratch sites.
+The verdict is the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `not_run` | an upload gave no probe result | architect pass on the printed lines; no figure is used |
+| `no_single` | no episode is left out on either upload | nothing to decide: R13's row is then not of this form. Architect pass on the `noise` lines |
+| `not_comparable` | a labelled row has no label, or on an upload the left-out stored rows are not the left-out episodes | architect pass; no figure is used |
+| `true_lost` | a left-out row of the real upload lies under a row labelled true | **no product task**; the count goes to Eugene |
+| `lost_case` | a case that passes today fails in the arm | no product task |
+| `noise_missed` | a generated case of type `noise` that a `noise` row matches today is matched by none in the arm | no product task: the type no longer finds the fault it owns |
+| `no_gain` | no case goes from fail to pass | nothing built |
+| `weeks_move` | none of the above, and on either upload a week is freed at most (F87) | a go for the filter only: the product would hand the site detectors another set of candidate weeks. Architect pass; that form needs its own measured arm (an upload that really stores no such row) |
+| `go` | none of the above | an architect pass may plan the product change, after Eugene's yes (§11.17.5) |
+
+Reported on every word, and no condition of it:
+
+- per upload: the noise episodes, how many are single, left out, mixed and ongoing; the length distribution of
+  all noise episodes in readings (the five bands); how many left-out episodes are not in the band
+  `readings_1` (a check of D99 against the raw rows);
+- both scores, the cases gained and lost, whether R13 is gained;
+- per case that has a `noise` row in either arm, per case whose result differs, and R13: result and reason
+  today and in the arm, the matched rows on both sides, the `noise` rows on both sides, how many matched rows
+  are left out, the matched rows by source in the arm, and whether the case passes today **only** on left-out
+  rows (the brief's (c); G02, G03, G04 and G07 are in this list when they hold a `noise` row);
+- the labelled set: true, false and unclear per kind; of those, how many are single-reading; the words of all
+  noise episodes and of the left-out ones;
+- per upload the weeks a left-out row meets, each with its four counts, how many are freed at most, and how
+  many of the freed ones are newer than the oldest calibration week any binding of that upload used (those
+  would enter a newest-first selection).
+
+Expected by the architect: **not predicted.** On the brief's figures R13 holds one row and it is of this form,
+so R13 should be gained; that is arithmetic on reported counts. Against `go`: the same figure says R13's week
+may hold no other `anomaly_episodes` row, which reads `weeks_move` unless a screen span or an alert row holds
+the week. Nobody has the share of single rows among all `noise` rows, or what G03 rests on.
+
+#### 11.17.5 If the word is `go`: how a product change would look (not planned)
+
+- **Where, and the owner: backend-engineer**, `finalize_scores` in `src/api/services/upload_portions.py`,
+  after the fault-window suppression of the noise hits (`:738-740`) and before they join `high_anomalies`
+  (`:816-817`): a noise hit with no other noise hit of its channel within `EPISODE_GAP_SECONDS` is dropped.
+  It uses the grouper's own gap, so no new constant and no `src/config.py` edit (ml-engineer's file) is needed
+  by reading. One place removes the stored row, the flagged reading and the list entry together (F88).
+- **Rejected places.** The noise stage (`src/models/scoring/window_stages.py`, ml-engineer): it runs per
+  portion, so "alone" would depend on the chunk size (`tests/workers/test_stat_chunk_invariance.py:566-634`
+  pins the opposite). The grouper or the writer alone: the row would go from the table and stay in the list
+  (F88). The query-time list alone: the row would still block its week and still be explained.
+- **It does not reach live** (F89). Upload and live would then differ for type 5, which R8 forbids as an end
+  state: the live form (no event for an episode that closes with one tick, or an event only at the second
+  tick) is a second decision with its own cost, a later alert. That pass must say it, not leave it open.
+- **What the grower sees:** on an upload, a noise alert that consists of one flagged reading no longer
+  appears in the episode list, gets no explanation and no longer marks its reading. Noise alerts of two or
+  more readings within the gap are as today. Rows already stored stay: a re-upload updates rows by key and
+  deletes none (`anomaly_episode_writer.py:389-396`). Live is as today.
+- **What it can hide:** a real one-window burst (F86). The generated noise case is four hours long; the set
+  holds no one-window fault, so the set cannot say what is lost there.
+- **Pins to put in `files_scope` up front** (a reading list, by Grep of 2027-01-02 over `tests/` for
+  `noise_details`, `detector == "noise"` and the noise source; none of these files was read):
+  `tests/api/test_upload_noise_alerts.py`, `tests/workers/test_stat_chunk_invariance.py`, and from §11.14.5
+  `tests/parity/test_scoring_parity.py:111-125` (upload and live agree on the `noise` case),
+  `tests/models/test_scoring_window_stages_b7.py`, the stored outputs
+  `tests/fixtures/upload_stream_a7_golden.json`, `upload_statistical_snapshot.json`,
+  `scoring_parity_snapshot.json`. Those under `tests/` outside the worker's own new tests are qa-engineer's:
+  a second task or an explicit `files_scope`. **No registry pin moves**: no kind, source or switch key is
+  added or removed. That pass starts from a measured list of failing tests, not from this one.
+- **Eugene's typed word:** for the change itself (a behaviour change for the grower, and upload then differs
+  from live); for each Mac run. **No production switch or Railway variable exists for it or is needed:**
+  `LEGACY_NOISE_RULE_ENABLED` switches the whole stage (§11.14.5), `SITE_DETECTOR_ALERTING_FORCE_OFF` is about
+  site kinds. If Eugene wants a switch to turn the rule off in production, that is a constant in
+  `src/config.py` (ml-engineer) and a second owner in the plan.
+- On `weeks_move` the same change is not a go: it needs an arm that really stores no such row.
+
+#### 11.17.6 What the probe cannot show
+
+- **What the site detectors do with freed weeks** (F87): reported as a count of weeks, not its consequences.
+  Suspect events and coverage are not read, so a week counted as freed may still be held.
+- **Whether a left-out row is a real glitch.** No rule labels a noise row (F90); `under_true` says a labelled
+  fault lies over it, `alone` says nothing.
+- **Recall on short noise.** One generated noise case, four hours long (`cases.json:799-801`).
+- **Live**, and a site with another cadence: at a slower cadence more real noise is one window long.
+- **The list.** The probe reads stored rows; F88 is a reading of the code, not measured.
+
+#### 11.17.7 Tasks, the Mac run, and whose word each step needs
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-N1-1` | qa-engineer | `single_noise_probe.py` and its tests: rule SR1, the two scores, the readings, the labels, the weeks, the counts-only report, the verdict word | none (tests only) |
+| `T-N1-1c` | qa-engineer | Commit the M22 report as the orchestrator placed it | none (a record) |
+
+| Step | Needs |
+|---|---|
+| Dispatch `T-N1-1` | nothing beyond this plan |
+| **Mac run M22** (free, read-only, no paid call, two uploads into scratch sites that are removed) | **Eugene's typed words** (the orchestrator asks; the brief says his free-check window until 10:00 Lisbon applies, which this pass did not verify) |
+| Dispatch `T-N1-1c` | the M22 file at `tasks/m22/` |
+| An architect pass for a product task | the committed report reads `go`, **and Eugene's yes** |
+
+M22, on `origin/main` after `T-N1-1` is merged:
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.single_noise_probe --out-dir "$HOME/grovsen-control-set-m22"
+```
+
+Bring back the printed lines and `control_set_single_noise_probe.json`; the orchestrator places it at
+`tasks/m22/control_set_single_noise_probe.json` of the main checkout. The paths are those of §11.16.7, not
+checked.
+
+#### 11.17.8 Limits
+
+- Nothing was run. Every count in this section is the brief's; none is measured by this pass, and none is a
+  target.
+- F85 to F89 are readings of the code. `weeks_move` (D102) and the reading of "true lost" (D100) are the
+  architect's, not the brief's; `noise_missed` is D80's.
+- SR1 was written knowing R13's row: not a blind rule. It types one source name and no number.
+- That a channel key of an `anomaly_episodes` row is a column of the stored raw rows is not verified; the
+  band `unknown` shows it.
+- The weeks are read in a scratch site after one upload; a production site holds older rows.
+- §11.17.5 is a sketch for a later pass, not a plan: its place rests on F88, whose last step
+  (`apply_anomaly_scores`) was not read.
+- This checkout is behind `origin/main` (`humidity_stuck_probe.py` is absent). The probe needs nothing of it.
+- No score and no test count is briefed.
