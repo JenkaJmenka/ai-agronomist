@@ -1,0 +1,233 @@
+{
+ "rule": "SR1",
+ "set_version": 3,
+ "cases_sha256": "9d89aa1ec16642f3c155eb77d2c8a26749d3a88c6ba724fc5dd1f85cfee49cf8",
+ "commit": "d73920963f43d8fa07009cf2f23b852ac154c4ba",
+ "verdict": "no_single",
+ "target": "R13",
+ "target_gained": false,
+ "scores": {
+  "today": {
+   "passed": 14,
+   "cases": 23
+  },
+  "without_single": {
+   "passed": 14,
+   "cases": 23
+  }
+ },
+ "cases_gained": [],
+ "cases_lost": [],
+ "noise": {
+  "real": {
+   "episodes": 9,
+   "single": 0,
+   "left_out": 0,
+   "mixed": 0,
+   "ongoing": 0,
+   "raw_rows": 9,
+   "raw_left_out": 0,
+   "lengths": {
+    "readings_0": 0,
+    "readings_1": 0,
+    "readings_2": 2,
+    "readings_3_plus": 7,
+    "unknown": 0
+   },
+   "left_out_not_one_reading": 0
+  },
+  "generated": {
+   "episodes": 14,
+   "single": 0,
+   "left_out": 0,
+   "mixed": 0,
+   "ongoing": 0,
+   "raw_rows": 14,
+   "raw_left_out": 0,
+   "lengths": {
+    "readings_0": 0,
+    "readings_1": 0,
+    "readings_2": 3,
+    "readings_3_plus": 11,
+    "unknown": 0
+   },
+   "left_out_not_one_reading": 0
+  }
+ },
+ "labels": {
+  "complete": true,
+  "stuck_tolerant": {
+   "true": 36,
+   "false": 162,
+   "unclear": 13
+  },
+  "pair_air_canopy": {
+   "true": 41,
+   "false": 19,
+   "unclear": 58
+  },
+  "single": {
+   "stuck_tolerant": {
+    "true": 0,
+    "false": 0,
+    "unclear": 0
+   },
+   "pair_air_canopy": {
+    "true": 0,
+    "false": 0,
+    "unclear": 0
+   }
+  }
+ },
+ "noise_words": {
+  "all": {
+   "under_true": 0,
+   "under_false": 0,
+   "under_unclear": 0,
+   "alone": 9
+  },
+  "left_out": {
+   "under_true": 0,
+   "under_false": 0,
+   "under_unclear": 0,
+   "alone": 0
+  }
+ },
+ "true_lost": 0,
+ "noise_missed": [],
+ "cases": [
+  {
+   "id": "R01",
+   "kind": "real",
+   "type": "stuck_fault",
+   "expected": "1",
+   "result_today": "fail",
+   "result_arm": "fail",
+   "reason_today": "count",
+   "reason_arm": "count",
+   "matched_today": 21,
+   "matched_arm": 21,
+   "noise_today": 1,
+   "noise_arm": 1,
+   "left_out": 0,
+   "by_source_arm": {
+    "noise": 1,
+    "pinned_at_limit": 1,
+    "stuck_fault": 17,
+    "stuck_tolerant": 2
+   },
+   "only_on_left_out": false
+  },
+  {
+   "id": "R13",
+   "kind": "real",
+   "type": "normal",
+   "expected": "0",
+   "result_today": "pass",
+   "result_arm": "pass",
+   "reason_today": null,
+   "reason_arm": null,
+   "matched_today": 0,
+   "matched_arm": 0,
+   "noise_today": 0,
+   "noise_arm": 0,
+   "left_out": 0,
+   "by_source_arm": {},
+   "only_on_left_out": false
+  },
+  {
+   "id": "G01",
+   "kind": "generated",
+   "type": "spike",
+   "expected": "1+",
+   "result_today": "pass",
+   "result_arm": "pass",
+   "reason_today": null,
+   "reason_arm": null,
+   "matched_today": 2,
+   "matched_arm": 2,
+   "noise_today": 1,
+   "noise_arm": 1,
+   "left_out": 0,
+   "by_source_arm": {
+    "noise": 1,
+    "spike_mad": 1
+   },
+   "only_on_left_out": false
+  },
+  {
+   "id": "G03",
+   "kind": "generated",
+   "type": "noise",
+   "expected": "1+",
+   "result_today": "pass",
+   "result_arm": "pass",
+   "reason_today": null,
+   "reason_arm": null,
+   "matched_today": 2,
+   "matched_arm": 2,
+   "noise_today": 1,
+   "noise_arm": 1,
+   "left_out": 0,
+   "by_source_arm": {
+    "noise": 1,
+    "spike_mad": 1
+   },
+   "only_on_left_out": false
+  },
+  {
+   "id": "G04",
+   "kind": "generated",
+   "type": "level_shift",
+   "expected": "1+",
+   "result_today": "pass",
+   "result_arm": "pass",
+   "reason_today": null,
+   "reason_arm": null,
+   "matched_today": 2,
+   "matched_arm": 2,
+   "noise_today": 1,
+   "noise_arm": 1,
+   "left_out": 0,
+   "by_source_arm": {
+    "noise": 1,
+    "pair_air_canopy": 1
+   },
+   "only_on_left_out": false
+  },
+  {
+   "id": "G07",
+   "kind": "generated",
+   "type": "decouple_temp_up",
+   "expected": "1+",
+   "result_today": "pass",
+   "result_arm": "pass",
+   "reason_today": null,
+   "reason_arm": null,
+   "matched_today": 2,
+   "matched_arm": 2,
+   "noise_today": 1,
+   "noise_arm": 1,
+   "left_out": 0,
+   "by_source_arm": {
+    "noise": 1,
+    "pair_air_canopy": 1
+   },
+   "only_on_left_out": false
+  }
+ ],
+ "weeks": {
+  "real": {
+   "with_single": 0,
+   "freed_at_most": 0,
+   "freed_newer_than_oldest_used": 0,
+   "list": []
+  },
+  "generated": {
+   "with_single": 0,
+   "freed_at_most": 0,
+   "freed_newer_than_oldest_used": 0,
+   "list": []
+  }
+ }
+}
