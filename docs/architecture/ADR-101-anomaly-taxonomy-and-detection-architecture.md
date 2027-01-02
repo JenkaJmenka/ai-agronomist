@@ -5242,3 +5242,171 @@ checked.
   (`apply_anomaly_scores`) was not read.
 - This checkout is behind `origin/main` (`humidity_stuck_probe.py` is absent). The probe needs nothing of it.
 - No score and no test count is briefed.
+
+### 11.18 Amendment of 2027-01-02: the product change of rule SR1: an upload neither stores nor shows a `noise` alert whose group is one instant (task `T-N1-2`, record `T-N1-2c`; Mac run M23)
+
+Goal: the brief `analysis/detection-refactor/noise-single-product-brief-2027-01-02.md` (coordinator choice of
+2 Jan 04:04 UTC): plan the product change of §11.17.5, exactly SR1, on upload, easy to revert, no production
+flag, no alerting or label change. The brief's figures, **not measured by this pass**: M22 on `main`
+`ba641c81` (PR 499) reads `go`; left out 3 of 12 `noise` episodes on the real file and 3 of 17 on the generated
+one; no case lost; R13 from fail to pass (14/23); `true_lost` 0; `noise_missed` none; freed at most 0.
+
+**Two gates of §11.17.7 stand before a product task, and this pass could check neither.**
+
+1. *The committed report reads `go`.* This checkout is behind `origin/main`: it holds neither
+   `tests/research/control_set/single_noise_probe.py` nor the M22 report, and `T-N1-1c` is `todo` in its
+   `tasks.json`. The verdict is the brief's word here. The gate is therefore made mechanical (D106):
+   `T-N1-2` depends on `T-N1-1c`, and its step 0 reads the verdict from the committed file.
+2. *Eugene's yes for the change itself* (§11.17.4, §11.17.5: a behaviour change for the grower, and upload then
+   differs from live). The brief says this is the coordinator's choice under the standing merge permission and
+   is not Eugene's approval of production flags. No flag is involved, but **this pass has seen no yes of
+   Eugene for the behaviour change**, and it does not read the standing merge permission as one. The plan is
+   written because it is reversible; the gate is moved, not dropped (D107).
+
+Plan only. The architect has no shell: nothing was run, no test was measured. Read for this pass: the brief;
+§11.17 (whole); `src/api/services/upload_portions.py:100-174`, `:296-482`, `:485-549`, `:575-856`;
+`src/models/episode_grouper.py:60-72`, `:150-260`, `:500-604`; `src/api/services/anomaly_episode_writer.py:255-404`;
+`src/api/services/cold_run_upload.py:340-428`; `src/api/services/csv_persist.py:278-338`;
+`src/live/scoring.py:494-560`; `src/config.py:2111`, `:2258`, `:2286-2300`, `:2795-2799`;
+`tests/api/test_upload_noise_alerts.py` (whole); `tests/workers/test_stat_chunk_invariance.py:560-635`;
+`tests/parity/test_scoring_parity.py` (whole), `_golden_corpus.py:340-410`,
+`test_upload_statistical_snapshot.py:1-150`, `:376-409`; the `noise` and `hit_count_whole_frame` lines of
+`tests/fixtures/scoring_parity_snapshot.json` and the `noise` lines of `upload_statistical_snapshot.json`;
+`tests/research/control_set/run.py` (names of its functions and arguments only). **Not read:**
+`single_noise_probe.py` and the M22 report (absent here); `upload_consumer.py` beyond `:611-623`;
+`build_episodes` of the query-time list; `tests/models/test_upload_precision_flags.py`; anything under `web/`.
+
+#### 11.18.1 What the code does today (added to F85 to F91)
+
+- **F92. Both upload paths end in one function.** The synchronous upload (`cold_run_upload.py:365`) and the
+  worker (`upload_consumer.py:623`) call `finalize_scores_with_screen`, which is `_finalize_scores_shared`
+  (`upload_portions.py:630`, `:677`). One edit there covers both. The noise hits of all portions are joined at
+  `:725`, so a rule placed after it does not depend on the chunk size.
+- **F93. On upload, "a stored `noise` row whose start equals its end" is exactly "a grouper group of noise hits
+  whose first and last instant are equal".** The grouper keys on channel and detector and splits when the gap
+  is **above** `EPISODE_GAP_SECONDS` (`episode_grouper.py:226-245`, `:251-260`); for every detector but
+  `stuck_fault` the span is the first and the last alert row and `is_ongoing` is false (`:562-576`). The writer
+  joins only spans of one channel and detector that overlap or touch (`anomaly_episode_writer.py:339-347`);
+  two groups of one key are more than the gap apart, so it joins none of them. It writes `detectors` as the
+  one detector (`:373`). So an upload `noise` row is never mixed and never ongoing, and SR1's three conditions
+  (§11.17.3) reduce to the one above.
+- **F94. §11.17.5's wording is not SR1 in one case.** "A noise hit with no other noise hit of its channel
+  within the gap" keeps two hits of one channel at the same instant; their group has two alert rows and a start
+  equal to its end, so the stored row is one SR1 leaves out. The rule below is written on the group's instants,
+  not on the number of hits (D108).
+- **F95. F88's unread step is read.** `apply_anomaly_scores` is a sparse post-pass over the timestamps of
+  `response.high_anomalies` (`csv_persist.py:303-305`; `cold_run_upload.py:409-425`). A hit dropped before
+  `high_anomalies` marks no reading. A reading marked by an earlier upload stays marked on a re-upload, as the
+  stored row stays (§11.17.5).
+- **F96. The response changes with it:** `high_anomalies`, `episodes` and `anomalies_detected`
+  (`upload_portions.py:830-846`) no longer hold the dropped hits. No schema field is added or removed.
+- **F97. Pins, by reading, not measured.** `tests/fixtures/scoring_parity_snapshot.json` is compared byte for
+  byte (`test_scoring_parity.py:274-285`) and holds, per case, the upload's `detectors` and
+  `hit_count_whole_frame` (`_golden_corpus.py:387-409`): the `oob` and `spike` cases list `noise` among 4 and 3
+  hits of three and two detectors, so each may hold a one-instant noise group; the `noise` case holds 11 hits.
+  `tests/fixtures/upload_statistical_snapshot.json` holds `noise|<channel>: 1` episodes in three cases.
+  `tests/workers/test_stat_chunk_invariance.py:612-634` requires a non-empty noise hit set and a persisted
+  noise trigger on its July fixture. Whether any of them moves is not known.
+- **F98. Live is as §11.17.1 F89 says** and is not touched: it opens and publishes on the first anomalous tick.
+
+#### 11.18.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D105 | Where the section goes | **This section of ADR-101**, as the brief orders and as §11.15 to §11.17 did | A new ADR number: the rule, its probe and its words are defined here |
+| D106 | The report gate | **`T-N1-2` depends on `T-N1-1c`** (dispatch checks that it passed and is merged) **and its step 0 reads `verdict`, `cases_lost`, `true_lost`, `noise_missed` from the committed file**; any other word than `go` blocks the worker | Trusting the brief's summary: the lesson of `T-SP-1c`. Waiting for a newer checkout: the plan does not need the figures, only the worker's start does |
+| D107 | Eugene's yes | **Not assumed.** The worker may build on its branch (reversible). **The merge of `T-N1-2` into `main` is the grower-visible step (main deploys) and needs Eugene's typed yes for the behaviour change**, or the orchestrator's record that his standing permission names a grower-visible behaviour change. Each Mac run needs his typed words, as before | Blocking the plan: the plan changes nothing. Reading the coordinator's choice as the yes: §11.17.5 names Eugene, and the brief itself says whose choice it is |
+| D108 | The rule in product terms | **After the fault-window suppression of the noise hits, drop every noise hit that belongs to a grouper group whose first and last instant are equal** (F93, F94). The groups are taken from `group_alerts_into_episodes` itself, so the gap and the parsing are the grouper's and cannot drift from it | Counting hits (`sample_count == 1`, or "no neighbour within the gap"): not SR1 for two hits at one instant (F94). A copy of the gap loop in `upload_portions.py`: two places to keep equal. A minimum duration or a reading count: a typed number, refused by D99 |
+| D109 | The place | **`_finalize_scores_shared`, one call right after `upload_portions.py:738-740`**, one private function in the same file (§11.17.5; F92). Owner backend-engineer. No `src/config.py` edit, no second owner | The noise stage, the grouper, the writer, the query-time list: §11.17.5 (chunk dependence; the row would stay in the list; the row would still block its week) |
+| D110 | Revert | **No constant, no environment variable, no flag.** The change is one function and one call in one file; the PR is squash-merged, so `git revert` of one commit restores today's behaviour together with its pins | A `src/config.py` switch: ml-engineer's file, a second owner, and a production switch the brief excludes |
+| D111 | Live | **Untouched, stated:** after the merge an upload and the live path differ for a one-instant noise alert. R8 forbids that as an end state; the live form (an event only at the second tick, or none for an episode that closes with one tick) costs a later alert and is **a second decision, not planned here and not open-ended: it is owed to Eugene as a question with this plan** | Changing live in this task: F89, it needs a delay the grower pays for, which nobody measured |
+| D112 | Tests and pins | **One task, one owner of the source, with its own new test file and the two stored outputs in `files_scope` up front** (the ownership table allows a worker its own change's tests; the form of `T-ST-3` and `T-PV-3`). The stored outputs are regenerated only when measured to differ, only with their own update switch | A second qa-engineer task for the stored outputs: the source PR would be red until it lands, and the revert would be two commits. Editing `test_scoring_parity.py` or `test_stat_chunk_invariance.py`: see D113 |
+| D113 | When the change is wider than "one reading" | **The worker stops and reports, with the measured lines, when:** a parity case changes its upload verdict (`is_anomaly` or `fault_type`); the before/after table of the upload snapshot says `lost` above 0; the July fixture keeps no noise hit or no persisted noise trigger; any test outside `files_scope` fails | Widening the scope in advance to every file that names `noise` (75 files): most never reach the upload's final step. Letting the worker adapt a guard that says "not vacuous": the guard is the finding |
+| D114 | The control-set run on the product code | **Mac run M23: the M22 command on `origin/main` after the merge**, committed by `T-N1-2c` as a second file. Read by the orchestrator with the reading of §11.18.5, fixed now. If it does not read `confirmed`, the one commit is reverted and an architect pass reads the lines | A run on the PR head before the merge: the report's commit would not be on `main` after a squash, so the record could not be checked. It gates the merge better; Eugene may ask for it, and the record task then needs another check |
+
+#### 11.18.3 The product rule, exactly
+
+In `_finalize_scores_shared`, on the list of noise hits left by `_suppress_fault_window_hits`:
+
+- **Groups:** those `group_alerts_into_episodes` forms of these hits alone (they share one detector, so the
+  groups are per channel; the groups of other detectors do not depend on them).
+- **Dropped:** every hit whose channel and instant are those of a group whose start and end are the same
+  instant. Instants are compared as instants (`_parse_iso_utc`), never as text.
+- **Kept, unchanged and in their order:** every other noise hit; a hit whose timestamp does not parse (the
+  grouper forms no episode of it today either); every hit of every other detector.
+- The rule reads `EPISODE_GAP_SECONDS` only through the grouper. Nothing of it is a parameter.
+
+Consequence by F93: the upload stores no `anomaly_episodes` row that SR1 would leave out, and stores every
+other row as today.
+
+#### 11.18.4 What changes for the grower, and what does not
+
+- On an upload (both paths), a noise alert that is one instant on its channel no longer appears in the episode
+  list, gets no stored row and no explanation, does not mark its reading, and no longer counts in
+  `anomalies_detected`. If another detector fired on the same reading, that alert stays and the reading stays
+  marked by it.
+- Noise alerts of two or more instants within the gap, every other detector, every label, severity and
+  threshold: as today. Rows and marks written by earlier uploads stay (F95).
+- Live, the inference API and `/comprehensive`: as today (D111).
+- **What it can hide:** a real burst that crosses the ratio in one window only (F86). The set holds no such
+  case (§11.17.6), so neither M22 nor M23 can say what is lost there. At a slower cadence more real noise is
+  one window long.
+
+#### 11.18.5 Mac run M23 and its reading, fixed before the run
+
+On `origin/main` after `T-N1-2` is merged (free, read-only, no paid call, two uploads into scratch sites that
+are removed; **Eugene's typed words**):
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.single_noise_probe --out-dir "$HOME/grovsen-control-set-m23"
+```
+
+The orchestrator places the file at `tasks/m23/control_set_single_noise_probe.json` of the main checkout;
+`T-N1-2c` commits it as `tests/research/results/control_set_single_noise_probe_product.json`. If M23 is taken
+on `origin/main`, the orchestrator uses the next free number for the run and the directory; the committed file
+name stays.
+
+The probe now measures the product: its arm `today` is the changed upload. With M22 = the committed
+`control_set_single_noise_probe.json`, the reading is **`confirmed`** when all of these hold, and
+**`not confirmed`** otherwise:
+
+| Check | Why |
+|---|---|
+| `verdict` is `no_single` | the product stores no row SR1 would leave out |
+| `noise.real.left_out` and `noise.generated.left_out` are 0, and `raw_left_out` too | the same, per upload |
+| `noise.<upload>.episodes` equals M22's `episodes` minus M22's `left_out`, on both uploads | nothing else went, and nothing new came (a freed week would show here) |
+| `scores.today` equals M22's `scores.without_single` | the product gives the score the filter promised (the brief expects 14 of 23; that figure is the brief's, not a criterion of any task) |
+| the entry of `R13` has `result_today` pass | the gain named by the brief |
+| for every case listed in both files, M23's `result_today` equals M22's `result_arm` | no listed case moved |
+
+`not confirmed` → the orchestrator reports to Eugene with both files; the pre-registered action is the revert
+of the one commit (D110), then an architect pass. Nothing of SR1 changes after the run.
+
+#### 11.18.6 Tasks and whose word each step needs
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-N1-2` | backend-engineer | The rule of §11.18.3 in `upload_portions.py`, its tests, the two stored outputs if they move | **yes**: upload only (§11.18.4) |
+| `T-N1-2c` | qa-engineer | Commit the M23 report as the orchestrator placed it | none (a record) |
+
+| Step | Needs |
+|---|---|
+| Dispatch `T-N1-2` | `T-N1-1c` passed and merged (D106). The worker's step 0 reads `go` from the file |
+| **Merge `T-N1-2`** | verifier PASS, the CI full suite green on its PR, code review, **and Eugene's yes for the behaviour change** (D107). Squash merge (D110) |
+| **Mac run M23** | Eugene's typed words |
+| Dispatch `T-N1-2c` | the M23 file at `tasks/m23/` |
+| Keep the change | the orchestrator reads `confirmed` (§11.18.5) |
+| The live form | Eugene's answer to D111; an architect pass of its own |
+
+#### 11.18.7 Limits
+
+- Nothing was run. F97 is a reading list; which tests fail is measured by the worker first (its step 1), and a
+  failing test outside its scope stops it (D113).
+- The M22 figures are the brief's. Gate 2 (Eugene's yes) is open as this section is written.
+- F93 holds for rows the upload writes. A site already holding older one-instant rows keeps them.
+- M23 reads the stored rows, as M22 did: the episode list and the reading marks are covered by the worker's
+  tests on the response, not by the Mac run.
+- §11.18.5's last two checks see only the cases the probe lists (those with a `noise` row in either arm, those
+  that differ, and R13); the score check covers the rest as a count, not case by case.
+- After the merge upload and live differ for this alert form until D111 is answered.
+- No score and no test count is briefed as a target.
