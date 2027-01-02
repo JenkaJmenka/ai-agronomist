@@ -12264,8 +12264,8 @@
       "notes": "NEW 2027-01-02 (architect; ADR-122 D3 to D7). Effort: S. Owner: qa-engineer (tests/ row; claude-opus-5-5, .claude/agents/qa-engineer.md:11); tests/research/kb_retest/ is qa-engineer's since KB2-3. Base origin/main after CUT-4 is merged (the tests read LlmHttpError.error_type / error_message). WHY STRAIGHT ON THE PROVIDER: LlmGateway always sends the evidence pack as the user text (gateway.py:80, :92), so a one-line probe is impossible through it, and its retries would make a probe more than one request; the probe lines are fixed constants with no tenant data, pinned by the test. WHY THE MAIN MODEL IS NOT PROBED: its answer shows on the first main call, whose 400 text is now kept. COST (ADR-122 D6, arithmetic at USD 4 / 20 per million, not a target): both probes about USD 0.001 to 0.01; the ceiling USD 3 still covers the whole check. NOT VERIFIED by the architect (no shell): any command; that run.py's estimate helpers can be reused for the probe bound without a change to run.py (read at run.py:217-224; the worker stops and reports if not); the exact names of the existing tests that read the old probe beyond those listed (from a Grep of test names at test_cutoff_check.py:339-735). No test count is briefed.",
       "assignee": "qa-engineer",
       "assignee_model": "claude-opus-5-5",
-      "status": "todo",
-      "passes": false,
+      "status": "done",
+      "passes": true,
       "attempts": 0
     },
     {

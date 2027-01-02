@@ -16,35 +16,64 @@ status ``unknown``, unknown_reason ``ungrounded_output:schema`` and an int ``out
 nothing is selected, or the count per arm differs from ``unknown_classes[arm]["1"]["at_cap"]`` of the round-2
 diagnosis. The inputs must be round 2's: the SHA-256 of ``--episodes`` and ``--cards`` and the note text hash
 equal ``episodes_sha256``, ``cards_sha256`` and ``kb_text_sha256`` of the round-2 meta, whose ``round`` is 2.
-PROVIDER GUARD (also in a dry run): ``"ai_review"`` is in ``FORCED_TOOL_TASKS`` of the Anthropic provider and
-``run.TASK`` is ``"ai_review"``, else refused before anything is read.
+PROVIDER GUARD (also in a dry run): ``"ai_review"`` is in ``FORCED_TOOL_TASKS`` of the Anthropic provider,
+``run.TASK`` is ``"ai_review"`` and PROBE_AUTO_TASK is NOT in ``FORCED_TOOL_TASKS`` (ADR-122 D3), else refused
+before anything is read.
 
 PRE-CHECK (free; needs ``--round2-raw``, required for a live run): per selected pair, its round-2 run-1 raw line is
 ``text`` (raw_text is not a JSON object), ``json_object`` or ``missing``. A selected key twice is refused.
 
-PLAN: one main call per selected pair in selection order, through ``run.ask`` (``run.build_request``, task
-``ai_review``, ``LlmSchemaError`` read as unknown / ungrounded_output:schema, never asked again) on one
-``LlmGateway`` with run.py's settings (enabled, the agronomist agent's model, MAX_OUTPUT_TOKENS, TIMEOUT_SECONDS,
-MAX_RETRIES); then ONE probe call on the first selected pair through a second gateway whose model is
-``--probe-model``. Before EVERY call (probe included) the recorded spend plus ``run.call_bound`` of the next call
-must not pass CEILING_USD, else ``stopped: ceiling`` and no further call. An HTTP 400 stops the main calls (the
-probe still runs if the ceiling allows); an EgressViolation or an unexpected exception stops everything; any other
-LlmError is a failed call without a record (the runner never retries), and MAX_CONSECUTIVE_FAILED in a row stop
-the main calls.
+TWO PROBES FIRST (ADR-122 D3, replacing ADR-120's one probe after the main calls): before any main call, two tiny
+requests on ``--probe-model``, in the order forced then auto, each exactly ONE ``provider.complete`` straight on the
+probe model's AnthropicProvider (not through LlmGateway, no retry). Both send PROBE_SYSTEM, the user text
+PROBE_USER (fixed, no tenant data, no card), the tool ``answer`` with the AiReviewVerdict schema and
+max_output_tokens PROBE_MAX_TOKENS; they differ only in task: probe ``forced`` sends ``run.TASK`` (tool_choice
+``{"type": "tool", "name": "answer"}``, as the product sends it), probe ``auto`` sends PROBE_AUTO_TASK (tool_choice
+``{"type": "auto"}``). Probe word: ``accepted`` (an answer or an LlmSchemaError, i.e. HTTP 200), ``http_400``,
+``failed:<class name>`` (any other error) or ``not_run`` (the ceiling refused it). The auto probe runs whatever the
+forced probe's word is.
 
-READING (main calls only): lost = recorded main calls with status unknown and unknown_reason
-ungrounded_output:schema. ``CUTOFF GONE``: no stop of the main calls, every planned main call recorded, lost <=
-LOST_MAX; ``CUTOFF NOT GONE``: the same with lost > LOST_MAX; ``NO READING`` otherwise. MECHANISM, beside the
-word and never changing it: ``shown`` when the mean output tokens per recorded main call is <= MECHANISM_MEAN_MAX
-in every arm with a recorded call, else ``not shown``. Probe word: ``accepted``, ``http_400``,
-``failed:<class name>`` or ``not_run``.
+DECISION (ADR-122 D4), from the two probe words:
 
-``--out-json`` holds counts only (no verdict, confidence, reason, raw text, episode id or tenant id); ``--raw-out``
-(outside the repository, empty) gets one line per answered call with arm, ``main`` or ``probe`` and raw_text.
+    forced      auto        reading             main calls
+    accepted    accepted    ADR-120 section 6   run as below
+    http_400    accepted    FORCED REJECTED     none; exit 3
+    http_400    http_400    BOTH REJECTED       none; exit 3
+    any other pair          NO READING          none; exit 3
 
-TEST SEAM: ``main(argv, provider_factory=..., sleep=...)``. ``provider_factory(model)`` returns the provider for
-the gateway of that model (the tests pass a real AnthropicProvider with a fake client); ``sleep`` goes to
-LlmGateway. Both default to None: the gateway builds its AnthropicProvider from the settings.
+``FORCED REJECTED`` says the probe model refuses the forced tool choice; it says nothing about the main model.
+``BOTH REJECTED`` is an account-side refusal; the two error texts say which. The stop line names both words
+(``stopped: probes forced=<word> auto=<word>``) unless the ceiling stopped first.
+
+PLAN of the main calls: one main call per selected pair in selection order, through ``run.ask``
+(``run.build_request``, task ``ai_review``, ``LlmSchemaError`` read as unknown / ungrounded_output:schema, never
+asked again) on one ``LlmGateway`` with run.py's settings (enabled, the agronomist agent's model,
+MAX_OUTPUT_TOKENS, TIMEOUT_SECONDS, MAX_RETRIES). Before EVERY call (probes included) the recorded spend (the
+probes' measured tokens included) plus the bound of the next call must not pass CEILING_USD, else ``stopped:
+ceiling`` and no further call; a probe's bound is ``run.call_input_tokens``'s rule on PROBE_SYSTEM and PROBE_USER
+with PROBE_MAX_TOKENS as output (ADR-122 D6). A probe with an HTTP or other error adds nothing to the spend. An HTTP
+400 stops the main calls; an EgressViolation or an unexpected exception stops everything; any other LlmError is a
+failed call without a record (the runner never retries), and MAX_CONSECUTIVE_FAILED in a row stop the main calls.
+
+ERROR TEXT (ADR-122 D5): for each probe with an LlmHttpError and for the LlmHttpError that stops the main calls,
+``status_code``, ``error_type`` and ``error_message`` are taken from the exception (the provider's fields, at most
+300 characters; line breaks replaced by spaces) into ``probes.<forced|auto>`` / ``stop_error`` of ``--out-json``
+and onto stderr; the stop line is ``stopped: http 400 on <where>: <error_type>: <error_message>`` when either is set.
+
+READING (main calls only, ADR-120 section 6 unchanged): lost = recorded main calls with status unknown and
+unknown_reason ungrounded_output:schema. ``CUTOFF GONE``: no stop of the main calls, every planned main call
+recorded, lost <= LOST_MAX; ``CUTOFF NOT GONE``: the same with lost > LOST_MAX; ``NO READING`` otherwise.
+MECHANISM, beside the word and never changing it: ``shown`` when the mean output tokens per recorded main call is
+<= MECHANISM_MEAN_MAX in every arm with a recorded call, else ``not shown``.
+
+``--out-json`` holds counts only (no verdict, confidence, reason, raw text, episode id or tenant id; the API's
+error type and message are its one text exception); ``--raw-out`` (outside the repository, empty) gets one line per
+answered call with arm, ``probe_forced``, ``probe_auto`` or ``main`` and raw_text.
+
+TEST SEAM: ``main(argv, provider_factory=..., sleep=...)``. ``provider_factory(model)`` returns the provider of that
+model: the main gateway's and the probes' (the tests pass a real AnthropicProvider with a fake client); ``sleep``
+goes to LlmGateway. Both default to None: the gateway builds its AnthropicProvider from the settings, the probes
+an AnthropicProvider with the settings' key and ``--probe-model``.
 
 Exit codes as run.py: 0 every planned call recorded (or a dry run that passed); 1 failed calls remain; 2 refused,
 nothing was called; 3 the check stopped itself. Nothing under ``src/`` imports this module.
@@ -65,12 +94,12 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from src.api.services.llm.ai_review import UNKNOWN_EVIDENCE_REF, UNKNOWN_SCHEMA
-from src.api.services.llm.errors import EgressViolation, LlmConfigError, LlmError, LlmHttpError
+from src.api.services.llm.ai_review import UNKNOWN_EVIDENCE_REF, UNKNOWN_SCHEMA, AiReviewVerdict
+from src.api.services.llm.errors import EgressViolation, LlmConfigError, LlmError, LlmHttpError, LlmSchemaError
 from src.api.services.llm.gateway import LlmGateway
 from src.api.services.llm.providers import anthropic as anthropic_provider
 from src.api.services.llm.settings import LlmSettings
-from src.api.services.llm.types import LlmProvider
+from src.api.services.llm.types import EvidencePack, LlmProvider, LlmRequest
 from tests.research.kb_eval import run_ab
 from tests.research.kb_eval import score as kb_score
 from tests.research.kb_retest import run
@@ -82,11 +111,20 @@ CEILING_USD = 3
 LOST_MAX = 1
 MECHANISM_MEAN_MAX = 400
 
+# ADR-122 D3/D4: the two tiny probes before the main calls (forced with run.TASK, auto with PROBE_AUTO_TASK), their
+# output cap, their fixed one-line texts (no tenant data, no card) and the two reading words they can give.
+PROBE_MAX_TOKENS = 64
+PROBE_AUTO_TASK = "f1_explain"
+PROBE_SYSTEM = "You are a connectivity check of the answer tool. There is no real case to review."
+PROBE_USER = "Connectivity check only: call the answer tool once with the shortest valid answer object."
+FORCED_REJECTED, BOTH_REJECTED = "FORCED REJECTED", "BOTH REJECTED"
+
 MAX_CONSECUTIVE_FAILED = 3
 RULE = "A number of this check changes no prompt, cap, schema, constant or flag (ADR-120 section 6)."
 GONE, NOT_GONE, NO_READING = "CUTOFF GONE", "CUTOFF NOT GONE", "NO READING"
 SHOWN, NOT_SHOWN = "shown", "not shown"
 ACCEPTED, HTTP_400, NOT_RUN = "accepted", "http_400", "not_run"
+FORCED, AUTO = "forced", "auto"
 PRECHECK_CLASSES = ("text", "json_object", "missing")
 REVIEWED = "reviewed"
 UNKNOWN = "unknown"
@@ -206,6 +244,12 @@ def check_provider() -> None:
         raise Refused("the provider does not force the answer tool for task ai_review (FORCED_TOOL_TASKS); nothing was called")
 
 
+def check_probe_task() -> None:
+    """ADR-122 D3: the auto probe's task must get tool_choice auto, so it must not be a forced task."""
+    if PROBE_AUTO_TASK in anthropic_provider.FORCED_TOOL_TASKS:
+        raise Refused(f"PROBE_AUTO_TASK {PROBE_AUTO_TASK!r} is in FORCED_TOOL_TASKS; the auto probe would be forced; nothing was called")
+
+
 def precheck(pairs: Sequence[Pair], raw_records: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, int]]:
     """Per arm, the selected pairs whose round-2 run-1 raw answer is text, a JSON object, or missing."""
     wanted = set(pairs)
@@ -252,6 +296,25 @@ def reading_word(planned: int, main_records: Sequence[Mapping[str, Any]], main_s
     return GONE if lost_count(main_records) <= LOST_MAX else NOT_GONE
 
 
+def probe_reading(forced: str, auto: str) -> str | None:
+    """ADR-122 D4: None when both probes were accepted (the main calls decide), else the reading of the pair."""
+    if forced == ACCEPTED and auto == ACCEPTED:
+        return None
+    if forced == HTTP_400 and auto == ACCEPTED:
+        return FORCED_REJECTED
+    if forced == HTTP_400 and auto == HTTP_400:
+        return BOTH_REJECTED
+    return NO_READING
+
+
+def overall_reading(
+    planned: int, main_records: Sequence[Mapping[str, Any]], main_stop: str | None, forced: str, auto: str
+) -> str:
+    """The probes' reading when they were not both accepted, else ADR-120 section 6's reading of the main calls."""
+    word = probe_reading(forced, auto)
+    return word if word is not None else reading_word(planned, main_records, main_stop)
+
+
 def mechanism_word(by_arm: Mapping[str, Mapping[str, Any]]) -> str:
     """``shown`` when every arm with a recorded main call has a mean output <= MECHANISM_MEAN_MAX."""
     arms = [a for a in by_arm.values() if a["recorded"] > 0]
@@ -282,15 +345,29 @@ def counts_by_arm(main_records: Sequence[Mapping[str, Any]], inputs: run.Inputs)
 # ---------------------------------------------------------------------------- the calls
 
 
+def _new_probe(task: str) -> dict[str, Any]:
+    tool_choice = "tool" if task in anthropic_provider.FORCED_TOOL_TASKS else "auto"
+    return {
+        "tool_choice": tool_choice, "result": NOT_RUN, "status": None, "error_type": None, "error_message": None,
+        "input_tokens": None, "output_tokens": None,
+    }
+
+
 @dataclass
 class State:
     # Main-call records: episode_id and arm (for the spend rule), status, unknown_reason and the token counts.
     main: list[dict[str, Any]] = field(default_factory=list)
-    probe: dict[str, Any] | None = None
+    # ADR-122 D3/D7: the two probes, each {tool_choice, result, status, error_type, error_message, tokens}.
+    probes: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: {FORCED: _new_probe(run.TASK), AUTO: _new_probe(PROBE_AUTO_TASK)}
+    )
+    # The measured spend of the probes (ADR-122 D6); a probe with an error adds nothing.
+    probe_spend: Fraction = Fraction(0)
     failed: int = 0
     main_stop: str | None = None
     stop: str | None = None
-    probe_result: str = NOT_RUN
+    # ADR-122 D5: {status, error_type, error_message} of the LlmHttpError that stopped the main calls.
+    stop_error: dict[str, Any] | None = None
 
 
 def _record(pair: Pair, fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -299,14 +376,22 @@ def _record(pair: Pair, fields: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _spend(state: State, inputs: run.Inputs, pin: Fraction, pout: Fraction) -> Fraction:
-    recs = state.main + ([state.probe] if state.probe is not None else [])
-    return run.spend(recs, inputs, pin, pout)  # type: ignore[arg-type]
+    return run.spend(state.main, inputs, pin, pout) + state.probe_spend  # type: ignore[arg-type]
 
 
-def _ceiling_line(state: State, inputs: run.Inputs, pair: Pair, pin: Fraction, pout: Fraction, what: str) -> str | None:
+def probe_input_tokens() -> int:
+    """ADR-122 D6: ``run.call_input_tokens``'s rule applied to PROBE_SYSTEM and PROBE_USER instead of system and card."""
+    billed = run._ceil_div(len(PROBE_SYSTEM) + len(PROBE_USER), run.CHARS_PER_TOKEN) + run.schema_tokens() + run.TOOL_OVERHEAD_TOKENS
+    return run._ceil_div(billed * run.INPUT_TOKEN_FACTOR_PERCENT, 100)
+
+
+def probe_bound(pin: Fraction, pout: Fraction) -> Fraction:
+    """The bound of ONE probe: its input estimate at the input price plus PROBE_MAX_TOKENS at the output price."""
+    return (probe_input_tokens() * pin + PROBE_MAX_TOKENS * pout) / run.MILLION
+
+
+def _over_ceiling(spent: Fraction, bound: Fraction, what: str) -> str | None:
     """None when the next call fits under CEILING_USD, else the stop line."""
-    spent = _spend(state, inputs, pin, pout)
-    bound = run.call_bound(inputs.tokens[pair], pin, pout)
     if spent + bound > CEILING_USD:
         return (
             f"stopped: ceiling; recorded spend USD {run._usd(spent)} plus the bound USD {run._usd(bound)} of {what} "
@@ -315,11 +400,92 @@ def _ceiling_line(state: State, inputs: run.Inputs, pair: Pair, pin: Fraction, p
     return None
 
 
+def _ceiling_line(state: State, inputs: run.Inputs, pair: Pair, pin: Fraction, pout: Fraction, what: str) -> str | None:
+    return _over_ceiling(_spend(state, inputs, pin, pout), run.call_bound(inputs.tokens[pair], pin, pout), what)
+
+
+def _one_line(value: str | None) -> str | None:
+    return None if value is None else value.replace("\r", " ").replace("\n", " ")
+
+
+def api_error(exc: LlmHttpError) -> dict[str, Any]:
+    """ADR-122 D5: status, error_type and error_message of the LlmHttpError's own fields, line breaks as spaces."""
+    return {
+        "status": exc.status_code,
+        "error_type": _one_line(exc.error_type),
+        "error_message": _one_line(exc.error_message),
+    }
+
+
+def _error_suffix(err: Mapping[str, Any]) -> str:
+    """``: <error_type>: <error_message>`` when either is set, else empty (the stop line as before)."""
+    if err["error_type"] is None and err["error_message"] is None:
+        return ""
+    return f": {err['error_type']}: {err['error_message']}"
+
+
+def probe_request(task: str, pack: EvidencePack) -> LlmRequest:
+    """One probe request (ADR-122 D3). The evidence is not sent: the provider sends ``payload_json`` only."""
+    return LlmRequest(
+        task=task,  # type: ignore[arg-type]
+        system=PROBE_SYSTEM,
+        evidence=pack,
+        output_schema=AiReviewVerdict,
+        max_output_tokens=PROBE_MAX_TOKENS,
+        timeout_s=run.TIMEOUT_SECONDS,
+        payload_json=PROBE_USER,
+    )
+
+
+async def run_probes(
+    probe_provider: LlmProvider, pack: EvidencePack, inputs: run.Inputs, *, price_input: Fraction,
+    price_output: Fraction, rf: Any, state: State,
+) -> None:
+    """The forced probe, then the auto probe: one ``complete`` each on the probe model's provider, no retry."""
+    pin, pout = price_input, price_output
+    for name, task in ((FORCED, run.TASK), (AUTO, PROBE_AUTO_TASK)):
+        probe = state.probes[name]
+        line = _over_ceiling(_spend(state, inputs, pin, pout), probe_bound(pin, pout), f"the {name} probe")
+        if line is not None:
+            probe["result"] = NOT_RUN
+            state.stop = state.stop or line
+            continue
+        raw_text: str | None
+        try:
+            resp = await probe_provider.complete(probe_request(task, pack))
+        except LlmSchemaError as exc:  # HTTP 200 without the tool block: the request shape was accepted
+            probe["result"] = ACCEPTED
+            probe["input_tokens"], probe["output_tokens"] = exc.input_tokens, exc.output_tokens
+            raw_text = exc.raw_text
+        except LlmHttpError as exc:
+            err = api_error(exc)
+            probe.update(err)
+            probe["result"] = HTTP_400 if exc.status_code == 400 else f"failed:{type(exc).__name__}"
+            print(f"probe {name}: HTTP {err['status']}: {err['error_type']}: {err['error_message']}", file=sys.stderr)
+            continue
+        except Exception as exc:
+            probe["result"] = f"failed:{type(exc).__name__}"
+            print(f"probe {name}: {type(exc).__name__}", file=sys.stderr)
+            continue
+        else:
+            probe["result"] = ACCEPTED
+            probe["input_tokens"], probe["output_tokens"] = resp.input_tokens, resp.output_tokens
+            raw_text = resp.raw_text
+        # A measured count is spent as measured; a missing one at the probe's bound (conservative).
+        i = run._int(probe["input_tokens"])
+        o = run._int(probe["output_tokens"])
+        i = probe_input_tokens() if i is None else i
+        o = PROBE_MAX_TOKENS if o is None else o
+        state.probe_spend += (i * pin + o * pout) / run.MILLION
+        rf.write(json.dumps({"arm": None, "run": f"probe_{name}", "raw_text": raw_text}) + "\n")
+        rf.flush()
+
+
 async def run_check(
     pairs: Sequence[Pair],
     inputs: run.Inputs,
     main_gateway: LlmGateway,
-    probe_gateway: LlmGateway,
+    probe_provider: LlmProvider,
     *,
     tenant_id: str,
     greenhouse_id: str,
@@ -328,10 +494,19 @@ async def run_check(
     raw_path: Path,
     state: State,
 ) -> None:
-    """The main calls in selection order, then the probe on the first pair; fills ``state`` by the rules above."""
+    """The two probes, then (only when both were accepted) the main calls in selection order; fills ``state``."""
     pin, pout = price_input, price_output
     total = len(pairs)
     with open(raw_path, "a", encoding="utf-8") as rf:
+        await run_probes(
+            probe_provider, inputs.packs[pairs[0][0]], inputs, price_input=pin, price_output=pout, rf=rf, state=state,
+        )
+        forced, auto = state.probes[FORCED]["result"], state.probes[AUTO]["result"]
+        if probe_reading(forced, auto) is not None:
+            # ADR-122 D4: no main call unless both probes were accepted.
+            state.stop = state.stop or f"stopped: probes forced={forced} auto={auto}"
+            return
+
         in_a_row = 0
         for n, pair in enumerate(pairs, start=1):
             where = f"main call {n} of {total} (arm {pair[1]})"
@@ -349,14 +524,18 @@ async def run_check(
                 return
             except LlmHttpError as exc:
                 state.failed += 1
-                print(f"call failed: {where}: {run_ab._failure_kind(exc)}", file=sys.stderr)
+                err = api_error(exc)
+                suffix = _error_suffix(err)
+                print(f"call failed: {where}: {run_ab._failure_kind(exc)}{suffix}", file=sys.stderr)
                 if exc.status_code == 400:
-                    state.main_stop = state.stop = f"stopped: http 400 on {where}"
-                    break
+                    state.stop_error = err
+                    state.main_stop = state.stop = f"stopped: http 400 on {where}{suffix}"
+                    return
                 in_a_row += 1
                 if in_a_row >= MAX_CONSECUTIVE_FAILED:
+                    state.stop_error = err
                     state.main_stop = state.stop = f"stopped: {in_a_row} calls failed in a row (last: {run_ab._failure_kind(exc)})"
-                    break
+                    return
                 continue
             except LlmError as exc:
                 state.failed += 1
@@ -364,7 +543,7 @@ async def run_check(
                 in_a_row += 1
                 if in_a_row >= MAX_CONSECUTIVE_FAILED:
                     state.main_stop = state.stop = f"stopped: {in_a_row} calls failed in a row (last: {type(exc).__name__})"
-                    break
+                    return
                 continue
             except Exception as exc:
                 state.main_stop = state.stop = f"stopped: unexpected {type(exc).__name__} on {where}"
@@ -373,31 +552,6 @@ async def run_check(
             rf.write(json.dumps({"arm": pair[1], "run": "main", "raw_text": raw["raw_text"]}) + "\n")
             rf.flush()
             state.main.append(_record(pair, fields))
-
-        # ONE probe on the first selected pair, with the probe model; the ceiling is checked before it too.
-        pair = pairs[0]
-        line = _ceiling_line(state, inputs, pair, pin, pout, "the probe")
-        if line is not None:
-            state.stop = state.stop or line
-            return
-        try:
-            fields, raw = await run.ask(
-                probe_gateway, inputs.systems[pair[1]], inputs.packs[pair[0]],
-                tenant_id=tenant_id, greenhouse_id=greenhouse_id,
-            )
-        except EgressViolation as exc:
-            state.stop = state.stop or f"stopped: egress violation, rule {exc.rule}, on the probe"
-            return
-        except LlmHttpError as exc:
-            state.probe_result = HTTP_400 if exc.status_code == 400 else f"failed:{type(exc).__name__}"
-            return
-        except Exception as exc:
-            state.probe_result = f"failed:{type(exc).__name__}"
-            return
-        state.probe_result = ACCEPTED
-        state.probe = _record(pair, fields)
-        rf.write(json.dumps({"arm": pair[1], "run": "probe", "raw_text": raw["raw_text"]}) + "\n")
-        rf.flush()
 
 
 # ---------------------------------------------------------------------------- main
@@ -456,6 +610,7 @@ def _main(args: argparse.Namespace, provider_factory: ProviderFactory | None, sl
     started = datetime.now(UTC).isoformat()
     pin, pout = args.price_input, args.price_output
     check_provider()
+    check_probe_task()
     ids = None if args.dry_run else run._live_ids(args.go)
     if not args.dry_run and args.round2_raw is None:
         raise Refused("a live run needs --round2-raw for the free pre-check")
@@ -475,8 +630,8 @@ def _main(args: argparse.Namespace, provider_factory: ProviderFactory | None, sl
         arm: sum((run.call_bound(inputs.tokens[p], pin, pout) for p in pairs if p[1] == arm), Fraction(0))
         for arm in run.ARMS
     }
-    probe_bound = run.call_bound(inputs.tokens[pairs[0]], pin, pout)
-    total_bound = sum(arm_bound.values(), Fraction(0)) + probe_bound
+    probes_bound = 2 * probe_bound(pin, pout)
+    total_bound = sum(arm_bound.values(), Fraction(0)) + probes_bound
 
     if args.dry_run:
         print("selected: " + ", ".join(f"arm {arm} {selected[arm]}" for arm in run.ARMS) + f"; total {len(pairs)}")
@@ -484,7 +639,7 @@ def _main(args: argparse.Namespace, provider_factory: ProviderFactory | None, sl
             print(_precheck_line(pre))
         print(
             "cost bound: " + ", ".join(f"arm {arm} USD {run._usd(arm_bound[arm])}" for arm in run.ARMS)
-            + f", probe USD {run._usd(probe_bound)}, total USD {run._usd(total_bound)} at {run._num(pin)} / "
+            + f", probes USD {run._usd(probes_bound)}, total USD {run._usd(total_bound)} at {run._num(pin)} / "
             f"{run._num(pout)} per million tokens; ceiling USD {CEILING_USD}"
         )
         if total_bound > CEILING_USD:
@@ -503,7 +658,6 @@ def _main(args: argparse.Namespace, provider_factory: ProviderFactory | None, sl
         env_settings, enabled=True, anthropic_model=model, max_output_tokens=run.MAX_OUTPUT_TOKENS,
         timeout_seconds=run.TIMEOUT_SECONDS, max_retries=run.MAX_RETRIES,
     )
-    probe_settings = dataclasses.replace(settings, anthropic_model=args.probe_model)
     run_ab.check_egress_all(
         [run.Call(eid, arm, 1) for eid, arm in pairs], inputs,  # type: ignore[arg-type]
         tenant_id=tenant_id, greenhouse_id=greenhouse_id, max_series_len=settings.max_series_len,
@@ -515,9 +669,17 @@ def _main(args: argparse.Namespace, provider_factory: ProviderFactory | None, sl
         return LlmGateway(s, provider=provider, **kw)
 
     try:
-        main_gateway, probe_gateway = gateway(settings), gateway(probe_settings)
+        main_gateway = gateway(settings)
     except LlmConfigError:
         raise Refused("LLM_PROVIDER names a provider the gateway does not support; nothing was called") from None
+    # ADR-122 D3: the probes go straight to the probe model's provider, not through a gateway.
+    try:
+        probe_provider: LlmProvider = (
+            provider_factory(args.probe_model) if provider_factory is not None
+            else anthropic_provider.AnthropicProvider(api_key=settings.anthropic_api_key, model=args.probe_model)
+        )
+    except LlmConfigError:
+        raise Refused("the probe model's provider cannot be built (ANTHROPIC_API_KEY); nothing was called") from None
 
     commit, tracked_changes = run.run_state()
     source = {
@@ -554,20 +716,29 @@ def _main(args: argparse.Namespace, provider_factory: ProviderFactory | None, sl
             "lost": lost_count(state.main),
             "spend_usd": round(float(_spend(state, inputs, pin, pout)), 6),
             "stop": state.stop,
-            "probe": {"model": args.probe_model, "result": state.probe_result},
-            "reading": reading_word(len(pairs), state.main, state.main_stop),
+            "stop_error": state.stop_error,
+            "probes": {
+                "model": args.probe_model, "max_tokens": PROBE_MAX_TOKENS,
+                FORCED: dict(state.probes[FORCED]), AUTO: dict(state.probes[AUTO]),
+            },
+            "reading": overall_reading(
+                len(pairs), state.main, state.main_stop, state.probes[FORCED]["result"], state.probes[AUTO]["result"],
+            ),
             "mechanism": mechanism_word(by_arm),
-            "constants": {"CEILING_USD": CEILING_USD, "LOST_MAX": LOST_MAX, "MECHANISM_MEAN_MAX": MECHANISM_MEAN_MAX},
+            "constants": {
+                "CEILING_USD": CEILING_USD, "LOST_MAX": LOST_MAX, "MECHANISM_MEAN_MAX": MECHANISM_MEAN_MAX,
+                "PROBE_MAX_TOKENS": PROBE_MAX_TOKENS,
+            },
             "rule": RULE,
         }
 
     print(_precheck_line(pre), file=sys.stderr)
-    print(f"cost bound: total USD {run._usd(total_bound)} (probe included); ceiling USD {CEILING_USD}", file=sys.stderr)
+    print(f"cost bound: total USD {run._usd(total_bound)} (probes included); ceiling USD {CEILING_USD}", file=sys.stderr)
     Path(args.raw_out).parent.mkdir(parents=True, exist_ok=True)
     _write_json(args.out_json, result())
     try:
         asyncio.run(run_check(
-            pairs, inputs, main_gateway, probe_gateway, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
+            pairs, inputs, main_gateway, probe_provider, tenant_id=tenant_id, greenhouse_id=greenhouse_id,
             price_input=pin, price_output=pout, raw_path=args.raw_out, state=state,
         ))
     finally:
@@ -575,7 +746,7 @@ def _main(args: argparse.Namespace, provider_factory: ProviderFactory | None, sl
         _write_json(args.out_json, doc)
 
     print(f"cutoff check: reading={doc['reading']} lost={doc['lost']} of {len(state.main)} mechanism={doc['mechanism']}")
-    print(f"probe: model={args.probe_model} result={state.probe_result}")
+    print(f"probes: model={args.probe_model} forced={state.probes[FORCED]['result']} auto={state.probes[AUTO]['result']}")
     if state.stop is not None:
         print(state.stop, file=sys.stderr)
         code = EXIT_STOPPED
