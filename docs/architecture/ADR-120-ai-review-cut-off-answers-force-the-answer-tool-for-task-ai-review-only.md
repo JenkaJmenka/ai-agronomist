@@ -3,6 +3,10 @@
 - Status: **Proposed, 2027-01-01. Plan only.** Eugene's goal of 2027-01-01 16:11 UTC: fix the cut-off answers of the
   product AI review first, the knowledge-base work after it. **`LLM_AI_REVIEW_ENABLED` stays OFF in every task.**
   The one paid step (`CUT-3`) is never started without Eugene's typed go.
+- **D1 and D4 superseded by ADR-124 (2027-01-02):** the production model `claude-sonnet-5-5` rejects the forced
+  tool choice (measured 2027-01-02, reading `FORCED REJECTED`, HTTP 400 `invalid_request_error` "tool_choice: type
+  "tool" and "any" are not supported for this model.", no `thinking` sent; `auto` accepted). `FORCED_TOOL_TASKS`
+  goes back to empty (`CUT-11`); option (a1) below is not available on this model.
 - Date: 2027-01-01
 - Deciders: Eugene (the go for `CUT-3`, every merge, the flag). The architect decides the rest below.
 - Amends: ADR-032 §2 item 1 (for task `ai_review` only), ADR-110 D3 (which rejected a forced tool choice for the

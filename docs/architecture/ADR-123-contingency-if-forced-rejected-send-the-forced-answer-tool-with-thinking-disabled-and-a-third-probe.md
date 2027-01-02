@@ -1,6 +1,9 @@
 # ADR-123: Contingency for `FORCED REJECTED`: send the forced answer tool with thinking disabled, a third probe, and one paid re-run (tasks `CUT-7` to `CUT-9`)
 
-- Status: **Proposed, 2027-01-02. Contingency plan only.** No task starts unless the ADR-122 run (`CUT-6`) reads
+- Status: **VOID (ADR-124 D2, 2027-01-02).** The `FORCED REJECTED` reading was measured with no `thinking`
+  argument and the API's text names the model, not thinking, so `thinking: disabled` cannot help. `CUT-7`, `CUT-8`,
+  `CUT-9` are closed as not needed. The text below is kept as the record.
+- Former status: **Proposed, 2027-01-02. Contingency plan only.** No task starts unless the ADR-122 run (`CUT-6`) reads
   **`FORCED REJECTED`** and Eugene agrees in typed words. **`LLM_AI_REVIEW_ENABLED` stays OFF in every task.** This
   ADR decides no product change: it prepares one, so work can start at once if Eugene chooses ADR-122 §6 item 2.
 - Date: 2027-01-02
