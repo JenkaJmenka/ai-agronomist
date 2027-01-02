@@ -25,6 +25,9 @@
   **Amended 2027-01-02 (§11.15):** which excuse hides control-set case G09, and what a time cap on it (R7)
   would add or break, is measured offline first (rule EC1, probe only, no `src/` change). That pass adds
   `T-EX-1` and `T-EX-1c`; no product task is planned.
+  **Amended 2027-01-02 (§11.16):** what leaving out the `stuck_tolerant` rows of the relative-humidity
+  channel would change (cases, true episodes, the kind's budget) is measured offline first (rule HL1, probe
+  only, no `src/` change). That pass adds `T-HL-1` and `T-HL-1c`; no product task is planned.
 - Date: 2026-12-23
 - Deciders: Eugene (every item of §9: removing or demoting a detector changes the product); architect (the rest)
 - Purpose: the reference to **compare the code against and to prune it**. §3 is the taxonomy (§3.5 the physical
@@ -4773,4 +4776,232 @@ Bring back the printed lines and `control_set_excuse_probe.json`; the orchestrat
 - `silent_gain` and `row_lost` are the architect's additions to the brief's conditions (D90).
 - The run time of M20 is not known: per binding several whole-file `detect` calls on two uploads.
 - This checkout may be behind `origin/main` (see the note on `noise_probe.py` above).
+- No score and no test count is briefed.
+
+### 11.16 Amendment of 2027-01-02: what leaving out the `stuck_tolerant` rows of the humidity channel would change, measured offline first (rule HL1; probe `T-HL-1`, record `T-HL-1c`; Mac run M21)
+
+Goal: the brief `analysis/detection-refactor/humidity-stuck-channel-brief-2027-01-02.md` (coordinator order of
+1 Jan). M20 (§11.15, main `99bbe86e`) printed the channel of every `stuck_tolerant` row per case, the open
+point of `docs/refactor/why-10-cases-fail-2027-01-01.md` §6. The brief's figures, **not measured by this
+pass**: R11 has 11 `stuck_tolerant` rows and R12 has 4, all on humidity; R02 has 5 on temperature; R08, R09,
+R10 and G02 have 1 each on temperature; R01 and G05 have 2 each on humidity, and G05 also 1 `stuck_fault`;
+R11 = 19 rows (pair 7, `spike_mad` 1, `stuck_tolerant` 11), R12 = 5 (pair 1, `stuck_tolerant` 4); 36
+`stuck_tolerant` rows are labelled true today; the humidity binding is over its budget. The brief also rules
+that the cap of §11.15 (R7) is **not** the next change: M20 read go, but only +G09, on a shadow channel.
+
+The question: if the `stuck_tolerant` rows of the relative-humidity channel were not stored (by channel, not
+the whole kind), which cases change and which true episodes are lost?
+
+Plan only. The architect has no shell: nothing was run and `origin/main` was not compared with this checkout.
+**Nothing here changes `src/`, a switch, a flag or a Railway variable, and no product task is planned.** Read
+for this pass: the brief; the analysis (all); §3.1, §3.2, §11.8.1, §11.10.1 to §11.10.4, §11.12.5 and §11.15
+of this ADR; `tests/research/control_set/score.py`, `episodes.py`, `leave_one_out.py`, `noise_probe.py` (all
+four whole), `run.py:60-366`, `stuck_probe.py:421-489`, `cases.json` (R01, R04, R08 to R13, G02, G05, G09);
+`tests/research/product/real_data_check.py:700-716`, `:828-884`; `src/models/site_detection/selection.py`,
+`budget.py` (both whole), `stuck_tolerant.py:1049-1122`; `src/config.py:3005-3029`, `:3168-3224`;
+`src/api/services/site_detection_runner.py:596-782`, `:1005-1104`, `site_detection_data.py:255-333`,
+`site_detection_alerts.py:236-285`. **Not read:** the M20 report and `excuse_probe.py` (**neither is in this
+checkout**, although `T-EX-1` is recorded done: the checkout is behind `origin/main`, so every line number
+below is of this checkout and the worker finds places by content); what the runner does with a stored
+`site_detectors` row whose binding is no longer planned; the coverage page; `site_detector_store.py`;
+`merge_probe.py`, `pinned_probe.py`; ADR-047, ADR-061, ADR-090; anything under `web/`.
+
+#### 11.16.1 What the code does today
+
+- **F77. The humidity rows are shadow by the binding's state, not by a rule.** The kind's switch is `True`
+  (`config.py:3016`). A binding is `alerting` or `shadow` by the budget (`site_detection_runner.py:752-771`),
+  and its regular episodes take that mode (`:1058-1060`). "Relative humidity: score, shadow" of §3.2 has no
+  line of code of its own. At a site whose budget is met, a humidity binding alerts.
+- **F78. A shadow row reaches nothing but the store and the score.** It blocks no calibration week
+  (`site_detection_data.py:263-282`), gets no `anomaly_episodes` row (`site_detection_alerts.py:239-247` reads
+  alert mode only) and is not in the episode list (§11.10.2). The control set counts it (F2,
+  `episodes.py:224-230`). So, by reading: leaving shadow rows out moves no clean week and nothing a grower
+  sees. **A case gained this way is a gain of the measure.** The other way to the same score is F2's: the
+  set stops counting shadow rows, a change of ADR-102.
+- **F79. The budget is decided per kind, summed over its bindings** (`site_detection_runner.py:752-757`). A
+  binding that is no longer planned leaves the sum. If the sum then meets the budget, the other
+  `stuck_tolerant` bindings (air temperature, pipes) that are shadow for "budget not met" become `alerting`
+  on the next calibration; their alert rows block weeks for every kind (F22). That is the coupling that moved
+  R08 to R10 twice (M1, M3). A binding held by the sticky "over budget" state stays shadow (`:665`,
+  `:762-763`). **A filter on stored rows cannot show this**; the stored `budget.week_counts` can say whether
+  the decision would differ.
+- **F80. On the brief's own figures no named case can be gained.** R11 keeps 8 rows (pair 7, `spike_mad` 1)
+  and R12 keeps 1 pair row; both expect 0. R01 goes from 21 to 19 and expects exactly 1. G05 expects `1+` of
+  any type and keeps its `stuck_fault` row. R04 has no `stuck_tolerant` row in the analysis. R08 to R10 and
+  G02 count rows on `temperature` (`cases.json:344-476`, `:751-783`), which the arm does not touch.
+  Arithmetic on reported counts, not a measurement.
+- **F81. Leaving humidity out and the cap of §11.15 exclude each other.** G09 counts the stuck types on
+  `humidity` only (`cases.json:1049-1064`), and the jitter keeps the exact rule out (analysis, G09). Without
+  the binding, G09 cannot be gained by any rule that exists. The injected family "humidity held flat" was
+  found 18/24 by this kind (§3.1 row 6); what the exact rule alone finds of it is not measured here.
+- **F82. Every true row on the channel is lost by construction.** The ADR-047 D4 label is a function of the
+  stored row and the readings (`real_data_check.py:705-716`, rows of either mode, `:828-855`). The label path
+  for a probe exists (`noise_probe.py:385-413`, `:476-494`). In this arm no row of the kind is left on the
+  channel, so "true episodes lost" equals "true rows on the channel".
+- **F83. "By channel" means by inventory quantity in the product.** `plan` makes one binding per scorable
+  channel (`stuck_tolerant.py:1089-1122`), and no selection function may compare a channel key
+  (`selection.py:1-6`). The humidity deficit is another quantity and is not in the question.
+- **F84. Two probes take their clean weeks from the stored `stuck_tolerant` row of the channel**
+  (`noise_probe.py:127`, `:455-464`; `pinned_probe.py` as `T-NC-1` describes it, not read). Without the
+  binding they would read no weeks for humidity. The product kinds get their weeks from the runner.
+
+#### 11.16.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D92 | Form of the arm | **A filter on the stored rows of each upload, by channel, in one process.** Beside it the probe computes the kind's budget decision with and without the channel's binding from the stored week counts (F79) | **A switch arm**: no switch exists for one binding (`leave_one_out.py:66-69`). **A child that patches `plan`**: it would show the budget effect, but it is a product change written in test code, through a private seam. The budget figure says whether that arm is needed at all |
+| D93 | What "the humidity channel" is | **Every channel whose inventory quantity is `relative_humidity`**, read from `load_channel_bindings` of the upload. The module types the quantity, never a channel key | **The key `humidity`**: a vendor name. **Humidity deficit too**: not asked; M20 found no row there in the named cases; the report shows every channel's rows, so it is visible |
+| D94 | Where the probe lives | **A new module `humidity_stuck_probe.py`** with its test file. It calls the label path of `noise_probe.py` and the helpers of `run.py`, `score.py`, `leave_one_out.py`; it edits none | **A new arm in `leave_one_out.py`**: its filter is by source and its report shape is committed (`control_set_leave_one_out.json`) |
+| D95 | How "a true episode is lost" is counted | **Strictly: every row of the channel labelled true is lost** (F82). Beside it, and no condition: how many of them another stored row on the same channel overlaps, by that row's source | **A true row counts as kept when another kind covers it**: another kind says another thing to the grower (`pinned_at_limit` says "probably faulty", the exact rule says "stuck"). Whether that is enough is Eugene's reading, not the probe's |
+| D96 | The reading, fixed before the run | Nine words in a fixed order (§11.16.4). **Two conditions are added by this pass:** `not_shadow` (a left-out row is an alert row: F78 does not hold, the filter is not the change) and `budget_moves` (F79). A silent case that fails before and after with fewer rows is listed as `silent_case_reduced` and is never a gain | **The brief's three conditions alone** (no case lost, no true row lost, a case gained): blind to both ways in which a filter differs from the product |
+| D97 | Run form and owner | **One process, two uploads (real, generated), no switch, no child.** qa-engineer (`tests/`; the row "ml-engineer (research)" does not name `tests/research/control_set/`) | Fresh children: they exist to set a switch before `src` is imported; this probe sets none |
+
+#### 11.16.3 Rule HL1, exactly
+
+- **Scope of an upload:** the channel keys of the bindings of `load_channel_bindings` whose `quantity` is
+  `relative_humidity`.
+- **Left-out episode:** a normalised episode (`episodes.py:171-174`) whose `table` is
+  `site_detector_episodes`, whose `sources` are exactly `['stuck_tolerant']` and whose `channels` are exactly
+  one key of the scope. Every other episode stays as it is.
+- **Arms:** `today` (the stored episodes) and `without_humidity` (the same without the left-out ones), each
+  scored as `run.run_arm` scores (`run.py:314-331`): real cases on the real upload, generated cases on the
+  generated one.
+- **Labels (real upload only):** each stored `stuck_tolerant` and `pair_air_canopy` row gets the ADR-047 D4
+  word through `noise_probe.make_probe(rule=False, labels=True)`. A labelled row is *in scope* when its
+  detector is `stuck_tolerant` and its channels are exactly one key of the scope. **True lost** = the
+  in-scope rows labelled true. The number of in-scope labelled rows must equal the number of left-out
+  episodes of the real upload; otherwise the labels are not the rows (`not_comparable`).
+- **Cover of a lost true row (reported only):** the sources of the episodes of arm `without_humidity` that
+  share its channel and overlap it (closed spans); none = uncovered.
+- **Budget both ways, per upload:** over the stored `stuck_tolerant` rows of `site_detectors` with week
+  counts, the counts summed per week key and `meets_budget(budget_stats(...))` of the sums, as the runner
+  does (`site_detection_runner.py:752-757`); once over all rows, once without the rows whose channels are
+  exactly one key of the scope. *Moves* = the two answers differ.
+
+Nothing of HL1 is a parameter, and nothing of it changes after the run.
+
+#### 11.16.4 The probe and its pre-registered reading (Mac run M21)
+
+`tests/research/control_set/humidity_stuck_probe.py`, counts only, one command, two uploads into scratch
+sites. The verdict is the first word that applies:
+
+| Word | Means | What follows |
+|---|---|---|
+| `not_run` | an upload gave no probe result | architect pass on the printed lines; no figure is used |
+| `no_binding` | no channel of the quantity has a stored `stuck_tolerant` binding on the real upload | nothing to leave out; architect pass |
+| `not_comparable` | a labelled row has no label, or the in-scope labelled rows are not the left-out rows | architect pass; no figure is used |
+| `not_shadow` | a left-out row of either upload is not a shadow row | the filter is not the change (alert rows block weeks and have list rows); architect pass with the counts |
+| `lost_case` | a case that passes today fails in the arm | no product task |
+| `true_lost` | at least one row labelled true is on the channel | no product task. The count, and how many are covered by which other source, go to Eugene |
+| `no_gain` | no case goes from fail to pass | nothing built. `silent_case_reduced` says what each silent case still holds |
+| `budget_moves` | none of the above, and the kind's budget decision differs without the binding on either upload | a go for the filter only: leaving the binding out of `plan` would also change which bindings alert (F79). Architect pass; that form needs its own measured arm |
+| `go` | none of the above | an architect pass may plan the product change, after Eugene's yes (§11.16.5) |
+
+Reported on every word, and no condition of it:
+
+- per case, all of them, in the order of `cases.json`: the result and its reason today and in the arm, the
+  matched rows on both sides by source, the `stuck_tolerant` rows per channel on both sides (this shows that
+  R08 to R10, G02 and R02 keep their temperature rows), how many matched rows are left out and, for a real
+  case, how many of those are labelled true (for R11 and R12: whether the rule calls rows of a confirmed
+  normal week true, reason 3 of the analysis);
+- `silent_case_reduced`: each case that expects 0, fails on both sides and matches fewer rows in the arm,
+  with both counts and the rows that remain by source (R12: the pair piece);
+- the labelled set: true, false and unclear for `stuck_tolerant` and for `pair_air_canopy`; for
+  `stuck_tolerant` the same three per channel with its quantity; true lost; its cover by source;
+- the interplay of R01, R04 and G05: their lines above, and for each two of them on one upload the number of
+  episodes that both match, today and in the arm (the R01 and R04 interlock of the analysis);
+- per stored `stuck_tolerant` binding of each upload: channel, quantity, in scope or not, state, the reason
+  with digits masked, the calibration weeks as integers, its stored rows by mode; the budget both ways.
+
+Expected by the architect: **`go` is not expected.** F80: no named case can be gained, so the word is
+`no_gain` unless an earlier one applies; §3.1 row 6 reports true humidity rows on the real file (8 at that
+time), which would read `true_lost`. Both are readings of reported figures. What the run adds is the part
+nobody has: how many of the 36 true rows are on humidity, what covers them, what R11 and R12 still hold, and
+whether the budget would move.
+
+#### 11.16.5 If the word is `go`: how a product change would look (not planned)
+
+- **Owner: ml-engineer** (`src/models/`, `src/config.py`). A tuple of inventory quantities in `config.py`,
+  beside `SITE_LIMIT_REST_WITHOUT_EXPLANATION` (`:3199`), that `StuckTolerantDetector.plan` leaves out
+  (`stuck_tolerant.py:1106`). No backend task by reading: the runner, the store and the alert writer take
+  what `plan` gives. That pass must first read what the runner does with the stored row of a binding that
+  is no longer planned.
+- **Rejected form: keep the binding, calibrate it, and not write its rows.** It computes and stores nothing:
+  the thing the rule "do not build what stays switched off" is about.
+- **It reaches live.** The site detectors run on every upload and on the timer, on the api and the worker
+  service (`config.py:3008-3010`).
+- **What the grower sees: nothing changes at tenant_1 while the binding is shadow** (F78). Rows already
+  stored stay (§11.12.6 B8). The coverage page lists bindings; whether the humidity line disappears or reads
+  a reason was not read. At a site where the humidity binding meets its budget, alerts "stuck" on humidity
+  would stop; `pinned_at_limit` and the exact rule still watch the channel.
+- **What it removes besides the rows:** for relative humidity the rest levels per season (ADR-090;
+  `SITE_STUCK_SEASON_REST_LEVEL_QUANTITIES` lists this quantity only, `config.py:3220`), the limit rest and
+  the crop assumption (`stuck_tolerant.py:1061-1087`) no longer run. Whether they are then deleted is the
+  prune pass's question, not that task's. G09 and the cap of §11.15 are given up (F81). §3.2's row
+  "Relative humidity: score, shadow" becomes "not scored": an amendment of the taxonomy.
+- **Pins to put in `files_scope` up front** (a reading list; none of the files was read). By Grep of
+  2027-01-02 over `tests/` for the three humidity quantity tuples of `config.py:3199-3220`:
+  `tests/models/test_site_detection_stuck_limit_rest.py`, `test_site_detection_stuck_season_rest.py`,
+  `test_site_detection_stuck_context.py`, `test_site_detection_stuck_heating.py`,
+  `test_site_detection_crop_assumption.py`. From §11.15.5 and the fixture the probes upload:
+  `tests/models/test_site_detection_stuck_tolerant.py`, `tests/api/test_site_detection_runner_season_rest.py`,
+  `tests/api/test_fixture_a_stuck_contract.py`. On the research side (qa-engineer, a second task):
+  `tests/research/product/test_season_rest_fault.py`, `test_season_rest_snapshot.py`,
+  `run_season_rest_fault.py`, the other files of §11.15.5's list, and the probes of F84. No registry pin moves:
+  no kind is added or removed, and the switch map keeps its keys. That pass starts from a measured list of
+  failing tests, not from this one.
+- **Eugene's typed word:** for the change itself (it reverses a row of §3.2 and gives up G09); for each Mac
+  run; for removing rows already stored, if he wants that. **No production variable is needed**:
+  `SITE_DETECTOR_ALERTING_FORCE_OFF` can only force a whole kind off. Its production value was not read
+  (§11.10.1 says `all`, §11.12.5 names the three pair kinds).
+- On `budget_moves` the same change is not a go: it needs an arm that runs the upload without the binding.
+
+#### 11.16.6 What the probe cannot show
+
+- **Anything the product would do differently from a filter:** the budget of the other bindings (reported
+  as a yes or no, F79; not its consequences), the calibration after alert rows appear, the timer.
+- **Whether a label is right.** ADR-047 D4 is a rule's word. Inside a week Eugene confirmed normal it may
+  say true (analysis §4 reason 3); the probe counts such rows per case and judges none.
+- **Recall on injected faults.** One generated hold without jitter (G05) and one with (G09). The fault
+  check of the family (`product_stuck.md`) is the measure, and it is not re-run here.
+- **Another site or season.** One file, whose humidity binding is over budget; a site where it alerts is a
+  different change (§11.16.5).
+- **R11 and R12 passing.** They need the pair rows gone too; the pair is out of scope this round.
+
+#### 11.16.7 Tasks, the Mac run, and whose word each step needs
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-HL-1` | qa-engineer | `humidity_stuck_probe.py` and its tests: rule HL1, the two scores, the labels, the budget both ways, the counts-only report, the verdict word | none (tests only) |
+| `T-HL-1c` | qa-engineer | Commit the M21 report as the orchestrator placed it | none (a record) |
+
+| Step | Needs |
+|---|---|
+| Dispatch `T-HL-1` | nothing beyond this plan |
+| **Mac run M21** (free, read-only, no paid call, two uploads into scratch sites that are removed) | **Eugene's typed words** (the orchestrator asks) |
+| Dispatch `T-HL-1c` | the M21 file at `tasks/m21/` |
+| An architect pass for a product task | the committed report reads `go`, **and Eugene's yes** |
+
+M21, on `origin/main` after `T-HL-1` is merged:
+
+```
+PASS1_TENANT_CSV="$HOME/Projects/ai-agronomist-data/2026_1d_english_clean_fixed.csv" "$HOME/Projects/grovsen-sn-venv/bin/python" -m tests.research.control_set.humidity_stuck_probe --out-dir "$HOME/grovsen-control-set-m21"
+```
+
+Bring back the printed lines and `control_set_humidity_stuck_probe.json`; the orchestrator places it at
+`tasks/m21/control_set_humidity_stuck_probe.json` of the main checkout. The paths are those of §11.15.7, not
+checked.
+
+#### 11.16.8 Limits
+
+- Nothing was run. Every count in this section is the brief's, the analysis' or §3.1's; none is measured by
+  this pass, and none is a target.
+- F78 and F79 are readings of the code. `not_shadow` and `budget_moves` are the architect's additions to the
+  brief's conditions (D96).
+- The budget both ways is computed from stored week counts of a scratch site after one upload. A production
+  site holds older rows and sticky states; the figure says what a first calibration would decide.
+- HL1 was written knowing M20's channel counts: not a blind rule. It types one quantity name and no number.
+- The label step measures every stored `stuck_tolerant` and pair row of the real upload; its run time is
+  that of M18's label step, not known here.
+- This checkout is behind `origin/main` (`excuse_probe.py` is absent). The probe needs nothing of it.
 - No score and no test count is briefed.
