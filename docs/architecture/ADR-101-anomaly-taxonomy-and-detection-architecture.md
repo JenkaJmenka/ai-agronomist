@@ -6112,3 +6112,203 @@ An architect pass for a product task needs a word of §11.22.6 that allows it **
 - Whether a stored stay row of a scratch upload holds `merge_gap_hours` as read at `pinned_at_limit.py:327` is
   not measured; without it the arm `own_gap` reads `not_comparable`.
 - No score and no test count is briefed.
+
+### 11.23 Amendment of 2027-01-02: the product change of rule RG2 with the day window: the episode list shows a stay at the limit as ONE row; two measures before the merge (tasks `T-RGP-1`, `T-RGP-2`, `T-RGP-2c`, `T-RGP-3`, `T-RGP-3c`; Mac runs M27 and M28)
+
+Goal: the brief `analysis/detection-refactor/r01-group-product-brief-2027-01-02.md` (coordinator choice of 2 Jan
+13:50 UTC). The brief's figures, **not measured by this pass** and no target of any task: M26 (PR 510) with the
+day window reads R01 pass, 15 of 23, nothing lost, 0 true rows absorbed, 0 hidden; the 6 h window does nothing;
+the day window takes 2 humidity rows before the stay (`noise` 1 unlabelled, `stuck_tolerant` 1 labelled false).
+
+**Three things the reader must know first.**
+
+1. **The change is planned at the read (the episode list), not on the upload path the brief names.** By the
+   code, a change at the write cannot give the grower one row (F119 to F121). The brief asked for the upload
+   path; this is the architect's deviation, with its reasons in §11.23.1 and D143.
+2. **§11.22.6 fixed "one question to Eugene, no plan before his word" for exactly this result** (`no_gain` with
+   the own gap, `r01_passes` with the day). The brief says the choice is the coordinator's, on Eugene's words of
+   28 and 31 Dec, and is not a new answer. This pass plans because every step before the merge is reversible;
+   **the gate is moved to the merge, not dropped** (D150).
+3. **Nothing was run and `origin/main` was not fetched** (no shell). `.git/FETCH_HEAD` names `0427301e` for
+   `main`; the main checkout is on `claude/project-thread-255m40` (`4e8311f0`) and does not hold
+   `limit_group_rg2_probe.py`, which was read in `.claude/worktrees/T-RG-2`. The M26 report is not in the
+   repository (`T-RG-2c` is `todo` here). If a section 11.23 exists on `origin/main`, the orchestrator renumbers
+   this one.
+
+Read for this pass: the brief; §11.12.10, §11.18, §11.19, §11.22 of this ADR; ADR-121;
+`.claude/worktrees/T-RG-2/tests/research/control_set/limit_group_rg2_probe.py` (whole); in the checkout
+`src/api/services/anomaly_episode_service.py:1-590`, `:729-823`; `site_detection_alerts.py` (whole);
+`cold_run_upload.py:355-529`; `site_detection_runner.py:1225-1301`; `src/config.py:3015-3029`;
+`tests/research/control_set/episodes.py:130-265`, `:418-562`, `run.py:187-334`, `types.json`;
+`tests/research/injection/faults.py` and `detector_api.py` (whole), `metrics.py:79-92`;
+`tests/api/test_site_detection_alerts.py:60-143`, `test_anomaly_episode_verdict_field.py:125-148`;
+`scripts/agents/dispatch.sh` (the lines that name `base_ref` and `depends_on`). **Not read:**
+`pair_span_compare.py` (its rule is taken from §11.12.10 and the record of `T-MG-3`); `anomaly_episode_grouping.py`
+beyond its key; the review queue, the explainer and the alert feed; ADR-102; anything under `web/`.
+
+#### 11.23.1 Findings
+
+- **F118. The stay is not known where the upload groups its alerts.** `_finalize_scores_shared` builds
+  `response.episodes` before anything is stored; `pinned_at_limit` is a site detector that runs on the stored
+  rows afterwards (`cold_run_upload.py:365`, `:384-396`, `:479-487`; the worker path has the same order,
+  `upload_consumer.py:623-724`). A rule of the form of `T-N1-2` (one function before the grouper) cannot see
+  the anchor.
+- **F119. The grower's list is not the stored rows.** `GET /api/anomalies/episodes` builds its rows on every
+  request: the `noise` and `stuck_fault` rows from the flagged readings (`anomaly_episode_service.py:383-461`;
+  a stuck row takes its span from its stored record, `:515-589`), and one row per `anomaly_episodes` row of a
+  site detector, which only an alert-mode site episode has (`:734-769`; `site_detection_alerts.py:239-247`).
+  The control set reads the three tables instead (`episodes.py:177-248`).
+- **F120. So removing stored rows after the site detectors ran would move the control set and leave the list
+  as it is.** The `noise` and `stuck_fault` rows of the list come from readings, not from `anomaly_episodes`.
+  The score would say "one episode" while the grower still sees every row. That is a change of the
+  instrument's input, not of the product.
+- **F121. Removing stored rows also costs things nobody asked for.** Explanations and verdicts hang on
+  `anomaly_episodes` rows (`anomaly_episode_service.py:300-329`); the ids of the upload's rows are offered to
+  the explainer right after (`cold_run_upload.py:514-522`); the timer writes `stuck_tolerant` rows again on its
+  next run; and a row before the stay that lies in another week would stop blocking that week for calibration
+  (§11.10.4 F22 holds for the stay's own alert row only). None of this was measured by M26.
+- **F122. The list already holds everything a grouping at the read needs, in one place.** `_collect_episodes`
+  (`:204-257`) has the reading rows and the site rows of the page side by side before the record join, and
+  serves the list and the chart spans alike (`:162`, `:191`). The stay is in the page only when it is an alert
+  row: a shadow stay is not shown, so nothing can be grouped under it.
+- **F123. `pinned_at_limit` alerts as merged** (`src/config.py:3028`), unless
+  `SITE_DETECTOR_ALERTING_FORCE_OFF` names it. The control-set runs refuse to start with that variable set. Its
+  production value was not read. Whether R01's stay was stored in alert mode in M26 is in the M26 report
+  (`windows.anchors[].mode`), not read here.
+- **F124. A page of the list issues a pinned number of statements**
+  (`tests/api/test_anomaly_episode_verdict_field.py:132-147`, `test_anomaly_episode_drift_fields.py:164`). A
+  grouping that reads only what the page already holds adds none.
+- **F125. An injected fault of the corpus can meet a stay in three ways only.** The faults lie in the clean
+  weeks (`faults.py:28-33`, `:163-175`). A row is taken only on exactly the stay's channel (§11.22.5), and the
+  kind exists for relative humidity (rule D25). So (a) a humidity fault that itself holds the reading at the
+  limit makes its own stay and its pieces join it (`humidity_offset` plus 10 for 72 h, clipped to 100,
+  `faults.py:119-126`; `humidity_stuck` when the held value is the limit); (b) a humidity fault that ends
+  within a day before a stay of the file is a lead row; (c) a fault inside a stay of the file. A fault on
+  another channel has no row that can be taken. By reading; the measure of `T-RGP-3` counts it.
+
+#### 11.23.2 Decisions
+
+| # | Decision | Chosen | Rejected, and why |
+|---|---|---|---|
+| D143 | **Where the product groups** | **At the read: `_collect_episodes`, one call to one new pure function** (form B of §11.19.5 and §11.22.7). Stored rows, alert rows, explanations, verdicts, calibration and every switch stay as they are | **At the write, as briefed**: F118 (the anchor is not known at the grouper), F120 (the list would not change), F121 (side effects). **A column that marks members**: a migration, so not "one function, one commit", and the list and the control set would both still need a reader change |
+| D144 | The rule in product terms | **§11.22.5 with the day arm, as one rule:** an *anchor* is a row whose only detector is `pinned_at_limit` and that has exactly one channel; a *member* is a row that is not an anchor, on exactly that channel, whose detectors are all among `pinned_at_limit`, `stuck_fault`, `stuck_tolerant`, `noise`, and that overlaps the anchor (closed spans) or ends before its start with a silence not longer than the window. The silence is measured from the anchor's start only. Anchors in the order of their start; a row joins the first it fits. RG1's members and RG2's taken rows are together exactly this set | Two steps as in the probe (RG1, then RG2): the probe kept them apart to report them apart; the product needs the union |
+| D145 | The four names | **Typed in the product module** (a frozenset). The probe read them from `types.json` by target (D133); the product cannot import a test file. The harness of `T-RGP-2` compares the product's rows with the probe's on both uploads, so a drift between the two lists reads `rows_differ` | Reading the registry: `stuck_fault` and `noise` are not site detectors |
+| D146 | **The window** | **`setpoint_check.WINDOW_HOURS`, imported, not copied** (`src/models/site_detection/setpoint_check.py:62`): the value M26 measured, read from the same name. No new constant, no `src/config.py` edit, no second owner. A test pins that the product reads that name | A constant of its own in `src/config.py`: ml-engineer's file, a second task, and a number that can drift from what was measured. **The cost of the chosen form, stated:** a later change of the setpoint kind's window moves this rule too. If Eugene keeps the rule, its own name is a follow-up (ml-engineer) |
+| D147 | Which anchors the list uses | **The stays that are in the page.** A member is left out only when its stay is shown in the same answer; so in every page either the row or its stay is visible. No statement is added (F124) | Reading stays up to a day after the page: one more statement per page, and a row would vanish from a page that does not show why |
+| D148 | What the list shows for a group | The stay's row as it is today (its span, its headline "Sensor probably faulty, reading held at its physical limit"). Members are not rows of their own. **No response field is added** (no schema, no `web/` edit) | "N rows under it" and an opened list: a schema field and a frontend task. Owed as a follow-up, not planned (§11.23.7) |
+| D149 | Live | **No file of the live path is edited.** The list is the same for rows written by the upload, the timer and the live tick, so a live `noise` row on the stay's channel is grouped the same way once an alert stay exists. Live alerts, the feed, the explainer and the review queue are not touched ("no alerting change") | |
+| D150 | **Eugene's word** | **Not assumed.** The coordinator's choice covers the plan and the build on a branch. **The merge is Eugene's own act** (`CLAUDE.md`, the loop), and the PR text carries the question §11.22.6 fixed: *"A noise row up to one day before the stay is now shown as part of it. Keep one day as the window?"* with the M26, M27 and M28 counts | Reading the standing support as the answer: §11.22.6 named Eugene, and the brief itself says it is not a new answer |
+| D151 | **Measure 1, injected faults** (`T-RGP-3`, Mac run M27) | **Tests only, on `origin/main`, independent of the product task.** One upload of the file as it is and one per family variant of the corpus; on each, the stored episodes (`before`) against the day-arm view of the probe (`after`, `limit_group_rg2_probe.group_arm`, not re-implemented). Per injected fault one word (§11.23.4). It measures the rule as the probe applies it; D152 ties the product to the probe | Two product arms as in M16: the product changes no stored row (D143), so two uploads would read the same |
+| D152 | **Measure 2, the control set on the product code** (`T-RGP-2`, Mac run M28) | **A harness on the product PR's branch** (`base_ref agent/T-RGP-1`): two uploads, the stored episodes, **the product's own function** applied to them, the score of that view, and a row-for-row comparison with the probe's day arm. The standard control-set reader is not changed | **Changing `episodes.read_episodes_counted` so the standard score groups**: every committed probe reads that function; it is an amendment of ADR-102 and is owed as a question (§11.23.7). Re-running the M26 probe on the PR head: the stored rows do not change, so it would read what M26 read and say nothing about the product |
+| D153 | Shadow stays in measure 2 | **The harness gives the product function only the stays stored in alert mode**, as the list does (F122). If the probe groups under a stay that is stored in shadow, the word is `shadow_anchor` and the PR stays open | Any mode, as the probe: the score would then promise a list the grower does not get |
+| D154 | Revert | No constant, no flag, no migration. `T-RGP-2` and `T-RGP-2c` are merged into the product PR's branch; the PR is squash-merged: one commit | |
+| D155 | Owners | `T-RGP-1` backend-engineer (`src/api/` and its own two test files). `T-RGP-2`, `T-RGP-2c`, `T-RGP-3`, `T-RGP-3c` qa-engineer (`tests/`). No ml-engineer edit: nothing under `src/models/` or `src/config.py` changes | |
+
+#### 11.23.3 What changes for the grower, and what does not
+
+- In the episode list and on the chart's episode spans, when a `pinned_at_limit` alert row is in the answer:
+  the `stuck_fault`, `stuck_tolerant` and `noise` rows of the same channel that lie inside the stay, or end
+  within one day before its start, are no longer rows of their own.
+- Unchanged: every stored row; alerts, the feed, explanations, verdicts, the review queue; calibration; the
+  upload response; every row of another detector or another channel; every page that does not hold a stay.
+- **Where the stay is in shadow (or forced off in production) nothing changes at all.**
+- **What it can hide:** a real noise or stuck event of the same sensor within a day before the stay is shown as
+  part of "sensor probably faulty". M26 found no true row among them on one file (the brief); the `noise` row
+  has no label (§11.22.2 F116).
+- Known edges, accepted: the reading rows are cut at the page's cap before the grouping (`:439-441`), so a
+  page at the cap can show fewer rows than the cap; a stay beyond the site source's cap is not an anchor (its
+  rows are then shown, the safe side); the list's `noise` rows are grouped from readings with a direction
+  split, so a list row need not be exactly a stored row.
+
+#### 11.23.4 The two measures and their readings, fixed before any run
+
+**M27, injected faults** (`T-RGP-3`; on `origin/main` after its merge; free, read-only). Per injected fault,
+with its rows = the stored episodes that list its channel, overlap its hit window (`metrics.hit_window`) and
+are not a row of the upload without faults (same channels, start, end, table):
+
+| Word | Means |
+|---|---|
+| `not_found_before` | it has no such row; outside the reading |
+| `kept` | at least one of its rows is in the view as itself, or is a stay |
+| `absorbed_recent` | every row is taken, a stay that took one overlaps the hit window, and not every row is hidden |
+| `hidden_in_older_group` | every row is taken, a stay that took one overlaps the hit window, and every row starts more than a day after its stay's start (the probe's `is_hidden`) |
+| `lost` | every row is taken and no stay that took one overlaps the hit window |
+
+The verdict, the first that applies: `not_run`, `not_comparable`, `row_lost`, `fault_lost` (any `lost`),
+`fault_hidden` (any `hidden_in_older_group`), `none_lost_or_hidden`. Counts per family, variant, channel and
+split, before (`found_before`) and after (`found_before` minus `lost`). By default the variants whose channel
+holds a stay in the upload without faults are run (F125); the others are listed as not run, with the reason.
+
+**M28, the control set on the product code** (`T-RGP-2`; on the head of the product PR). The first word that
+applies: `not_run`; `not_comparable`; `shadow_anchor` (D153); `rows_differ` (on either upload the product
+leaves out another set of rows than the probe's day arm); `case_differs` (a case reads differently in the
+product view than in the probe's day view; the product's stay keeps its own source, the probe's group carries
+all, so a case that counts named types can differ); `lost_case` (a case that passes today fails in the product
+view); `r01_fails`; `confirmed`.
+
+**The merge gate (the coordinator's, applied by the orchestrator):** M27 reads `none_lost_or_hidden` on a run
+that was not narrowed with `--only`; M28 reads `confirmed`; the orchestrator compares M28's `scores.product`
+with the figure the coordinator named and says so. **Any other word: the PR stays open and is reported with
+the printed lines; nobody adjusts the rule, a harness or a case.** Then the PR goes to Eugene (D150).
+
+Expected by the architect (reasoning, not measured): M27 `none_lost_or_hidden`, with `absorbed_recent` above 0
+for the variants that pin humidity at 100 (F125 a); M28 `confirmed` if R01's stay is stored in alert mode,
+else `shadow_anchor`.
+
+#### 11.23.5 Tasks, order, and whose word each step needs
+
+| Task | Owner | What | Behaviour |
+|---|---|---|---|
+| `T-RGP-1` | backend-engineer | `limit_stay_grouping.py` (the rule of D144), one call in `_collect_episodes`, two test files | **yes**: the list and the spans (§11.23.3) |
+| `T-RGP-3` | qa-engineer | `limit_group_faults.py` and its tests: measure 1 | none (tests only) |
+| `T-RGP-3c` | qa-engineer | Commit the M27 report | none (a record) |
+| `T-RGP-2` | qa-engineer | `limit_group_product.py` and its tests: measure 2, on the product branch | none (tests only) |
+| `T-RGP-2c` | qa-engineer | Commit the M28 report into the product branch | none (a record) |
+
+**Independent, run in parallel: `T-RGP-1` and `T-RGP-3`** (two owners, no shared file). The order:
+
+1. Dispatch `T-RGP-1` and `T-RGP-3` together.
+2. `T-RGP-3`: verifier PASS, CI green, merged (a measure; it merges whatever it later reads). Mac run M27 on
+   `origin/main`. Then `T-RGP-3c`.
+3. `T-RGP-1`: verifier PASS, PR opened, **not merged**. Dispatch `T-RGP-2` on `agent/T-RGP-1`. After its
+   verifier PASS the orchestrator merges `agent/T-RGP-2` into `agent/T-RGP-1` (never before the PASS). CI full
+   suite on the PR. Mac run M28 on that head. Then `T-RGP-2c` into the same branch.
+4. The gate of §11.23.4. Then Eugene (D150); squash merge.
+
+Both Mac runs are free and read-only; the brief's standing yes for such runs (2 Jan 12:48) was not verified by
+this pass. The commands are in the notes of `T-RGP-3` and `T-RGP-2`.
+
+#### 11.23.6 Pins (the brief asks for them up front)
+
+By Grep over `tests/` and reading, 2027-01-02, nothing run:
+
+- **The harness that counts grouper calls** (`tests/api/_episode_view_fixtures.py`, ADR-121) and the stored
+  outputs `tests/fixtures/*.json`: they pin the upload path, which this plan does not touch (D143). The three
+  users of the harness call the list on a fixture; whether that fixture holds an alert stay was not measured.
+- **Statement counts of a page**: `test_anomaly_episode_verdict_field.py:147`,
+  `test_anomaly_episode_drift_fields.py:164`. No statement is added (D147); a criterion of `T-RGP-1` runs them.
+- **Lists with site rows**: `tests/api/test_site_detection_alerts.py` (its `_list`, `:133-143`) builds
+  `stuck_fault` and `stuck_tolerant` rows; no test there stores a `pinned_at_limit` alert row beside them (the
+  kind appears only through `_site_detector_episode_dict`, `:269-285`). `test_site_detection_pinned_kind.py`
+  reads stored rows, not the list.
+- **Registry and switch pins**: none moves; no kind, source, switch or constant is added.
+
+So `files_scope` of `T-RGP-1` holds its two source files and its two new test files. **This is a reading, and
+earlier readings of this kind missed a pin (ADR-115, ADR-116, ADR-121).** The worker's step 1 runs the listed files before any edit and after;
+a failing test outside the scope stops the work and comes back for a scope pass (the stop rule of D113).
+
+#### 11.23.7 Limits, and what is owed
+
+- Nothing was run. Every figure of M26 is the brief's.
+- **The deviation of D143 is the architect's.** If the coordinator wants the stored rows changed all the same,
+  that is another plan, and F120 and F121 are its cost.
+- Measure 1 reads the rule as the probe applies it to stored rows, in any mode. Measure 2 ties the product's
+  function to the probe on two uploads, not on the injected ones. The list itself is covered by the tests of
+  `T-RGP-1`, not by a Mac run.
+- The control set's standard score does not move with this change (D152). **Owed as a question to the
+  coordinator and Eugene:** should the control set count as the list groups? That is an amendment of ADR-102.
+- Owed: the count and the opened list under the stay (D148); the window's own name (D146); the answer to
+  D150.
+- One site, one file. A site that saturates healthily for long has no such stay in alert mode.
+- The run time of M27 (one upload per variant) is not known.
+- No score and no test count is briefed as a target.
